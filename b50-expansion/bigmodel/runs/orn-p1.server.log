@@ -1,0 +1,38 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.01.500.855 I srv  llama_server: initializing ...
+0.01.500.899 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.01.502.738 I srv  init_listene: The UI is disabled
+0.01.502.739 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.01.503.045 W srv  llama_server: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.01.505.613 I srv    load_model: loading model '/m/candidates/hf-downloads/ornith-1.5-122b/UD-Q4_K_XL/Ornith-1.5-122B-UD-Q4_K_XL-00001-of-00003.gguf'
+0.01.895.150 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.01.998.230 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.02.000.741 W model has unused tensor blk.48.attn_norm.weight (size = 12288 bytes) -- ignoring
+0.02.000.745 W model has unused tensor blk.48.post_attention_norm.weight (size = 12288 bytes) -- ignoring
+0.02.000.748 W model has unused tensor blk.48.attn_q.weight (size = 53477376 bytes) -- ignoring
+0.02.000.750 W model has unused tensor blk.48.attn_k.weight (size = 1671168 bytes) -- ignoring
+0.02.000.751 W model has unused tensor blk.48.attn_v.weight (size = 1671168 bytes) -- ignoring
+0.02.000.756 W model has unused tensor blk.48.attn_output.weight (size = 26738688 bytes) -- ignoring
+0.02.000.757 W model has unused tensor blk.48.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.02.000.759 W model has unused tensor blk.48.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.02.000.760 W model has unused tensor blk.48.ffn_gate_inp.weight (size = 3145728 bytes) -- ignoring
+0.02.000.761 W model has unused tensor blk.48.ffn_down_exps.weight (size = 855638016 bytes) -- ignoring
+0.02.000.764 W model has unused tensor blk.48.ffn_gate_exps.weight (size = 855638016 bytes) -- ignoring
+0.02.000.765 W model has unused tensor blk.48.ffn_up_exps.weight (size = 855638016 bytes) -- ignoring
+0.02.000.767 W model has unused tensor blk.48.ffn_gate_inp_shexp.weight (size = 12288 bytes) -- ignoring
+0.02.000.768 W model has unused tensor blk.48.ffn_gate_shexp.weight (size = 3342336 bytes) -- ignoring
+0.02.000.770 W model has unused tensor blk.48.ffn_up_shexp.weight (size = 3342336 bytes) -- ignoring
+0.02.000.771 W model has unused tensor blk.48.ffn_down_shexp.weight (size = 3342336 bytes) -- ignoring
+0.02.000.773 W model has unused tensor blk.48.nextn.eh_proj.weight (size = 20054016 bytes) -- ignoring
+0.02.000.775 W model has unused tensor blk.48.nextn.enorm.weight (size = 12288 bytes) -- ignoring
+0.02.000.776 W model has unused tensor blk.48.nextn.hnorm.weight (size = 12288 bytes) -- ignoring
+0.02.000.780 W model has unused tensor blk.48.nextn.shared_head_norm.weight (size = 12288 bytes) -- ignoring
+0.47.831.214 I cmn          init: llama threadpool init, n_threads = 16
+4.41.430.554 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 40960, kv_unified = 'false'
+4.41.451.056 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+4.41.453.037 I srv  llama_server: model loaded
+4.41.453.042 I srv  llama_server: listening on http://0.0.0.0:8080
+4.41.676.680 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+4.41.676.977 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+6.21.704.705 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     14, progress = 0.78, t = 100.03 s / 0.14 tokens per second

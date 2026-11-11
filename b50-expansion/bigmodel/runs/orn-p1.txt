@@ -1,0 +1,40 @@
+2026-11-11T09:30:38Z img=dfd8e9bfdc67 cap=31g dev=01 model=candidates/hf-downloads/ornith-1.5-122b/UD-Q4_K_XL/Ornith-1.5-122B-UD-Q4_K_XL-00001-of-00003.gguf args=-ngl 99 -sm layer -ts 3,2 -fa on -ub 4096 -b 4096 -c 40960 -ctk f16 -ctv f16 --cpu-moe --moe-cache-mib 20000 -t 16
+load_s=281 ok=1
+Traceback (most recent call last):
+  File "/home/sebastian/noevia-work/bigmodel/bin/bmtest.py", line 44, in <module>
+    gen("warmup","Write one sentence about rivers.",raw=False,np_=32)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/sebastian/noevia-work/bigmodel/bin/bmtest.py", line 39, in gen
+    else: d=post("/v1/chat/completions",{"messages":[{"role":"user","content":prompt}],"max_tokens":np_,"temperature":0,"chat_template_kwargs":{"enable_thinking":False}})
+            ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/sebastian/noevia-work/bigmodel/bin/bmtest.py", line 10, in post
+    r=urllib.request.Request(U+p,json.dumps(o).encode(),{"Content-Type":"application/json"}); return json.load(urllib.request.urlopen(r,timeout=t))
+                                                                                                               ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 487, in open
+    response = self._open(req, data)
+  File "/usr/lib/python3.14/urllib/request.py", line 504, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "/usr/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/usr/lib/python3.14/urllib/request.py", line 1350, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 1325, in do_open
+    r = h.getresponse()
+  File "/usr/lib/python3.14/http/client.py", line 1459, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/http/client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/http/client.py", line 305, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+0.01.895.150 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+4.41.430.554 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 40960, kv_unified = 'false'
+2026-11-11T09:42:33Z end

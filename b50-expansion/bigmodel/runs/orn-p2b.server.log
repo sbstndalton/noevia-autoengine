@@ -1,0 +1,1449 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.426.314 I srv  llama_server: initializing ...
+0.00.426.333 I cmn  common_param: common_params_print_info: build 11804 (c7fc50941) with IntelLLVM 2026.1.0 for Linux x86_64
+0.00.426.333 I cmn  common_param: common_params_print_info: verbosity = 4 (adjust with the `-lv N` CLI arg)
+0.00.426.334 I cmn  common_param: device_info:
+0.00.426.942 I cmn  common_param:   - SYCL0   : Intel(R) Arc(TM) Pro B50 Graphics (16303 MiB, 16223 MiB free)
+0.00.427.479 I cmn  common_param:   - SYCL1   : Intel(R) Arc(TM) Pro B50 Graphics (16303 MiB, 16243 MiB free)
+0.00.427.486 I cmn  common_param:   - CPU     : Intel(R) Core(TM) Ultra 9 285HX (62948 MiB, 62948 MiB free)
+0.00.427.820 I cmn  common_param: system_info: n_threads = 16 (n_threads_batch = 16) / 24 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.00.428.759 I srv  init_listene: running without SSL
+0.00.428.810 I srv  init_listene: The UI is disabled
+0.00.428.810 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.428.835 I srv          init: using 23 threads for HTTP server
+0.00.429.218 W srv  llama_server: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.432.160 I srv    load_model: loading model '/m/candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf'
+0.00.432.162 I srv    load_model: local path '/m/candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf'
+0.00.432.175 I cmn  common_init_: fitting params to device memory ...
+0.00.432.175 I cmn  common_init_: (for bugs during this step try to reproduce them with -fit off, or provide --verbose logs if the bug only occurs with -fit on)
+0.00.432.193 I common_params_fit_impl: getting device memory data for initial parameters:
+0.00.733.454 I common_memory_breakdown_print: | memory breakdown [MiB]                        | total    free     self   model   context   compute    unaccounted |
+0.00.733.456 I common_memory_breakdown_print: |   - SYCL0 (Intel(R) Arc(TM) Pro B50 Graphics) | 16303 = 15809 + (14541 = 12392 +    1067 +    1082) +      -14047 |
+0.00.733.456 I common_memory_breakdown_print: |   - SYCL1 (Intel(R) Arc(TM) Pro B50 Graphics) | 16303 = 16078 + (15340 = 14405 +     339 +     596) +      -15115 |
+0.00.733.456 I common_memory_breakdown_print: |   - Host                                      |                  30441 = 30184 +       0 +     256                |
+0.00.765.451 I operator(): getting device memory data for the extra model at a context size of 40960:
+0.00.928.683 I common_memory_breakdown_print: | memory breakdown [MiB]                        | total    free     self   model   context   compute    unaccounted |
+0.00.928.685 I common_memory_breakdown_print: |   - SYCL0 (Intel(R) Arc(TM) Pro B50 Graphics) | 16303 = 16157 + (14050 = 12392 +       0 +    1657) +      -13903 |
+0.00.928.686 I common_memory_breakdown_print: |   - SYCL1 (Intel(R) Arc(TM) Pro B50 Graphics) | 16303 = 16178 + (15013 = 14405 +      80 +     528) +      -14887 |
+0.00.928.686 I common_memory_breakdown_print: |   - Host                                      |                  30393 = 30184 +       0 +     208                |
+0.00.961.146 I common_params_fit_impl: projected memory use with initial parameters [MiB]:
+0.00.961.149 I common_params_fit_impl:   - SYCL0 (Intel(R) Arc(TM) Pro B50 Graphics):  16303 total,  16199 used,   -390 free vs. target of   1024
+0.00.961.150 I common_params_fit_impl:   - SYCL1 (Intel(R) Arc(TM) Pro B50 Graphics):  16303 total,  15948 used,    130 free vs. target of   1024
+0.00.961.150 I common_params_fit_impl: projected to use 32148 MiB of device memory vs. 31888 MiB of free device memory
+0.00.961.150 I common_params_fit_impl: cannot meet free memory targets on all devices, need to use 2308 MiB less in total
+0.00.961.150 I common_params_fit_impl: context size set by user to 40960 -> no change
+0.00.963.357 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.00.963.368 I common_fit_params: fitting params to free memory took 0.53 seconds
+0.00.992.182 I llama_model_loader: additional 2 GGUFs metadata loaded.
+0.00.992.185 I llama_model_loader: loaded meta data with 51 key-value pairs and 899 tensors from /m/candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf (version GGUF V3 (latest))
+0.00.992.203 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+0.00.992.206 I llama_model_loader: - kv   0:                       general.architecture str              = qwen35moe
+0.00.992.206 I llama_model_loader: - kv   1:                               general.type str              = model
+0.00.992.207 I llama_model_loader: - kv   2:                     general.sampling.top_k i32              = 20
+0.00.992.208 I llama_model_loader: - kv   3:                     general.sampling.top_p f32              = 0.950000
+0.00.992.209 I llama_model_loader: - kv   4:                      general.sampling.temp f32              = 0.600000
+0.00.992.209 I llama_model_loader: - kv   5:                               general.name str              = Ornith 1.5 122B
+0.00.992.209 I llama_model_loader: - kv   6:                           general.basename str              = Ornith-1.5
+0.00.992.209 I llama_model_loader: - kv   7:                         general.size_label str              = 122B
+0.00.992.209 I llama_model_loader: - kv   8:                            general.license str              = mit
+0.00.992.210 I llama_model_loader: - kv   9:                      qwen35moe.block_count u32              = 49
+0.00.992.210 I llama_model_loader: - kv  10:                   qwen35moe.context_length u32              = 262144
+0.00.992.210 I llama_model_loader: - kv  11:                 qwen35moe.embedding_length u32              = 3072
+0.00.992.210 I llama_model_loader: - kv  12:             qwen35moe.attention.head_count u32              = 32
+0.00.992.211 I llama_model_loader: - kv  13:          qwen35moe.attention.head_count_kv u32              = 2
+0.00.992.212 I llama_model_loader: - kv  14:          qwen35moe.rope.dimension_sections arr[i32,4]       = [11, 11, 10, 0]
+0.00.992.213 I llama_model_loader: - kv  15:                   qwen35moe.rope.freq_base f32              = 10000000.000000
+0.00.992.213 I llama_model_loader: - kv  16: qwen35moe.attention.layer_norm_rms_epsilon f32              = 0.000001
+0.00.992.213 I llama_model_loader: - kv  17:                     qwen35moe.expert_count u32              = 256
+0.00.992.213 I llama_model_loader: - kv  18:                qwen35moe.expert_used_count u32              = 8
+0.00.992.214 I llama_model_loader: - kv  19:             qwen35moe.attention.key_length u32              = 256
+0.00.992.214 I llama_model_loader: - kv  20:           qwen35moe.attention.value_length u32              = 256
+0.00.992.214 I llama_model_loader: - kv  21:                          general.file_type u32              = 12
+0.00.992.214 I llama_model_loader: - kv  22:       qwen35moe.expert_feed_forward_length u32              = 1024
+0.00.992.214 I llama_model_loader: - kv  23: qwen35moe.expert_shared_feed_forward_length u32              = 1024
+0.00.992.214 I llama_model_loader: - kv  24:             qwen35moe.nextn_predict_layers u32              = 1
+0.00.992.215 I llama_model_loader: - kv  25:                  qwen35moe.ssm.conv_kernel u32              = 4
+0.00.992.215 I llama_model_loader: - kv  26:                   qwen35moe.ssm.state_size u32              = 128
+0.00.992.215 I llama_model_loader: - kv  27:                  qwen35moe.ssm.group_count u32              = 16
+0.00.992.215 I llama_model_loader: - kv  28:               qwen35moe.ssm.time_step_rank u32              = 64
+0.00.992.215 I llama_model_loader: - kv  29:                   qwen35moe.ssm.inner_size u32              = 8192
+0.00.992.217 I llama_model_loader: - kv  30:       qwen35moe.attention.recurrent_layers arr[bool,49]     = [true, true, true, false, true, true,...
+0.00.992.217 I llama_model_loader: - kv  31:          qwen35moe.full_attention_interval u32              = 4
+0.00.992.217 I llama_model_loader: - kv  32:             qwen35moe.rope.dimension_count u32              = 64
+0.00.992.217 I llama_model_loader: - kv  33:               general.quantization_version u32              = 2
+0.00.992.217 I llama_model_loader: - kv  34:                       tokenizer.ggml.model str              = gpt2
+0.00.992.218 I llama_model_loader: - kv  35:                         tokenizer.ggml.pre str              = qwen35
+0.00.992.219 I llama_model_loader: - kv  36:                      tokenizer.ggml.tokens arr[str,248320]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+0.00.992.220 I llama_model_loader: - kv  37:                  tokenizer.ggml.token_type arr[i32,248320]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+0.00.992.220 I llama_model_loader: - kv  38:                      tokenizer.ggml.merges arr[str,247587]  = ["Ġ Ġ", "ĠĠ ĠĠ", "i n", "Ġ t",...
+0.00.992.221 I llama_model_loader: - kv  39:                tokenizer.ggml.eos_token_id u32              = 248046
+0.00.992.221 I llama_model_loader: - kv  40:            tokenizer.ggml.padding_token_id u32              = 248044
+0.00.992.221 I llama_model_loader: - kv  41:               tokenizer.ggml.add_bos_token bool             = false
+0.00.992.221 I llama_model_loader: - kv  42:               tokenizer.ggml.add_eos_token bool             = false
+0.00.992.221 I llama_model_loader: - kv  43:              tokenizer.ggml.normalizer.nfc bool             = true
+0.00.992.222 I llama_model_loader: - kv  44:                    tokenizer.chat_template str              = {%- set image_count = namespace(value...
+0.00.992.222 I llama_model_loader: - kv  45:                                   split.no u16              = 0
+0.00.992.223 I llama_model_loader: - kv  46:                        split.tensors.count i32              = 899
+0.00.992.223 I llama_model_loader: - kv  47:                                split.count u16              = 3
+0.00.992.223 I llama_model_loader: - kv  48:                       general.quantized_by str              = Unsloth
+0.00.992.223 I llama_model_loader: - kv  49:                           general.repo_url str              = https://huggingface.co/unsloth
+0.00.992.224 I llama_model_loader: - kv  50:                               general.tags arr[str,1]       = ["unsloth"]
+0.00.992.224 I llama_model_loader: - type  f32:  370 tensors
+0.00.992.224 I llama_model_loader: - type q8_0:  223 tensors
+0.00.992.224 I llama_model_loader: - type q3_K:    7 tensors
+0.00.992.224 I llama_model_loader: - type q4_K:   49 tensors
+0.00.992.224 I llama_model_loader: - type q5_K:    8 tensors
+0.00.992.225 I llama_model_loader: - type q6_K:    8 tensors
+0.00.992.225 I llama_model_loader: - type iq2_xxs:    2 tensors
+0.00.992.225 I llama_model_loader: - type iq3_xxs:   76 tensors
+0.00.992.225 I llama_model_loader: - type iq1_s:    5 tensors
+0.00.992.225 I llama_model_loader: - type iq3_s:    5 tensors
+0.00.992.225 I llama_model_loader: - type iq2_s:    8 tensors
+0.00.992.225 I llama_model_loader: - type iq4_xs:  138 tensors
+0.00.992.226 I print_info: file format = GGUF V3 (latest)
+0.00.992.226 I print_info: file type   = Q3_K - Medium
+0.00.992.227 I print_info: file size   = 55.65 GiB (3.84 BPW) 
+0.00.992.312 I llama_prepare_model_devices: using device SYCL0 (Intel(R) Arc(TM) Pro B50 Graphics) (unknown id) - 16157 MiB free
+0.00.992.318 I llama_prepare_model_devices: using device SYCL1 (Intel(R) Arc(TM) Pro B50 Graphics) (unknown id) - 16178 MiB free
+0.01.034.469 I load: 0 unused tokens
+0.01.048.540 I load: printing all EOG tokens:
+0.01.048.542 I load:   - 248044 ('<|endoftext|>')
+0.01.048.543 I load:   - 248046 ('<|im_end|>')
+0.01.048.543 I load:   - 248063 ('<|fim_pad|>')
+0.01.048.543 I load:   - 248064 ('<|repo_name|>')
+0.01.048.543 I load:   - 248065 ('<|file_sep|>')
+0.01.048.902 I load: special tokens cache size = 33
+0.01.063.041 I load: token to piece cache size = 1.7581 MB
+0.01.063.050 I print_info: arch                  = qwen35moe
+0.01.063.050 I print_info: vocab_only            = 0
+0.01.063.050 I print_info: no_alloc              = 0
+0.01.063.051 I print_info: n_ctx_train           = 262144
+0.01.063.051 I print_info: n_embd_inp            = 3072
+0.01.063.051 I print_info: n_embd                = 3072
+0.01.063.051 I print_info: n_embd_out            = 3072
+0.01.063.052 I print_info: n_layer               = 48
+0.01.063.052 I print_info: n_layer_all           = 49
+0.01.063.060 I print_info: n_head                = 32
+0.01.063.061 I print_info: n_head_kv             = 2
+0.01.063.061 I print_info: n_rot                 = 64
+0.01.063.061 I print_info: n_swa                 = 0
+0.01.063.061 I print_info: is_swa_any            = 0
+0.01.063.062 I print_info: non_causal_type       = 0
+0.01.063.062 I print_info: n_embd_head_k         = 256
+0.01.063.062 I print_info: n_embd_head_v         = 256
+0.01.063.063 I print_info: n_gqa                 = 16
+0.01.063.063 I print_info: n_embd_k_gqa          = 512
+0.01.063.064 I print_info: n_embd_v_gqa          = 512
+0.01.063.064 I print_info: f_norm_eps            = 0.0e+00
+0.01.063.065 I print_info: f_norm_rms_eps        = 1.0e-06
+0.01.063.065 I print_info: f_clamp_kqv           = 0.0e+00
+0.01.063.065 I print_info: f_max_alibi_bias      = 0.0e+00
+0.01.063.066 I print_info: f_logit_scale         = 0.0e+00
+0.01.063.066 I print_info: f_attn_scale          = 0.0e+00
+0.01.063.066 I print_info: f_attn_value_scale    = 0.0000
+0.01.063.067 I print_info: n_ff                  = 0
+0.01.063.067 I print_info: n_expert              = 256
+0.01.063.067 I print_info: n_expert_used         = 8
+0.01.063.067 I print_info: n_expert_groups       = 0
+0.01.063.067 I print_info: n_group_used          = 0
+0.01.063.067 I print_info: causal attn           = 1
+0.01.063.068 I print_info: pooling type          = -1
+0.01.063.068 I print_info: rope type             = 40
+0.01.063.068 I print_info: rope scaling          = linear
+0.01.063.068 I print_info: freq_base_train       = 10000000.0
+0.01.063.069 I print_info: freq_scale_train      = 1
+0.01.063.069 I print_info: n_ctx_orig_yarn       = 262144
+0.01.063.069 I print_info: rope_yarn_log_mul     = 0.0000
+0.01.063.069 I print_info: rope_finetuned        = unknown
+0.01.063.069 I print_info: mrope sections        = [11, 11, 10, 0]
+0.01.063.070 I print_info: ssm_d_conv            = 4
+0.01.063.070 I print_info: ssm_d_inner           = 8192
+0.01.063.070 I print_info: ssm_d_state           = 128
+0.01.063.070 I print_info: ssm_dt_rank           = 64
+0.01.063.070 I print_info: ssm_n_group           = 16
+0.01.063.070 I print_info: ssm_dt_b_c_rms        = 0
+0.01.063.071 I print_info: model type            = 122B.A10B
+0.01.063.071 I print_info: model params          = 124.64 B
+0.01.063.071 I print_info: general.name          = Ornith 1.5 122B
+0.01.063.072 I print_info: vocab type            = BPE
+0.01.063.072 I print_info: n_vocab               = 248320
+0.01.063.072 I print_info: n_merges              = 247587
+0.01.063.072 I print_info: BOS token             = 11 ','
+0.01.063.073 I print_info: EOS token             = 248046 '<|im_end|>'
+0.01.063.073 I print_info: EOT token             = 248046 '<|im_end|>'
+0.01.063.073 I print_info: PAD token             = 248044 '<|endoftext|>'
+0.01.063.073 I print_info: LF token              = 198 'Ċ'
+0.01.063.073 I print_info: FIM PRE token         = 248060 '<|fim_prefix|>'
+0.01.063.073 I print_info: FIM SUF token         = 248062 '<|fim_suffix|>'
+0.01.063.073 I print_info: FIM MID token         = 248061 '<|fim_middle|>'
+0.01.063.073 I print_info: FIM PAD token         = 248063 '<|fim_pad|>'
+0.01.063.073 I print_info: FIM REP token         = 248064 '<|repo_name|>'
+0.01.063.073 I print_info: FIM SEP token         = 248065 '<|file_sep|>'
+0.01.063.073 I print_info: EOG token             = 248044 '<|endoftext|>'
+0.01.063.074 I print_info: EOG token             = 248046 '<|im_end|>'
+0.01.063.074 I print_info: EOG token             = 248063 '<|fim_pad|>'
+0.01.063.074 I print_info: EOG token             = 248064 '<|repo_name|>'
+0.01.063.074 I print_info: EOG token             = 248065 '<|file_sep|>'
+0.01.063.074 I print_info: max token length      = 256
+0.01.063.143 I load_tensors: loading model tensors, this can take a while... (load_mode = mmap)
+0.01.063.904 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.18.026.742 I load_tensors: offloading output layer to GPU
+0.18.026.749 I load_tensors: offloading 48 repeating layers to GPU
+0.18.026.749 I load_tensors: offloaded 50/50 layers to GPU
+0.18.026.794 I load_tensors:   CPU_Mapped model buffer size =   772.97 MiB
+0.18.026.795 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB
+0.18.026.795 I load_tensors:   CPU_Mapped model buffer size =   630.00 MiB
+0.18.026.795 I load_tensors:   CPU_Mapped model buffer size =   918.00 MiB
+0.18.026.796 I load_tensors:   CPU_Mapped model buffer size =   492.00 MiB
+0.18.026.796 I load_tensors:   CPU_Mapped model buffer size =   294.00 MiB
+0.18.026.796 I load_tensors:   CPU_Mapped model buffer size =   918.00 MiB
+0.18.026.796 I load_tensors:   CPU_Mapped model buffer size =   690.00 MiB
+0.18.026.796 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.797 I load_tensors:   CPU_Mapped model buffer size =   492.00 MiB
+0.18.026.797 I load_tensors:   CPU_Mapped model buffer size =   330.00 MiB
+0.18.026.797 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.797 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.797 I load_tensors:   CPU_Mapped model buffer size =   786.00 MiB
+0.18.026.798 I load_tensors:   CPU_Mapped model buffer size =   492.00 MiB
+0.18.026.798 I load_tensors:   CPU_Mapped model buffer size =   294.00 MiB
+0.18.026.798 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.803 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.804 I load_tensors:   CPU_Mapped model buffer size =   996.00 MiB
+0.18.026.804 I load_tensors:   CPU_Mapped model buffer size =   588.00 MiB
+0.18.026.805 I load_tensors:   CPU_Mapped model buffer size =   294.00 MiB
+0.18.026.805 I load_tensors:   CPU_Mapped model buffer size =   996.00 MiB
+0.18.026.805 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.805 I load_tensors:   CPU_Mapped model buffer size =   882.00 MiB
+0.18.026.805 I load_tensors:   CPU_Mapped model buffer size =   588.00 MiB
+0.18.026.806 I load_tensors:   CPU_Mapped model buffer size =   294.00 MiB
+0.18.026.806 I load_tensors:   CPU_Mapped model buffer size =   996.00 MiB
+0.18.026.806 I load_tensors:   CPU_Mapped model buffer size =   996.00 MiB
+0.18.026.806 I load_tensors:   CPU_Mapped model buffer size =   996.00 MiB
+0.18.026.807 I load_tensors:   CPU_Mapped model buffer size =   816.00 MiB
+0.18.026.807 I load_tensors:   CPU_Mapped model buffer size =   408.00 MiB
+0.18.026.807 I load_tensors:   CPU_Mapped model buffer size =   996.00 MiB
+0.18.026.807 I load_tensors:   CPU_Mapped model buffer size =  1272.00 MiB
+0.18.026.807 I load_tensors:   CPU_Mapped model buffer size =  1272.00 MiB
+0.18.026.808 I load_tensors:   CPU_Mapped model buffer size =   864.00 MiB
+0.18.026.808 I load_tensors:   CPU_Mapped model buffer size =   408.00 MiB
+0.18.026.808 I load_tensors:   CPU_Mapped model buffer size =  1224.00 MiB
+0.18.026.808 I load_tensors:   CPU_Mapped model buffer size =  2448.00 MiB
+0.18.026.809 I load_tensors:        SYCL0 model buffer size = 12392.07 MiB
+0.18.026.809 I load_tensors:        SYCL1 model buffer size = 14405.24 MiB
+0.22.531.088 I cmn  common_init_: added <|endoftext|> logit bias = -inf
+0.22.531.093 I cmn  common_init_: added <|im_end|> logit bias = -inf
+0.22.531.093 I cmn  common_init_: added <|fim_pad|> logit bias = -inf
+0.22.531.094 I cmn  common_init_: added <|repo_name|> logit bias = -inf
+0.22.531.094 I cmn  common_init_: added <|file_sep|> logit bias = -inf
+0.22.535.983 I llama_context: constructing llama_context
+0.22.536.879 I llama_context: n_seq_max             = 1
+0.22.536.881 I llama_context: n_ctx                 = 40960
+0.22.536.881 I llama_context: n_ctx_seq             = 40960
+0.22.536.881 I llama_context: n_batch               = 2048
+0.22.536.881 I llama_context: n_ubatch              = 2048
+0.22.536.881 I llama_context: causal_attn           = 1
+0.22.536.882 I llama_context: flash_attn            = enabled
+0.22.536.882 I llama_context: kv_unified            = false
+0.22.536.884 I llama_context: freq_base             = 10000000.0
+0.22.536.885 I llama_context: freq_scale            = 1
+0.22.536.885 I llama_context: n_rs_seq              = 2
+0.22.536.885 I llama_context: n_outputs_max         = 3
+0.22.536.885 I llama_context: n_outputs_max_per_seq = 3
+0.22.536.885 I llama_context: n_ctx_seq (40960) < n_ctx_train (262144) -- the full capacity of the model will not be utilized
+0.22.536.977 I llama_context:  SYCL_Host  output buffer size =     0.95 MiB
+0.22.539.837 I llama_kv_cache:      SYCL0 KV buffer size =   720.00 MiB
+0.22.547.783 I llama_kv_cache:      SYCL1 KV buffer size =   240.00 MiB
+0.22.551.773 I llama_kv_cache: size =  960.00 MiB ( 40960 cells,  12 layers,  1/1 seqs), K (f16):  480.00 MiB, V (f16):  480.00 MiB
+0.22.551.774 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 256
+0.22.551.775 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 256
+0.22.556.203 I llama_memory_recurrent:      SYCL0 RS buffer size =   347.81 MiB
+0.22.557.644 I llama_memory_recurrent:      SYCL1 RS buffer size =    99.38 MiB
+0.22.557.649 I llama_memory_recurrent: size =  447.19 MiB (     1 cells,  48 layers,  1 seqs  2 rs_seq), R (f32):   15.19 MiB, S (f32):  432.00 MiB, P (f32):    0.00 MiB
+0.22.557.653 I sched_reserve: reserving ...
+0.22.575.677 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+0.22.579.628 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+0.22.580.263 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+0.22.580.869 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+0.22.604.547 I sched_reserve:      SYCL0 compute buffer size =  1082.02 MiB
+0.22.604.550 I sched_reserve:      SYCL1 compute buffer size =   596.06 MiB
+0.22.604.550 I sched_reserve:  SYCL_Host compute buffer size =   256.09 MiB
+0.22.604.552 I sched_reserve: graph (pp bs=2048, tg bs=1): nodes = 4797 / 4797, splits = 90 / 61, input objects = 4 / 4, input tensors = 10 / 10
+0.22.604.553 I sched_reserve: reserve took 46.90 ms, sched copies = 1
+0.22.605.051 I cmn          init: llama threadpool init, n_threads = 16
+0.22.605.894 I common_speculative_init_result: creating MTP draft context against the target model '/m/candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf'
+0.22.605.903 I llama_context: constructing llama_context
+0.22.605.904 I llama_context: n_seq_max             = 1
+0.22.605.904 I llama_context: n_ctx                 = 40960
+0.22.605.904 I llama_context: n_ctx_seq             = 40960
+0.22.605.904 I llama_context: n_batch               = 2048
+0.22.605.904 I llama_context: n_ubatch              = 2048
+0.22.605.904 I llama_context: causal_attn           = 1
+0.22.605.905 I llama_context: flash_attn            = enabled
+0.22.605.905 I llama_context: kv_unified            = false
+0.22.605.906 I llama_context: freq_base             = 10000000.0
+0.22.605.907 I llama_context: freq_scale            = 1
+0.22.605.907 I llama_context: n_rs_seq              = 0
+0.22.605.907 I llama_context: n_outputs_max         = 1
+0.22.605.907 I llama_context: n_outputs_max_per_seq = 1
+0.22.605.907 I llama_context: n_ctx_seq (40960) < n_ctx_train (262144) -- the full capacity of the model will not be utilized
+0.22.606.656 I llama_context:  SYCL_Host  output buffer size =     0.95 MiB
+0.22.606.894 I llama_kv_cache:      SYCL1 KV buffer size =    80.00 MiB
+0.22.608.516 I llama_kv_cache: size =   80.00 MiB ( 40960 cells,   1 layers,  1/1 seqs), K (f16):   40.00 MiB, V (f16):   40.00 MiB
+0.22.608.518 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 256
+0.22.608.518 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 256
+0.22.608.520 I sched_reserve: reserving ...
+0.22.623.216 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+0.22.623.281 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+0.22.623.403 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+0.22.623.503 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+0.22.640.804 I sched_reserve:      SYCL0 compute buffer size =  1658.00 MiB
+0.22.640.807 I sched_reserve:      SYCL1 compute buffer size =   528.06 MiB
+0.22.640.808 I sched_reserve:  SYCL_Host compute buffer size =   208.07 MiB
+0.22.640.809 I sched_reserve: graph (pp bs=2048, tg bs=1): nodes = 86 / 86, splits = 6 / 4, input objects = 4 / 4, input tensors = 7 / 7
+0.22.640.809 I sched_reserve: reserve took 32.29 ms, sched copies = 1
+0.22.640.935 I cmn  common_conte: the context supports bounded partial sequence removal
+0.22.641.261 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 40960, kv_unified = 'false'
+0.22.641.279 I spec common_specu: adding speculative implementation 'draft-mtp'
+0.22.641.279 I spec common_specu: - n_max=2, n_min=0, p_min=0.00, n_embd=3072, backend_sampling=1
+0.22.641.280 I spec common_specu: - gpu_layers=-1, cache_k=f16, cache_v=f16, ctx_tgt=yes, ctx_dft=yes, devices=[default]
+0.22.643.219 I sched_reserve: reserving ...
+0.22.679.739 I sched_reserve:      SYCL0 compute buffer size =  1658.00 MiB
+0.22.679.743 I sched_reserve:      SYCL1 compute buffer size =   528.06 MiB
+0.22.679.743 I sched_reserve:  SYCL_Host compute buffer size =   208.07 MiB
+0.22.679.745 I sched_reserve: graph (pp bs=2048, tg bs=1): nodes = 92 / 92, splits = 6 / 4, input objects = 5 / 5, input tensors = 7 / 7
+0.22.679.745 I sched_reserve: reserve took 36.51 ms, sched copies = 1
+1.05.627.463 I srv    load_model: speculative decoding context initialized
+1.05.627.470 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 40960
+1.05.629.635 I srv    load_model: prompt cache is enabled, size limit: 8192 MiB
+1.05.629.637 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+1.05.629.639 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+1.05.629.640 I srv    load_model: context checkpoints enabled, max = 32, min spacing = 8192
+1.05.630.194 I srv          init: idle slots will be saved to prompt cache upon starting a new task
+1.05.642.909 I srv          init: init: chat template, example_format: '<|im_start|>system
+You are a helpful assistant<|im_end|>
+<|im_start|>user
+Hello<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+Hi there<|im_end|>
+<|im_start|>user
+How are you?<|im_end|>
+<|im_start|>assistant
+<think>
+'
+1.05.643.236 I srv          init: init: chat template, thinking = 1
+1.05.643.243 I srv          init: preserve_reasoning kwarg: true
+1.05.643.243 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+1.05.643.825 I srv  llama_server: model loaded
+1.05.643.829 I srv  llama_server: listening on http://0.0.0.0:8080
+1.05.644.346 I srv  update_slots: all slots are idle
+1.06.703.561 I srv  server_strea: conv_id= (empty=1)
+1.06.705.865 I slot get_availabl: id  0 | task -1 |  - skipping, slot is empty
+1.06.706.224 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+1.06.706.228 I srv  get_availabl: updating prompt cache
+1.06.706.573 I srv          load:  - looking for better prompt, base f_keep = -1.000, f_sim = 0.000
+1.06.706.580 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 40960 tokens, 8589934592 est)
+1.06.706.581 I srv  get_availabl: prompt cache update took 0.35 ms
+1.06.706.677 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+1.06.706.689 I slot launch_slot_: id  0 | task -1 | sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 20, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+1.06.706.694 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+1.06.706.719 I slot   operator(): id  0 | task 0 | new prompt, n_ctx_slot = 40960, n_keep = 0, task.n_tokens = 18
+1.06.706.732 I slot   operator(): id  0 | task 0 | cached n_tokens = 0, memory_seq_rm [0, end)
+1.06.706.864 I sched_reserve: reserving ...
+1.06.761.173 I sched_reserve:      SYCL0 compute buffer size =  1082.02 MiB
+1.06.761.177 I sched_reserve:      SYCL1 compute buffer size =   596.06 MiB
+1.06.761.178 I sched_reserve:  SYCL_Host compute buffer size =   256.09 MiB
+1.06.761.180 I sched_reserve: graph (pp bs=2048, tg bs=1): nodes = 4796 / 4796, splits = 90 / 61, input objects = 4 / 4, input tensors = 10 / 10
+1.06.761.181 I sched_reserve: reserve took 54.29 ms, sched copies = 1
+1.11.847.276 I fg_device_combos: Intel(R) Arc(TM) Pro B50 Graphics: XMX dequant-GEMM combinations available 0x6f, allowed 0xff
+1.11.847.691 I fg_pick_combo: src1 f32, src1 prec 0 -> f16xf16 8x16x16 sg16
+1.17.515.073 I fg_device_combos: Intel(R) Arc(TM) Pro B50 Graphics: XMX dequant-GEMM combinations available 0x6f, allowed 0xff
+1.17.515.079 I fg_pick_combo: src1 f32, src1 prec 0 -> f16xf16 8x16x16 sg16
+1.17.783.019 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 1, n_diff = 0
+1.17.879.814 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     14, progress = 0.78, t =  11.06 s / 1.27 tokens per second
+1.17.879.818 I slot   operator(): id  0 | task 0 | cached n_tokens = 14, memory_seq_rm [14, end)
+1.17.880.805 I slot init_sampler: id  0 | task 0 | init sampler, took 0.91 ms, tokens: text = 18, total = 18
+1.17.983.717 I slot create_check: id  0 | task 0 | created context checkpoint 1 of 32 (pos_min = 13, pos_max = 13, n_tokens = 14, size = 149.063 MiB)
+1.17.998.498 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 1, n_diff = 0
+1.19.500.696 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 2, n_diff = 0
+1.19.606.192 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 2, n_diff = 0
+1.20.107.612 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 3, n_diff = 0
+1.20.114.065 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 4, n_diff = 0
+1.20.556.206 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 5, n_diff = 0
+1.20.562.476 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 6, n_diff = 0
+1.21.120.365 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 7, n_diff = 0
+1.21.126.586 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 8, n_diff = 0
+1.21.587.339 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 9, n_diff = 0
+1.21.594.696 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 10, n_diff = 0
+1.22.085.430 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 11, n_diff = 0
+1.22.091.179 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 12, n_diff = 0
+1.22.493.257 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 13, n_diff = 0
+1.22.499.155 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 14, n_diff = 0
+1.22.949.227 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 15, n_diff = 0
+1.22.956.338 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 16, n_diff = 0
+1.23.297.872 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 17, n_diff = 0
+1.23.304.273 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 18, n_diff = 0
+1.23.639.112 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 19, n_diff = 0
+1.23.645.682 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 20, n_diff = 0
+1.23.993.096 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 21, n_diff = 0
+1.23.998.725 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 22, n_diff = 0
+1.24.266.076 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 23, n_diff = 0
+1.24.272.552 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 24, n_diff = 0
+1.24.566.513 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 25, n_diff = 0
+1.24.572.811 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 26, n_diff = 0
+1.24.910.270 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 27, n_diff = 0
+1.24.917.010 I slot print_timing: id  0 | task 0 | prompt eval time =   12792.87 ms /    18 tokens (  710.72 ms per token,     1.41 tokens per second)
+1.24.917.013 I slot print_timing: id  0 | task 0 |        eval time =    5417.35 ms /    21 tokens (  270.87 ms per token,     3.69 tokens per second)
+1.24.917.014 I slot print_timing: id  0 | task 0 |       total time =   18210.23 ms /    39 tokens
+1.24.917.016 I slot print_timing: id  0 | task 0 |    graphs reused =         12
+1.24.917.016 I slot print_timing: id  0 | task 0 |   graph reallocs =          2    /     0        (same size) / (changed size)
+1.24.917.024 I slot print_timing: id  0 | task 0 | draft acceptance = 0.30769 (    8 accepted /    26 generated), mean len =  1.62
+1.24.917.024 I slot print_timing: id  0 | task 0 |      acc per pos = (0.462, 0.154)
+1.24.919.867 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     13     13, #gen drafts =     13, #acc drafts =     6, #gen tokens =     26, #acc tokens =     8, #mean acc len = 1.62, #acc rate/pos = (0.462, 0.154), dur(b,g,a) = 0.262, 259.158, 0.026 ms
+1.24.919.900 I slot      release: id  0 | task 0 | stop processing: n_tokens = 39, truncated = 0
+1.24.919.910 I srv  update_slots: all slots are idle
+1.24.949.943 I srv  server_strea: conv_id= (empty=1)
+1.24.950.783 I slot get_availabl: id  0 | task -1 |  - checking sim = 0.138 (4/29) > 0.100
+1.24.950.785 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.138 (> 0.100 thold), f_keep = 0.103
+1.24.950.785 I srv  get_availabl: updating prompt cache
+1.24.950.878 I srv   prompt_save:  - saving prompt with length 39, total state size = 150.056 MiB (draft: 0.077 MiB)
+1.25.075.725 I srv          load:  - looking for better prompt, base f_keep = 0.103, f_sim = 0.138
+1.25.075.727 I srv          load:    - prompt with length      39, lcp =       4, f_keep = 0.103, f_sim = 0.138
+1.25.075.730 I srv        update:  - cache state: 1 prompts, 299.119 MiB (limits: 8192.000 MiB, 40960 tokens, 40960 est)
+1.25.075.730 I srv        update:    - prompt 0x2d3c8680:      39 tokens, checkpoints:  1,   299.119 MiB
+1.25.075.731 I srv  get_availabl: prompt cache update took 124.95 ms
+1.25.077.734 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+1.25.077.741 I slot launch_slot_: id  0 | task -1 | sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 20, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+1.25.077.748 I slot launch_slot_: id  0 | task 16 | processing task, is_child = 0
+1.25.077.756 I slot   operator(): id  0 | task 16 | new prompt, n_ctx_slot = 40960, n_keep = 0, task.n_tokens = 29
+1.25.077.761 I slot   operator(): id  0 | task 16 | checking checkpoint with [13, 13] against 4...
+1.25.077.762 I slot   operator(): id  0 | task 16 | forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory, see https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
+1.25.077.763 I slot   operator(): id  0 | task 16 | erased invalidated context checkpoint (pos_min = 13, pos_max = 13, n_tokens = 14, n_swa = 0, pos_next = 0, size = 149.063 MiB)
+1.25.080.521 I slot   operator(): id  0 | task 16 | cached n_tokens = 0, memory_seq_rm [0, end)
+1.25.081.686 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 3, n_diff = 0
+1.27.002.307 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 28, n_diff = 0
+1.27.024.031 I slot   operator(): id  0 | task 16 | cached n_tokens = 25, memory_seq_rm [25, end)
+1.27.024.101 I slot init_sampler: id  0 | task 16 | init sampler, took 0.01 ms, tokens: text = 29, total = 29
+1.27.123.929 I slot create_check: id  0 | task 16 | created context checkpoint 1 of 32 (pos_min = 24, pos_max = 24, n_tokens = 25, size = 149.063 MiB)
+1.27.125.366 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 4, n_diff = 0
+1.27.317.587 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 29, n_diff = 0
+1.27.331.457 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 5, n_diff = 0
+1.27.537.239 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 30, n_diff = 0
+1.27.544.080 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 31, n_diff = 0
+1.27.774.676 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 32, n_diff = 0
+1.27.781.110 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 33, n_diff = 0
+1.27.982.794 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 34, n_diff = 0
+1.27.989.371 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 35, n_diff = 0
+1.28.210.178 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 36, n_diff = 0
+1.28.216.933 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 37, n_diff = 0
+1.28.421.740 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 38, n_diff = 0
+1.28.428.194 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 39, n_diff = 0
+1.28.606.995 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 40, n_diff = 0
+1.28.614.203 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 41, n_diff = 0
+1.28.798.350 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 42, n_diff = 0
+1.28.805.147 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 43, n_diff = 0
+1.29.049.578 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 44, n_diff = 0
+1.29.055.305 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 45, n_diff = 0
+1.29.250.364 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 46, n_diff = 0
+1.29.259.419 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 47, n_diff = 0
+1.29.464.083 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 48, n_diff = 0
+1.29.470.331 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 49, n_diff = 0
+1.29.691.131 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 50, n_diff = 0
+1.29.696.299 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 51, n_diff = 0
+1.29.877.260 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 52, n_diff = 0
+1.29.884.048 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 53, n_diff = 0
+1.30.122.574 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 54, n_diff = 0
+1.30.129.001 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 55, n_diff = 0
+1.30.345.710 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 56, n_diff = 0
+1.30.353.648 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 57, n_diff = 0
+1.30.540.960 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 58, n_diff = 0
+1.30.547.184 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 59, n_diff = 0
+1.30.746.675 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 60, n_diff = 0
+1.30.752.984 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 61, n_diff = 0
+1.30.934.481 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 62, n_diff = 0
+1.30.940.464 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 63, n_diff = 0
+1.31.118.756 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 64, n_diff = 0
+1.31.124.921 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 65, n_diff = 0
+1.31.324.540 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 66, n_diff = 0
+1.31.330.639 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 67, n_diff = 0
+1.31.525.051 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 68, n_diff = 0
+1.31.530.850 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 69, n_diff = 0
+1.31.727.004 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 70, n_diff = 0
+1.31.733.268 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 71, n_diff = 0
+1.31.945.459 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 72, n_diff = 0
+1.31.952.434 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 73, n_diff = 0
+1.32.160.989 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 74, n_diff = 0
+1.32.167.178 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 75, n_diff = 0
+1.32.368.843 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 76, n_diff = 0
+1.32.375.521 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 77, n_diff = 0
+1.32.553.391 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 78, n_diff = 0
+1.32.560.642 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 79, n_diff = 0
+1.32.767.870 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 80, n_diff = 0
+1.32.775.322 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 81, n_diff = 0
+1.32.925.073 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 82, n_diff = 0
+1.32.931.285 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 83, n_diff = 0
+1.33.108.067 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 84, n_diff = 0
+1.33.113.680 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 85, n_diff = 0
+1.33.315.716 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 86, n_diff = 0
+1.33.321.933 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 87, n_diff = 0
+1.33.549.426 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 88, n_diff = 0
+1.33.556.058 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 89, n_diff = 0
+1.33.735.989 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 90, n_diff = 0
+1.33.742.508 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 91, n_diff = 0
+1.33.935.687 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 92, n_diff = 0
+1.33.941.504 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 93, n_diff = 0
+1.34.131.324 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 94, n_diff = 0
+1.34.137.789 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 95, n_diff = 0
+1.34.314.780 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 96, n_diff = 0
+1.34.321.317 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 97, n_diff = 0
+1.34.499.842 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 98, n_diff = 0
+1.34.506.872 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 99, n_diff = 0
+1.34.703.236 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 100, n_diff = 0
+1.34.710.151 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 101, n_diff = 0
+1.34.886.254 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 102, n_diff = 0
+1.34.891.887 I slot print_timing: id  0 | task 16 | n_gen =    100, tg =  13.07 t/s, tg_3s =  13.20 t/s
+1.34.892.242 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 103, n_diff = 0
+1.35.083.726 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 104, n_diff = 0
+1.35.090.513 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 105, n_diff = 0
+1.35.278.980 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 106, n_diff = 0
+1.35.285.009 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 107, n_diff = 0
+1.35.469.807 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 108, n_diff = 0
+1.35.476.086 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 109, n_diff = 0
+1.35.652.887 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 110, n_diff = 0
+1.35.658.736 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 111, n_diff = 0
+1.35.814.828 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 112, n_diff = 0
+1.35.821.268 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 113, n_diff = 0
+1.36.020.106 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 114, n_diff = 0
+1.36.026.104 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 115, n_diff = 0
+1.36.223.801 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 116, n_diff = 0
+1.36.230.495 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 117, n_diff = 0
+1.36.420.518 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 118, n_diff = 0
+1.36.425.167 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 119, n_diff = 0
+1.36.619.799 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 120, n_diff = 0
+1.36.626.365 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 121, n_diff = 0
+1.36.941.605 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 122, n_diff = 0
+1.36.949.448 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 123, n_diff = 0
+1.37.133.365 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 124, n_diff = 0
+1.37.138.830 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 125, n_diff = 0
+1.37.338.012 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 126, n_diff = 0
+1.37.344.132 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 127, n_diff = 0
+1.37.513.948 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 128, n_diff = 0
+1.37.519.896 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 129, n_diff = 0
+1.37.676.626 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 130, n_diff = 0
+1.37.682.929 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 131, n_diff = 0
+1.37.838.244 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 132, n_diff = 0
+1.37.844.883 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 133, n_diff = 0
+1.38.018.458 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 134, n_diff = 0
+1.38.024.884 I slot print_timing: id  0 | task 16 | n_gen =    141, tg =  13.07 t/s, tg_3s =  13.09 t/s
+1.38.025.217 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 135, n_diff = 0
+1.38.212.962 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 136, n_diff = 0
+1.38.218.452 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 137, n_diff = 0
+1.38.383.153 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 138, n_diff = 0
+1.38.390.440 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 139, n_diff = 0
+1.38.532.112 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 140, n_diff = 0
+1.38.537.911 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 141, n_diff = 0
+1.38.710.280 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 142, n_diff = 0
+1.38.717.672 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 143, n_diff = 0
+1.38.886.572 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 144, n_diff = 0
+1.38.893.308 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 145, n_diff = 0
+1.39.060.783 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 146, n_diff = 0
+1.39.066.945 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 147, n_diff = 0
+1.39.269.180 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 148, n_diff = 0
+1.39.276.521 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 149, n_diff = 0
+1.39.494.192 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 150, n_diff = 0
+1.39.499.612 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 151, n_diff = 0
+1.39.661.918 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 152, n_diff = 0
+1.39.669.595 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 153, n_diff = 0
+1.39.830.147 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 154, n_diff = 0
+1.39.836.508 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 155, n_diff = 0
+1.40.034.104 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 156, n_diff = 0
+1.40.039.728 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 157, n_diff = 0
+1.40.235.494 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 158, n_diff = 0
+1.40.240.464 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 159, n_diff = 0
+1.40.423.367 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 160, n_diff = 0
+1.40.429.428 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 161, n_diff = 0
+1.40.592.736 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 162, n_diff = 0
+1.40.600.052 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 163, n_diff = 0
+1.40.780.355 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 164, n_diff = 0
+1.40.787.080 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 165, n_diff = 0
+1.40.969.171 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 166, n_diff = 0
+1.40.975.555 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 167, n_diff = 0
+1.41.145.429 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 168, n_diff = 0
+1.41.150.317 I slot print_timing: id  0 | task 16 | n_gen =    175, tg =  12.58 t/s, tg_3s =  10.88 t/s
+1.41.150.680 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 169, n_diff = 0
+1.41.338.820 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 170, n_diff = 0
+1.41.345.810 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 171, n_diff = 0
+1.41.533.210 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 172, n_diff = 0
+1.41.540.277 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 173, n_diff = 0
+1.41.725.303 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 174, n_diff = 0
+1.41.730.930 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 175, n_diff = 0
+1.41.900.861 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 176, n_diff = 0
+1.41.907.102 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 177, n_diff = 0
+1.42.103.367 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 178, n_diff = 0
+1.42.109.860 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 179, n_diff = 0
+1.42.275.014 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 180, n_diff = 0
+1.42.283.231 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 181, n_diff = 0
+1.42.469.840 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 182, n_diff = 0
+1.42.476.368 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 183, n_diff = 0
+1.42.653.493 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 184, n_diff = 0
+1.42.659.503 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 185, n_diff = 0
+1.42.830.185 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 186, n_diff = 0
+1.42.836.642 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 187, n_diff = 0
+1.43.010.704 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 188, n_diff = 0
+1.43.017.248 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 189, n_diff = 0
+1.43.176.468 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 190, n_diff = 0
+1.43.182.634 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 191, n_diff = 0
+1.43.358.776 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 192, n_diff = 0
+1.43.364.173 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 193, n_diff = 0
+1.43.525.567 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 194, n_diff = 0
+1.43.532.307 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 195, n_diff = 0
+1.43.693.432 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 196, n_diff = 0
+1.43.700.060 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 197, n_diff = 0
+1.43.853.460 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 198, n_diff = 0
+1.43.860.193 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 199, n_diff = 0
+1.44.027.164 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 200, n_diff = 0
+1.44.032.864 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 201, n_diff = 0
+1.44.196.552 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 202, n_diff = 0
+1.44.202.473 I slot print_timing: id  0 | task 16 | n_gen =    222, tg =  13.09 t/s, tg_3s =  15.40 t/s
+1.44.202.834 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 203, n_diff = 0
+1.44.369.328 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 204, n_diff = 0
+1.44.376.249 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 205, n_diff = 0
+1.44.531.573 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 206, n_diff = 0
+1.44.538.720 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 207, n_diff = 0
+1.44.551.776 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 6, n_diff = 0
+1.44.697.835 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 208, n_diff = 0
+1.44.703.832 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 209, n_diff = 0
+1.44.868.510 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 210, n_diff = 0
+1.44.874.696 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 211, n_diff = 0
+1.45.029.171 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 212, n_diff = 0
+1.45.034.319 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 213, n_diff = 0
+1.45.176.845 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 214, n_diff = 0
+1.45.183.561 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 215, n_diff = 0
+1.45.339.933 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 216, n_diff = 0
+1.45.346.575 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 217, n_diff = 0
+1.45.492.806 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 218, n_diff = 0
+1.45.499.106 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 219, n_diff = 0
+1.45.658.086 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 220, n_diff = 0
+1.45.664.424 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 221, n_diff = 0
+1.45.821.707 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 222, n_diff = 0
+1.45.828.271 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 223, n_diff = 0
+1.45.988.605 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 224, n_diff = 0
+1.45.995.435 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 225, n_diff = 0
+1.46.165.178 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 226, n_diff = 0
+1.46.256.227 I slot print_timing: id  0 | task 16 | prompt eval time =    2239.46 ms /    29 tokens (   77.22 ms per token,    12.95 tokens per second)
+1.46.256.232 I slot print_timing: id  0 | task 16 |        eval time =   18939.00 ms /   256 tokens (   74.27 ms per token,    13.46 tokens per second)
+1.46.256.232 I slot print_timing: id  0 | task 16 |       total time =   21178.46 ms /   285 tokens
+1.46.256.233 I slot print_timing: id  0 | task 16 |    graphs reused =        109
+1.46.256.233 I slot print_timing: id  0 | task 16 |   graph reallocs =          6    /     0        (same size) / (changed size)
+1.46.256.236 I slot print_timing: id  0 | task 16 | draft acceptance = 0.78283 (  155 accepted /   198 generated), mean len =  2.57
+1.46.256.236 I slot print_timing: id  0 | task 16 |      acc per pos = (0.879, 0.687)
+1.46.256.248 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    2    112    112, #gen drafts =    112, #acc drafts =    93, #gen tokens =    224, #acc tokens =   163, #mean acc len = 2.46, #acc rate/pos = (0.830, 0.625), dur(b,g,a) = 0.269, 1493.782, 0.200 ms
+1.46.256.262 I slot      release: id  0 | task 16 | stop processing: n_tokens = 284, truncated = 0
+1.46.256.274 I srv  update_slots: all slots are idle
+1.46.259.013 I srv  server_strea: conv_id= (empty=1)
+1.46.259.152 I slot get_availabl: id  0 | task -1 |  - checking sim = 0.120 (3/25) > 0.100
+1.46.259.153 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.120 (> 0.100 thold), f_keep = 0.011
+1.46.259.153 I srv  get_availabl: updating prompt cache
+1.46.259.235 I srv   prompt_save:  - saving prompt with length 284, total state size = 156.288 MiB (draft: 0.561 MiB)
+1.46.469.571 I srv          load:  - looking for better prompt, base f_keep = 0.011, f_sim = 0.120
+1.46.469.574 I srv          load:    - prompt with length      39, lcp =       3, f_keep = 0.077, f_sim = 0.120
+1.46.469.575 I srv          load:    - prompt with length     284, lcp =       3, f_keep = 0.011, f_sim = 0.120
+1.46.469.577 I srv        update:  - cache state: 2 prompts, 604.470 MiB (limits: 8192.000 MiB, 40960 tokens, 40960 est)
+1.46.469.578 I srv        update:    - prompt 0x2d3c8680:      39 tokens, checkpoints:  1,   299.119 MiB
+1.46.469.578 I srv        update:    - prompt 0x116eca40:     284 tokens, checkpoints:  1,   305.351 MiB
+1.46.469.579 I srv  get_availabl: prompt cache update took 210.43 ms
+1.46.469.634 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+1.46.469.638 I slot launch_slot_: id  0 | task -1 | sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 20, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+1.46.469.645 I slot launch_slot_: id  0 | task 119 | processing task, is_child = 0
+1.46.469.652 I slot   operator(): id  0 | task 119 | new prompt, n_ctx_slot = 40960, n_keep = 0, task.n_tokens = 25
+1.46.469.656 I slot   operator(): id  0 | task 119 | checking checkpoint with [24, 24] against 3...
+1.46.469.656 I slot   operator(): id  0 | task 119 | forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory, see https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
+1.46.469.657 I slot   operator(): id  0 | task 119 | erased invalidated context checkpoint (pos_min = 24, pos_max = 24, n_tokens = 25, n_swa = 0, pos_next = 0, size = 149.063 MiB)
+1.46.473.020 I slot   operator(): id  0 | task 119 | cached n_tokens = 0, memory_seq_rm [0, end)
+1.46.474.324 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 7, n_diff = 0
+1.47.282.086 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 227, n_diff = 0
+1.47.304.505 I slot   operator(): id  0 | task 119 | cached n_tokens = 21, memory_seq_rm [21, end)
+1.47.304.575 I slot init_sampler: id  0 | task 119 | init sampler, took 0.01 ms, tokens: text = 25, total = 25
+1.47.436.335 I slot create_check: id  0 | task 119 | created context checkpoint 1 of 32 (pos_min = 20, pos_max = 20, n_tokens = 21, size = 149.063 MiB)
+1.47.437.783 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 8, n_diff = 0
+1.47.630.902 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 228, n_diff = 0
+1.47.644.140 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 9, n_diff = 0
+1.47.802.472 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 229, n_diff = 0
+1.47.809.081 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 230, n_diff = 0
+1.47.961.156 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 231, n_diff = 0
+1.47.967.417 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 232, n_diff = 0
+1.48.135.977 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 233, n_diff = 0
+1.48.142.609 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 234, n_diff = 0
+1.48.308.994 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 235, n_diff = 0
+1.48.315.694 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 236, n_diff = 0
+1.48.478.491 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 237, n_diff = 0
+1.48.484.691 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 238, n_diff = 0
+1.48.639.355 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 239, n_diff = 0
+1.48.645.758 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 240, n_diff = 0
+1.48.810.407 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 241, n_diff = 0
+1.48.816.192 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 242, n_diff = 0
+1.48.990.719 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 243, n_diff = 0
+1.48.997.435 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 244, n_diff = 0
+1.49.162.590 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 245, n_diff = 0
+1.49.169.020 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 246, n_diff = 0
+1.49.326.733 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 247, n_diff = 0
+1.49.333.161 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 248, n_diff = 0
+1.49.505.642 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 249, n_diff = 0
+1.49.511.201 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 250, n_diff = 0
+1.49.660.486 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 251, n_diff = 0
+1.49.666.051 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 252, n_diff = 0
+1.49.837.230 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 253, n_diff = 0
+1.49.844.451 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 254, n_diff = 0
+1.50.020.903 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 255, n_diff = 0
+1.50.026.756 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 256, n_diff = 0
+1.50.183.515 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 257, n_diff = 0
+1.50.189.905 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 258, n_diff = 0
+1.50.346.289 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 259, n_diff = 0
+1.50.352.169 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 260, n_diff = 0
+1.50.498.093 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 261, n_diff = 0
+1.50.503.669 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 262, n_diff = 0
+1.50.671.982 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 263, n_diff = 0
+1.50.678.331 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 264, n_diff = 0
+1.50.856.662 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 265, n_diff = 0
+1.50.862.671 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 266, n_diff = 0
+1.51.037.586 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 267, n_diff = 0
+1.51.044.104 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 268, n_diff = 0
+1.51.211.264 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 269, n_diff = 0
+1.51.217.792 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 270, n_diff = 0
+1.51.375.880 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 271, n_diff = 0
+1.51.381.791 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 272, n_diff = 0
+1.51.546.667 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 273, n_diff = 0
+1.51.553.597 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 274, n_diff = 0
+1.51.720.901 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 275, n_diff = 0
+1.51.727.533 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 276, n_diff = 0
+1.51.891.001 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 277, n_diff = 0
+1.51.897.208 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 278, n_diff = 0
+1.52.064.196 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 279, n_diff = 0
+1.52.070.143 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 280, n_diff = 0
+1.52.237.033 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 281, n_diff = 0
+1.52.242.841 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 282, n_diff = 0
+1.52.377.921 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 283, n_diff = 0
+1.52.384.474 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 284, n_diff = 0
+1.52.536.619 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 285, n_diff = 0
+1.52.543.116 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 286, n_diff = 0
+1.52.707.454 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 287, n_diff = 0
+1.52.713.077 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 288, n_diff = 0
+1.52.881.604 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 289, n_diff = 0
+1.52.888.085 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 290, n_diff = 0
+1.53.037.764 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 291, n_diff = 0
+1.53.043.573 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 292, n_diff = 0
+1.53.194.852 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 293, n_diff = 0
+1.53.201.459 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 294, n_diff = 0
+1.53.347.354 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 295, n_diff = 0
+1.53.353.320 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 296, n_diff = 0
+1.53.500.761 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 297, n_diff = 0
+1.53.507.098 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 298, n_diff = 0
+1.53.655.053 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 299, n_diff = 0
+1.53.661.679 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 300, n_diff = 0
+1.53.817.087 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 301, n_diff = 0
+1.53.823.853 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 302, n_diff = 0
+1.53.967.787 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 303, n_diff = 0
+1.53.973.872 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 304, n_diff = 0
+1.54.123.824 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 305, n_diff = 0
+1.54.129.161 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 306, n_diff = 0
+1.54.269.223 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 307, n_diff = 0
+1.54.276.603 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 308, n_diff = 0
+1.54.430.053 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 309, n_diff = 0
+1.54.436.738 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 310, n_diff = 0
+1.54.582.800 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 311, n_diff = 0
+1.54.589.292 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 312, n_diff = 0
+1.54.747.084 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 313, n_diff = 0
+1.54.753.430 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 314, n_diff = 0
+1.54.896.695 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 315, n_diff = 0
+1.54.903.624 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 316, n_diff = 0
+1.55.053.787 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 317, n_diff = 0
+1.55.059.645 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 318, n_diff = 0
+1.55.227.234 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 319, n_diff = 0
+1.55.233.485 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 320, n_diff = 0
+1.55.402.375 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 321, n_diff = 0
+1.55.408.151 I slot print_timing: id  0 | task 119 | n_gen =    101, tg =  12.86 t/s, tg_3s =  12.99 t/s
+1.55.408.561 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 322, n_diff = 0
+1.55.562.719 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 323, n_diff = 0
+1.55.569.339 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 324, n_diff = 0
+1.55.728.617 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 325, n_diff = 0
+1.55.734.808 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 326, n_diff = 0
+1.55.888.187 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 327, n_diff = 0
+1.55.894.562 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 328, n_diff = 0
+1.56.051.512 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 329, n_diff = 0
+1.56.059.098 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 330, n_diff = 0
+1.56.215.243 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 331, n_diff = 0
+1.56.221.891 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 332, n_diff = 0
+1.56.362.031 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 333, n_diff = 0
+1.56.369.045 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 334, n_diff = 0
+1.56.517.803 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 335, n_diff = 0
+1.56.524.773 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 336, n_diff = 0
+1.56.684.133 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 337, n_diff = 0
+1.56.690.883 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 338, n_diff = 0
+1.56.842.752 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 339, n_diff = 0
+1.56.849.336 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 340, n_diff = 0
+1.56.992.412 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 341, n_diff = 0
+1.56.998.379 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 342, n_diff = 0
+1.57.144.161 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 343, n_diff = 0
+1.57.149.334 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 344, n_diff = 0
+1.57.304.929 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 345, n_diff = 0
+1.57.311.066 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 346, n_diff = 0
+1.57.460.824 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 347, n_diff = 0
+1.57.467.842 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 348, n_diff = 0
+1.57.624.067 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 349, n_diff = 0
+1.57.630.987 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 350, n_diff = 0
+1.57.772.699 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 351, n_diff = 0
+1.57.779.116 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 352, n_diff = 0
+1.57.925.544 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 353, n_diff = 0
+1.57.932.204 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 354, n_diff = 0
+1.58.085.702 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 355, n_diff = 0
+1.58.092.550 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 356, n_diff = 0
+1.58.233.540 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 357, n_diff = 0
+1.58.240.503 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 358, n_diff = 0
+1.58.382.072 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 359, n_diff = 0
+1.58.388.279 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 360, n_diff = 0
+1.58.521.886 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 361, n_diff = 0
+1.58.527.460 I slot print_timing: id  0 | task 119 | n_gen =    142, tg =  12.94 t/s, tg_3s =  13.14 t/s
+1.58.527.854 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 362, n_diff = 0
+1.58.664.103 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 363, n_diff = 0
+1.58.669.515 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 364, n_diff = 0
+1.58.811.541 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 365, n_diff = 0
+1.58.817.202 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 366, n_diff = 0
+1.58.949.067 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 367, n_diff = 0
+1.58.956.306 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 368, n_diff = 0
+1.59.107.218 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 369, n_diff = 0
+1.59.113.986 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 370, n_diff = 0
+1.59.254.120 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 371, n_diff = 0
+1.59.260.878 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 372, n_diff = 0
+1.59.402.033 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 373, n_diff = 0
+1.59.409.042 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 374, n_diff = 0
+1.59.551.348 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 375, n_diff = 0
+1.59.557.872 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 376, n_diff = 0
+1.59.696.456 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 377, n_diff = 0
+1.59.703.044 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 378, n_diff = 0
+1.59.849.418 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 379, n_diff = 0
+1.59.855.665 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 380, n_diff = 0
+2.00.011.061 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 381, n_diff = 0
+2.00.017.365 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 382, n_diff = 0
+2.00.161.661 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 383, n_diff = 0
+2.00.167.995 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 384, n_diff = 0
+2.00.312.290 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 385, n_diff = 0
+2.00.318.790 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 386, n_diff = 0
+2.00.454.217 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 387, n_diff = 0
+2.00.460.649 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 388, n_diff = 0
+2.00.602.901 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 389, n_diff = 0
+2.00.609.381 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 390, n_diff = 0
+2.00.764.242 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 391, n_diff = 0
+2.00.770.318 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 392, n_diff = 0
+2.00.918.910 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 393, n_diff = 0
+2.00.925.329 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 394, n_diff = 0
+2.01.072.592 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 395, n_diff = 0
+2.01.080.762 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 396, n_diff = 0
+2.01.215.931 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 397, n_diff = 0
+2.01.221.628 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 398, n_diff = 0
+2.01.382.462 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 399, n_diff = 0
+2.01.388.806 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 400, n_diff = 0
+2.01.521.916 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 401, n_diff = 0
+2.01.528.027 I slot print_timing: id  0 | task 119 | n_gen =    187, tg =  13.38 t/s, tg_3s =  15.00 t/s
+2.01.528.429 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 402, n_diff = 0
+2.01.672.256 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 403, n_diff = 0
+2.01.679.197 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 404, n_diff = 0
+2.01.820.159 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 405, n_diff = 0
+2.01.826.624 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 406, n_diff = 0
+2.01.977.787 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 407, n_diff = 0
+2.01.983.418 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 408, n_diff = 0
+2.02.122.664 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 409, n_diff = 0
+2.02.128.697 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 410, n_diff = 0
+2.02.263.472 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 411, n_diff = 0
+2.02.269.275 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 412, n_diff = 0
+2.02.412.983 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 413, n_diff = 0
+2.02.419.053 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 414, n_diff = 0
+2.02.557.889 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 415, n_diff = 0
+2.02.564.514 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 416, n_diff = 0
+2.02.703.398 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 417, n_diff = 0
+2.02.709.911 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 418, n_diff = 0
+2.02.865.330 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 419, n_diff = 0
+2.02.872.513 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 420, n_diff = 0
+2.03.024.062 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 421, n_diff = 0
+2.03.031.102 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 422, n_diff = 0
+2.03.169.299 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 423, n_diff = 0
+2.03.175.762 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 424, n_diff = 0
+2.03.319.288 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 425, n_diff = 0
+2.03.325.701 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 426, n_diff = 0
+2.03.473.224 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 427, n_diff = 0
+2.03.480.177 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 428, n_diff = 0
+2.03.620.081 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 429, n_diff = 0
+2.03.626.519 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 430, n_diff = 0
+2.03.761.300 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 431, n_diff = 0
+2.03.766.769 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 432, n_diff = 0
+2.03.912.196 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 433, n_diff = 0
+2.03.918.833 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 434, n_diff = 0
+2.04.070.028 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 435, n_diff = 0
+2.04.076.750 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 436, n_diff = 0
+2.04.218.989 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 437, n_diff = 0
+2.04.227.040 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 438, n_diff = 0
+2.04.367.696 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 439, n_diff = 0
+2.04.375.270 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 440, n_diff = 0
+2.04.382.891 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 441, n_diff = 0
+2.04.390.442 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 10, n_diff = 0
+2.04.511.684 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 442, n_diff = 0
+2.04.518.109 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 443, n_diff = 0
+2.04.663.921 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 444, n_diff = 0
+2.04.670.507 I slot print_timing: id  0 | task 119 | n_gen =    237, tg =  13.85 t/s, tg_3s =  15.91 t/s
+2.04.670.874 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 445, n_diff = 0
+2.04.836.730 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 446, n_diff = 0
+2.04.843.062 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 447, n_diff = 0
+2.04.982.220 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 448, n_diff = 0
+2.04.988.898 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 449, n_diff = 0
+2.05.128.908 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 450, n_diff = 0
+2.05.135.134 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 451, n_diff = 0
+2.05.276.472 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 452, n_diff = 0
+2.05.284.030 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 453, n_diff = 0
+2.05.422.954 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 454, n_diff = 0
+2.05.429.797 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 455, n_diff = 0
+2.05.566.401 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 456, n_diff = 0
+2.05.572.485 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 457, n_diff = 0
+2.05.694.472 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 458, n_diff = 0
+2.05.699.131 I slot print_timing: id  0 | task 119 | prompt eval time =    1160.88 ms /    25 tokens (   46.44 ms per token,    21.54 tokens per second)
+2.05.699.134 I slot print_timing: id  0 | task 119 |        eval time =   18068.54 ms /   256 tokens (   70.86 ms per token,    14.11 tokens per second)
+2.05.699.134 I slot print_timing: id  0 | task 119 |       total time =   19229.42 ms /   281 tokens
+2.05.699.135 I slot print_timing: id  0 | task 119 |    graphs reused =        221
+2.05.699.136 I slot print_timing: id  0 | task 119 |   graph reallocs =         10    /     0        (same size) / (changed size)
+2.05.699.139 I slot print_timing: id  0 | task 119 | draft acceptance = 0.61135 (  140 accepted /   229 generated), mean len =  2.22
+2.05.699.139 I slot print_timing: id  0 | task 119 |      acc per pos = (0.730, 0.487)
+2.05.699.151 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    3    227    227, #gen drafts =    227, #acc drafts =   177, #gen tokens =    453, #acc tokens =   303, #mean acc len = 2.33, #acc rate/pos = (0.780, 0.555), dur(b,g,a) = 0.277, 2947.753, 0.427 ms
+2.05.699.172 I slot      release: id  0 | task 119 | stop processing: n_tokens = 280, truncated = 0
+2.05.699.184 I srv  update_slots: all slots are idle
+2.05.704.938 I srv  server_strea: conv_id= (empty=1)
+2.05.705.106 I slot get_availabl: id  0 | task -1 |  - checking sim = 0.107 (3/28) > 0.100
+2.05.705.108 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.107 (> 0.100 thold), f_keep = 0.011
+2.05.705.109 I srv  get_availabl: updating prompt cache
+2.05.705.191 I srv   prompt_save:  - saving prompt with length 280, total state size = 156.186 MiB (draft: 0.553 MiB)
+2.05.861.960 I srv          load:  - looking for better prompt, base f_keep = 0.011, f_sim = 0.107
+2.05.861.965 I srv          load:    - prompt with length      39, lcp =       3, f_keep = 0.077, f_sim = 0.107
+2.05.861.965 I srv          load:    - prompt with length     284, lcp =       3, f_keep = 0.011, f_sim = 0.107
+2.05.861.966 I srv          load:    - prompt with length     280, lcp =       3, f_keep = 0.011, f_sim = 0.107
+2.05.861.969 I srv        update:  - cache state: 3 prompts, 909.719 MiB (limits: 8192.000 MiB, 40960 tokens, 40960 est)
+2.05.861.970 I srv        update:    - prompt 0x2d3c8680:      39 tokens, checkpoints:  1,   299.119 MiB
+2.05.861.972 I srv        update:    - prompt 0x116eca40:     284 tokens, checkpoints:  1,   305.351 MiB
+2.05.861.972 I srv        update:    - prompt 0x29549710:     280 tokens, checkpoints:  1,   305.249 MiB
+2.05.861.974 I srv  get_availabl: prompt cache update took 156.86 ms
+2.05.862.053 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+2.05.862.059 I slot launch_slot_: id  0 | task -1 | sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 20, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+2.05.862.068 I slot launch_slot_: id  0 | task 237 | processing task, is_child = 0
+2.05.862.078 I slot   operator(): id  0 | task 237 | new prompt, n_ctx_slot = 40960, n_keep = 0, task.n_tokens = 28
+2.05.862.083 I slot   operator(): id  0 | task 237 | checking checkpoint with [20, 20] against 3...
+2.05.862.084 I slot   operator(): id  0 | task 237 | forcing full prompt re-processing due to lack of cache data (likely due to SWA or hybrid/recurrent memory, see https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
+2.05.862.085 I slot   operator(): id  0 | task 237 | erased invalidated context checkpoint (pos_min = 20, pos_max = 20, n_tokens = 21, n_swa = 0, pos_next = 0, size = 149.063 MiB)
+2.05.865.574 I slot   operator(): id  0 | task 237 | cached n_tokens = 0, memory_seq_rm [0, end)
+2.05.866.987 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 11, n_diff = 0
+2.06.557.936 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 459, n_diff = 0
+2.06.582.437 I slot   operator(): id  0 | task 237 | cached n_tokens = 24, memory_seq_rm [24, end)
+2.06.582.514 I slot init_sampler: id  0 | task 237 | init sampler, took 0.01 ms, tokens: text = 28, total = 28
+2.06.687.245 I slot create_check: id  0 | task 237 | created context checkpoint 1 of 32 (pos_min = 23, pos_max = 23, n_tokens = 24, size = 149.063 MiB)
+2.06.688.333 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 12, n_diff = 0
+2.06.848.649 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 460, n_diff = 0
+2.06.862.666 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 13, n_diff = 0
+2.06.990.207 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 461, n_diff = 0
+2.06.996.729 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 462, n_diff = 0
+2.07.147.839 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 463, n_diff = 0
+2.07.153.633 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 464, n_diff = 0
+2.07.295.318 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 465, n_diff = 0
+2.07.301.257 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 466, n_diff = 0
+2.07.445.676 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 467, n_diff = 0
+2.07.451.878 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 468, n_diff = 0
+2.07.611.551 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 469, n_diff = 0
+2.07.617.682 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 470, n_diff = 0
+2.07.760.919 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 471, n_diff = 0
+2.07.767.240 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 472, n_diff = 0
+2.07.929.267 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 473, n_diff = 0
+2.07.934.549 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 474, n_diff = 0
+2.08.092.039 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 475, n_diff = 0
+2.08.098.264 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 476, n_diff = 0
+2.08.245.666 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 477, n_diff = 0
+2.08.251.872 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 478, n_diff = 0
+2.08.392.048 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 479, n_diff = 0
+2.08.397.693 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 480, n_diff = 0
+2.08.539.808 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 481, n_diff = 0
+2.08.544.471 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 482, n_diff = 0
+2.08.687.001 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 483, n_diff = 0
+2.08.692.430 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 484, n_diff = 0
+2.08.841.872 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 485, n_diff = 0
+2.08.848.588 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 486, n_diff = 0
+2.09.004.087 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 487, n_diff = 0
+2.09.010.615 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 488, n_diff = 0
+2.09.167.373 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 489, n_diff = 0
+2.09.173.757 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 490, n_diff = 0
+2.09.338.830 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 491, n_diff = 0
+2.09.345.374 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 492, n_diff = 0
+2.09.485.310 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 493, n_diff = 0
+2.09.491.676 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 494, n_diff = 0
+2.09.656.514 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 495, n_diff = 0
+2.09.661.769 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 496, n_diff = 0
+2.09.812.271 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 497, n_diff = 0
+2.09.819.233 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 498, n_diff = 0
+2.09.978.589 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 499, n_diff = 0
+2.09.984.721 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 500, n_diff = 0
+2.10.133.337 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 501, n_diff = 0
+2.10.139.489 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 502, n_diff = 0
+2.10.270.496 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 503, n_diff = 0
+2.10.276.740 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 504, n_diff = 0
+2.10.407.375 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 505, n_diff = 0
+2.10.412.438 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 506, n_diff = 0
+2.10.553.733 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 507, n_diff = 0
+2.10.559.446 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 508, n_diff = 0
+2.10.705.975 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 509, n_diff = 0
+2.10.712.155 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 510, n_diff = 0
+2.10.868.976 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 511, n_diff = 0
+2.10.875.210 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 512, n_diff = 0
+2.11.035.587 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 513, n_diff = 0
+2.11.041.479 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 514, n_diff = 0
+2.11.179.460 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 515, n_diff = 0
+2.11.186.120 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 516, n_diff = 0
+2.11.331.207 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 517, n_diff = 0
+2.11.337.230 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 518, n_diff = 0
+2.11.479.879 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 519, n_diff = 0
+2.11.486.376 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 520, n_diff = 0
+2.11.630.994 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 521, n_diff = 0
+2.11.637.093 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 522, n_diff = 0
+2.11.777.464 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 523, n_diff = 0
+2.11.783.830 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 524, n_diff = 0
+2.11.916.195 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 525, n_diff = 0
+2.11.920.735 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 526, n_diff = 0
+2.12.055.314 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 527, n_diff = 0
+2.12.061.672 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 528, n_diff = 0
+2.12.217.355 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 529, n_diff = 0
+2.12.223.690 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 530, n_diff = 0
+2.12.375.019 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 531, n_diff = 0
+2.12.381.378 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 532, n_diff = 0
+2.12.534.311 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 533, n_diff = 0
+2.12.540.640 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 534, n_diff = 0
+2.12.675.391 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 535, n_diff = 0
+2.12.681.905 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 536, n_diff = 0
+2.12.826.117 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 537, n_diff = 0
+2.12.832.154 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 538, n_diff = 0
+2.12.994.813 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 539, n_diff = 0
+2.13.001.014 I slot print_timing: id  0 | task 237 | n_gen =    102, tg =  16.42 t/s, tg_3s =  16.58 t/s
+2.13.001.380 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 540, n_diff = 0
+2.13.163.337 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 541, n_diff = 0
+2.13.169.309 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 542, n_diff = 0
+2.13.310.463 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 543, n_diff = 0
+2.13.316.732 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 544, n_diff = 0
+2.13.440.837 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 545, n_diff = 0
+2.13.447.329 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 546, n_diff = 0
+2.13.582.396 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 547, n_diff = 0
+2.13.587.690 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 548, n_diff = 0
+2.13.739.459 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 549, n_diff = 0
+2.13.746.896 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 550, n_diff = 0
+2.13.894.056 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 551, n_diff = 0
+2.13.899.854 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 552, n_diff = 0
+2.14.065.079 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 553, n_diff = 0
+2.14.071.694 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 554, n_diff = 0
+2.14.226.095 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 555, n_diff = 0
+2.14.232.312 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 556, n_diff = 0
+2.14.385.247 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 557, n_diff = 0
+2.14.390.370 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 558, n_diff = 0
+2.14.525.353 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 559, n_diff = 0
+2.14.531.568 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 560, n_diff = 0
+2.14.675.578 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 561, n_diff = 0
+2.14.682.526 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 562, n_diff = 0
+2.14.838.454 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 563, n_diff = 0
+2.14.843.960 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 564, n_diff = 0
+2.14.995.987 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 565, n_diff = 0
+2.15.001.826 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 566, n_diff = 0
+2.15.136.191 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 567, n_diff = 0
+2.15.142.533 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 568, n_diff = 0
+2.15.272.204 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 569, n_diff = 0
+2.15.277.563 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 570, n_diff = 0
+2.15.413.889 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 571, n_diff = 0
+2.15.419.474 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 572, n_diff = 0
+2.15.566.795 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 573, n_diff = 0
+2.15.574.153 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 574, n_diff = 0
+2.15.728.103 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 575, n_diff = 0
+2.15.734.444 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 576, n_diff = 0
+2.15.880.600 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 577, n_diff = 0
+2.15.886.380 I slot print_timing: id  0 | task 237 | prompt eval time =     986.19 ms /    28 tokens (   35.22 ms per token,    28.39 tokens per second)
+2.15.886.383 I slot print_timing: id  0 | task 237 |        eval time =    9038.05 ms /   149 tokens (   61.07 ms per token,    16.38 tokens per second)
+2.15.886.384 I slot print_timing: id  0 | task 237 |       total time =   10024.23 ms /   177 tokens
+2.15.886.384 I slot print_timing: id  0 | task 237 |    graphs reused =        279
+2.15.886.385 I slot print_timing: id  0 | task 237 |   graph reallocs =         13    /     0        (same size) / (changed size)
+2.15.886.387 I slot print_timing: id  0 | task 237 | draft acceptance = 0.75424 (   89 accepted /   118 generated), mean len =  2.51
+2.15.886.387 I slot print_timing: id  0 | task 237 |      acc per pos = (0.898, 0.610)
+2.15.886.398 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    4    286    286, #gen drafts =    286, #acc drafts =   230, #gen tokens =    571, #acc tokens =   392, #mean acc len = 2.37, #acc rate/pos = (0.804, 0.566), dur(b,g,a) = 0.284, 3682.769, 0.535 ms
+2.15.886.414 I slot      release: id  0 | task 237 | stop processing: n_tokens = 176, truncated = 0
+2.15.886.424 I srv  update_slots: all slots are idle
+2.15.920.513 I srv  server_strea: conv_id= (empty=1)
+2.15.929.924 I slot get_availabl: id  0 | task -1 |  - checking sim = 0.000 (0/3953) > 0.100
+2.15.929.934 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 176, t_last = 46214665859
+2.15.929.934 I srv  get_availabl: updating prompt cache
+2.15.930.033 I srv   prompt_save:  - saving prompt with length 176, total state size = 153.541 MiB (draft: 0.348 MiB)
+2.16.081.890 I srv          load:  - looking for better prompt, base f_keep = 0.000, f_sim = 0.000
+2.16.081.893 I srv          load:    - prompt with length      39, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.16.081.893 I srv          load:    - prompt with length     284, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.16.081.894 I srv          load:    - prompt with length     280, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.16.081.894 I srv          load:    - prompt with length     176, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.16.081.897 I srv        update:  - cache state: 4 prompts, 1212.323 MiB (limits: 8192.000 MiB, 40960 tokens, 40960 est)
+2.16.081.898 I srv        update:    - prompt 0x2d3c8680:      39 tokens, checkpoints:  1,   299.119 MiB
+2.16.081.898 I srv        update:    - prompt 0x116eca40:     284 tokens, checkpoints:  1,   305.351 MiB
+2.16.081.898 I srv        update:    - prompt 0x29549710:     280 tokens, checkpoints:  1,   305.249 MiB
+2.16.081.899 I srv        update:    - prompt 0x19e62b30:     176 tokens, checkpoints:  1,   302.604 MiB
+2.16.081.899 I srv  get_availabl: prompt cache update took 151.96 ms
+2.16.084.744 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> logit-bias -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+2.16.084.754 I slot launch_slot_: id  0 | task -1 | sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 20, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+2.16.084.763 I slot launch_slot_: id  0 | task 299 | processing task, is_child = 0
+2.16.084.774 I slot   operator(): id  0 | task 299 | new prompt, n_ctx_slot = 40960, n_keep = 0, task.n_tokens = 3953
+2.16.084.778 I slot   operator(): id  0 | task 299 | erased invalidated context checkpoint (pos_min = 23, pos_max = 23, n_tokens = 24, n_swa = 0, pos_next = 0, size = 149.063 MiB)
+2.16.087.874 I slot   operator(): id  0 | task 299 | cached n_tokens = 0, memory_seq_rm [0, end)
+2.32.380.829 I slot print_timing: id  0 | task 299 | prompt processing, n_tokens =   1905, progress = 0.48, t =  13.49 s / 141.23 tokens per second
+2.32.380.832 I slot   operator(): id  0 | task 299 | cached n_tokens = 1905, memory_seq_rm [1905, end)
+2.32.469.137 I slot create_check: id  0 | task 299 | created context checkpoint 1 of 32 (pos_min = 1904, pos_max = 1904, n_tokens = 1905, size = 149.063 MiB)
+2.32.474.927 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 14, n_diff = 0
+2.43.137.519 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 578, n_diff = 0
+2.45.177.272 I slot print_timing: id  0 | task 299 | prompt processing, n_tokens =   3949, progress = 1.00, t =  27.01 s / 146.22 tokens per second
+2.45.177.274 I slot   operator(): id  0 | task 299 | cached n_tokens = 3949, memory_seq_rm [3949, end)
+2.45.177.729 I slot init_sampler: id  0 | task 299 | init sampler, took 0.41 ms, tokens: text = 3953, total = 3953
+2.45.260.257 I slot create_check: id  0 | task 299 | created context checkpoint 2 of 32 (pos_min = 3948, pos_max = 3948, n_tokens = 3949, size = 149.063 MiB)
+2.46.710.801 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 579, n_diff = 0
+2.46.725.452 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 15, n_diff = 0
+2.46.879.502 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 580, n_diff = 0
+2.46.885.750 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 581, n_diff = 0
+2.47.029.816 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 582, n_diff = 0
+2.47.034.810 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 583, n_diff = 0
+2.47.185.783 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 584, n_diff = 0
+2.47.191.076 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 585, n_diff = 0
+2.47.337.765 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 586, n_diff = 0
+2.47.342.338 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 587, n_diff = 0
+2.47.486.743 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 588, n_diff = 0
+2.47.491.790 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 589, n_diff = 0
+2.47.631.543 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 590, n_diff = 0
+2.47.636.131 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 591, n_diff = 0
+2.47.797.392 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 592, n_diff = 0
+2.47.802.320 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 593, n_diff = 0
+2.47.947.249 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 594, n_diff = 0
+2.47.952.252 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 595, n_diff = 0
+2.48.094.810 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 596, n_diff = 0
+2.48.100.345 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 597, n_diff = 0
+2.48.243.165 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 598, n_diff = 0
+2.48.248.297 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 599, n_diff = 0
+2.48.386.882 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 600, n_diff = 0
+2.48.392.979 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 601, n_diff = 0
+2.48.532.138 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 602, n_diff = 0
+2.48.537.390 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 603, n_diff = 0
+2.48.678.142 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 604, n_diff = 0
+2.48.683.237 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 605, n_diff = 0
+2.48.822.323 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 606, n_diff = 0
+2.48.827.276 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 607, n_diff = 0
+2.48.956.386 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 608, n_diff = 0
+2.48.961.367 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 609, n_diff = 0
+2.49.111.244 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 610, n_diff = 0
+2.49.116.906 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 611, n_diff = 0
+2.49.254.658 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 612, n_diff = 0
+2.49.259.759 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 613, n_diff = 0
+2.49.402.990 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 614, n_diff = 0
+2.49.408.170 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 615, n_diff = 0
+2.49.545.630 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 616, n_diff = 0
+2.49.551.584 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 617, n_diff = 0
+2.49.695.277 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 618, n_diff = 0
+2.49.701.003 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 619, n_diff = 0
+2.49.842.922 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 620, n_diff = 0
+2.49.847.769 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 621, n_diff = 0
+2.49.976.521 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 622, n_diff = 0
+2.49.981.432 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 623, n_diff = 0
+2.50.104.806 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 624, n_diff = 0
+2.50.109.664 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 625, n_diff = 0
+2.50.245.601 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 626, n_diff = 0
+2.50.251.020 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 627, n_diff = 0
+2.50.380.280 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 628, n_diff = 0
+2.50.385.715 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 629, n_diff = 0
+2.50.508.865 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 630, n_diff = 0
+2.50.513.669 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 631, n_diff = 0
+2.50.656.386 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 632, n_diff = 0
+2.50.661.250 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 633, n_diff = 0
+2.50.780.639 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 634, n_diff = 0
+2.50.785.365 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 635, n_diff = 0
+2.50.912.901 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 636, n_diff = 0
+2.50.917.830 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 637, n_diff = 0
+2.51.038.451 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 638, n_diff = 0
+2.51.043.723 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 639, n_diff = 0
+2.51.163.293 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 640, n_diff = 0
+2.51.168.476 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 641, n_diff = 0
+2.51.288.990 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 642, n_diff = 0
+2.51.293.622 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 643, n_diff = 0
+2.51.413.319 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 644, n_diff = 0
+2.51.418.230 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 645, n_diff = 0
+2.51.542.257 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 646, n_diff = 0
+2.51.546.405 I slot print_timing: id  0 | task 299 | n_gen =    101, tg =  20.68 t/s, tg_3s =  20.89 t/s
+2.51.546.823 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 647, n_diff = 0
+2.51.674.387 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 648, n_diff = 0
+2.51.679.163 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 649, n_diff = 0
+2.51.814.987 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 650, n_diff = 0
+2.51.819.956 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 651, n_diff = 0
+2.51.962.051 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 652, n_diff = 0
+2.51.966.433 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 653, n_diff = 0
+2.52.096.207 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 654, n_diff = 0
+2.52.101.350 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 655, n_diff = 0
+2.52.222.755 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 656, n_diff = 0
+2.52.227.383 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 657, n_diff = 0
+2.52.369.579 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 658, n_diff = 0
+2.52.374.305 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 659, n_diff = 0
+2.52.495.180 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 660, n_diff = 0
+2.52.500.383 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 661, n_diff = 0
+2.52.628.576 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 662, n_diff = 0
+2.52.633.963 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 663, n_diff = 0
+2.52.754.665 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 664, n_diff = 0
+2.52.759.544 I slot print_timing: id  0 | task 299 | prompt eval time =   30625.67 ms /  3953 tokens (    7.75 ms per token,   129.07 tokens per second)
+2.52.759.547 I slot print_timing: id  0 | task 299 |        eval time =    6049.05 ms /   128 tokens (   47.63 ms per token,    21.00 tokens per second)
+2.52.759.548 I slot print_timing: id  0 | task 299 |       total time =   36674.72 ms /  4081 tokens
+2.52.759.549 I slot print_timing: id  0 | task 299 |    graphs reused =        321
+2.52.759.549 I slot print_timing: id  0 | task 299 |   graph reallocs =         15    /     0        (same size) / (changed size)
+2.52.759.552 I slot print_timing: id  0 | task 299 | draft acceptance = 0.97674 (   84 accepted /    86 generated), mean len =  2.95
+2.52.759.552 I slot print_timing: id  0 | task 299 |      acc per pos = (0.977, 0.977)
+2.52.759.567 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    5    329    329, #gen drafts =    329, #acc drafts =   272, #gen tokens =    657, #acc tokens =   476, #mean acc len = 2.45, #acc rate/pos = (0.827, 0.620), dur(b,g,a) = 0.291, 4217.499, 0.630 ms
+2.52.759.665 I slot      release: id  0 | task 299 | stop processing: n_tokens = 4080, truncated = 0
+2.52.759.676 I srv  update_slots: all slots are idle
+2.52.980.194 I srv  server_strea: conv_id= (empty=1)
+2.53.029.485 I slot get_availabl: id  0 | task -1 |  - checking sim = 0.000 (0/32480) > 0.100
+2.53.029.492 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 4080, t_last = 46251539110
+2.53.029.492 I srv  get_availabl: updating prompt cache
+2.53.029.668 I srv   prompt_save:  - saving prompt with length 4080, total state size = 252.844 MiB (draft: 8.062 MiB)
+2.53.369.198 I srv          load:  - looking for better prompt, base f_keep = 0.000, f_sim = 0.000
+2.53.369.201 I srv          load:    - prompt with length      39, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.53.369.202 I srv          load:    - prompt with length     284, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.53.369.203 I srv          load:    - prompt with length     280, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.53.369.203 I srv          load:    - prompt with length     176, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.53.369.204 I srv          load:    - prompt with length    4080, lcp =       0, f_keep = 0.000, f_sim = 0.000
+2.53.369.206 I srv        update:  - cache state: 5 prompts, 1763.294 MiB (limits: 8192.000 MiB, 40960 tokens, 40960 est)
+2.53.369.207 I srv        update:    - prompt 0x2d3c8680:      39 tokens, checkpoints:  1,   299.119 MiB
+2.53.369.207 I srv        update:    - prompt 0x116eca40:     284 tokens, checkpoints:  1,   305.351 MiB
+2.53.369.208 I srv        update:    - prompt 0x29549710:     280 tokens, checkpoints:  1,   305.249 MiB
+2.53.369.208 I srv        update:    - prompt 0x19e62b30:     176 tokens, checkpoints:  1,   302.604 MiB
+2.53.369.208 I srv        update:    - prompt 0x2393c4a0:    4080 tokens, checkpoints:  2,   550.971 MiB
+2.53.369.209 I srv  get_availabl: prompt cache update took 339.72 ms
+2.53.369.262 I slot launch_slot_: id  0 | task -1 | sampler chain: logits -> logit-bias -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> temp-ext -> greedy 
+2.53.369.277 I slot launch_slot_: id  0 | task -1 | sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 20, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+2.53.369.280 I slot launch_slot_: id  0 | task 346 | processing task, is_child = 0
+2.53.369.289 I slot   operator(): id  0 | task 346 | new prompt, n_ctx_slot = 40960, n_keep = 0, task.n_tokens = 32480
+2.53.369.292 I slot   operator(): id  0 | task 346 | erased invalidated context checkpoint (pos_min = 1904, pos_max = 1904, n_tokens = 1905, n_swa = 0, pos_next = 0, size = 149.063 MiB)
+2.53.373.950 I slot   operator(): id  0 | task 346 | erased invalidated context checkpoint (pos_min = 3948, pos_max = 3948, n_tokens = 3949, n_swa = 0, pos_next = 0, size = 149.063 MiB)
+2.53.379.121 I slot   operator(): id  0 | task 346 | cached n_tokens = 0, memory_seq_rm [0, end)
+3.09.504.894 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =   2048, progress = 0.06, t =  13.94 s / 146.89 tokens per second
+3.09.504.897 I slot   operator(): id  0 | task 346 | cached n_tokens = 2048, memory_seq_rm [2048, end)
+3.09.507.435 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 16, n_diff = 0
+3.19.057.439 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 665, n_diff = 0
+3.21.157.877 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =   4096, progress = 0.13, t =  25.66 s / 159.64 tokens per second
+3.21.157.880 I slot   operator(): id  0 | task 346 | cached n_tokens = 4096, memory_seq_rm [4096, end)
+3.21.160.314 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 17, n_diff = 0
+3.35.695.372 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 666, n_diff = 0
+3.38.014.048 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =   6144, progress = 0.19, t =  42.30 s / 145.26 tokens per second
+3.38.014.050 I slot   operator(): id  0 | task 346 | cached n_tokens = 6144, memory_seq_rm [6144, end)
+3.38.016.953 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 18, n_diff = 0
+3.47.724.283 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 667, n_diff = 0
+3.49.932.445 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =   8192, progress = 0.25, t =  54.32 s / 150.80 tokens per second
+3.49.932.448 I slot   operator(): id  0 | task 346 | cached n_tokens = 8192, memory_seq_rm [8192, end)
+3.49.935.194 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 19, n_diff = 0
+4.06.184.426 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 668, n_diff = 0
+4.09.017.920 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  10240, progress = 0.32, t =  72.78 s / 140.71 tokens per second
+4.09.017.923 I slot   operator(): id  0 | task 346 | cached n_tokens = 10240, memory_seq_rm [10240, end)
+4.09.020.471 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 20, n_diff = 0
+4.17.699.897 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 669, n_diff = 0
+4.19.951.753 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  12288, progress = 0.38, t =  84.30 s / 145.77 tokens per second
+4.19.951.756 I slot   operator(): id  0 | task 346 | cached n_tokens = 12288, memory_seq_rm [12288, end)
+4.19.954.306 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 21, n_diff = 0
+4.34.248.384 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 670, n_diff = 0
+4.36.774.966 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  14336, progress = 0.44, t = 100.85 s / 142.15 tokens per second
+4.36.774.969 I slot   operator(): id  0 | task 346 | cached n_tokens = 14336, memory_seq_rm [14336, end)
+4.36.777.809 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 22, n_diff = 0
+4.47.468.891 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 671, n_diff = 0
+4.49.684.327 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  16384, progress = 0.50, t = 114.07 s / 143.63 tokens per second
+4.49.684.329 I slot   operator(): id  0 | task 346 | cached n_tokens = 16384, memory_seq_rm [16384, end)
+4.49.687.168 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 23, n_diff = 0
+5.04.179.829 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 672, n_diff = 0
+5.06.567.799 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  18432, progress = 0.57, t = 130.78 s / 140.94 tokens per second
+5.06.567.801 I slot   operator(): id  0 | task 346 | cached n_tokens = 18432, memory_seq_rm [18432, end)
+5.06.570.576 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 24, n_diff = 0
+5.15.225.305 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 673, n_diff = 0
+5.17.351.906 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  20480, progress = 0.63, t = 141.83 s / 144.40 tokens per second
+5.17.351.908 I slot   operator(): id  0 | task 346 | cached n_tokens = 20480, memory_seq_rm [20480, end)
+5.17.354.468 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 25, n_diff = 0
+5.31.944.433 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 674, n_diff = 0
+5.34.310.964 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  22528, progress = 0.69, t = 158.55 s / 142.09 tokens per second
+5.34.310.966 I slot   operator(): id  0 | task 346 | cached n_tokens = 22528, memory_seq_rm [22528, end)
+5.34.313.598 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 26, n_diff = 0
+5.43.088.872 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 675, n_diff = 0
+5.45.203.975 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  24576, progress = 0.76, t = 169.69 s / 144.83 tokens per second
+5.45.203.977 I slot   operator(): id  0 | task 346 | cached n_tokens = 24576, memory_seq_rm [24576, end)
+5.45.206.777 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 27, n_diff = 0
+5.59.900.594 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 676, n_diff = 0
+6.02.336.118 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  26624, progress = 0.82, t = 186.50 s / 142.76 tokens per second
+6.02.336.120 I slot   operator(): id  0 | task 346 | cached n_tokens = 26624, memory_seq_rm [26624, end)
+6.02.338.863 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 28, n_diff = 0
+6.11.178.105 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 677, n_diff = 0
+6.13.323.663 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  28672, progress = 0.88, t = 197.78 s / 144.97 tokens per second
+6.13.323.665 I slot   operator(): id  0 | task 346 | cached n_tokens = 28672, memory_seq_rm [28672, end)
+6.29.788.171 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  30432, progress = 0.94, t = 214.06 s / 142.16 tokens per second
+6.29.788.173 I slot   operator(): id  0 | task 346 | cached n_tokens = 30432, memory_seq_rm [30432, end)
+6.29.871.203 I slot create_check: id  0 | task 346 | created context checkpoint 1 of 32 (pos_min = 30431, pos_max = 30431, n_tokens = 30432, size = 149.063 MiB)
+6.29.873.839 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 90, n_same = 29, n_diff = 0
+6.39.112.120 I sched_graph_realloc: graph reallocation: nodes = 120 (changed = 0), splits = 6, n_same = 678, n_diff = 0
+6.41.284.558 I slot print_timing: id  0 | task 346 | prompt processing, n_tokens =  32476, progress = 1.00, t = 225.71 s / 143.88 tokens per second
+6.41.284.560 I slot   operator(): id  0 | task 346 | cached n_tokens = 32476, memory_seq_rm [32476, end)
+6.41.287.898 I slot init_sampler: id  0 | task 346 | init sampler, took 2.95 ms, tokens: text = 32480, total = 32480
+6.41.368.218 I slot create_check: id  0 | task 346 | created context checkpoint 2 of 32 (pos_min = 32475, pos_max = 32475, n_tokens = 32476, size = 149.063 MiB)
+6.42.825.542 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 679, n_diff = 0
+6.42.853.152 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 30, n_diff = 0
+6.43.084.434 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 680, n_diff = 0
+6.43.096.215 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 681, n_diff = 0
+6.43.336.669 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 682, n_diff = 0
+6.43.345.666 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 683, n_diff = 0
+6.43.581.507 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 684, n_diff = 0
+6.43.590.463 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 685, n_diff = 0
+6.43.847.707 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 686, n_diff = 0
+6.43.857.666 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 687, n_diff = 0
+6.44.060.205 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 688, n_diff = 0
+6.44.068.133 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 689, n_diff = 0
+6.44.299.550 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 690, n_diff = 0
+6.44.310.601 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 691, n_diff = 0
+6.44.494.966 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 692, n_diff = 0
+6.44.503.188 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 693, n_diff = 0
+6.44.769.739 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 694, n_diff = 0
+6.44.778.506 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 695, n_diff = 0
+6.44.992.810 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 696, n_diff = 0
+6.45.000.766 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 697, n_diff = 0
+6.45.185.307 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 698, n_diff = 0
+6.45.193.004 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 699, n_diff = 0
+6.45.385.777 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 700, n_diff = 0
+6.45.393.834 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 701, n_diff = 0
+6.45.585.062 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 702, n_diff = 0
+6.45.595.991 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 703, n_diff = 0
+6.45.786.291 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 704, n_diff = 0
+6.45.794.550 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 705, n_diff = 0
+6.45.997.696 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 706, n_diff = 0
+6.46.006.042 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 707, n_diff = 0
+6.46.195.989 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 708, n_diff = 0
+6.46.204.466 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 709, n_diff = 0
+6.46.398.114 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 710, n_diff = 0
+6.46.406.427 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 711, n_diff = 0
+6.46.599.761 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 712, n_diff = 0
+6.46.607.801 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 713, n_diff = 0
+6.46.623.707 I sched_graph_realloc: graph reallocation: nodes = 5002 (changed = 0), splits = 61, n_same = 31, n_diff = 0
+6.46.825.608 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 714, n_diff = 0
+6.46.834.466 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 715, n_diff = 0
+6.47.006.821 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 716, n_diff = 0
+6.47.015.154 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 717, n_diff = 0
+6.47.240.817 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 718, n_diff = 0
+6.47.248.938 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 719, n_diff = 0
+6.47.433.503 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 720, n_diff = 0
+6.47.441.504 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 721, n_diff = 0
+6.47.644.982 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 722, n_diff = 0
+6.47.652.929 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 723, n_diff = 0
+6.47.834.881 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 724, n_diff = 0
+6.47.842.506 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 725, n_diff = 0
+6.48.016.131 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 726, n_diff = 0
+6.48.024.011 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 727, n_diff = 0
+6.48.220.973 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 728, n_diff = 0
+6.48.230.356 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 729, n_diff = 0
+6.48.453.476 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 730, n_diff = 0
+6.48.463.786 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 731, n_diff = 0
+6.48.683.441 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 732, n_diff = 0
+6.48.691.918 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 733, n_diff = 0
+6.48.904.225 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 734, n_diff = 0
+6.48.912.400 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 735, n_diff = 0
+6.49.096.406 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 736, n_diff = 0
+6.49.104.471 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 737, n_diff = 0
+6.49.273.524 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 738, n_diff = 0
+6.49.281.413 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 739, n_diff = 0
+6.49.469.883 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 740, n_diff = 0
+6.49.478.353 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 741, n_diff = 0
+6.49.660.425 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 742, n_diff = 0
+6.49.668.022 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 743, n_diff = 0
+6.49.825.378 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 744, n_diff = 0
+6.49.833.045 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 745, n_diff = 0
+6.49.992.732 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 746, n_diff = 0
+6.49.999.468 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 747, n_diff = 0
+6.50.157.337 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 748, n_diff = 0
+6.50.165.870 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 749, n_diff = 0
+6.50.326.257 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 750, n_diff = 0
+6.50.333.090 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 751, n_diff = 0
+6.50.487.230 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 752, n_diff = 0
+6.50.495.043 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 753, n_diff = 0
+6.50.656.960 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 754, n_diff = 0
+6.50.665.175 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 755, n_diff = 0
+6.50.821.367 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 756, n_diff = 0
+6.50.830.539 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 757, n_diff = 0
+6.50.995.976 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 758, n_diff = 0
+6.51.004.199 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 759, n_diff = 0
+6.51.158.816 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 760, n_diff = 0
+6.51.166.103 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 761, n_diff = 0
+6.51.326.267 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 762, n_diff = 0
+6.51.335.601 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 763, n_diff = 0
+6.51.491.020 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 764, n_diff = 0
+6.51.497.992 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 765, n_diff = 0
+6.51.656.633 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 766, n_diff = 0
+6.51.666.093 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 767, n_diff = 0
+6.51.834.588 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 768, n_diff = 0
+6.51.842.020 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 769, n_diff = 0
+6.52.020.302 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 770, n_diff = 0
+6.52.027.194 I slot print_timing: id  0 | task 346 | n_gen =    100, tg =  10.76 t/s, tg_3s =  10.87 t/s
+6.52.027.593 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 771, n_diff = 0
+6.52.219.541 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 772, n_diff = 0
+6.52.226.346 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 773, n_diff = 0
+6.52.403.523 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 774, n_diff = 0
+6.52.411.299 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 775, n_diff = 0
+6.52.566.037 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 776, n_diff = 0
+6.52.573.088 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 777, n_diff = 0
+6.52.727.717 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 778, n_diff = 0
+6.52.735.535 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 779, n_diff = 0
+6.52.895.218 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 780, n_diff = 0
+6.52.903.806 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 781, n_diff = 0
+6.53.062.432 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 782, n_diff = 0
+6.53.070.378 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 783, n_diff = 0
+6.53.230.953 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 784, n_diff = 0
+6.53.242.044 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 785, n_diff = 0
+6.53.395.288 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 786, n_diff = 0
+6.53.403.863 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 787, n_diff = 0
+6.53.568.426 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 788, n_diff = 0
+6.53.577.104 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 789, n_diff = 0
+6.53.738.747 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 790, n_diff = 0
+6.53.746.412 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 791, n_diff = 0
+6.53.904.972 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 792, n_diff = 0
+6.53.912.666 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 793, n_diff = 0
+6.54.068.263 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 794, n_diff = 0
+6.54.076.350 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 795, n_diff = 0
+6.54.233.622 I sched_graph_realloc: graph reallocation: nodes = 112 (changed = 0), splits = 4, n_same = 796, n_diff = 0
+6.54.323.827 I slot print_timing: id  0 | task 346 | prompt eval time =  229455.94 ms / 32480 tokens (    7.06 ms per token,   141.55 tokens per second)
+6.54.323.830 I slot print_timing: id  0 | task 346 |        eval time =   11498.58 ms /   128 tokens (   90.54 ms per token,    11.04 tokens per second)
+6.54.323.831 I slot print_timing: id  0 | task 346 |       total time =  240954.52 ms / 32608 tokens
+6.54.323.832 I slot print_timing: id  0 | task 346 |    graphs reused =        378
+6.54.323.832 I slot print_timing: id  0 | task 346 |   graph reallocs =         31    /     0        (same size) / (changed size)
+6.54.323.835 I slot print_timing: id  0 | task 346 | draft acceptance = 0.56780 (   67 accepted /   118 generated), mean len =  2.14
+6.54.323.835 I slot print_timing: id  0 | task 346 |      acc per pos = (0.746, 0.390)
+6.54.324.638 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    6    388    388, #gen drafts =    388, #acc drafts =   316, #gen tokens =    775, #acc tokens =   543, #mean acc len = 2.40, #acc rate/pos = (0.814, 0.585), dur(b,g,a) = 0.298, 5101.854, 0.754 ms
+6.54.325.891 I slot      release: id  0 | task 346 | stop processing: n_tokens = 32607, truncated = 0
+6.54.325.903 I srv  update_slots: all slots are idle

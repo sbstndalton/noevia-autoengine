@@ -1,0 +1,1 @@
+cd ~/noevia-work/bigmodel && FILLS=4096,32768 timeout -k 30 840 bin/bm.sh orn-p1 31 01 candidates/hf-downloads/ornith-1.5-122b/UD-Q4_K_XL/Ornith-1.5-122B-UD-Q4_K_XL-00001-of-00003.gguf -ngl 99 -sm layer -ts 3,2 -fa on -ub 4096 -b 4096 -c 40960 -ctk f16 -ctv f16 --cpu-moe --moe-cache-mib 20000 -t 16
