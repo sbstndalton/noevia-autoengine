@@ -1,0 +1,17 @@
+[Unit]
+Description=evalq - one-at-a-time eval/benchmark queue (holds ~/noevia-work/b50.lock per job)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/noevia-work/evals
+ExecStart=%h/noevia-work/evals/bin/evalq run
+ExecStopPost=%h/noevia-work/evals/bin/evalq cleanup
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=150
+Restart=on-failure
+RestartSec=60
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,3 @@
+textutil.slugify() should lowercase, replace any run of non-alphanumeric characters with a single '-', and strip leading/trailing '-'. It currently produces double dashes and trailing dashes.
+
+The repository is in /work; run its tests with `cd /work && python -m pytest -q tests`.

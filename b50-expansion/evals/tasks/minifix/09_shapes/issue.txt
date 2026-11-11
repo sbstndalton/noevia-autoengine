@@ -1,0 +1,3 @@
+The shapes package is broken: `from shapes import Circle, Rectangle` fails, Circle.area() is wrong, and Rectangle.perimeter() is wrong. Fix the package.
+
+The repository is in /work; run its tests with `cd /work && python -m pytest -q tests`.
