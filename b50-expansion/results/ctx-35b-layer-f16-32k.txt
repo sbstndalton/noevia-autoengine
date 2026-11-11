@@ -1,0 +1,5 @@
+2026-11-11T01:55:34Z img=dfd8e9bfdc67 env=[] dev=01 model=models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf ctx=32768 fill=28000 kv=f16/f16 split=layer extra=
+{"fill_tokens_requested": 28000, "prompt_tokens": 27686, "n_needles": 10, "score": 1.0, "per_depth_ok": [true, true, true, true, true, true, true, true, true, true], "prefill_tps": 824.5, "decode_tps": 38.03, "wall_s": 37.7, "completion_tokens": 156, "reasoning_chars": 0, "error": null, "answer_head": "{\n  \"GoldenGranary\": \"888598\",\n  \"NorthernWorkshop\": \"123646\",\n  \"RuggedCompass\": \"495185\",\n  \"BrightOrchard\": \"098418\",\n  \"RuggedRiver\": \"936710\",\n  \"BrightKet"}
+run_s=38
+1.00.710.259 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+2026-11-11T01:57:16Z end

@@ -1,0 +1,5 @@
+2026-11-11T03:01:40Z img=dfd8e9bfdc67 env=[] dev=1 model=models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf ctx=262144 fill=240000 kv=f16/f16 split=none extra=
+{"fill_tokens_requested": 240000, "prompt_tokens": 239703, "n_needles": 10, "score": 0.7, "per_depth_ok": [true, true, false, false, true, false, true, true, true, true], "prefill_tps": 685.2, "decode_tps": 11.29, "wall_s": 360.2, "completion_tokens": 114, "reasoning_chars": 0, "error": null, "answer_head": "{\n  \"Project GoldenGranary\": \"888598\",\n  \"Project NorthernWorkshop\": \"123646\",\n  \"Project RuggedRiver\": \"936710\",\n  \"Project AmberCompass\": \"279267\",\n  \"Project", "answer": "{\n  \"Project GoldenGranary\": \"888598\",\n  \"Project NorthernWorkshop\": \"123646\",\n  \"Project RuggedRiver\": \"936710\",\n  \"Project AmberCompass\": \"279267\",\n  \"Project SilverGranary\": \"991188\",\n  \"Project AmberRiver\": \"681098\",\n  \"Project HiddenMountain\": \"032075\"\n}"}
+run_s=363
+0.43.052.990 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 262144, kv_unified = 'false'
+2026-11-11T03:08:29Z end

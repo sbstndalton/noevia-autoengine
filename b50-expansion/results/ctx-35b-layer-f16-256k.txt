@@ -1,0 +1,6 @@
+2026-11-11T02:37:05Z img=dfd8e9bfdc67 env=[] dev=01 model=models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf ctx=262144 fill=240000 kv=f16/f16 split=layer extra=
+{"fill_tokens_requested": 240000, "prompt_tokens": 239703, "n_needles": 10, "score": 1.0, "per_depth_ok": [true, true, true, true, true, true, true, true, true, true], "prefill_tps": 534.5, "decode_tps": 19.74, "wall_s": 457.0, "completion_tokens": 164, "reasoning_chars": 0, "error": null, "answer_head": "{\n  \"Project GoldenGranary\": \"888598\",\n  \"Project NorthernWorkshop\": \"123646\",\n  \"Project RuggedCompass\": \"495185\",\n  \"Project BrightOrchard\": \"098418\",\n  \"Proj", "answer": "{\n  \"Project GoldenGranary\": \"888598\",\n  \"Project NorthernWorkshop\": \"123646\",\n  \"Project RuggedCompass\": \"495185\",\n  \"Project BrightOrchard\": \"098418\",\n  \"Project RuggedRiver\": \"936710\",\n  \"Project BrightKettle\": \"636944\",\n  \"Project AmberCompass\": \"279267\",\n  \"Project SilverGranary\": \"991188\",\n  \"Project HiddenMountain\": \"032075\",\n  \"Project AmberRiver\": \"681098\"\n}"}
+run_s=460
+0.01.189.291 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+1.00.479.098 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 262144, kv_unified = 'false'
+2026-11-11T02:45:46Z end

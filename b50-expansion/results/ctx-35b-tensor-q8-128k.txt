@@ -1,0 +1,1 @@
+2026-11-11T03:08:29Z img=dfd8e9bfdc67 env=[-e GGML_SYCL_DEV2DEV_MEMCPY=2] dev=01 model=models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf ctx=131072 fill=115000 kv=q8_0/q8_0 split=tensor extra=
