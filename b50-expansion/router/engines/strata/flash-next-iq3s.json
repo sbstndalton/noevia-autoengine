@@ -1,0 +1,18 @@
+{
+  "backend": "sycl",
+  "exe": "/home/sebastian/noevia-work/router/engines/strata/sycl/serve/strata-sycl.sh",
+  "cwd": "/home/sebastian/noevia-work/router",
+  "tokenizer": "/home/sebastian/noevia-work/strata/packs/iq3_s/tokenizer",
+  "model_name": "qwen3.8-flash-next-iq3s",
+  "arch": "flash_next",
+  "log": "/home/sebastian/noevia-work/router/logs/strata-flash-next-iq3s.log",
+  "host": "127.0.0.1",
+  "drafting": "mtp",
+  "env": {"STRATA_MIRROR_MIB": "32000", "STRATA_SYCL_NAME": "nrouter-strata"},
+  "args": ["--pack", "/home/sebastian/noevia-work/strata/packs/iq3_s",
+           "--native", "/srv/noevia-models/candidates/strata-flash-next/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+           "--ple-gguf", "/srv/noevia-models/candidates/strata-flash-next/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+           "--expert-profile", "data/expert-profile-sycl.bin", "--expert-cache", "auto", "--stream-experts",
+           "--prefill", "auto", "--mtp", "/home/sebastian/noevia-work/strata/mtp/rt", "--max-context", "32768", "--vram-reserve-mib", "1024",
+           "--spec", "3", "--layer-split", "41", "--kv", "fp16", "--kv-resident", "20480"]
+}

@@ -1,0 +1,22 @@
+# UNTESTED equivalent of router.toml for llama-swap (github.com/mostlygeek/llama-swap), for when its binary is approved
+# and installed. Same commands, ports and health checks; llama-swap's default behaviour (one model at a time unless a
+# group says otherwise) matches the router's. Run: llama-swap --config llama-swap.yaml --listen 127.0.0.1:18090
+healthCheckTimeout: 900
+models:
+  qwen3.5-9b:
+    cmd: /home/sebastian/noevia-work/router/engines/llama.sh 0 models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf 32768 18190 -- --alias qwen3.5-9b
+    cmdStop: docker stop -t 20 nrouter-llama
+    proxy: http://127.0.0.1:18190
+    checkEndpoint: /health
+  gemma-4-12b:
+    cmd: /home/sebastian/noevia-work/router/engines/llama.sh 0 models/gemma-4-12b-it-qat-q4_0/gemma-4-12b-it-qat-q4_0.gguf 32768 18190 -- --alias gemma-4-12b
+    cmdStop: docker stop -t 20 nrouter-llama
+    proxy: http://127.0.0.1:18190
+    checkEndpoint: /health
+  qwen3.8-flash-next-iq2xs:
+    aliases: [flash-next]
+    cmd: /home/sebastian/noevia-work/strata/venv/bin/python /home/sebastian/noevia-work/strata/Strata/sycl/serve/server_intel.py --engine strata --config /home/sebastian/noevia-work/router/engines/strata/flash-next-iq2xs.json --host 127.0.0.1 --port 18191 --offline
+    cmdStop: docker rm -f nrouter-strata
+    proxy: http://127.0.0.1:18191
+    checkEndpoint: /health
+# (the remaining entries follow router.toml the same way)

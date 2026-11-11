@@ -1,0 +1,110 @@
+# noevia-router routing table: model name -> engine -> command -> health check.  ONE model is loaded at a time.
+# {dir} = this file's folder.  Upstream ports 18190 (llama.cpp) / 18191 (Strata) are loopback-only scratch ports.
+[router]
+host = "127.0.0.1"
+port = 18090
+
+[defaults]
+ready_timeout = 600
+stop_timeout = 45
+
+# ---------- llama.cpp SYCL (dense models, and MoE models that fit the 2x16 GB VRAM) ----------
+# One container name (nrouter-llama) for every llama.cpp entry, so two can never run at once.
+
+[[models]]
+name = "qwen3.5-9b"
+engine = "llamacpp"
+devices = "renderD128"
+notes = "Qwen3.5-9B UD-Q4_K_XL dense, one card (PCIe5 x8)"
+cmd = "exec {dir}/engines/llama.sh 0 models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf 32768 18190 -- --alias qwen3.5-9b"
+proxy = "http://127.0.0.1:18190"
+health = "/health"
+health_expect = '"ok"'
+stop = "docker stop -t 20 nrouter-llama"
+containers = ["nrouter-llama"]
+
+[[models]]
+name = "gemma-4-12b"
+engine = "llamacpp"
+devices = "renderD128"
+notes = "gemma-4-12b-it QAT q4_0 dense, one card"
+cmd = "exec {dir}/engines/llama.sh 0 models/gemma-4-12b-it-qat-q4_0/gemma-4-12b-it-qat-q4_0.gguf 32768 18190 -- --alias gemma-4-12b"
+proxy = "http://127.0.0.1:18190"
+health_expect = '"ok"'
+stop = "docker stop -t 20 nrouter-llama"
+containers = ["nrouter-llama"]
+
+[[models]]
+name = "qwen3.8-27b"
+engine = "llamacpp"
+devices = "renderD128+renderD129"
+notes = "Qwen3.8-27B UD-Q4_K_XL dense, both cards, tensor split"
+cmd = "SPLIT=tensor exec {dir}/engines/llama.sh 01 candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf 32768 18190 GGML_SYCL_DEV2DEV_MEMCPY=2 -- --alias qwen3.8-27b"
+proxy = "http://127.0.0.1:18190"
+health_expect = '"ok"'
+stop = "docker stop -t 20 nrouter-llama"
+containers = ["nrouter-llama"]
+
+[[models]]
+name = "qwen3.6-35b-a3b"
+engine = "llamacpp"
+devices = "renderD128+renderD129"
+notes = "Qwen3.6-35B-A3B UD-Q4_K_XL MoE that fits VRAM: llama.cpp tensor split (until the Strata port in strata-q36 is measured)"
+cmd = "SPLIT=tensor exec {dir}/engines/llama.sh 01 models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf 32768 18190 GGML_SYCL_DEV2DEV_MEMCPY=2 -- --alias qwen3.6-35b-a3b"
+proxy = "http://127.0.0.1:18190"
+health_expect = '"ok"'
+stop = "docker stop -t 20 nrouter-llama"
+containers = ["nrouter-llama"]
+
+[[models]]
+name = "gemma-4-26b-a4b"
+engine = "llamacpp"
+devices = "renderD128+renderD129"
+notes = "gemma-4 26B-A4B QAT q4_0 MoE that fits VRAM: layer split"
+cmd = "SPLIT=layer exec {dir}/engines/llama.sh 01 models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf 32768 18190 -- --alias gemma-4-26b-a4b"
+proxy = "http://127.0.0.1:18190"
+health_expect = '"ok"'
+stop = "docker stop -t 20 nrouter-llama"
+containers = ["nrouter-llama"]
+
+# ---------- Strata SYCL (MoE that does NOT fit VRAM: tiered experts, VRAM cache + pinned RAM mirror) ----------
+# Strata's own OpenAI server (sycl/serve/server_intel.py) on the host; it starts the engine in container
+# nrouter-strata via engines/strata/sycl/serve/strata-sycl.sh. Both cards: stage 0 (more layers + the RAM mirror) on
+# level_zero:0 = renderD128 (PCIe5 x8), stage 1 fully resident on renderD129.
+
+[[models]]
+name = "qwen3.8-flash-next-iq2xs"
+engine = "strata"
+aliases = ["flash-next"]
+devices = "renderD128+renderD129"
+notes = "Qwen3.8-Flash-Next GSQ-RCO IQ2_XS, layer split 36, MTP spec 3, fp16 KV + kv-resident 20480, 32K, 18 GB pinned mirror"
+cmd = "exec /home/sebastian/noevia-work/strata/venv/bin/python /home/sebastian/noevia-work/strata/Strata/sycl/serve/server_intel.py --engine strata --config {dir}/engines/strata/flash-next-iq2xs.json --host 127.0.0.1 --port 18191 --offline"
+proxy = "http://127.0.0.1:18191"
+health = "/health"
+health_expect = '"loaded": true'
+ready_timeout = 900
+containers = ["nrouter-strata"]
+
+[[models]]
+name = "qwen3.8-flash-next-iq3s"
+engine = "strata"
+devices = "renderD128+renderD129"
+notes = "IQ3_S, layer split 41, spec 3, 32 GB pinned mirror: needs ~50 GB MemAvailable"
+cmd = "exec /home/sebastian/noevia-work/strata/venv/bin/python /home/sebastian/noevia-work/strata/Strata/sycl/serve/server_intel.py --engine strata --config {dir}/engines/strata/flash-next-iq3s.json --host 127.0.0.1 --port 18191 --offline"
+proxy = "http://127.0.0.1:18191"
+health_expect = '"loaded": true'
+ready_timeout = 900
+containers = ["nrouter-strata"]
+
+# Placeholder: Qwen3.6-35B-A3B on Strata (port in progress in ~/noevia-work/strata-q36, not ours to edit).
+# Enable once that build serves; the name differs from the llama.cpp entry so both can be compared.
+[[models]]
+name = "qwen3.6-35b-a3b-strata"
+engine = "strata"
+enabled = false
+devices = "renderD128+renderD129"
+notes = "fill cmd/config from strata-q36 when its engine passes its own smoke"
+cmd = "exec /home/sebastian/noevia-work/strata/venv/bin/python /home/sebastian/noevia-work/strata/Strata/sycl/serve/server_intel.py --engine strata --config {dir}/engines/strata/q36-35b-a3b.json --host 127.0.0.1 --port 18191 --offline"
+proxy = "http://127.0.0.1:18191"
+health_expect = '"loaded": true'
+containers = ["nrouter-strata"]
