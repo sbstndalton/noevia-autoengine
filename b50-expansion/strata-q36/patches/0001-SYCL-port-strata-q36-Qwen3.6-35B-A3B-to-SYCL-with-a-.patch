@@ -1,7 +1,7 @@
 From 26cdde79a374010b40ecba4b8fbb8c927a89b2a4 Mon Sep 17 00:00:00 2001
 From: q36 port <q36@localhost>
 Date: Wed, 11 Nov 2026 05:32:55 +0000
-Subject: [PATCH 1/2] SYCL: port strata-q36 (Qwen3.6-35B-A3B) to SYCL with a
+Subject: [PATCH 1/3] SYCL: port strata-q36 (Qwen3.6-35B-A3B) to SYCL with a
  layer split over several GPUs
 
 q36_port.py rewrites the CUDA launches and shared arrays of src/qwen35 mechanically;

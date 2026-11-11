@@ -1,7 +1,7 @@
 From ec741f08853212a57532d0d9fc9ad7e5fb44656d Mon Sep 17 00:00:00 2001
 From: q36 port <q36@localhost>
 Date: Wed, 11 Nov 2026 08:47:54 +0000
-Subject: [PATCH 2/2] SYCL q36: oneMKL interleaved-batch fallback,
+Subject: [PATCH 2/3] SYCL q36: oneMKL interleaved-batch fallback,
  STRATA_Q36_TRACE layer trace
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

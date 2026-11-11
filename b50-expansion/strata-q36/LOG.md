@@ -50,3 +50,21 @@ non-uniform path) with the host spinning in queue::wait; or a cross-device wait 
 - STRATA_Q36_TRACE=1: a queue wait + log line before every layer of a forward (q36_split.py).
 - Queued: 0028-q36-build3, 0029-q36-trace-new (trace on), 0030-q36-trace-old (trace + STRATA_Q36_OLD_KERNELS=1, i.e. without
   the q36_kernels fast kernels). They sit behind 26 queued eval jobs; not run in this session.
+
+## 10:53Z trace pass (evalq 0001a-c): ROOT CAUSE
+trace-new: layers 0..23 start on dev 0, then `UR_RESULT_ERROR_DEVICE_LOST`. trace-old: idle watchdog (no trace output in 5 min).
+Cause: the last layer on a device ends with k_moe_out(_small) applying the NEXT layer's attn_norm (h = rms(x) * w_{l+1}); w_24
+lives on device 1, so a device-0 kernel read device-1 memory. Fix (q36_split.py): the boundary layer runs without the next
+norm; after the hop k_rms runs on the new device. Commit f114c85.
+## 11:55Z round 1, par1-k24-mtp0 (0001d build4 EXIT 0, 0001e run): RUNS
+| prompt | n | pp t/s | tg t/s | prefix match vs llama.cpp |
+|---|---|---|---|---|
+| p1..p6 | 24-30 | 187-228 | 45.72-46.23 | 40/78/70/62/40/78 of 300 |
+| long | 4424 | 508.5 | 40.83 | 44 of 300 |
+Divergences decoded (gguf vocab): near-tie wording, both texts coherent (p1 "Explain its time and space complexity" vs
+"Explain its complexity"; p2 "(Brief context)" vs "(Briefly, for context)"). Deterministic (p5 = p1, p6 = p2).
+## 12:06Z round 2, par2-k24-mtp3: MTP
+tg 85.74/71.39/75.49/68.72/85.54/71.29 (mean 76.4 t/s), long 68.12; pp 185-215, long 486.7.
+Drafts (DONE fields 6/7): 219/246, 201/294, 207/279, 196/312, 219/246, 201/294, 213/261 -> 63-89% accepted.
+mtp3 tokens == mtp0 tokens, 300/300 on all 7 prompts (verification exact).
+Stopped here per the owner's 2-3 pass rule. Not done: SYCL graphs, pipeline windows, KL check.

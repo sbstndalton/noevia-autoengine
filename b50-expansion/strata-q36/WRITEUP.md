@@ -1,9 +1,23 @@
 # Strata Qwen3.6-35B-A3B on SYCL (two Arc Pro B50): port write-up
 
-## Status (2026-11-11, about 3.5 h in): NOT WORKING YET
-The engine builds for SYCL, loads, and places the whole model (dense weights plus all 18.75 GiB of routed experts) across
-both cards with the layer split. The first forward pass then hangs, so there is **no token parity result and no speed
-number** yet. The hypothesis of 65-85 t/s is **untested**.
+## Status (2026-11-11 12:10Z): WORKS - greedy decode on both B50s, MTP 76 t/s mean (llama.cpp 44)
+- Hang root cause: the last layer on card 0 applied the next layer's attention norm, whose weight is on card 1
+  (DEVICE_LOST). Fixed in f114c85: the boundary layer leaves that norm to the next card.
+- Parity vs llama.cpp greedy (300 tokens, 7 prompts): NOT token-exact. Matching prefix 40-78 tokens (44 on the 4.4K
+  prompt), then near-tie wording divergences with coherent text on both sides. Deterministic. A KL check is still owed.
+- MTP (3 drafts) gives the same 300 tokens as plain greedy on all 7 prompts: verification is exact.
+
+| (both cards, --layer-split 24, 8K ctx, fp32 KV) | prefill | decode (6 short prompts) | decode 4.4K |
+|---|---|---|---|
+| llama.cpp SYCL layer split (this ref run) | 619 t/s @4.4K | 43.4-44.1 | 42.2 |
+| llama.cpp + MTP (owner's number) | - | 45.5 | - |
+| strata-q36 SYCL, no MTP | 508.5 @4.4K | 45.7-46.2 | 40.8 |
+| strata-q36 SYCL, MTP 3 drafts | 486.7 @4.4K | 68.7-85.7 (mean 76.4) | 68.1 |
+
+MTP acceptance 63-89%. The 65-85 t/s hypothesis holds for decode with MTP, without SYCL graphs or pipeline windows.
+Prefill is 18% behind llama.cpp (no MMQ/XMX prompt experts in the SYCL build).
+
+The older sections below describe the state before the fix.
 
 ## Problem
 Strata runs Qwen3.6-35B-A3B only on its CUDA/HIP path (src/qwen35). On the B50s, llama.cpp SYCL gives 968 t/s prefill
