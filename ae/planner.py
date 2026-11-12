@@ -217,6 +217,12 @@ def predict(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
         tg *= g_tg
         pp *= g_pp
         gains[lever] = {"tg": g_tg, "pp": g_pp, "n": n_tg}
+    if (cfg.get("env") or {}).get("LLAMA_MTP_DRAFT_VOCAB") and cfg.get("spec"):
+        g, _ = rules.lever_gain("feat:mtp_trim", cls, eng, "tg")
+        if g == 1.0:
+            g = rules.fact("mtp_trim_gain", 1.163)
+        tg *= g
+        gains["feat:mtp_trim"] = {"tg": g}
     if cfg.get("kv_type") not in ("f16", "bf16"):
         g, _ = rules.lever_gain("kv:" + cfg["kv_type"], cls, eng, "tg")
         tg *= g
@@ -325,10 +331,14 @@ def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
         norm = lambda t: _re.sub(r"[_.\s]+", "-", t)
         key_b, key_n, key_s = norm(base)[:11], norm(n), norm(stem)[:11]
         if same_dir or (key_b and key_b in key_n) or (key_s and key_s in norm(base)):
+            # newmodels/DRAFTS.md (b50-sonnet, measured): an attached MTP head pays most at n=2 (Gemma4-26B +19 %,
+            # n=6 only +12 %)
             out.append({"type": kind, "model": os.path.relpath(f, MODELS_ROOT),
-                        "n_max": 4 if kind == "draft-mtp" else 6, "bytes": os.path.getsize(f)})
+                        "n_max": rules.fact("mtp_attached_draft_n", 2) if kind == "draft-mtp" else 6,
+                        "bytes": os.path.getsize(f)})
     if not out and _re.search(r"coder|code", gguf_rel, _re.I):
-        out.append({"type": "ngram-mod", "n_max": 8})
+        # DRAFTS.md: n-gram lookup on Qwen3-Coder-Next +10-18 % decode, greedy identical, m insensitive (8 best)
+        out.append({"type": "ngram-simple", "size_m": rules.fact("ngram_size_m", 8)})
     seen, uniq = set(), []
     for x in out:
         k = (x["type"], x.get("model"))
@@ -408,6 +418,12 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     _, fit = placement(m, hw, v, rules)
                     if not fit.ok:
                         continue
+                feats = rules.images.get(img, {}).get("features", {})
+                if sp and sp["type"] == "draft-mtp" and not sp.get("model") and feats.get("mtp_trim"):
+                    # ITERATIONS 005b: trimmed MTP draft head +16 % on qwen35 (output unchanged: target head intact)
+                    v["env"] = dict(v.get("env") or {}, LLAMA_MTP_DRAFT_VOCAB=str(rules.fact("mtp_trim_vocab", 98304)))
+                if feats.get("moe_q4_0_reorder") and m.is_moe:
+                    v["env"] = dict(v.get("env") or {}, GGML_SYCL_MOE_Q4_0_REORDER="1")
                 v["label"] = f"{img}/{name}" + (f"+{sp['type'].replace('draft-', '')}" if sp else "")
                 out.append(v)
     # KV policy (owner rule): f16 on GPU first; KV to RAM before quantising; quantise only as last resort

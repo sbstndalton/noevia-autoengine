@@ -51,6 +51,11 @@ FACTS = {
     "require_both_gpus": {"value": True, "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"},
     "one_gpu_weights_rule": {"value": True, "src": "owner 2026-11-12 17:05Z: weights that fit one GPU on GPU0, KV/buffers on GPU1, then RAM, then SSD"},
     "try_kv_only_split": {"value": False, "src": "ITERATIONS 004/004c: weights GPU0 + KV GPU1 costs ~0.6 ms per card switch, 2 per stateful layer (9B 42.5 -> 15.7 t/s); spill whole layers instead"},
+    "mtp_attached_draft_n": {"value": 2, "src": "newmodels/DRAFTS.md: Gemma4-26B MTP head n=2 +19 % short decode, n=6 +12 %"},
+    "ngram_size_m": {"value": 8, "src": "newmodels/DRAFTS.md: Qwen3-Coder-Next n-gram m=8 +17 %, greedy identical; GLM-4.7 no gain"},
+    "separate_draft_models": {"value": False, "src": "newmodels/DRAFTS.md: E2B draft for Gemma4-26B -53..-70 %, Qwen3-0.6B for Coder-Next failed / slower"},
+    "mtp_trim_gain": {"value": 1.163, "src": "ITERATIONS 005a/005b: 43.6 -> 50.7 t/s, the trim alone (same build, same MTP n)"},
+    "mtp_trim_vocab": {"value": 98304, "src": "ITERATIONS 005b: PR 31037 trimmed MTP draft head, 9B 43.6 -> 50.7 t/s"},
     "try_tensor_for_one_card_dense": {"value": True, "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"},
     "kv_quant_last": {"value": True, "src": "owner rule: offload KV to RAM / other GPU before quantising"},
     "no_warmup_tiered": {"value": True, "src": "bigmodel/REPORT.md: --no-warmup essential for mmapped tiered MoE"},
@@ -63,6 +68,9 @@ FACTS = {
 }
 
 IMAGES = {
+    "ae-llama": {"ref": "autoengine-llama:b303b74-b50", "engine": "llamacpp", "tensor_split_ok": False, "has_perplexity": False,
+                 "tool": "/app/llama-server", "features": {"mtp_trim": True, "moe_q4_0_reorder": False},
+                 "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008"},
     "prod": {"ref": "dfd8e9bfdc67", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
              "tool": "/app/llama-server", "src": "research/measured.md image A (build 11804)"},
     "combo": {"ref": "llama-sycl:459ab1cd-combo-b50", "engine": "llamacpp", "tensor_split_ok": False,
@@ -118,6 +126,10 @@ SEEDS = [
 ]
 
 LEVERS = [
+    {"lever": "spec:draft-mtp", "cls": "moe-vram", "engine": "llamacpp", "ratio_tg": 1.19,
+     "src": "newmodels/DRAFTS.md Gemma4-26B attached MTP head n=2: 48.1 vs 40.4 t/s short decode"},
+    {"lever": "spec:ngram-simple", "cls": "moe-tiered", "engine": "llamacpp", "ratio_tg": 1.178, "ratio_pp": 1.13,
+     "src": "newmodels/DRAFTS.md Qwen3-Coder-Next n-gram m=8: 29.1 vs 24.7 t/s short, pp 804 vs 710"},
     {"lever": "spec:draft-mtp", "cls": "moe-vram", "engine": "llamacpp", "ratio_tg": round(45.5 / 43.7, 3),
      "src": "b50-expansion/sweeps/m35-mtp2.txt vs m35-base.txt (n_max 2, acceptance 0.83)"},
     {"lever": "spec:draft-mtp", "cls": "dense-2gpu", "engine": "llamacpp", "ratio_tg": round(32.5 / 13.4, 3),

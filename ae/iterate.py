@@ -232,6 +232,8 @@ def learn(step: str) -> int:
             continue
         if cfg.get("tiered_by") or cfg.get("gpu0w_gpu1kv"):
             continue                    # SSD-sink / KV-split paths are their own engines; not llama.cpp priors
+        if not os.path.exists(os.path.join(MODELS_ROOT, x["gguf"])):
+            continue                    # model file deleted since (history row): nothing to profile
         m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
         pl, _ = placement(m, hw, cfg, rules)
         cl = ceiling(m, hw, pl, ctx_fill=150, ubatch=cfg["ubatch"])
@@ -245,7 +247,7 @@ def learn(step: str) -> int:
         before = len(rules.observations)
         rules.add_observation(o)
         n += len(rules.observations) - before
-        if cfg.get("spec"):
+        if cfg.get("spec") and not (cfg.get("env") or {}).get("LLAMA_MTP_DRAFT_VOCAB"):
             # no with/without pair measured: the lever is measured(spec) / predicted(same config without spec)
             from .planner import predict
             base_cfg = dict(cfg, spec=None)
