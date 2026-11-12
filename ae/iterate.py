@@ -45,6 +45,8 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw) ->
     cfg["image"] = engine_key
     if cfg.get("n_cpu_moe") and eng.get("extra_tiered"):
         cfg["extra_args"] = [x.replace("{gguf}", "/m/" + gguf) for x in eng["extra_tiered"]]
+        cfg["n_cpu_moe"] = 0                # the SSD sink owns every routed expert
+        cfg["tiered_by"] = "inferssd-sink"
     return cfg
 
 
@@ -119,7 +121,8 @@ def run_step(step: str) -> dict:
                 continue
             runner.log(f"step {step} {x['slot']} {mk} on {doc['engine']}")
             os.makedirs(os.path.join(d, mk), exist_ok=True)
-            res = runner.run_server_candidate(cfg, images, os.path.join(d, mk), tiered=bool(cfg.get("n_cpu_moe")))
+            res = runner.run_server_candidate(cfg, images, os.path.join(d, mk),
+                                              tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")))
             res["model_bytes"] = m.file_bytes
             with open(out, "w") as f:
                 json.dump(res, f, indent=1, default=str)

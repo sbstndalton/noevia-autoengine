@@ -41,7 +41,7 @@
      59,
      39
     ],
-    "n_cpu_moe": 12,
+    "n_cpu_moe": 0,
     "ctx": 32768,
     "ubatch": 2048,
     "batch": 2048,
@@ -62,7 +62,8 @@
      "--no-repack",
      "--cache-ram",
      "0"
-    ]
+    ],
+    "tiered_by": "inferssd-sink"
    }
   }
  ]
