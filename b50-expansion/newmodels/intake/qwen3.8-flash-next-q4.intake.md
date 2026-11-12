@@ -37,17 +37,18 @@ GGUF: `/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_
 
 ## Existing conf comparison
 
-- MISSING `--min-p 0` (not in conf)
 - MISSING `--presence-penalty 0` (not in conf)
-- MISSING `--repeat-penalty 1` (not in conf)
-- MISSING `--temp 1` (not in conf)
+- MISSING `--temperature 1` (not in conf)
 - MISSING `--top-k 20` (not in conf)
 - MISSING `--top-p 0.95` (not in conf)
+- MISSING `--min-p 0` (not in conf)
+- MISSING `--repeat-penalty 1` (not in conf)
 
-## Proposed EXTRA fragment
+## Proposed conf lines
 
 ```
---min-p 0 --presence-penalty 0 --repeat-penalty 1 --temp 1 --top-k 20 --top-p 0.95
+SAMPLE="--presence-penalty 0 --temperature 1 --top-k 20 --top-p 0.95"
+EXTRA+=" --min-p 0 --repeat-penalty 1"
 ```
 
 ## NEEDS-REVIEW

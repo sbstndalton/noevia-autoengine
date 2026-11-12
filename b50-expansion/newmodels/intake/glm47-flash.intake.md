@@ -31,14 +31,15 @@ GGUF: `/srv/noevia-models/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q
 
 ## Existing conf comparison
 
+- MISSING `--top-p 0.95` (not in conf)
 - MISSING `--min-p 0.01` (not in conf)
 - MISSING `--repeat-penalty 1` (not in conf)
-- MISSING `--top-p 0.95` (not in conf)
 
-## Proposed EXTRA fragment
+## Proposed conf lines
 
 ```
---min-p 0.01 --repeat-penalty 1 --top-p 0.95
+SAMPLE="--top-p 0.95"
+EXTRA+=" --min-p 0.01 --repeat-penalty 1"
 ```
 
 ## NEEDS-REVIEW

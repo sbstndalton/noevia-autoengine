@@ -227,7 +227,7 @@ class OpenAIClient(Client):
         return out
 
 
-def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool = False) -> dict:
+def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool = False, slow: bool = False) -> dict:
     """Same protocol as measure(), through /v1/chat/completions streaming (wall clock). Server-side timings
     are kept beside the wall-clock numbers when the engine reports them."""
     c = OpenAIClient(base_url)
@@ -235,9 +235,13 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     log("warm-up")
     for i in range(3 if tiered else 2):
         c.chat_stream(synth_text(40, 900 + i), 32, ignore_eos=True)
+    res["slow_protocol"] = slow       # predicted < 5 t/s: same prompts, fewer tokens (identical across compared configs)
+    n_dec, n_pre_words, n_g2, g2_tok, smoke_tok = (64, 800, 8, 16, 128) if slow else (256, 3100, 24, 32, 384)
+    if quick:
+        n_g2 = 8
     tg, srv_tg, acc = [], [], []
-    for i in range(1 if quick else 3):
-        r = c.chat_stream(f"Write a long, detailed story about {_TOPICS[i]}.", 256, ignore_eos=True)
+    for i in range(1 if (quick or slow) else 3):
+        r = c.chat_stream(f"Write a long, detailed story about {_TOPICS[i]}.", n_dec, ignore_eos=True)
         tg.append(r.get("tg") or 0.0)
         t = r.get("timings") or {}
         if t.get("predicted_per_second"):
@@ -250,8 +254,8 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["tg_server"] = statistics.median(srv_tg) if srv_tg else None
     res["draft_acceptance"] = statistics.median(acc) if acc else None
     pp, pn = [], []
-    for i in range(1 if quick else 2):
-        r = c.chat_stream(synth_text(3100, 7000 + i) + "\nIn one sentence, what is this text about?", 8)
+    for i in range(1 if (quick or slow) else 2):
+        r = c.chat_stream(synth_text(n_pre_words, 7000 + i) + "\nIn one sentence, what is this text about?", 8)
         pp.append(r.get("pp") or 0.0)
         pn.append(r.get("prompt_tokens"))
         log(f"prefill {i}: {pp[-1]:.1f} t/s wall over {pn[-1]} tokens (ttft {r.get('ttft_s')})")
@@ -259,12 +263,12 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["pp_all"] = pp
     res["pp_tokens"] = pn
     steps, ptoks, texts = [], [], []
-    for p in g2_prompts(8 if quick else 24):
+    for p in g2_prompts(n_g2):
         try:
-            r = c.chat_stream(p, 32, top_logprobs=8)
+            r = c.chat_stream(p, g2_tok, top_logprobs=8)
         except (urllib.error.URLError, OSError, ValueError) as e:      # e.g. logprobs refused with drafting
             res["g2_error"] = f"{type(e).__name__}: {e}"
-            r = c.chat_stream(p, 32)
+            r = c.chat_stream(p, g2_tok)
         steps.append(r["steps"])
         ptoks.append(r.get("prompt_tokens"))
         texts.append(r["text"])
@@ -276,7 +280,7 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     answers, score = [], 0
     for i, (q, _) in enumerate(SMOKE):
         try:
-            a = c.chat(q)
+            a = c.chat(q, max_tokens=smoke_tok)
         except (urllib.error.URLError, OSError, ValueError) as e:
             a = f"<error {e}>"
         ok = check_smoke(i, a)

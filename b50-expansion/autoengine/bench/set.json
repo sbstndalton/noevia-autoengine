@@ -24,6 +24,11 @@
    "slot": "tier-test MoE",
    "gguf": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
    "_why": "engine test vehicle for the SSD tier, not a model benchmark: InferSSD's sink supports only deepseek41 / muse-spark / qwen35moe / qwen4exp (src/ssd/model-adapter.cpp); this is the only K-quant SwiGLU model of those families on disk (GLM-4.7-Flash = deepseek2: refused by the sink, 2026-11-12 10:58Z)"
+  },
+  {
+   "slot": "flagship DeepSeek",
+   "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "_why": "owner flagship 2 (104 GB > VRAM+RAM): SSD-tier showcase; arch deepseek4 ported into the InferSSD tree (ead69d3)"
   }
  ],
  "engines": {
@@ -76,6 +81,20 @@
   "ae-llama": {
    "ref": "autoengine-llama:44a3cbb-b50",
    "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
   }
  }
 }

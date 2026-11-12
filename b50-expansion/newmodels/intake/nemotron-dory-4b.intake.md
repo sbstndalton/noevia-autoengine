@@ -39,17 +39,18 @@ GGUF: `/srv/noevia-models/candidates/hf-downloads/nemotron-dory-4b/NVIDIA-Nemotr
 
 ## Existing conf comparison
 
-- MISSING `--min-p 0` (not in conf)
-- MISSING `--repeat-penalty 1` (not in conf)
-- MISSING `--temp 1` (not in conf)
+- MISSING `--temperature 1` (not in conf)
 - MISSING `--top-k 0` (not in conf)
 - MISSING `--top-p 0.95` (not in conf)
+- MISSING `--min-p 0` (not in conf)
+- MISSING `--repeat-penalty 1` (not in conf)
 - MISSING `--override-kv dory.recurrent_kv_cache_mode=str:per_loop` (not in conf)
 
-## Proposed EXTRA fragment
+## Proposed conf lines
 
 ```
---min-p 0 --repeat-penalty 1 --temp 1 --top-k 0 --top-p 0.95 --override-kv dory.num_loops=int:2 --override-kv dory.recurrent_kv_cache_mode=str:per_loop
+SAMPLE="--temperature 1 --top-k 0 --top-p 0.95"
+EXTRA+=" --min-p 0 --repeat-penalty 1 --override-kv dory.num_loops=int:2 --override-kv dory.recurrent_kv_cache_mode=str:per_loop"
 ```
 
 ## NEEDS-REVIEW
