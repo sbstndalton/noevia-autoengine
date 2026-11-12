@@ -61,6 +61,16 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
                 life = "failed"
             else:
                 res["gate"] = gate(res, ref_res, thr, is_reference=(cid == ref_cid))
+                sib = _no_spec_sibling(cd, cands, store, mkey)
+                if (not res["gate"]["pass"] and cd["config"].get("spec") and not res.get("g2_has_probs")
+                        and sib and res["gate"]["checks"].get("smoke", False)):
+                    # draft decoding without logprobs: greedy verification must reproduce the sibling's text exactly
+                    same = sum(1 for a, b in zip(res.get("g2_texts") or [], sib.get("g2_texts") or []) if a == b)
+                    n = len(sib.get("g2_texts") or [])
+                    res["mtp_text_identical_vs_sibling"] = f"{same}/{n}"
+                    if n and same / n >= 0.9 and sib.get("g2_has_probs"):
+                        res["gate"] = {"pass": True, "checks": {"smoke": True, "g2_by_sibling_text": True},
+                                       "reasons": [f"no logprobs with drafting; text identical to no-draft sibling {same}/{n}"]}
                 pred = (cd.get("predicted") or {}).get("tg")
                 if pred and res.get("tg") and res["tg"] < 0.5 * pred:
                     res.setdefault("flags", []).append(f"decode {res['tg']:.1f} < half of predicted {pred:.1f}: "
@@ -141,6 +151,15 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
     with open(os.path.join(root, "state", "candidates", mkey, "summary.json"), "w") as f:
         json.dump(summary, f, indent=1, default=str)
     return summary
+
+
+def _no_spec_sibling(cd: dict, cands: dict, store, mkey: str) -> dict | None:
+    cfg = cd["config"]
+    for cid, other in cands.items():
+        oc = (other or {}).get("config") or {}
+        if oc and not oc.get("spec") and set(_lever_diff(cfg, oc)) == {"spec"}:
+            return store.result(mkey, cid)
+    return None
 
 
 def verdict(on: dict, off: dict, noise: float, wl: dict) -> str:

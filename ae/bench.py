@@ -258,12 +258,18 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["pp"] = statistics.median(pp)
     res["pp_all"] = pp
     res["pp_tokens"] = pn
-    steps, ptoks = [], []
+    steps, ptoks, texts = [], [], []
     for p in g2_prompts(8 if quick else 24):
-        r = c.chat_stream(p, 32, top_logprobs=8)
+        try:
+            r = c.chat_stream(p, 32, top_logprobs=8)
+        except (urllib.error.URLError, OSError, ValueError) as e:      # e.g. logprobs refused with drafting
+            res["g2_error"] = f"{type(e).__name__}: {e}"
+            r = c.chat_stream(p, 32)
         steps.append(r["steps"])
         ptoks.append(r.get("prompt_tokens"))
+        texts.append(r["text"])
     res["g2_steps"] = steps
+    res["g2_texts"] = texts
     res["g2_prompt_tokens"] = ptoks
     res["g2_has_probs"] = any(s and s[0].get("top") for s in steps)
     log(f"G2: {len(steps)} prompts, probs={'yes' if res['g2_has_probs'] else 'NO'}")
