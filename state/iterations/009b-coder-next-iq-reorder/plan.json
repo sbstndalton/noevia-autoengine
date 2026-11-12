@@ -1,0 +1,129 @@
+{
+ "step": "009b-coder-next-iq-reorder",
+ "engine": "ae-llama-0c24",
+ "feature": "moe-iq-reorder",
+ "note": "IQ3_S/IQ3_XXS experts on the reordered MoE GEMV (GGML_SYCL_MOE_IQ_REORDER=1) (vs 009a)",
+ "created": 1794526257.7877147,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:44a3cbb-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-0c24": {
+   "ref": "autoengine-llama:0c24adf-b50",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "MoE code (tiered)",
+   "gguf": "candidates/hf-downloads/qwen3-coder-next/Qwen3-Coder-Next-UD-IQ4_XS.gguf",
+   "predicted_tg": 41.97,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-0c24",
+    "gguf": "candidates/hf-downloads/qwen3-coder-next/Qwen3-Coder-Next-UD-IQ4_XS.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     59,
+     39
+    ],
+    "n_cpu_moe": 12,
+    "ctx": 32768,
+    "ubatch": 2048,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "ngram-simple",
+     "size_m": 8
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 13,
+    "env": {
+     "GGML_SYCL_MOE_IQ_REORDER": "1"
+    },
+    "extra_args": []
+   }
+  }
+ ],
+ "baseline_step": "009a-coder-next-iq-off"
+}
