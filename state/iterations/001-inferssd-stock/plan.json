@@ -14,7 +14,7 @@
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
-    "{gguf}",
+    "{gguf_shards_json}",
     "--fit",
     "off",
     "--defer-experts",
@@ -55,7 +55,7 @@
     "env": {},
     "extra_args": [
      "--ssd-expert-source",
-     "/m/candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+     "[\"/m/candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf\", \"/m/candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00002-of-00003.gguf\", \"/m/candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00003-of-00003.gguf\"]",
      "--fit",
      "off",
      "--defer-experts",

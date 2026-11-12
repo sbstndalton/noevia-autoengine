@@ -44,7 +44,9 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw) ->
     eng = engines[engine_key]
     cfg["image"] = engine_key
     if cfg.get("n_cpu_moe") and eng.get("extra_tiered"):
-        cfg["extra_args"] = [x.replace("{gguf}", "/m/" + gguf) for x in eng["extra_tiered"]]
+        from .gguf import shard_paths
+        shards = json.dumps(["/m/" + os.path.relpath(x, MODELS_ROOT) for x in shard_paths(os.path.join(MODELS_ROOT, gguf))])
+        cfg["extra_args"] = [x.replace("{gguf_shards_json}", shards) for x in eng["extra_tiered"]]
         cfg["n_cpu_moe"] = 0                # the SSD sink owns every routed expert
         cfg["tiered_by"] = "inferssd-sink"
     return cfg
