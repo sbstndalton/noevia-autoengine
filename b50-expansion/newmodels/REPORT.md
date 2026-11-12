@@ -86,3 +86,30 @@ Scores in %. P1 mean = mean of the 9 P1 tasks; a missing or errored task counts 
 
 - Nemotron Dory1.0-4B (21:30Z, b50-sonnet): needed NVIDIA's fork (llama.cpp brianchmielNV @98a74c97, image `llama-sycl:dory-98a74c97-b50`); upstream and combo images lack arch `dory`. First run (job 0061) used the GGUF default of 4 loops and was killed at 2.3 h, partial only (gpqa 12.5, ifeval 76.4, mmlu_pro 40, svg_art 100; kept in runs/nemotron-dory-4b/loops4-partial). Re-run at **2 loops** (card recommendation, `--override-kv dory.num_loops=int:2`): **P1 71.9**, 20.2 t/s @4K decode, 24.5 t/s short, 1179 t/s prefill, 1 GPU, greedy sampling (`old-greedy`; card says temp 1.0/top-p 0.95). Beats LFM3-1.7B (63.6) by ~8 points at ~4x less speed (91 t/s). Short 4-loop speed comparison queued as 0042-0139b.
 - Dory 4-loop speed (0042-0139b): 6.3 t/s short / 5.5 @4K / 560 pp vs 2-loop 24.5 / 20.2 / 1179: 2 loops is ~3.9x faster decode, 2.1x prefill (decode more than 2x suggests per-loop KV overhead).
+
+## Final lineup (INTERIM, b50-sonnet 2026-11-12; refreshed as jobs finish)
+
+All scores are P1 (9 tasks, n=8-15 each, so ±~5 points is noise), all `old-greedy` (temperature 0; card sampling is available per conf since 22:00Z but no scored run used it yet). t/s = 4K-context decode on the B50 pair (one card where the model fits).
+
+| class | model | P1 | t/s | settings | draft method | why it won / gap |
+|---|---|---|---|---|---|---|
+| ~2B | lfm3-1.7b (interim) | 63.6 | 91.0 | old-greedy | none | fastest tiny model; **GAP**: Gemma4-E2B (0062b) and lfm3-omni-2b (0063) still queued |
+| ~4B | nemotron-bolt-e4b | 81.4 | 33.4 | old-greedy | Gemma-E4B MTP (measured earlier) | beats Dory-4B (71.9 @20 t/s); Gemma4-E4B (0062a) result pending |
+| 7-9B | q35-9b (Qwen3.5-9B) | 85.7 | 43.5 (autoengine, one card) | old-greedy | MTP available (not measured here) | best tool score in class (93.8); no newer official 7-9B |
+| 20-30B dense | q38-27b-q6 (Qwen3.8-27B UD-Q6_K_XL) | 85.4 | **GAP** (no t/s recorded; Q4 + MTP speed job 0062c queued) | old-greedy | MTP (0062c) | only dense in class (Granite/Muse/Nanbeige off-lineup and worse) |
+| 20-40B MoE | qwen3-coder-next (UD-IQ4_XS, 80B/3B) | 80.5 | 25.9 | old-greedy | n-gram m=8: +10-18% (28.7) | best coding/tool MoE; tiered with 17 layers of CPU experts |
+| 20-40B MoE | gemma4-26b-a4b-ud | 77.1 | 37.1 (MTP n2: 48.1 short) | old-greedy | MTP head n=2 +19% short decode | fastest MoE; weak at tool calls (math_tools 40, tools 45) |
+| 20-40B MoE | glm47-flash | 76.5 | 24.6 | old-greedy | none helps (n-gram 0%) | below Qwen3-Coder-Next on every axis here; kept as the GLM reference |
+| 60-70B dense | - | - | - | - | - | **GAP**: no current dense 60-70B exists (only Llama-3.3-70B, 2024); nemotron-bolt-74b is hybrid-Mamba MoE (P1 80.7, 16.8 t/s) |
+| flagship (<150 GB) | gemma4-31b (dense, interim) | **93.1** | 9.8 (MTP short 24.9, 4K 6.6) | old-greedy | MTP helps short only | best quality of everything tested, at the speed floor; **GAP**: Qwen3.8-Flash-Next Q4 and DeepSeek-V4-Flash tests parked until the guarded engine retry (OOM safety); GLM-5.3-RCO was partial at ~5 t/s (below floor) |
+
+### Per-area winner (interim)
+
+| area | winner | evidence | gap |
+|---|---|---|---|
+| coding | gemma4-31b (coding 93.6; q36 93.6, qwen3-coder-next 91.4 at 25.9 t/s) | humaneval/mbpp/humaneval_tools | for speed pick qwen3-coder-next |
+| tool use | qwen3-coder-next / Qwen3.5-9B / Qwen3.8-27B (tools 93.8) | math_tools + humaneval_tools | bfcl not yet run on new models |
+| creativity | not measured | no creative-writing task in P1 | **GAP**: needs a rubric task |
+| art (svg) | tie: gemma4-31b, bolt-74b, coder-next, glm47, q35-9b (svg_art 100) | svg_art n=8 | saturated; needs a harder art task |
+| computer use | **GAP** | Group D (browse, desk_a11y) only run on Ornith (dropped) | 0064/0065 D-top1/top2 queued |
+| MCP | **GAP** | no MCP task in the suite yet | needs a harness task |

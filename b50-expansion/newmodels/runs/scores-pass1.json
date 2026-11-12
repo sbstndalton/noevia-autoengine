@@ -187,6 +187,23 @@
    "success"
   ]
  },
+ "gemma4-e4b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   null,
+   0,
+   "started"
+  ],
+  "mmlu_pro": [
+   0.9,
+   10,
+   "success"
+  ]
+ },
  "glm47-flash": {
   "gpqa": [
    0.375,

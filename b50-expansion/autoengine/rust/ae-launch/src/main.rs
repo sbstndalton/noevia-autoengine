@@ -59,6 +59,9 @@ fn server_args(c: &Value, alias: Option<&str>) -> Vec<String> {
             a.push("--spec-draft-n-max".into());
             a.push(sp.get("n_max").map(s).unwrap_or_else(|| "3".into()));
         }
+        if ty == "ngram-simple" {
+            if let Some(m) = sp.get("size_m") { a.push("--spec-ngram-simple-size-m".into()); a.push(s(m)); }
+        }
     }
     if let Some(x) = c["extra_args"].as_array() { for e in x { a.push(s(e)); } }
     if let Some(al) = alias { a.push("--alias".into()); a.push(al.into()); }

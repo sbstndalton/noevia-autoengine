@@ -25,4 +25,26 @@ Finding: the MTP head at n=2 is the only win (+19% short decode, neutral at 4K);
 | n-gram lookup | m=16 | 28.2 | 29.2 | 802 | Y / Y / Y |
 | Qwen3-0.6B Q8_0 draft model | 2/4/8 | server failed: draft-context KV alloc (2560 MiB) did not fit SYCL0 | | | |
 
-Finding: n-gram lookup is a free **+10-18%** decode with identical greedy output (no extra model, no VRAM); m is not sensitive. The Qwen3.8 0.6-2B draft the owner asked for does not exist (Qwen3.8 has no small sizes), so Qwen3-0.6B (same vocab) was used; it failed to allocate its KV cache next to the tiered main model. Retry queued as 0042-0142-nm-draft-coder-next-fix (draft on GPU1 with q8_0 KV; draft on CPU).
+Finding: n-gram lookup is a free **+10-18%** decode with identical greedy output (no extra model, no VRAM); m is not sensitive. The Qwen3.8 0.6-2B draft the owner asked for does not exist (Qwen3.8 has no small sizes), so Qwen3-0.6B (same vocab) was used; it failed to allocate its KV cache next to the tiered main model. 
+Fix (draft KV in q8_0 `-ctkd/-ctvd`, draft on GPU1 `-devd SYCL1`, or on CPU `-devd none`; n=4) makes it load and run, but it is a net loss:
+
+| draft | n | accept | decode @4K | short decode | pp4k |
+|---|---|---|---|---|---|
+| Qwen3-0.6B on GPU1 | 4 | 50% | 11.9 | 15.2 | 616 |
+| Qwen3-0.6B on CPU | 4 | 50% | 7.9 | 14.0 | 164 |
+
+A 50% acceptance rate on this tiered MoE cannot pay for the draft's sequential forward and the card hop. **Rejected; use n-gram (+10-18%).**
+
+## GLM-4.7-Flash UD-Q4_K_XL (2 GPUs; no-draft: 24.6 t/s @4K, 28.0 short, pp 1396)
+
+No MTP/nextn head in the GGUF, and no small same-vocab draft model exists, so only n-gram lookup was tried:
+
+| draft | m | decode @4K | short decode | greedy identical |
+|---|---|---|---|---|
+| none | - | 24.6 | 28.0 | - |
+| n-gram | 4 / 8 / 16 | 24.5 / 24.5 / 24.4 | 28.0 / 28.0 / 28.0 | Y (all) |
+
+Finding: **no gain** (±0.5%, no loss either). The sweep prompts have little verbatim repetition; n-gram only pays on repetitive code/edit-style output (as on Coder-Next, +10-18%). Leave it off for GLM-4.7 chat; harmless to enable for coding.
+
+## Nemotron Bolt-74B / Bolt-E4B
+Bolt-74B: hybrid-Mamba MoE with no draft head, not run (n-gram on recurrent-state models cannot roll back cheaply). Bolt-E4B (Gemma-4 E4B arch) was measured earlier with the Gemma E4B MTP head (see REPORT.md speed notes).

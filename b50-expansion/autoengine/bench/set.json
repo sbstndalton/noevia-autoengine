@@ -49,7 +49,7 @@
     "--cache-ram",
     "0",
     "--ssd-host-headroom-mib",
-    "30720"
+    "22528"
    ]
   },
   "ae-tier": {
@@ -65,7 +65,7 @@
     "--cache-ram",
     "0",
     "--ssd-host-headroom-mib",
-    "30720"
+    "22528"
    ]
   },
   "ae-tier-dual": {
@@ -81,7 +81,7 @@
     "--cache-ram",
     "0",
     "--ssd-host-headroom-mib",
-    "30720"
+    "22528"
    ]
   },
   "ae-llama": {
@@ -101,8 +101,12 @@
     "--cache-ram",
     "0",
     "--ssd-host-headroom-mib",
-    "30720"
+    "22528"
    ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
   }
  }
 }

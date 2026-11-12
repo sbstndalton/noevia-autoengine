@@ -1,0 +1,57 @@
+{
+ "model": "gemma4-e4b",
+ "load_s": 9,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.2,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 31.45,
+   "tg_n": 4,
+   "pp_tps": 217.7
+  },
+  {
+   "name": "short1",
+   "wall_s": 8.1,
+   "content": "```python\ndef merge_sorted_lists(list1, list2):\n    \"\"\"\n    Merges two already sorted lists into a single sorted list.\n\n    This function uses a two-pointer approach for an efficient O(n + m) time com",
+   "reasoning_chars": 0,
+   "tg_tps": 31.78,
+   "tg_n": 256,
+   "pp_tps": 385.1
+  },
+  {
+   "name": "short2",
+   "wall_s": 8.1,
+   "content": "A B-tree is a self-balancing tree data structure that maintains sorted data and allows searches, sequential access, insertions, and deletions in logarithmic time. It is particularly well-suited for di",
+   "reasoning_chars": 0,
+   "tg_tps": 31.59,
+   "tg_n": 256,
+   "pp_tps": 372.3
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 7.3,
+   "prompt_n": 3945,
+   "tg_n": 128,
+   "metrics_pp_tps": 1263.8,
+   "metrics_tg_tps": 30.91,
+   "timings_pp_tps": 1263.5,
+   "timings_tg_tps": 30.67
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 5.3,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 3619.3,
+   "metrics_tg_tps": 30.87,
+   "timings_pp_tps": 3616.0,
+   "timings_tg_tps": 30.63
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 3619.3,
+ "tg4k_tps": 30.87,
+ "tg_short_tps": 31.59
+}
