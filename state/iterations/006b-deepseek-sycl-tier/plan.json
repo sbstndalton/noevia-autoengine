@@ -2,8 +2,8 @@
  "step": "006b-deepseek-sycl-tier",
  "engine": "ae-tier-ds4",
  "feature": "flagship-ssd",
- "note": "DeepSeek-V4-Flash on our engine: deepseek4 port + SSD sink + dual-GPU SYCL tier (GPU0 8 GiB refill, GPU1 12 GiB pinned, IQ decode) (vs 006a)",
- "created": 1794516010.3413668,
+ "note": "DeepSeek-V4-Flash on our engine (guarded retry): deepseek4 port + SSD sink + dual-GPU SYCL tier (GPU0 8 GiB refill, GPU1 12 GiB pinned), headroom 22 GB, watchdog (vs 006a)",
+ "created": 1794525008.4242613,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -20,7 +20,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
    ]
   },
   "ae-tier": {
@@ -34,7 +36,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
    ]
   },
   "ae-tier-dual": {
@@ -48,7 +52,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
    ]
   },
   "ae-llama": {
@@ -66,15 +72,21 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
    ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
   }
  },
  "models": [
   {
    "slot": "flagship DeepSeek",
    "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
-   "predicted_tg": 0.39,
+   "predicted_tg": 0.35,
    "config": {
     "engine": "llamacpp",
     "image": "ae-tier-ds4",
@@ -112,6 +124,8 @@
      "--no-repack",
      "--cache-ram",
      "0",
+     "--ssd-host-headroom-mib",
+     "22528",
      "--ssd-vram-budget",
      "8589934592",
      "--ssd-vram-budget-pinned",

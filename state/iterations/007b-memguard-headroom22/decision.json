@@ -1,0 +1,42 @@
+{
+ "step": "007b-memguard-headroom22",
+ "baseline_step": "003c-dual-gpu-tier",
+ "engine": "ae-tier-dual",
+ "feature": "harness-smoke",
+ "note": "harness-01 smoke 2: headroom 22 GB (reserve + 4) instead of 30 GB; must stay >= 18 GB MemAvailable and recover 003c speed",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": 32.18543378770907,
+   "pp": 115.74714287688151,
+   "ram_peak_gb": 26.56,
+   "vram_gib": [
+    7.67,
+    9.65
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 32.30081482924168,
+    "pp": 112.45832500880202
+   },
+   "ratio": {
+    "tg": 0.996,
+    "pp": 1.029
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T23:08Z"
+}
