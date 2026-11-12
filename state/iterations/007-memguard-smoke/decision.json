@@ -1,0 +1,42 @@
+{
+ "step": "007-memguard-smoke",
+ "baseline_step": "003c-dual-gpu-tier",
+ "engine": "ae-tier-dual",
+ "feature": "harness-smoke",
+ "note": "harness-01 smoke: 003c config + host-memory watchdog + --ssd-host-headroom-mib 30720 (must match 003c speed and never dip below the reserve)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": 27.811863688865667,
+   "pp": 95.11210788880022,
+   "ram_peak_gb": 19.63,
+   "vram_gib": [
+    7.67,
+    9.65
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 32.30081482924168,
+    "pp": 112.45832500880202
+   },
+   "ratio": {
+    "tg": 0.861,
+    "pp": 0.846
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T22:17Z"
+}
