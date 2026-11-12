@@ -2738,6 +2738,7 @@ bool ggml_sycl_mul_mat_vec_q_id_supports_type(enum ggml_type src0_type) {
 
 bool ggml_sycl_mul_mat_vec_q_id_reorder_supports_type(enum ggml_type src0_type) {
     switch (src0_type) {
+        case GGML_TYPE_Q4_0:  // only ever reordered when GGML_SYCL_MOE_Q4_0_REORDER=1
         case GGML_TYPE_Q8_0:
         case GGML_TYPE_Q3_K:
         case GGML_TYPE_Q4_K:
@@ -3002,6 +3003,11 @@ bool ggml_sycl_mul_mat_vec_q_id_reorder(
         return false;
     }
     switch (src0_type) {
+        case GGML_TYPE_Q4_0:
+            launch_mul_mat_vec_q_moe_reorder<reorder_vec_dot_q_sycl<GGML_TYPE_Q4_0>>(
+                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                expert_weight_stride, dst_row_stride, src1_row_stride, stream);
+            return true;
         case GGML_TYPE_Q8_0:
             launch_mul_mat_vec_q_moe_reorder<reorder_vec_dot_q_sycl<GGML_TYPE_Q8_0>>(
                 vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
