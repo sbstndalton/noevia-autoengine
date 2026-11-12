@@ -49,8 +49,12 @@ def server_args(cfg: dict, alias: str | None = None) -> list[str]:
     a = model_args(cfg) + ["-c", str(cfg["ctx"]), "-np", "1", "--jinja", "--metrics", "--no-webui",
                            "--host", "0.0.0.0", "--port", "8080"]
     sp = cfg.get("spec")
-    if sp and sp.get("type") == "draft-mtp":
-        a += ["--spec-type", "draft-mtp", "--spec-draft-n-max", str(sp.get("n_max", 3))]
+    if sp:
+        a += ["--spec-type", sp["type"]]
+        if sp.get("model"):
+            a += ["--model-draft", "/m/" + sp["model"], "--spec-draft-ngl", "99"]
+        if sp["type"].startswith("draft-"):
+            a += ["--spec-draft-n-max", str(sp.get("n_max", 3))]
     a += [str(x) for x in cfg.get("extra_args") or []]      # engine-specific flags (e.g. the SSD tier's)
     if alias:
         a += ["--alias", alias]
