@@ -29,6 +29,11 @@
    "slot": "flagship DeepSeek",
    "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
    "_why": "owner flagship 2 (104 GB > VRAM+RAM): SSD-tier showcase; arch deepseek4 ported into the InferSSD tree (ead69d3)"
+  },
+  {
+   "slot": "MoE code (tiered)",
+   "gguf": "candidates/hf-downloads/qwen3-coder-next/Qwen3-Coder-Next-UD-IQ4_XS.gguf",
+   "_why": "lineup coding MoE; IQ3_S + IQ4_XS experts (profile: AoS kernels)"
   }
  ],
  "engines": {
@@ -106,6 +111,10 @@
   },
   "ae-llama-b303": {
    "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-0c24": {
+   "ref": "autoengine-llama:0c24adf-b50",
    "tool": "/app/llama-server"
   }
  }
