@@ -181,6 +181,10 @@ def run_step(step: str) -> dict:
             row["verdict"] = "baseline"
         else:
             row["verdict"] = "revert"
+        if res.get("swap_in_mb", 0) > 256 and row.get("verdict") in ("keep", "baseline"):
+            # owner 22:20Z: a run that swaps (swap shares the NVMe the SSD tier streams from) is a failed run
+            row["verdict"] = "revert"
+            row["note"] = f"swapped {res['swap_in_mb']} MB: failed run, lower the memory plan"
         rows.append(row)
     verdicts = [r["verdict"] for r in rows]
     decision = "keep" if verdicts and all(v in ("keep", "baseline") for v in verdicts) and \

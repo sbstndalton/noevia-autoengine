@@ -168,6 +168,17 @@ def _install_signal_cleanup():
     signal.signal(signal.SIGINT, handler)
 
 
+def swap_in_pages() -> int:
+    try:
+        with open("/proc/vmstat") as f:
+            for line in f:
+                if line.startswith("pswpin "):
+                    return int(line.split()[1])
+    except OSError:
+        pass
+    return 0
+
+
 def preflight(rules: Rules, planned_host_gb: float = 0.0) -> tuple[bool, str]:
     avail = meminfo().get("MemAvailable", 0) / 1e9
     need = rules.fact("ram_reserve_gb", 18) + 8 + planned_host_gb
@@ -186,6 +197,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     with open(slog, "w") as lf:
         p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT)
     wd = MemWatchdog([SERVER], floor_gb=float(os.environ.get("AE_MEM_FLOOR_GB", 18))).__enter__()
+    swap0 = swap_in_pages()
     try:
         c = bench.Client(f"http://127.0.0.1:{PORT}")
         t0 = time.time()
@@ -209,6 +221,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["vram_fdinfo_gib"] = vram_fdinfo_gib(SERVER)
         wd.__exit__()
         res["host_mem_min_gb"] = round(wd.min_gb, 1)
+        res["swap_in_mb"] = round((swap_in_pages() - swap0) * 4096 / 2**20, 1)     # owner 22:20Z: record swapping
         if wd.tripped:
             res["error"] = wd.tripped
         try:
