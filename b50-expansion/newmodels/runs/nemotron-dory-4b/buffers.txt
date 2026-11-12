@@ -1,1 +1,1 @@
-0.00.160.330 E common_fit_params: encountered an error while trying to fit params to free device memory: failed to load model
+0.04.367.953 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'

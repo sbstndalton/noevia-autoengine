@@ -2,3 +2,10 @@
 2026-11-12T04:56:09Z	muse-glimmer-30b	25G	P1 partial (timeout 9000s at 8 t/s), every finished task <= q38-27b-q6
 2026-11-12T06:03:39Z	ornith-1.5-122b-q3	56G	owner 2026-11-12 05:58Z: dropped, superseded (T3 manager)
 2026-11-12T06:03:39Z	nemotron-super-120b	56G	owner 2026-11-12 05:58Z: delete (T3 manager)
+2026-11-12T17:59:59Z	mistral-small4-119b	40G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	nanbeige43-33b	20G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	granite42-30b	17G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	axion-35b	24G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	north-mini-code	18G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	olmo31-32b	19G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	qwen-agentworld-35b	21G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)

@@ -84,6 +84,10 @@
    "value": true,
    "src": "owner 2026-11-12 17:05Z: weights that fit one GPU on GPU0, KV/buffers on GPU1, then RAM, then SSD"
   },
+  "try_kv_only_split": {
+   "value": false,
+   "src": "ITERATIONS 004/004c: weights GPU0 + KV GPU1 costs ~0.6 ms per card switch, 2 per stateful layer (9B 42.5 -> 15.7 t/s); spill whole layers instead"
+  },
   "try_tensor_for_one_card_dense": {
    "value": true,
    "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"
@@ -514,6 +518,132 @@
    },
    "fit_ok": true,
    "src": "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "000-baseline:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:32:0:90",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "combo",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 42.45702979767534,
+    "pp": 1208.668009031484
+   },
+   "ceiling": {
+    "tg": 41.466,
+    "pp": 5354.9
+   },
+   "src": "state/iterations/000-baseline"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "000-baseline:gemma-4-26B_q4_0-it-417f6c",
+   "model": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "geom": "gemma4:30:128:252",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 32.803885279650586,
+    "pp": 915.3987230086309
+   },
+   "ceiling": {
+    "tg": 92.798,
+    "pp": 11118.3
+   },
+   "src": "state/iterations/000-baseline"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "000-baseline:Qwen3.8-Flash-Next-UD-IQ1_S-979849",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 17.524596468420647,
+    "pp": 389.09661569438015
+   },
+   "ceiling": {
+    "tg": 46.693,
+    "pp": 3246.0
+   },
+   "src": "state/iterations/000-baseline"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "000-baseline:GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "model": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
+   "geom": "deepseek2:47:64:299",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 28.194869109784783,
+    "pp": 1201.6982526952725
+   },
+   "ceiling": {
+    "tg": 92.195,
+    "pp": 11872.9
+   },
+   "src": "state/iterations/000-baseline"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "004b-all-on-gpu0:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:32:0:90",
+   "engine": "llamacpp",
+   "cls": "dense-1gpu",
+   "image": "combo",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 43.520304585465034,
+    "pp": 1205.1475375470054
+   },
+   "ceiling": {
+    "tg": 41.466,
+    "pp": 5354.9
+   },
+   "src": "state/iterations/004b-all-on-gpu0"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "004b-all-on-gpu0:gemma-4-26B_q4_0-it-417f6c",
+   "model": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "geom": "gemma4:30:128:252",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "combo",
+   "split": "none",
+   "spec": null,
+   "measured": {
+    "tg": 32.57696563936163,
+    "pp": 923.6676236064288
+   },
+   "ceiling": {
+    "tg": 92.798,
+    "pp": 11118.3
+   },
+   "src": "state/iterations/004b-all-on-gpu0"
   }
  ],
  "levers": [
@@ -559,7 +689,31 @@
    "ratio_pp": 0.957,
    "src": "strata-q36/WRITEUP.md mtp3 vs mtp0",
    "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.459,
+   "candidate_ids": [
+    "000-baseline:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/000-baseline: measured 42.5 / predicted 29.1"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-1gpu",
+   "ratio_tg": 1.43,
+   "candidate_ids": [
+    "004b-all-on-gpu0:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/004b-all-on-gpu0: measured 43.5 / predicted 30.4"
   }
  ],
- "updated_at": "2026-11-12T17:06:36Z"
+ "updated_at": "2026-11-12T18:13:23Z"
 }
