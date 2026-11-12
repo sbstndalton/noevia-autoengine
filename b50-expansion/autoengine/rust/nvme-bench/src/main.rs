@@ -36,6 +36,7 @@ fn main() {
     let lens: Vec<u64> = fds.iter().map(|f| f.metadata().unwrap().len()).collect();
     let n_reads = ((total_gib * (1u64 << 30) as f64) / size as f64) as usize;
     let t0 = Instant::now();
+    let mut fixed_flag = false;
     if mode == "pool" {
         let per = n_reads / depth;
         std::thread::scope(|s| {
@@ -56,15 +57,20 @@ fn main() {
         let mut ring = IoUring::new((depth as u32).next_power_of_two()).expect("io_uring_setup");
         let bufs: Vec<*mut u8> = (0..depth).map(|_| aligned(size)).collect();
         let iov: Vec<libc::iovec> = bufs.iter().map(|b| libc::iovec { iov_base: *b as *mut libc::c_void, iov_len: size }).collect();
-        unsafe { ring.submitter().register_buffers(&iov).expect("register_buffers") };
+        // registered buffers need RLIMIT_MEMLOCK >= depth*size (8 MiB default here): fall back to plain O_DIRECT reads
+        let fixed = unsafe { ring.submitter().register_buffers(&iov) }.is_ok();
+        fixed_flag = fixed;
         let mut r = Rng(0x2545F4914F6CDD1D); let (mut issued, mut done) = (0usize, 0usize);
         let mut free: Vec<usize> = (0..depth).collect();
         while done < n_reads {
             while issued < n_reads && !free.is_empty() {
                 let b = free.pop().unwrap(); let fi = (r.next() as usize) % fds.len();
                 let off = (r.next() % (lens[fi] - size as u64)) / ALIGN as u64 * ALIGN as u64;
-                let e = opcode::ReadFixed::new(types::Fd(fds[fi].as_raw_fd()), bufs[b], size as u32, b as u16)
-                    .offset(off).build().user_data(b as u64);
+                let e = if fixed {
+                    opcode::ReadFixed::new(types::Fd(fds[fi].as_raw_fd()), bufs[b], size as u32, b as u16).offset(off).build()
+                } else {
+                    opcode::Read::new(types::Fd(fds[fi].as_raw_fd()), bufs[b], size as u32).offset(off).build()
+                }.user_data(b as u64);
                 unsafe { ring.submission().push(&e).expect("sq full") };
                 issued += 1;
             }
@@ -73,6 +79,7 @@ fn main() {
         }
     }
     let s = t0.elapsed().as_secs_f64();
+    let mode = if mode == "uring" && !fixed_flag { "uring-unregistered".to_string() } else { mode };
     println!("{{\"mode\":\"{}\",\"depth\":{},\"size\":{},\"reads\":{},\"gbs\":{:.3}}}", mode, depth, size, n_reads,
              n_reads as f64 * size as f64 / s / 1e9);
 }

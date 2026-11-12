@@ -16,7 +16,7 @@ run(){ # label devices mem bench-args...
       source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1
       [ \"\${SKIP_BENCH:-0}\" = 1 ] || { /app/llama-bench -m $1 ${*:2} -p 0 -n 64 -r 2 -o json > /work/$L.bench.json 2> /work/$L.bench.err; echo bench rc \$?; }
       rm -rf /work/vt-$L
-      vtune -collect gpu-offload -r /work/vt-$L -- /app/llama-bench -m $1 ${*:2} -p 0 -n 32 -r 1 > /work/$L.vtune.log 2>&1; echo vtune rc \$?
+      vtune -collect xpu-offload -r /work/vt-$L -- /app/llama-bench -m $1 ${*:2} -p 0 -n 32 -r 1 > /work/$L.vtune.log 2>&1; echo vtune rc \$?
       vtune -report hotspots -r /work/vt-$L -group-by computing-task -format csv -csv-delimiter comma > /work/$L.tasks.csv 2>>/work/$L.vtune.log
       vtune -report summary -r /work/vt-$L > /work/$L.summary.txt 2>>/work/$L.vtune.log
       echo report rc \$?"

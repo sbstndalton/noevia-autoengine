@@ -392,3 +392,30 @@ class TestProbe(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMemWatchdog(unittest.TestCase):
+    def test_trips_and_removes_container(self):
+        import time
+        from ae import runner
+        calls = []
+        orig_mi, orig_docker = runner.meminfo, runner.docker
+        runner.meminfo = lambda: {"MemAvailable": int(10e9)}
+        runner.docker = lambda *a, **k: calls.append(a)
+        try:
+            with runner.MemWatchdog(["ae-run"], floor_gb=18) as wd:
+                time.sleep(1.5)
+        finally:
+            runner.meminfo, runner.docker = orig_mi, orig_docker
+        self.assertIsNotNone(wd.tripped)
+        self.assertIn(("rm", "-f", "ae-run"), calls)
+
+    def test_preflight(self):
+        from ae import runner
+        orig = runner.meminfo
+        runner.meminfo = lambda: {"MemAvailable": int(30e9)}
+        try:
+            self.assertTrue(runner.preflight(RULES, 0)[0])        # 30 >= 18 + 8
+            self.assertFalse(runner.preflight(RULES, 10)[0])      # 30 < 36
+        finally:
+            runner.meminfo = orig

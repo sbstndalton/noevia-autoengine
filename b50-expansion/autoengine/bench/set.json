@@ -47,7 +47,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "30720"
    ]
   },
   "ae-tier": {
@@ -61,7 +63,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "30720"
    ]
   },
   "ae-tier-dual": {
@@ -75,7 +79,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "30720"
    ]
   },
   "ae-llama": {
@@ -93,7 +99,9 @@
     "--defer-experts",
     "--no-repack",
     "--cache-ram",
-    "0"
+    "0",
+    "--ssd-host-headroom-mib",
+    "30720"
    ]
   }
  }
