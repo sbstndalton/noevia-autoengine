@@ -1,0 +1,42 @@
+{
+ "step": "003c-dual-gpu-tier",
+ "baseline_step": "002b-sycl-tier",
+ "engine": "ae-tier-dual",
+ "feature": "sycl-tier-dual",
+ "note": "dual-GPU tier, decode-only async migration (vs 002b; test vehicle; pass 3/3)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": 32.30081482924168,
+   "pp": 112.45832500880202,
+   "ram_peak_gb": 26.96,
+   "vram_gib": [
+    7.67,
+    9.65
+   ],
+   "error": null,
+   "smoke": 8,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 30.530175546846937,
+    "pp": 115.29234187359873
+   },
+   "ratio": {
+    "tg": 1.058,
+    "pp": 0.975
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-12T17:09Z"
+}

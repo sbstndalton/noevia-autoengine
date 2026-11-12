@@ -6,6 +6,9 @@
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@baseline": [
   "bbbc22dc7daf"
  ],
+ "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@placement-rule": [
+  "bfb4565fced2"
+ ],
  "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4@sycl-tier": [
   "0e16ca9db782",
   "f89d78b10991"
