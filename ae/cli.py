@@ -95,7 +95,7 @@ def save_plan(p: dict) -> str:
 
 def free_slot(start: int) -> int:
     used = {int(m.group(1)) for f in glob.glob(os.path.expanduser("~/noevia-work/evals/*/*.job"))
-            if (m := re.match(r"^(\d{4})-", os.path.basename(f)))}
+            if (m := re.match(r"^(?:\d{4}-)?(\d{4})-ae-", os.path.basename(f)))}
     for s in SLOTS:
         if s >= start and s not in used:
             return s
@@ -116,7 +116,7 @@ def enqueue(path: str, mkey: str, est: int, timeout: int, idle: int, slot: int, 
     src = m.group(1)
     if not os.path.isabs(src):
         src = os.path.join(os.path.expanduser("~/noevia-work/evals"), src)
-    dst = os.path.join(os.path.dirname(src), f"{slot:04d}-{name}.job")
+    dst = os.path.join(os.path.dirname(src), f"0042-{slot:04d}-{name}.job")   # finished work jumps the queue (owner 08:35Z)
     shutil.move(src, dst)
     return dst
 
@@ -212,7 +212,7 @@ def main(argv=None):
                                  capture_output=True, text=True, timeout=60)
             src = re.search(r"queued (\S+)", out.stdout).group(1)
             src = src if os.path.isabs(src) else os.path.join(os.path.expanduser("~/noevia-work/evals"), src)
-            dst = os.path.join(os.path.dirname(src), f"{slot:04d}-{name}.job")
+            dst = os.path.join(os.path.dirname(src), f"0042-{slot:04d}-{name}.job")   # finished work jumps the queue (owner 08:35Z)
             shutil.move(src, dst)
             print("queued", dst)
     elif a.cmd == "iter-run":
