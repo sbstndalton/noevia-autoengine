@@ -14,6 +14,11 @@
    "slot": "flagship SSD-tiered",
    "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
    "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)"
+  },
+  {
+   "slot": "tier-test MoE",
+   "gguf": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
+   "_why": "on-lineup MoE with K-quant SwiGLU experts the SYCL tier supports (flagship files not on disk yet); SSD mode forced to exercise the tier"
   }
  ],
  "engines": {
@@ -23,6 +28,20 @@
   },
   "inferssd-stock": {
    "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:132bba00-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
