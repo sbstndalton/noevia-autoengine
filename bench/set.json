@@ -72,6 +72,10 @@
     "--cache-ram",
     "0"
    ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:44a3cbb-b50",
+   "tool": "/app/llama-server"
   }
  }
 }
