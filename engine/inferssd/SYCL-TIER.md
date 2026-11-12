@@ -159,3 +159,17 @@ and the profile debug channel; dense layers on dev0. Log lines:
    `cpu_misses` is the CPU's share. Expect dev1 GB/s well below dev0 (PCIe4 x4).
 6. Failure signals: `pinned_disabled`, `pinned_allocation_failed`, `promotions_cancelled` growing (sink not offering payloads).
 Checks: output equal to the one-device run (greedy), `dev1_upload_bytes_delta` = 0 after warm-up, tokens/s vs stage A.
+
+### Stage C live result and fix (003, Qwen3.6-35B-A3B Q4_K_XL, 2x B50)
+Observed: dev1 arena allocated (3731 slots) but `promotions=0`, `dev1_hits=0` after 1665 tokens.
+Root cause: promotion was only considered for MISSES. The slot table keeps the hottest experts in dev0 (victims are the
+lowest scores), so hot experts are dev0 HITS and never miss; the misses are cold experts whose decayed count (half-life 16
+tokens; an expert chosen 1 token in 8 sits near 3) rarely met the 3.0 threshold. Nothing the sink offered could qualify.
+(Also `promotions` was never incremented.) The `dev1_slots=0` in the destroy report is benign: release freed storage first.
+Fix: (1) hot dev0 hits migrate to dev1 (at most two per layer call): at `finish`, while the hit's dev0 slot is still leased,
+the bytes go dev0 -> pinned host staging -> dev1 (separate SYCL contexts), are published as pinned, and the dev0 slot is
+released for refills (`release_slot`), so lookups then find the pinned copy and dev1 takes the expert; (2) `pin_min_count`
+3.0 -> 1.0 (rank within the layer's top quota still applies); (3) misses still promote through the sink's payload offer.
+New one-line counters in `event=report`: `pin_candidates_seen rejected_warmup rejected_count rejected_quota rejected_full
+offers_received migrations warmup_tokens_done warmup_tokens_needed promotions`. If `pin_candidates_seen` is 0 nothing reached
+the check; the `rejected_*` counter that dominates names the rule that blocks.

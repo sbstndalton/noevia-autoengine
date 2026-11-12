@@ -85,15 +85,21 @@ public:
     }
     // A promotion's reservation of a pinned slot for `request` (its copy to follow: publish_pinned, or publish_upload
     // for a deferred copy, or cancel_upload). Valid while a layer is in flight: it does not touch the layer's lease.
-    int reserve_pinned(const kimi_vram_request & request) {
+    // replace: the expert is held elsewhere (a hot refill-cache hit moving here); its copy is released by release_slot.
+    int reserve_pinned(const kimi_vram_request & request, bool replace = false) {
         if (request.layer < first_layer || size_t(request.layer) >= layers.size() || request.expert < 0 || request.expert >= experts) {
             throw std::runtime_error("invalid pinned VRAM reservation");
         }
-        if (find(request, [](const entry & e) { return e.valid || e.uploading; }) >= 0) { return -1; }
+        if (!replace && find(request, [](const entry & e) { return e.valid || e.uploading; }) >= 0) { return -1; }
         const int i = pinned_free_slot();
         if (i < 0) { return -1; }
         change(slots[size_t(i)], [&](entry & x) { x = {}; x.key = request; x.keyed = true; x.touched = ++clock; x.uploading = true; });
         return i;
+    }
+    // Empties a slot (its expert moved to the pinned tier); the layer lease's later unlock finds it empty.
+    void release_slot(size_t slot) {
+        if (slot >= slots.size()) { throw std::runtime_error("VRAM release of a slot out of range"); }
+        change(slots[slot], [](entry & x) { x = {}; });
     }
     void publish_pinned(size_t slot, const kimi_vram_request & request) {
         if (slot < pinned_from || slot >= slots.size()) { throw std::runtime_error("VRAM pinned publication of a slot outside the pinned region"); }

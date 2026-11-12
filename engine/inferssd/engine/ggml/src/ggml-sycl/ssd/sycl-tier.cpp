@@ -45,7 +45,7 @@ struct tier_config {
     // Promotion rule of the pinned tier: after warmup_tokens decode tokens, a missed expert whose decayed selection count
     // is at least pin_min_count and among its layer's top quota (pinned slots / layers) is copied to the second device once.
     uint64_t warmup_tokens = 32;
-    double pin_min_count = 3.0;
+    double pin_min_count = 1.0; // decayed counts of a token-by-token stream stay low (an expert chosen 1 token in 8 sits near 3)
 };
 
 // A ring of pinned host buffers between pageable payloads (the RAM cache, the read ring) and the device: SYCL has no
@@ -135,6 +135,9 @@ struct tier {
     int promote_slot[16];
     bool promote_done[16];
     std::vector<uint32_t> pinned_per_layer = std::vector<uint32_t>(KIMI_VRAM_MAX_LAYERS, 0);
+    uint64_t pin_seen = 0, rej_warmup = 0, rej_count = 0, rej_quota = 0, rej_full = 0, offers_received = 0, migrations = 0;
+    struct migration { size_t row; int src, dst; };
+    std::vector<migration> migrating;
     uint64_t pinned_promotions = 0, pinned_cancelled = 0, late_dev1_bytes = 0, report_dev1_bytes = 0, report_dev0_bytes = 0;
     double report_dev0_us = 0;
     int n_layers_declared_supported = 0;
@@ -188,7 +191,9 @@ struct tier {
             "dev0_refill_uploads=%llu dev0_refill_bytes=%llu dev0_refill_gbps=%.2f dev0_refill_bytes_delta=%llu "
             "dev1=%d dev1_role=pinned dev1_slots=%zu dev1_pinned_used=%zu dev1_hits=%llu dev1_launches=%llu dev1_compute_us=%.0f "
             "dev1_hit_us_per_expert=%.1f dev1_uploads=%llu dev1_upload_bytes=%llu dev1_upload_bytes_delta=%llu "
-            "dev1_upload_gbps=%.2f promotions=%llu promotions_cancelled=%llu\n",
+            "dev1_upload_gbps=%.2f promotions=%llu promotions_cancelled=%llu migrations=%llu "
+            "pin_candidates_seen=%llu rejected_warmup=%llu rejected_count=%llu rejected_quota=%llu rejected_full=%llu "
+            "offers_received=%llu warmup_tokens_done=%llu warmup_tokens_needed=%llu\n",
             reason, (unsigned long long) tokens, n_dev(), (unsigned long long) cpu_requests, stride,
             a.index, a.slots, (unsigned long long) a.hits, (unsigned long long) a.launches, a.compute_us, a.resident_us_per_expert,
             (unsigned long long) a.uploads, (unsigned long long) a.upload_bytes, gbps(a.upload_bytes, a.upload_us),
@@ -196,7 +201,10 @@ struct tier {
             b.index, b.slots, pinned_used, (unsigned long long) b.hits, (unsigned long long) b.launches, b.compute_us,
             b.resident_us_per_expert, (unsigned long long) b.uploads, (unsigned long long) b.upload_bytes,
             (unsigned long long) (b.upload_bytes - report_dev1_bytes), gbps(b.upload_bytes, b.upload_us),
-            (unsigned long long) pinned_promotions, (unsigned long long) pinned_cancelled);
+            (unsigned long long) pinned_promotions, (unsigned long long) pinned_cancelled, (unsigned long long) migrations,
+            (unsigned long long) pin_seen, (unsigned long long) rej_warmup, (unsigned long long) rej_count,
+            (unsigned long long) rej_quota, (unsigned long long) rej_full, (unsigned long long) offers_received,
+            (unsigned long long) std::min<uint64_t>(tokens, configuration.warmup_tokens), (unsigned long long) configuration.warmup_tokens);
         report_dev0_bytes = a.upload_bytes;
         report_dev1_bytes = b.upload_bytes;
     }
@@ -521,18 +529,24 @@ struct tier {
     size_t pinned_quota() const {
         return std::max<size_t>(1, table->pinned_slots() / size_t(std::max(1, n_layers_declared_supported)));
     }
-    bool promotion_candidate(const kimi_vram_request & r) const {
-        if (!table || table->pinned_slots() == 0 || tokens < configuration.warmup_tokens || pinned_used >= table->pinned_slots()) { return false; }
+    // `hit`: the expert is a refill-cache hit of this layer (its counts include this token); else a miss (counts of the
+    // tokens before). Misses alone cannot fill the pinned tier: the hot experts are the refill cache's hits.
+    bool pin_check(const kimi_vram_request & r, bool hit) {
+        if (!table || table->pinned_slots() == 0 || !now().engine[1]) { return false; }
         if (r.layer < 0 || size_t(r.layer) >= table->layers.size() || r.expert < 0 || r.expert >= n_experts) { return false; }
-        if (table->holds(r.layer, r.expert)) { return false; }
+        if (!hit && table->holds(r.layer, r.expert)) { return false; }
+        ++pin_seen;
+        if (tokens < configuration.warmup_tokens) { ++rej_warmup; return false; }
+        if (pinned_used >= table->pinned_slots()) { ++rej_full; return false; }
         const size_t quota = pinned_quota();
-        if (pinned_per_layer[size_t(r.layer)] >= quota) { return false; }
+        if (pinned_per_layer[size_t(r.layer)] >= quota) { ++rej_quota; return false; }
         const auto & counts = table->layers[size_t(r.layer)].counts;
         const double c = counts[size_t(r.expert)];
-        if (c < configuration.pin_min_count) { return false; }
+        if (c < configuration.pin_min_count) { ++rej_count; return false; }
         size_t greater = 0;
         for (double v : counts) { greater += v > c; }
-        return greater < quota;
+        if (greater >= quota) { ++rej_quota; return false; }
+        return true;
     }
     void prepare_format(const kimi_vram_request * r, int count, const kimi_vram_expert_format * f, int * slots) {
         if (count < 0 || count > 16 || (count && (!r || !slots)) || !f) { throw std::runtime_error("VRAM request count"); }
@@ -547,15 +561,29 @@ struct tier {
         }
         std::fill(promote_slot, promote_slot + 16, -1);
         std::fill(promote_done, promote_done + 16, false);
+        migrating.clear();
         uint32_t no_admit = 0;
         if (table->pinned_slots() && now().engine[1]) {
-            for (int j = 0; j < count; ++j) { if (promotion_candidate(r[j])) { no_admit |= 1u << j; } }
+            for (int j = 0; j < count; ++j) { if (pin_check(r[j], false)) { no_admit |= 1u << j; } }
         }
         table->prepare(r, count, UINT32_MAX, no_admit);
         std::copy(table->hits.begin(), table->hits.end(), slots);
         for (int j = 0; j < count; ++j) {
             const int slot = table->hits[size_t(j)];
-            if (slot >= 0) { ++gpu_hits; ++dv[device_of(size_t(slot))].hits; continue; }
+            if (slot >= 0) {
+                ++gpu_hits; ++dv[device_of(size_t(slot))].hits;
+                // a hot refill-cache hit moves to the pinned tier (copied dev0 -> host -> dev1 at finish, while its slot is
+                // still leased); at most two a layer keep the copies off the decode's critical path
+                if (device_of(size_t(slot)) == 0 && migrating.size() < 2 && table->pinned_slots() && pin_check(r[j], true)) {
+                    const int ps = table->reserve_pinned(r[j], true);
+                    if (ps >= 0) {
+                        migrating.push_back({ size_t(j), slot, ps });
+                        ++pinned_per_layer[size_t(r[j].layer)];
+                        ++pinned_used;
+                    }
+                }
+                continue;
+            }
             ++cpu_requests;
             // a promotion: reserve its pinned slot now, fill it when the sink offers the payload (admit), else release at finish
             if (no_admit & (1u << j)) {
@@ -663,6 +691,16 @@ struct tier {
             c.rows.clear();
             c.engine = nullptr;
         }
+        // hot hits moving to the pinned tier: their dev0 slots are still leased, so the bytes are stable
+        for (const auto & m : migrating) {
+            const auto t = clock_type::now();
+            migrate(m.src, m.dst, now());
+            table->publish_pinned(size_t(m.dst), table->requests[m.row]);
+            table->release_slot(size_t(m.src)); // lookups then find the pinned copy; the dev0 slot is free for refills
+            account_upload(1, micros(t), now().bytes);
+            ++pinned_promotions; ++migrations; ++offers_received;
+        }
+        migrating.clear();
         // promotions the sink offered no payload for: give their pinned slots back
         for (int j = 0; j < 16; ++j) {
             if (promote_slot[j] < 0 || promote_done[j]) { continue; }
@@ -685,6 +723,23 @@ struct tier {
         }
         ring.wait();
     }
+    // dev0 slot -> pinned host staging -> dev1 slot (separate SYCL contexts: no direct copy), chunk by chunk.
+    void migrate(int src_slot, int dst_slot, const expert_format & F) {
+        staging_ring & R = dv[1].sync_ring;
+        const char * src = slot_base(size_t(src_slot));
+        char * dst = slot_base(size_t(dst_slot));
+        for (size_t off = 0; off < F.bytes;) {
+            const size_t len = std::min(R.cap, F.bytes - off);
+            const int k = R.next;
+            R.next = (R.next + 1) % staging_ring::slots;
+            if (R.used[k]) { R.ev[k].wait(); }
+            dv[0].uq->memcpy(R.buf[k], src + off, len).wait();
+            R.ev[k] = dv[1].uq->memcpy(dst + off, R.buf[k], len);
+            R.used[k] = true;
+            off += len;
+        }
+        R.wait();
+    }
     void account_upload(int d, double us, size_t bytes) {
         device_state & D = dv[d];
         D.upload_us += us; ++D.uploads; D.upload_bytes += bytes;
@@ -702,6 +757,7 @@ struct tier {
                 upload_roles(*D.uq, D.sync_ring, slot_base(size_t(promote_slot[j])), data, now());
                 table->publish_pinned(size_t(promote_slot[j]), table->requests[j]);
                 promote_done[j] = true;
+                ++offers_received; ++pinned_promotions;
                 account_upload(1, micros(t), now().bytes);
                 return;
             }
@@ -768,7 +824,7 @@ struct tier {
                     wait_for(lock, "deferred capacity", [&] { return !failure.empty() || copying() < deferred_capacity; });
                     if (!failure.empty()) { throw std::runtime_error(failure); }
                 }
-                if (promotion) { promote_done[j] = true; } else { table->reserve_upload(j); }
+                if (promotion) { promote_done[j] = true; ++offers_received; ++pinned_promotions; } else { table->reserve_upload(j); }
                 deferred.push_back({ ++deferred_sequence, slot, table->requests[j], { data[0], data[1], data[2] }, false, false, false, &now() });
             }
             upload_cv.notify_one();
