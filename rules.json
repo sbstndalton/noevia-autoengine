@@ -1,0 +1,531 @@
+{
+ "version": 1,
+ "facts": {
+  "baseline_image": {
+   "value": "prod",
+   "src": "production llama.cpp image, router/engines/llama.sh"
+  },
+  "ctx_default": {
+   "value": 32768,
+   "src": "router/router.toml (every llama.cpp entry uses 32768)"
+  },
+  "workload": {
+   "value": {
+    "prompt": 4096,
+    "gen": 512
+   },
+   "src": "objective: latency of a 4K-prompt/512-token request (agentic chat); crit KPIs reported separately"
+  },
+  "workload_ctx_fill": {
+   "value": 4096,
+   "src": "KV read per token at the workload depth"
+  },
+  "vram_usable_gib": {
+   "value": 15.66,
+   "src": "bigmodel/runs/orn-p2.server.log: 16303 MiB total, 16041 MiB free at start (SYCL0)"
+  },
+  "vram_margin_gib": {
+   "value": 0.4,
+   "src": "safety: xe silently spills VRAM to host (owner brief); size to fit"
+  },
+  "compute_buffer_base_gib": {
+   "value": 0.35,
+   "src": "estimate; refined from parsed 'compute buffer size' log lines"
+  },
+  "compute_buffer_gib_per_1024_ubatch": {
+   "value": 0.35,
+   "src": "orn-p2.server.log: SYCL0 compute 1082 MiB at -ub 2048 (SYCL1 596)"
+  },
+  "ram_reserve_gb": {
+   "value": 18,
+   "src": "owner: keep >= 18 GB free for production"
+  },
+  "ram_tier_cap_gb": {
+   "value": 31,
+   "src": "bigmodel/REPORT.md: --memory=31g RAM tier (Ornith Q3 fits, Q4 thrashes)"
+  },
+  "ram_tier_headroom_gb": {
+   "value": 3,
+   "src": "cgroup headroom over the CPU-expert bytes"
+  },
+  "tiered_ubatch": {
+   "value": 2048,
+   "src": "bigmodel/REPORT.md orn-p2 -ub 2048 -b 2048"
+  },
+  "tiered_threads": {
+   "value": 16,
+   "src": "bigmodel/REPORT.md orn-p2 -t 16"
+  },
+  "mtp_draft_n": {
+   "value": 3,
+   "src": "q38-27b MTP n=3 (bigmodel/REPORT.md), Strata MTP 3 (strata-q36/WRITEUP.md)"
+  },
+  "mtp_on_tiered": {
+   "value": false,
+   "src": "bigmodel/REPORT.md orn-p2b: MTP hurts tiered (prefill halves, MemAvailable -17 GB)"
+  },
+  "tensor_sync_ms_per_layer": {
+   "value": 0.3,
+   "src": "fitted: Q27 tensor 15.34 t/s and Q36 tensor 47.46 t/s leave ~0.3 ms/layer over the bandwidth time"
+  },
+  "ts_bias_gpu0": {
+   "value": 0.6,
+   "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"
+  },
+  "try_tensor_for_one_card_dense": {
+   "value": true,
+   "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"
+  },
+  "kv_quant_last": {
+   "value": true,
+   "src": "owner rule: offload KV to RAM / other GPU before quantising"
+  },
+  "no_warmup_tiered": {
+   "value": true,
+   "src": "bigmodel/REPORT.md: --no-warmup essential for mmapped tiered MoE"
+  },
+  "moe_cache_mib": {
+   "value": "avoid",
+   "src": "bigmodel/REPORT.md orn-p1: --cpu-moe --moe-cache-mib unusable at Q4 sizes"
+  },
+  "failed_to_fit_is_not_spill": {
+   "value": true,
+   "src": "research/measured.md lesson 8: printed on every -ngl 99 run"
+  },
+  "quality_gate": {
+   "value": {
+    "kld_mean": 0.05,
+    "kld_p99": 0.5,
+    "ppl_ratio": 1.05,
+    "top1_min": 0.9,
+    "g2_kl_mean": 0.05,
+    "g2_top1_min": 0.9,
+    "smoke_drop_max": 1
+   },
+   "src": "crit-eval protocol.json 'preserve' budgets (research/crit.md) + smoke may lose at most 1 of 10"
+  },
+  "noise": {
+   "value": 0.03,
+   "src": "crit ablation noise threshold (3%)"
+  }
+ },
+ "images": {
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "src": "research/measured.md image A (build 11804)"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "engine": "llamacpp",
+   "tensor_split_ok": false,
+   "has_perplexity": true,
+   "tool": "/app/llama-server",
+   "perplexity": [
+    "/app/llama",
+    "perplexity"
+   ],
+   "src": "image B; tensor split aborts cmdlist_hw.inl:3310 (llama-upstream/logs/combo-35b-tensor.raw)"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "engine": "llamacpp",
+   "tensor_split_ok": false,
+   "has_perplexity": true,
+   "tool": "/app/llama-server",
+   "perplexity": [
+    "/app/llama",
+    "perplexity"
+   ],
+   "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"
+  }
+ },
+ "engines": {
+  "llamacpp": {
+   "servable": true
+  },
+  "strata-q36": {
+   "servable": false,
+   "max_ctx": 8192,
+   "geometry": {
+    "arch": "qwen35moe",
+    "n_layers": 40,
+    "n_expert": 256
+   },
+   "measured": {
+    "tg_mtp3": 76.4,
+    "tg_mtp0": 45.95,
+    "pp_4k": 486.7,
+    "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
+   },
+   "reason": "stdin token-id protocol (GEN n ids), no HTTP/tokenizer/logprobs, 8K ctx, KL check owed; cannot pass the quality gate or be launched by the router yet (strata-q36/WRITEUP.md)"
+  },
+  "strata-flash-next": {
+   "servable": true,
+   "max_ctx": 32768,
+   "geometry": {
+    "arch": "qwen3next-flash",
+    "n_layers": 49,
+    "n_expert": 512
+   },
+   "reason": "router entries exist (router/router.toml); geometry-specific build"
+  },
+  "inferssd": {
+   "status": "unproven",
+   "results_dir": "~/noevia-work/inferssd/runs",
+   "reason": "no measured t/s yet (inferssd/runs empty); experts run on the CPU sink on non-CUDA backends; jobs 0100/0101 will tell (research/measured.md section 4)"
+  }
+ },
+ "hand_tuned": {
+  "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf": {
+   "cfg": {
+    "image": "prod",
+    "devices": [
+     0
+    ],
+    "ubatch": 1024,
+    "ctx": 32768
+   },
+   "measured": {
+    "tg": 31.3,
+    "pp": 545.8
+   },
+   "src": "router/router.toml qwen3.5-9b; router/SMOKE.md",
+   "router_name": "qwen3.5-9b"
+  },
+  "models/gemma-4-12b-it-qat-q4_0/gemma-4-12b-it-qat-q4_0.gguf": {
+   "cfg": {
+    "image": "prod",
+    "devices": [
+     0
+    ],
+    "ubatch": 1024,
+    "ctx": 32768
+   },
+   "measured": {
+    "tg": 24.49,
+    "pp": 734.96
+   },
+   "src": "router/router.toml gemma-4-12b; b50-expansion r3",
+   "router_name": "gemma-4-12b"
+  },
+  "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": {
+   "cfg": {
+    "image": "prod",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "ctx": 32768,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2"
+    }
+   },
+   "measured": {
+    "tg": 47.46,
+    "pp": 937.1
+   },
+   "src": "router/router.toml qwen3.6-35b-a3b (tensor + DEV2DEV=2)",
+   "router_name": "qwen3.6-35b-a3b"
+  },
+  "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": {
+   "cfg": {
+    "image": "prod",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "ctx": 32768,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2"
+    }
+   },
+   "measured": {
+    "tg": 47.46,
+    "pp": 937.1
+   },
+   "src": "router/router.toml qwen3.6-35b-a3b"
+  },
+  "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf": {
+   "cfg": {
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     36,
+     13
+    ],
+    "n_cpu_moe": 29,
+    "ubatch": 2048,
+    "batch": 2048,
+    "ctx": 40960,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31
+   },
+   "measured": {
+    "tg": 14.75,
+    "pp": 244.0
+   },
+   "src": "bigmodel/REPORT.md orn-p2; evals/models/ornith-122b.conf",
+   "router_name": "ornith-122b"
+  }
+ },
+ "observations": [
+  {
+   "source": "seed",
+   "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:32:0:90",
+   "cls": "dense-1gpu",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "none",
+   "spec": null,
+   "measured": {
+    "tg": 31.3,
+    "pp": 545.8
+   },
+   "ceiling": {
+    "tg": 41.453,
+    "pp": 5354.9
+   },
+   "fit_ok": true,
+   "src": "router/SMOKE.md tg; evals leaderboard-pass1 pp median"
+  },
+  {
+   "source": "seed",
+   "model": "models/gemma-4-12b-it-qat-q4_0/gemma-4-12b-it-qat-q4_0.gguf",
+   "geom": "gemma4:48:0:119",
+   "cls": "dense-1gpu",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "none",
+   "spec": null,
+   "measured": {
+    "tg": 24.49,
+    "pp": 734.96
+   },
+   "ceiling": {
+    "tg": 32.184,
+    "pp": 3569.2
+   },
+   "fit_ok": true,
+   "src": "b50-expansion/r3-sycl-gemma-4-12b-it-qat-q4_0.gguf.txt"
+  },
+  {
+   "source": "seed",
+   "model": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35moe:40:256:347",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 44.87,
+    "pp": 963.79
+   },
+   "ceiling": {
+    "tg": 81.379,
+    "pp": 14424.2
+   },
+   "fit_ok": true,
+   "src": "llama-upstream/sweeps/base-35b-layer.md"
+  },
+  {
+   "source": "seed",
+   "model": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35moe:40:256:347",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "tensor",
+   "spec": null,
+   "measured": {
+    "tg": 47.46,
+    "pp": 937.1
+   },
+   "ceiling": {
+    "tg": 162.757,
+    "pp": 28848.5
+   },
+   "fit_ok": true,
+   "src": "llama-upstream/sweeps/base-35b-tensor.md",
+   "overhead_ms": 12.0
+  },
+  {
+   "source": "seed",
+   "model": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35moe:40:256:347",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 44.96,
+    "pp": 1474.12
+   },
+   "ceiling": {
+    "tg": 81.379,
+    "pp": 14424.2
+   },
+   "fit_ok": true,
+   "src": "llama-upstream/sweeps/combo-35b-layer.md"
+  },
+  {
+   "source": "seed",
+   "model": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35moe:40:256:347",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "image": "upstream",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 45.05,
+    "pp": 1068.78
+   },
+   "ceiling": {
+    "tg": 81.379,
+    "pp": 14424.2
+   },
+   "fit_ok": true,
+   "src": "llama-upstream/sweeps/up-2cbe0ec4-35b-layer.md"
+  },
+  {
+   "source": "seed",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "cls": "dense-2gpu",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "tensor",
+   "spec": null,
+   "measured": {
+    "tg": 15.34,
+    "pp": 557.6
+   },
+   "ceiling": {
+    "tg": 27.181,
+    "pp": 3317.1
+   },
+   "fit_ok": true,
+   "src": "llama-upstream/sweeps/base-27b-tensor.md",
+   "overhead_ms": 19.2
+  },
+  {
+   "source": "seed",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "cls": "dense-2gpu",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 9.75,
+    "pp": 427.64
+   },
+   "ceiling": {
+    "tg": 13.591,
+    "pp": 1658.6
+   },
+   "fit_ok": true,
+   "src": "b50-expansion/sweeps/d1-27b-layer.md"
+  },
+  {
+   "source": "seed",
+   "model": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "geom": "gemma4:30:128:252",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 33.18,
+    "pp": 1112.23
+   },
+   "ceiling": {
+    "tg": 94.116,
+    "pp": 11118.3
+   },
+   "fit_ok": true,
+   "src": "b50-expansion/sweeps/c2-26b-layer.md"
+  },
+  {
+   "source": "seed",
+   "model": "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf",
+   "geom": "qwen35moe:48:256:1221",
+   "cls": "moe-tiered",
+   "engine": "llamacpp",
+   "image": "prod",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 14.75,
+    "pp": 244.0
+   },
+   "ceiling": {
+    "tg": 27.336,
+    "pp": 1368.0
+   },
+   "fit_ok": true,
+   "src": "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"
+  }
+ ],
+ "levers": [
+  {
+   "lever": "spec:draft-mtp",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "ratio_tg": 1.041,
+   "src": "b50-expansion/sweeps/m35-mtp2.txt vs m35-base.txt (n_max 2, acceptance 0.83)",
+   "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "cls": "dense-2gpu",
+   "engine": "llamacpp",
+   "ratio_tg": 2.425,
+   "src": "bigmodel/REPORT.md Qwen3.8-27B Q6 tensor: MTP n=3 short tg 32.5 vs 13.4 without",
+   "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "cls": "moe-tiered",
+   "engine": "llamacpp",
+   "ratio_tg": 0.94,
+   "ratio_pp": 0.53,
+   "src": "bigmodel/REPORT.md orn-p2b vs orn-p2 (median of short/4K/32K tg ratios; pp 129/244)",
+   "source": "seed"
+  },
+  {
+   "lever": "kv:q8_0",
+   "cls": "moe-vram",
+   "engine": "llamacpp",
+   "ratio_tg": 0.923,
+   "ratio_pp": 1.013,
+   "src": "b50-expansion/sweeps/c2-35b-layer-kvq8.md @d8192",
+   "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "cls": "moe-vram",
+   "engine": "strata-q36",
+   "ratio_tg": 1.663,
+   "ratio_pp": 0.957,
+   "src": "strata-q36/WRITEUP.md mtp3 vs mtp0",
+   "source": "seed"
+  }
+ ],
+ "updated_at": "2026-11-12T01:18:44Z"
+}

@@ -1,0 +1,13 @@
+{
+  "gpus": {
+    "renderD128": {
+      "h2d_gbs": 26.6
+    },
+    "renderD129": {
+      "h2d_gbs": 6.9
+    }
+  },
+  "nvme_gbs": 1.1,
+  "src": "strata/LOG.md H2D; bigmodel/WRITEUP-moe-prefetch.md NVMe expert streaming 1.0-1.2 GB/s (random reads, not sequential)",
+  "updated_at": 1794446323.615193
+}

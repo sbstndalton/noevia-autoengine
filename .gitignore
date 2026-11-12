@@ -1,0 +1,5 @@
+vendor/
+__pycache__/
+state/tmp/
+state/membw
+*.tmp
