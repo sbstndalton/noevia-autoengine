@@ -172,8 +172,14 @@ void llama_ssd_context::attach_backend(ggml_backend_t backend) {
     // A backend without the provider (the CPU) has no GPU tier: a GPU there runs
     // the dense layers, and the CPU sink every routed expert.
     if (!get) { return; }
-    if (services.gpu) { throw std::runtime_error("one GPU expert executor per context is supported"); }
     const auto * provider = get();
+    // autoengine (SYCL port, 2026): with a layer split every device of one backend attaches here. The SYCL provider owns
+    // all its devices itself (stage C: the second card is its pinned tier), so a repeat of the same provider is a no-op;
+    // only a different provider is refused.
+    if (services.gpu) {
+        if (provider == services.gpu) { return; }
+        throw std::runtime_error("one GPU expert executor per context is supported");
+    }
     if (!provider || provider->version != 2 || provider->size != sizeof(*provider) ||
             !provider->device_is_unified || !provider->device_ordinal || !provider->attach_services || !provider->stream) {
         throw std::runtime_error("GPU backend has no compatible SSD provider table");
