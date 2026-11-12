@@ -1,0 +1,92 @@
+{
+ "nemotron-lightning-30b": {
+  "p1": 0.6445555555555555,
+  "p1_missing": 0,
+  "reasoning": 0.5416666666666666,
+  "coding": 0.8916666666666666,
+  "tools": 0.5875,
+  "instr": 0.826,
+  "tg4k": 39.58,
+  "pp4k": 1046.2
+ },
+ "ornith-122b": {
+  "p1": 0.9027777777777778,
+  "p1_missing": 0,
+  "reasoning": 0.8416666666666667,
+  "coding": 0.9333333333333332,
+  "tools": 0.9,
+  "instr": 1.0,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "q38-27b-q6": {
+  "p1": 0.8536666666666667,
+  "p1_missing": 0,
+  "reasoning": 0.6583333333333333,
+  "coding": 0.9026666666666667,
+  "tools": 0.9375,
+  "instr": 1.0,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "q38-27b": {
+  "p1": 0.4484444444444444,
+  "p1_missing": 4,
+  "reasoning": 0.725,
+  "coding": 0.0,
+  "tools": 0.0,
+  "instr": 0.861,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "q36-35b-a3b": {
+  "p1": 0.8571111111111112,
+  "p1_missing": 0,
+  "reasoning": 0.6583333333333333,
+  "coding": 0.9359999999999999,
+  "tools": 0.9375,
+  "instr": 0.931,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "q35-9b": {
+  "p1": 0.8574444444444445,
+  "p1_missing": 0,
+  "reasoning": 0.6583333333333333,
+  "coding": 0.914,
+  "tools": 0.9375,
+  "instr": 1.0,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "gemma4-12b": {
+  "p1": 0.8897777777777779,
+  "p1_missing": 0,
+  "reasoning": 0.7999999999999999,
+  "coding": 0.9359999999999999,
+  "tools": 0.8375,
+  "instr": 1.0,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "heretic-9b": {
+  "p1": 0.646,
+  "p1_missing": 0,
+  "reasoning": 0.5166666666666667,
+  "coding": 0.8026666666666666,
+  "tools": 0.8375,
+  "instr": 0.931,
+  "tg4k": null,
+  "pp4k": null
+ },
+ "gemma4-26b-a4b": {
+  "p1": 0.8108888888888889,
+  "p1_missing": 0,
+  "reasoning": 0.8166666666666668,
+  "coding": 0.8723333333333333,
+  "tools": 0.525,
+  "instr": 0.931,
+  "tg4k": null,
+  "pp4k": null
+ }
+}

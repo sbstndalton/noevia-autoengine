@@ -1,0 +1,1 @@
+2026-11-12T00:14:59Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/muse-glimmer-30b/Muse-Glimmer-30B-UD-Q6_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[-ts 52,48]

@@ -1,0 +1,24 @@
+model	lab	original repo	released	licence	total	active	type	quant	gguf GB	placement
+nemotron-lightning-30b	NVIDIA	nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B	2026-08-01	OpenMDW-1.1	31.6B	3B	MoE hybrid Mamba	UD-Q4_K_XL	25.5	2 GPUs, layer split 55/45
+muse-glimmer-30b	Meta	meta-models/Muse-Glimmer-30B	2026-08-09	Apache-2.0	29.6B	29.6B	dense	UD-Q6_K_XL	26.3	2 GPUs, layer split
+nanbeige43-33b	Nanbeige	Nanbeige/Nanbeige4.3-33B	2026-10-24	Apache-2.0	33.1B	33.1B	dense	Q4_K_M (bartowski)	20.8	2 GPUs, layer split
+lfm25-24b-a2b	Liquid AI	LiquidAI/LFM2.5-24B-A2B	2026-10-12	LFM-1.0	24.0B	2B	MoE hybrid conv	UD-Q6_K_XL	21.9	2 GPUs, layer split	(DROPPED by owner 2026-11-11: not tested)
+granite42-30b	IBM	ibm-granite/granite-4.2-30b	2026-08-07	Apache-2.0	29.3B	29.3B	dense	Q4_K_M (lmstudio)	17.7	2 GPUs, layer split
+axion-35b	Axion (ByteDance)	Axion1-0/Axion-1.0-35B	2026-10-16	Apache-2.0	35.1B	3B	MoE (Qwen3.6 arch)	Q5_K_M (mradermacher)	24.7	2 GPUs, layer split 55/45
+mellum21-12b	JetBrains	JetBrains/Mellum2.1-12B-A2.5B-Thinking	2026-09-20	Apache-2.0	12.1B	2.5B	MoE, coding	Q8_0	12.9	1 GPU
+nemotron-bolt-74b	NVIDIA	nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B	2026-10-09	OpenMDW-1.1	74.9B	9B	MoE hybrid Mamba	UD-Q4_K_XL	50.2	tiered: 2 GPUs + 23.6 GB experts in RAM (31 GB cap)
+nemotron-bolt-e4b	NVIDIA	nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B	2026-10-05	OpenMDW-1.1	8.0B	4B eff.	dense (Gemma-4 E4B arch)	UD-Q8_K_XL	8.2	1 GPU
+nemotron-dory-4b	NVIDIA	nvidia/NVIDIA-Nemotron-Labs-Dory1.0-4B-GGUF	2026-10-16	OpenMDW-1.1	4B	4B	dense looped/recurrent	Q5_K_M (nvidia)	3.7	1 GPU
+nemotron-super-120b	NVIDIA	nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B	2026-10-12	OpenMDW-1.1	124.5B	12B	MoE hybrid Mamba	UD-IQ3_XXS	59.8	tiered: 2 GPUs + 34.6 GB experts in RAM/NVMe (31 GB cap)
+qwen-agentworld-35b	Qwen	Qwen/Qwen-AgentWorld-35B-A3B	2026-06-22	Apache-2.0	34.7B	3B	MoE, agentic	UD-Q4_K_XL	22.3	2 GPUs, layer split 55/45
+north-mini-code	Cohere	CohereLabs/North-Mini-Code-1.0	2026-06-05	Apache-2.0	30.5B	3B	MoE, coding	UD-Q4_K_XL	19.3	2 GPUs, layer split 55/45
+gemma4-31b	Google	google/gemma-4-31B-it (QAT)	2026-04-28	Apache-2.0	31.3B	31.3B	dense	UD-Q4_K_XL (QAT)	17.3	2 GPUs, layer split
+glm47-flash	Z.ai	zai-org/GLM-4.7-Flash	2026-01-19	MIT	31.2B	3B	MoE (MLA)	UD-Q4_K_XL	17.5	2 GPUs, layer split
+olmo31-32b	AllenAI	allenai/Olmo-3.1-32B-Instruct	2025-12-10	Apache-2.0	32.2B	32.2B	dense, fully open	UD-Q4_K_XL	19.6	2 GPUs, layer split
+phi4-rv-15b	Microsoft	microsoft/Phi-4-reasoning-vision-15B	2026-01-23	MIT	15.1B	15.1B	dense, reasoning	q4_k (dranger003)	9.7	1 GPU
+lfm25-8b-a1b	Liquid AI	LiquidAI/LFM2.5-8B-A1B	2026-05-28	LFM-1.0	8.5B	1B	MoE	UD-Q8_K_XL	9.3	1 GPU	(DROPPED by owner 2026-11-11: not tested)
+qwen3-coder-next	Qwen	Qwen/Qwen3-Coder-Next	2026-01-30	Apache-2.0	79.7B	3B	MoE hybrid, coding	UD-IQ4_XS	38.4	tiered: 2 GPUs + 12.8 GB experts in RAM (31 GB cap)
+mistral-small4-119b	Mistral	mistralai/Mistral-Small-4-119B-2603	2026-01-23	Apache-2.0	119.4B	~6B	MoE (MLA)	UD-IQ3_XXS	42.8	tiered: 2 GPUs + 17.8 GB experts in RAM (31 GB cap)
+deepseek-v41-flash	DeepSeek	deepseek-ai/DeepSeek-V4.1-Flash-1017	2026-10-17	MIT	763B	~16B	MoE	UD-IQ1_S (smallest)	233	tiered: 2 GPUs + experts mmapped from NVMe (31 GB cap)
+lfm3-1.7b	Liquid AI	LiquidAI/LFM3-1.7B	2026-10-23	LFM-1.0	1.73B	1.73B	dense tri-hybrid (conv+SWA+global)	Q8_0 (LiquidAI)	1.85	1 GPU
+lfm3-omni-2b	Liquid AI	LiquidAI/LFM3-Omni-2B	2026-10-21	LFM-1.0	2.17B (incl. encoders)	~1.7B LM	dense tri-hybrid, omni (text path only)	Q8_0 (LiquidAI)	1.85	1 GPU
