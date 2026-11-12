@@ -1,10 +1,15 @@
 {
+ "DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a@flagship-ssd": [],
  "GLM-4.7-Flash-UD-Q4_K_XL-116057@baseline": [
   "730b45f83fcc"
  ],
  "GLM-4.7-Flash-UD-Q4_K_XL-116057@sycl-tier": [],
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@baseline": [
   "bbbc22dc7daf"
+ ],
+ "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@mtp-trim": [
+  "8f8584ced7fe",
+  "504688fe1d84"
  ],
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@placement-kv-gpu1": [
   "3c257a7b40b2"

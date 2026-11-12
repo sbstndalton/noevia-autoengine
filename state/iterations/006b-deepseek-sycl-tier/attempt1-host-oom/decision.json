@@ -1,0 +1,26 @@
+{
+ "step": "006b-deepseek-sycl-tier",
+ "baseline_step": "006a-deepseek-llamacpp-tiered",
+ "engine": "ae-tier-ds4",
+ "feature": "flagship-ssd",
+ "note": "DeepSeek-V4-Flash on our engine: deepseek4 port + SSD sink + dual-GPU SYCL tier (GPU0 8 GiB refill, GPU1 12 GiB pinned, IQ decode) (vs 006a)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship DeepSeek",
+   "model": "DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [
+    5.47,
+    1.29
+   ],
+   "error": "memory watchdog: MemAvailable 13.6 GB < 18 GB, container removed",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T21:53Z"
+}
