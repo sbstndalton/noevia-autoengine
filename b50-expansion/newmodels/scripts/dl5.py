@@ -46,3 +46,4 @@ for name,repo,files in JOBS:
         ok=os.path.getsize(p)==size and (not want or sha(p)==want)
         print("DONE" if ok else "FAILED-VERIFY",name,fn,f"{size/1e6/(time.time()-t):.0f} MB/s",flush=True); allok&=ok
     print("ALLDONE" if allok else "INCOMPLETE",name,flush=True)
+    if allok: subprocess.call([os.path.expanduser("~/noevia-work/newmodels/scripts/intake.sh"),name,repo])

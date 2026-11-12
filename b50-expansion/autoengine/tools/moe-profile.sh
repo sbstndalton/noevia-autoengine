@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# MoE decode profile (owner 18:45Z): per model, llama-bench decode t/s, then VTune gpu-hotspots over 32 decode tokens,
+# MoE decode profile (owner 18:45Z): per model, llama-bench decode t/s, then VTune gpu-offload (Level Zero task timing;
+# gpu-hotspots needs the Metrics Discovery library, absent from the image) over 32 decode tokens,
 # per-kernel CSV. Run ONLY inside an evalq job (b50.lock). Container ae-prof (exact name), removed on exit.
 set -uo pipefail
 OUT=$HOME/noevia-work/autoengine/state/profile; IMG=llama-sycl:459ab1cd-combo-b50; R=$(getent group render | cut -d: -f3)
@@ -10,12 +11,12 @@ run(){ # label devices mem bench-args...
   local mem=(); [ "$MEM" != none ] && mem=(--memory=$MEM --memory-swap=$MEM)
   echo "== $L $(date -u +%T)"
   docker rm -f ae-prof >/dev/null 2>&1
-  timeout 1500 docker run --rm --name ae-prof --network none "${da[@]}" "${mem[@]}" --group-add $R -u $(id -u):$(id -g) -e HOME=/tmp \
+  timeout 1500 docker run --rm --name ae-prof -e SKIP_BENCH=${SKIP_BENCH:-0} --network none "${da[@]}" "${mem[@]}" --group-add $R -u $(id -u):$(id -g) -e HOME=/tmp \
     --cap-add SYS_PTRACE -v /srv/noevia-models:/m:ro -v $OUT:/work --entrypoint bash $IMG -c "
       source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1
-      /app/llama-bench -m $1 ${*:2} -p 0 -n 64 -r 2 -o json > /work/$L.bench.json 2> /work/$L.bench.err; echo bench rc \$?
+      [ \"\${SKIP_BENCH:-0}\" = 1 ] || { /app/llama-bench -m $1 ${*:2} -p 0 -n 64 -r 2 -o json > /work/$L.bench.json 2> /work/$L.bench.err; echo bench rc \$?; }
       rm -rf /work/vt-$L
-      vtune -collect gpu-hotspots -r /work/vt-$L -- /app/llama-bench -m $1 ${*:2} -p 0 -n 32 -r 1 > /work/$L.vtune.log 2>&1; echo vtune rc \$?
+      vtune -collect gpu-offload -r /work/vt-$L -- /app/llama-bench -m $1 ${*:2} -p 0 -n 32 -r 1 > /work/$L.vtune.log 2>&1; echo vtune rc \$?
       vtune -report hotspots -r /work/vt-$L -group-by computing-task -format csv -csv-delimiter comma > /work/$L.tasks.csv 2>>/work/$L.vtune.log
       vtune -report summary -r /work/vt-$L > /work/$L.summary.txt 2>>/work/$L.vtune.log
       echo report rc \$?"

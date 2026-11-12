@@ -1,0 +1,10 @@
+[package]
+name = "nvme-bench"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: NVMe expert-read throughput, O_DIRECT pread pool vs io_uring (registered buffers), random expert-sized reads"
+license = "MIT"
+
+[dependencies]
+io-uring = "0.7"
+libc = "0.2"
