@@ -27,7 +27,7 @@ docker run -d --name $NAME $DENV $DA --group-add $R -p 127.0.0.1:$PORT:8080 -v /
 ( while sleep 2; do echo "$(date +%s) $(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo) $(docker stats --no-stream --format '{{.MemUsage}}' $NAME 2>/dev/null)"; done ) > $OUT/mem.txt & MON=$!
 T0=$(date +%s); ok=0
 for i in $(seq 1 ${LOAD_POLLS:-300}); do
-  if docker logs $NAME 2>&1 | grep -iE "failed to fit|out of memory|failed to load model|error loading model" | grep -qv "not implemented for"; then echo "load error"; docker logs $NAME 2>&1 | grep -iE "failed|error|memory" | head; break; fi
+  if docker logs $NAME 2>&1 | grep -iE "failed to fit|out of memory|failed to load model|error loading model" | grep -v "already set by user" | grep -qv "not implemented for"; then echo "load error"; docker logs $NAME 2>&1 | grep -iE "failed|error|memory" | head; break; fi
   curl -s -m2 localhost:$PORT/health | grep -q '"ok"' && ok=1 && break
   docker ps -q --filter "name=^$NAME\$" | grep -q . || { echo "server exited"; docker logs $NAME 2>&1 | tail -15; break; }
   sleep 3

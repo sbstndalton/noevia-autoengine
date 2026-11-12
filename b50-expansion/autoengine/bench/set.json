@@ -21,8 +21,8 @@
   },
   {
    "slot": "tier-test MoE",
-   "gguf": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
-   "_why": "on-lineup MoE with K-quant SwiGLU experts the SYCL tier supports (flagship files not on disk yet); SSD mode forced to exercise the tier"
+   "gguf": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "_why": "engine test vehicle for the SSD tier, not a model benchmark: InferSSD's sink supports only deepseek41 / muse-spark / qwen35moe / qwen4exp (src/ssd/model-adapter.cpp); this is the only K-quant SwiGLU model of those families on disk (GLM-4.7-Flash = deepseek2: refused by the sink, 2026-11-12 10:58Z)"
   }
  ],
  "engines": {
@@ -45,7 +45,7 @@
    ]
   },
   "ae-tier": {
-   "ref": "autoengine-sycl:132bba00-b50",
+   "ref": "autoengine-sycl:a359a332-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
@@ -59,7 +59,7 @@
    ]
   },
   "ae-tier-dual": {
-   "ref": "autoengine-sycl:ad3ed57-b50",
+   "ref": "autoengine-sycl:a359a332-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",

@@ -1,0 +1,57 @@
+{
+ "model": "nemotron-bolt-e4b",
+ "load_s": 3,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.2,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 62.82,
+   "tg_n": 4,
+   "pp_tps": 235.1
+  },
+  {
+   "name": "short1",
+   "wall_s": 2.5,
+   "content": "```python\ndef merge_sorted_lists(list1: list, list2: list) -> list:\n    \"\"\"\n    Merges two already sorted lists into a single sorted list.\n\n    This function uses a two-pointer approach for efficient ",
+   "reasoning_chars": 0,
+   "tg_tps": 103.92,
+   "tg_n": 256,
+   "pp_tps": 422.0
+  },
+  {
+   "name": "short2",
+   "wall_s": 3.7,
+   "content": "A B-tree insert operation is designed to maintain the balanced, ordered structure of the tree while ensuring that no node exceeds its defined capacity (the order of the B-tree).\n\nHere is a detailed, s",
+   "reasoning_chars": 0,
+   "tg_tps": 69.6,
+   "tg_n": 256,
+   "pp_tps": 412.8
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 4.2,
+   "prompt_n": 3945,
+   "tg_n": 128,
+   "metrics_pp_tps": 1367.0,
+   "metrics_tg_tps": 100.84,
+   "timings_pp_tps": 1366.7,
+   "timings_tg_tps": 100.06
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 2.3,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 3519.7,
+   "metrics_tg_tps": 115.44,
+   "timings_pp_tps": 3516.7,
+   "timings_tg_tps": 114.54
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 3519.7,
+ "tg4k_tps": 115.44,
+ "tg_short_tps": 69.6
+}

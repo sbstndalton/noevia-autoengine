@@ -50,3 +50,10 @@
   0062a gemma4-e4b, 0062b gemma4-e2b, 0062c q38-27b MTP speed. Flash-Next Q4 job is queued once its download can start.
 - Gemma4-26B-A4B is back in the lineup (owner 05:40Z+), overriding the earlier "dropped" note; the old QAT row stays historical.
 - 08:45Z: GLM-5.3-RCO Q3_K_M (dl5.py, 75 GB, fits) queued 0043e. DeepSeek-V4-Flash job parked in newmodels/parked/ (not in queue) so it cannot hold the GPU lock while its download waits for disk; re-slot it as 0043f once ALLDONE.
+
+## 2026-11-12 10:55Z b50-sonnet check
+- Inbox empty. Scoring of glm47/gemma4-26b-ud/nanbeige/muse already in REPORT.md. 0043a bolt-74b P1 running since 09:38Z (est 150m, ~12:10Z); 7 task dirs started. Next: score bolt-74b when done, then qwen3-coder-next, glm53-rco, small/dense jobs. DeepSeek job parked until disk allows (117 GB free). No DONE yet: campaign continues.
+- 11:05Z: bolt-74b scored P1 80.7, 16.84 t/s @4K; REPORT.md tables regenerated. Next: qwen3-coder-next (0043c), glm53-rco (0043e), small/dense jobs.
+- 11:58Z: qwen3-coder-next scored P1 80.5, 25.89 t/s @4K; tables regenerated. Next: glm53-rco (0043e), small/dense jobs.
+- 12:05Z b50-sonnet harness fix: speed4k.sh load-error grep matched llama.cpp's benign "failed to fit params ... n_gpu_layers already set by user" warning (emitted by glm5-next) and killed the container after 3 s (0043e rc=6, GGUFs were fine). Now filtered with grep -v "already set by user". 0043e requeued as 0043e2 (queue/). Re-score GLM-5.3-RCO when done; compare vs glm47-flash.
+- 12:08Z b50-sonnet relaunch check: inbox empty. 0048 bolt-e4b running; 0043e2 glm53-rco queued behind it, then small/dense jobs. Nothing to score yet. No DONE: campaign continues; next launch scores bolt-e4b then glm53-rco.

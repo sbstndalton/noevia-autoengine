@@ -330,6 +330,53 @@
    "started"
   ]
  },
+ "nemotron-bolt-74b": {
+  "gpqa": [
+   0.25,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
  "nemotron-lightning-30b": {
   "gpqa": [
    0.125,
@@ -608,6 +655,53 @@
   ],
   "mmlu_pro": [
    0.9,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "qwen3-coder-next": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   0.8,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.4,
    10,
    "success"
   ],
