@@ -1,0 +1,132 @@
+{
+ "step": "004-gpu0-weights-gpu1-kv",
+ "engine": "combo",
+ "feature": "placement-rule",
+ "note": "owner 17:05Z rule: all weights on GPU0, KV+buffers on GPU1 (vs 000 layer split)",
+ "created": 1794503210.9975426,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  }
+ },
+ "models": [
+  {
+   "slot": "7-9B",
+   "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     0,
+     1
+    ],
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 3
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {},
+    "gpu0w_gpu1kv": true,
+    "override_tensor": [
+     "blk\\..*=SYCL0",
+     "output.*=SYCL0"
+    ],
+    "extra_args": []
+   }
+  },
+  {
+   "slot": "MoE 20-40B",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     0,
+     1
+    ],
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {},
+    "gpu0w_gpu1kv": true,
+    "override_tensor": [
+     "blk\\..*=SYCL0",
+     "output.*=SYCL0"
+    ],
+    "extra_args": []
+   }
+  }
+ ]
+}

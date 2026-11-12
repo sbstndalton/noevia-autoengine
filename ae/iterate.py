@@ -37,10 +37,13 @@ def step_dir(step: str) -> str:
 
 
 def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw, force_ssd: bool = False,
-                 extra: list[str] | None = None) -> dict:
+                 extra: list[str] | None = None, layout: str | None = None) -> dict:
     m = load_profile(os.path.join(MODELS_ROOT, gguf))
     p = plan(m, hw, gguf, rules)
-    v = next((x for x in p["variants"] if x["engine"] == "llamacpp" and x["image"] == "combo"), p["variants"][0])
+    pool = [x for x in p["variants"] if x["engine"] == "llamacpp" and x["image"] == "combo"]
+    if layout:
+        pool = [x for x in pool if layout in x["label"]] or pool
+    v = pool[0] if pool else p["variants"][0]
     cfg = {k: val for k, val in v.items() if k not in ("label", "predicted", "role")}
     eng = engines[engine_key]
     cfg["image"] = engine_key
@@ -62,7 +65,7 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw, fo
 
 
 def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[str] | None,
-              force_ssd: bool = False, extra: list[str] | None = None) -> str:
+              force_ssd: bool = False, extra: list[str] | None = None, layout: str | None = None) -> str:
     st = load_set()
     rules = Rules.load(os.path.join(AE, "rules.json"))
     hw = probe(os.path.join(AE, "state"))
@@ -71,7 +74,7 @@ def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[s
            "engines": st["engines"], "models": []}
     for x in models:
         doc["models"].append({"slot": x["slot"], "gguf": x["gguf"],
-                              "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw, force_ssd, extra)})
+                              "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw, force_ssd, extra, layout)})
     path = os.path.join(step_dir(step), "plan.json")
     with open(path, "w") as f:
         json.dump(doc, f, indent=1)

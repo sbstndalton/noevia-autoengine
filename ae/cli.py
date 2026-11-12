@@ -140,6 +140,7 @@ def main(argv=None):
     s.add_argument("--models", help="comma-separated slots"); s.add_argument("--slot", type=int, default=114)
     s.add_argument("--enqueue", action="store_true"); s.add_argument("--force-ssd", action="store_true")
     s.add_argument("--extra", default="", help="extra engine flags, space separated")
+    s.add_argument("--layout", help="pick the planner variant whose label contains this (e.g. gpu0w-gpu1kv)")
     s = sub.add_parser("iter-run"); s.add_argument("step")
     a = ap.parse_args(argv)
 
@@ -201,7 +202,7 @@ def main(argv=None):
     elif a.cmd == "iter-plan":
         from .iterate import plan_step
         path = plan_step(a.step, a.engine, a.feature, a.note, a.models.split(",") if a.models else None,
-                         a.force_ssd, a.extra.split() if a.extra else None)
+                         a.force_ssd, a.extra.split() if a.extra else None, a.layout)
         print("plan", path)
         if a.enqueue:
             slot = free_slot(a.slot)

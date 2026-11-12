@@ -9,5 +9,5 @@
   },
   "nvme_gbs": 1.1,
   "src": "strata/LOG.md H2D; bigmodel/WRITEUP-moe-prefetch.md NVMe expert streaming 1.0-1.2 GB/s (random reads, not sequential)",
-  "updated_at": 1794472730.0972881
+  "updated_at": 1794503195.231787
 }
