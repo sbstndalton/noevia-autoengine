@@ -176,6 +176,9 @@ def gate(result: dict, ref_result: dict | None, thresholds: dict, is_reference: 
     if not is_reference:
         if ref_result and ref_result.get("g2_steps") and result.get("g2_steps"):
             g2 = compare_g2(ref_result["g2_steps"], result["g2_steps"])
+            rp, cp = ref_result.get("g2_prompt_tokens"), result.get("g2_prompt_tokens")
+            if rp and cp:
+                g2["prompt_tokens_match"] = sum(1 for a, b in zip(rp, cp) if a == b) / max(1, len(rp))
             result["g2_vs_ref"] = g2
             if g2["positions"] < 50:
                 checks["g2"] = False
