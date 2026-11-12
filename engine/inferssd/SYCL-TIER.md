@@ -103,3 +103,59 @@ Failure signals: `event=disabled reason=...`, `event=unsupported_format`, `async
 Checks: (a) same prompt, greedy, with `--ssd-vram-budget 0` vs the tier: outputs equal or within MMVQ noise; (b) tokens/s with
 hit rate; (c) a Q4_K-only model first, then a mixed one; (d) a prompt with prefill > 1 token: confirm prefill still runs on
 the CPU and decode then hits the tier (hits only come from decode misses admitted at that point).
+
+## Stage C: dual-GPU split (pinned hot tier on the second device)
+Status: compiles and links; not run on a GPU. Stage A behaviour is the one-device case: with `vram.budget_pinned` = 0, or
+no second SYCL device, nothing below is active.
+
+### Design
+- The provider owns both devices. The attached backend's device (`services->gpu_device`, dev0 = renderD128, PCIe5 x8) is the
+  REFILL cache: stage A's arena, all decode admissions and refills. The first other ggml-sycl device (dev1 = renderD129,
+  PCIe4 x4) is the PINNED hot tier. Each device has its own in-order profiling queues (compute, sync upload, deferred
+  upload), arena blocks, staging rings and one decode engine per format (`device_state` in `sycl-tier.cpp`).
+- Slots are one global id space in one `vram_slot_table`: `[0, dev0 slots)` refill, the rest pinned. The table gained
+  `pinned_from` (`vram-slot-table.h`): victim choice and unrequested reservations never touch slots at or above it;
+  `reserve_pinned` / `publish_pinned` (or `publish_upload` for a deferred copy) / `cancel_upload` fill and release them.
+  `prepare()` got a `no_admit_mask`. `find()` serves hits from both regions, so lookups, leases and `held()` need no change.
+- Pinned admission (promotion). Before each layer's `prepare`, a missed expert is a promotion candidate when: the warm-up is
+  over (`warmup_tokens`, 32 decode tokens), its decayed selection count (the table's existing per-layer heat) is at least
+  `pin_min_count` (3.0), it is among its layer's top `quota` experts by that count (`quota = pinned slots / layers`, at least
+  1), and the layer's quota and the pinned region have room. Candidates are excluded from dev0 admission (so no dev0 victim
+  is evicted for them) and get a pinned slot reserved. When the sink offers the payload (`admit` or `deferred->admit`), it is
+  copied once to dev1 (sync ring, or the upload thread's dev1 ring) and published. A reservation the sink never fills is
+  cancelled at `finish`. Once pinned, a slot is never evicted or refilled, so dev1 uploads happen only during warm-up and
+  promotion and stop when the quota fills (the `dev1_upload_bytes_delta` goes to 0).
+- Compute: `launch` splits the layer's hits by device (sorted by slot, so dev0 first), queues both engine calls before
+  waiting on either (each stages the latent input row to its own device), and `finish` waits on both end events once. Each
+  hit row is served by exactly one device, so the two partial results go to disjoint output rows (written, not added; the
+  sink sums rows in its ordered reduction). Misses stay on the CPU sink as before.
+- Settings: new `vram.budget_pinned` in `registry.def` (bytes or `auto`, default `auto` = dev1 free memory less
+  `vram.reserve_mib` + 256 MiB; `0` disables). CLI: `--ssd-vram-budget-pinned VALUE`. dev0 keeps `--ssd-vram-budget`.
+  If dev1's queues, engines or arena fail, the tier logs `event=pinned_disabled` or `pinned_allocation_failed` and runs on
+  dev0 alone.
+
+### Files changed in stage C
+`sycl-tier.cpp` (now ~1000 lines: per-device state, promotion, split compute, per-device telemetry), `vram-slot-table.h`
+(+pinned region), `ggml-ssd/settings/registry.def` (+1 line). Provider and decode engine unchanged.
+
+### Gaps
+- Promotion needs the payload the sink offers on a miss; an expert is promoted only on a miss after warm-up, not preloaded
+  from a ranking file. A `vram.pinned` ranking input would need a sink hook.
+- No demotion or re-ranking of pinned experts; a model whose hot set shifts keeps the first set. Quota is per layer.
+- The sync promotion copy blocks the sink thread once per expert (RAM-cache sources use the upload thread).
+- dev1 compute is waited at `finish` (one host wait per layer), not event-chained across devices.
+- Prefill stays on the CPU (stage B); no peer-to-peer. dev0 and dev1 must be distinct ggml-sycl devices.
+- Promotion constants (`warmup_tokens`, `pin_min_count`) are compiled defaults, not settings.
+
+### Test plan (first dual-GPU run, once approved)
+Flags: `--ssd-vram-budget 4294967296 --ssd-vram-budget-pinned 8589934592` (or `auto`), optionally `--ssd-vram-reserve-mib 1024`
+and the profile debug channel; dense layers on dev0. Log lines:
+1. `event=create ... stage=C pinned_device=1 pinned_budget=fixed`: second device chosen.
+2. `[ssd_sycl_engine] ...` printed twice per format (one engine per device).
+3. `event=allocated ... dev0_role=refill dev0_slots=N ... dev1_role=pinned dev1_slots=M`: both arenas exist (M > 0).
+4. `event=first_gpu_launch device=1 role=pinned`: experts ran on dev1. Per call with profile: `event=decode_call device=1 role=pinned`.
+5. `event=report`: `dev1_hits` grows, `dev1_pinned_used` climbs to `dev1_slots` after warm-up, `dev1_upload_bytes_delta` falls to 0
+   (steady state), `promotions` stops growing; `dev0_refill_bytes` / `dev0_refill_gbps` show refill traffic and link rate;
+   `cpu_misses` is the CPU's share. Expect dev1 GB/s well below dev0 (PCIe4 x4).
+6. Failure signals: `pinned_disabled`, `pinned_allocation_failed`, `promotions_cancelled` growing (sink not offering payloads).
+Checks: output equal to the one-device run (greedy), `dev1_upload_bytes_delta` = 0 after warm-up, tokens/s vs stage A.

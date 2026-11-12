@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// SYCL port for autoengine, 2026. Adapted from ggml-cuda/ssd/vram-tier.cpp (inferssd, Apache-2.0), stage A: a
-// decode-only VRAM expert tier on ONE SYCL device. Kept from the CUDA tier: the slot table (vram-slot-table.h), the
+// SYCL port for autoengine, 2026. Adapted from ggml-cuda/ssd/vram-tier.cpp (inferssd, Apache-2.0). Stage A: a
+// decode-only VRAM expert tier on one SYCL device (the refill cache, device 0 of the tier). Stage C: an optional second
+// device holds a PINNED hot tier (experts promoted once after a warm-up, never evicted or refilled); a layer's hits run
+// on both devices at once and their rows land in disjoint output rows. Kept from the CUDA tier: the slot table (vram-slot-table.h), the
 // layer/format declaration, the lease/admission/publication sequence, deferred uploads with an upload thread, the
 // admission cost model and the C ABI tables the CPU sink consumes. Replaced: cudaMalloc/cudaMemcpyAsync/streams/events
 // become USM (sycl::malloc_device/malloc_host), in-order sycl::queues and sycl::events; cudaHostRegister is replaced
@@ -26,6 +28,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <variant>
 
 namespace {
 using clock_type = std::chrono::steady_clock;
@@ -35,9 +38,14 @@ constexpr auto wait_deadline = std::chrono::seconds(300);
 constexpr uint64_t automatic_budget = UINT64_MAX; // vram.budget=auto
 
 struct tier_config {
-    uint64_t budget = automatic_budget;
+    uint64_t budget = automatic_budget;         // vram.budget: the refill cache on the attached device
+    uint64_t pinned_budget = automatic_budget;  // vram.budget_pinned: the pinned hot tier on the second device (0: off)
     size_t reserve_mib = 0, max_slots = 0;
     bool timing = false;
+    // Promotion rule of the pinned tier: after warmup_tokens decode tokens, a missed expert whose decayed selection count
+    // is at least pin_min_count and among its layer's top quota (pinned slots / layers) is copied to the second device once.
+    uint64_t warmup_tokens = 32;
+    double pin_min_count = 3.0;
 };
 
 // A ring of pinned host buffers between pageable payloads (the RAM cache, the read ring) and the device: SYCL has no
@@ -79,12 +87,28 @@ struct staging_ring {
 
 struct tier {
     const tier_config configuration;
-    int device;
+    int device;         // the attached device: the refill cache (dv[0])
+    int pinned_device;  // the second device, or -1: the pinned hot tier (dv[1])
+    // One SYCL device of the tier: in-order profiling queues (compute, synchronous uploads, deferred uploads), the
+    // slot arena blocks and the staging rings of its uploads.
+    struct device_state {
+        int index = -1;
+        std::unique_ptr<sycl::queue> cq, uq, dq;
+        std::vector<char *> blocks;
+        size_t block_slots = 0, slots = 0;
+        staging_ring sync_ring, deferred_ring;
+        // counters
+        uint64_t hits = 0, uploads = 0, upload_bytes = 0, launches = 0;
+        double upload_us = 0, compute_us = 0, resident_us_per_expert = 0;
+        bool logged_first_hit = false;
+    };
+    device_state dv[2];
+    int n_dev() const { return pinned_device >= 0 && dv[1].slots ? 2 : 1; }
     // the model's expert formats (the layers' types, fixed by the first call); engine null: the CPU keeps that format
     struct expert_format {
         int weight_type = -1, down_type = -1;
         size_t role_bytes[3] = {}, bytes = 0;
-        std::unique_ptr<ssd_sycl::decode_engine> engine;
+        std::unique_ptr<ssd_sycl::decode_engine> engine[2]; // one per device
         bool unsupported = false;
     };
     std::vector<expert_format> formats;
@@ -93,24 +117,29 @@ struct tier {
     int declared_layers = 0, latent = 0, hidden = 0, n_experts = 0;
     bool format_mode = false, disabled = false, active = false, have_token = false;
     uint64_t epoch = 0, token = 0, arena_epoch = 0;
-    // device
-    std::unique_ptr<sycl::queue> cq, uq, dq; // compute, synchronous uploads, deferred uploads (all in order, profiling)
-    std::vector<char *> blocks;
-    size_t block_slots = 0, capacity_slots = 0;
+    size_t capacity_slots = 0; // all devices: slots [0, dv[0].slots) refill, [dv[0].slots, capacity) pinned
     std::unique_ptr<vram_slot_table> table;
-    // decode call in flight
+    // a layer's decode calls in flight, one per device with hits
     struct decode_call {
         bool active = false;
+        int dev = 0;
         sycl::event start, end;
         int count = 0;
         std::vector<size_t> rows;
         ssd_sycl::decode_engine * engine = nullptr;
         clock_type::time_point launched;
-    } call;
+    } calls[2];
     std::vector<ssd_sycl::expert_ref> work;
     kimi_vram_activation activation = {};
+    // pinned promotions of the layer in flight: per request the reserved pinned slot (-1: none) and whether its copy was queued
+    int promote_slot[16];
+    bool promote_done[16];
+    std::vector<uint32_t> pinned_per_layer = std::vector<uint32_t>(KIMI_VRAM_MAX_LAYERS, 0);
+    uint64_t pinned_promotions = 0, pinned_cancelled = 0, late_dev1_bytes = 0, report_dev1_bytes = 0, report_dev0_bytes = 0;
+    double report_dev0_us = 0;
+    int n_layers_declared_supported = 0;
+    size_t pinned_used = 0; // pinned slots reserved or filled
     // uploads
-    staging_ring sync_ring, deferred_ring;
     struct deferred_job {
         uint64_t id; int slot; kimi_vram_request key; const void * data[3]; bool started, completed, aborted;
         const expert_format * format;
@@ -125,16 +154,18 @@ struct tier {
     std::string failure;
     ssd::platform::cpu_list thread_cpus;
     // statistics
-    uint64_t gpu_hits = 0, cpu_requests = 0, uploads = 0, upload_bytes = 0, launches = 0, tokens = 0, evictions_seen = 0;
-    double upload_us = 0, compute_us = 0, resident_us_per_expert = 0, upload_us_per_expert = 0;
-    bool logged_first_hit = false;
+    uint64_t gpu_hits = 0, cpu_requests = 0, tokens = 0;
+    double upload_us_per_expert = 0;
     // admission policy (kimi_vram_policy_api)
     double ram_us = 0, drive_us = 0;
     uint64_t admission_updates = 0;
     int (*ram_holds)(void *, int32_t, int32_t) = nullptr;
     void * ram_holds_arg = nullptr;
 
-    tier(const tier_config & c, int dev) : configuration(c), device(dev) {}
+    tier(const tier_config & c, int dev, int pinned_dev) : configuration(c), device(dev), pinned_device(pinned_dev) {
+        dv[0].index = dev; dv[1].index = pinned_dev;
+        std::fill(promote_slot, promote_slot + 16, -1); std::fill(promote_done, promote_done + 16, false);
+    }
     ~tier() {
         try { release(); } catch (const std::exception & e) { std::fprintf(stderr, "[ssd_sycl_tier] release failed: %s\n", e.what()); }
         {
@@ -145,16 +176,29 @@ struct tier {
         upload_cv.notify_all();
         if (upload_thread.joinable()) { upload_thread.join(); }
         report("destroy");
-        for (auto & x : formats) { x.engine.reset(); } // engines free through the queue, which outlives them
-        if (cq) { sync_ring.destroy(*uq); deferred_ring.destroy(*dq); }
+        for (auto & x : formats) { for (auto & e : x.engine) { e.reset(); } } // engines free through their queue, which outlives them
+        for (auto & d : dv) { if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); } }
     }
-    void report(const char * reason) const {
+    void report(const char * reason) {
+        const auto gbps = [](uint64_t bytes, double us) { return us > 0 ? double(bytes) / us / 1e3 : 0.0; };
+        const device_state & a = dv[0], & b = dv[1];
         std::fprintf(stderr,
-            "[ssd_sycl_tier] event=report reason=%s device=%d tokens=%llu gpu_hits=%llu cpu_requests=%llu launches=%llu "
-            "uploads=%llu upload_mb=%.1f upload_us=%.0f compute_us=%.0f slots=%zu stride=%zu resident_us_per_expert=%.1f\n",
-            reason, device, (unsigned long long) tokens, (unsigned long long) gpu_hits, (unsigned long long) cpu_requests,
-            (unsigned long long) launches, (unsigned long long) uploads, double(upload_bytes) / 1e6, upload_us, compute_us,
-            capacity_slots, stride, resident_us_per_expert);
+            "[ssd_sycl_tier] event=report reason=%s tokens=%llu devices=%d cpu_misses=%llu stride=%zu "
+            "dev0=%d dev0_role=refill dev0_slots=%zu dev0_hits=%llu dev0_launches=%llu dev0_compute_us=%.0f dev0_hit_us_per_expert=%.1f "
+            "dev0_refill_uploads=%llu dev0_refill_bytes=%llu dev0_refill_gbps=%.2f dev0_refill_bytes_delta=%llu "
+            "dev1=%d dev1_role=pinned dev1_slots=%zu dev1_pinned_used=%zu dev1_hits=%llu dev1_launches=%llu dev1_compute_us=%.0f "
+            "dev1_hit_us_per_expert=%.1f dev1_uploads=%llu dev1_upload_bytes=%llu dev1_upload_bytes_delta=%llu "
+            "dev1_upload_gbps=%.2f promotions=%llu promotions_cancelled=%llu\n",
+            reason, (unsigned long long) tokens, n_dev(), (unsigned long long) cpu_requests, stride,
+            a.index, a.slots, (unsigned long long) a.hits, (unsigned long long) a.launches, a.compute_us, a.resident_us_per_expert,
+            (unsigned long long) a.uploads, (unsigned long long) a.upload_bytes, gbps(a.upload_bytes, a.upload_us),
+            (unsigned long long) (a.upload_bytes - report_dev0_bytes),
+            b.index, b.slots, pinned_used, (unsigned long long) b.hits, (unsigned long long) b.launches, b.compute_us,
+            b.resident_us_per_expert, (unsigned long long) b.uploads, (unsigned long long) b.upload_bytes,
+            (unsigned long long) (b.upload_bytes - report_dev1_bytes), gbps(b.upload_bytes, b.upload_us),
+            (unsigned long long) pinned_promotions, (unsigned long long) pinned_cancelled);
+        report_dev0_bytes = a.upload_bytes;
+        report_dev1_bytes = b.upload_bytes;
     }
 
     // ---- formats -------------------------------------------------------------------------------------------------
@@ -165,9 +209,13 @@ struct tier {
         if (layer < 0 || size_t(layer) >= layer_format.size() || layer_format[size_t(layer)] < 0) { return nullptr; }
         return &formats[size_t(layer_format[size_t(layer)])];
     }
+    // Global slot ids: [0, dv[0].slots) are the refill cache's, the rest the pinned tier's (the second device).
+    int device_of(size_t slot) const { return slot >= dv[0].slots ? 1 : 0; }
     char * slot_base(size_t slot) const {
         if (!table || slot >= table->slots.size() || slot >= capacity_slots) { throw std::runtime_error("VRAM slot address out of range"); }
-        return blocks[slot / block_slots] + (slot % block_slots) * stride;
+        const int d = device_of(slot);
+        const size_t local = slot - (d ? dv[0].slots : 0);
+        return dv[d].blocks[local / dv[d].block_slots] + (local % dv[d].block_slots) * stride;
     }
     // The first call's declaration: each distinct (up/gate, down) type pair with its padded role bytes (as the pack
     // pads them, 4 KiB); a slot takes the largest format the engine can run.
@@ -235,8 +283,8 @@ struct tier {
     }
 
     // ---- device storage ------------------------------------------------------------------------------------------
-    std::unique_ptr<sycl::queue> make_queue() {
-        auto & dev = dpct::get_device(unsigned(device));
+    std::unique_ptr<sycl::queue> make_queue(int index) {
+        auto & dev = dpct::get_device(unsigned(index));
         sycl::context ctx = dev.default_queue().get_context(); // the context ggml-sycl allocates in
         sycl::property_list props{sycl::property::queue::in_order(), sycl::property::queue::enable_profiling()};
         return std::make_unique<sycl::queue>(ctx, static_cast<sycl::device>(dev), [](sycl::exception_list l) {
@@ -246,11 +294,17 @@ struct tier {
             }
         }, props);
     }
-    void start_device() {
-        if (cq) { return; }
-        cq = make_queue(); uq = make_queue(); dq = make_queue();
+    // The second device failed to come up: the tier runs on the attached device alone (stage A's behaviour).
+    void drop_pinned_device(const char * why) {
+        std::fprintf(stderr, "[ssd_sycl_tier] event=pinned_disabled device=%d reason=%s\n", pinned_device, why);
+        for (auto & x : formats) { x.engine[1].reset(); }
+        device_state & d = dv[1];
+        if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); }
+        d = device_state();
+        pinned_device = -1;
     }
-    // Engines, queues, upload thread and the slot arena, at the first decode layer (after the graph reserved its memory).
+    // Queues, engines and staging rings of every device, the upload thread, and the slot arenas, at the first decode
+    // layer (after the graph reserved its memory).
     void initialize_format(const kimi_vram_request * r, const kimi_vram_expert_format & f) {
         adopt(*r, f);
         if (disabled) { return; }
@@ -260,16 +314,26 @@ struct tier {
                 std::fprintf(stderr, "[ssd_sycl_tier] event=disabled reason=no_supported_format\n");
                 return;
             }
-            start_device();
-            for (auto & x : formats) {
-                if (x.unsupported || x.engine) { continue; }
-                x.engine = std::make_unique<ssd_sycl::decode_engine>(cq.get(), latent, hidden, 16, x.weight_type, x.down_type, stride, x.role_bytes);
-            }
             size_t chunk = 0;
             for (const auto & x : formats) { if (!x.unsupported) { for (size_t b : x.role_bytes) { chunk = std::max(chunk, b); } } }
             chunk = std::min<size_t>(chunk, size_t(8) << 20);
-            sync_ring.init(*uq, chunk);
-            deferred_ring.init(*dq, chunk);
+            for (int d = 0; d < 2; ++d) {
+                device_state & D = dv[d];
+                if (D.index < 0) { continue; }
+                try {
+                    D.cq = make_queue(D.index); D.uq = make_queue(D.index); D.dq = make_queue(D.index);
+                    for (auto & x : formats) {
+                        if (x.unsupported || x.engine[d]) { continue; }
+                        x.engine[d] = std::make_unique<ssd_sycl::decode_engine>(D.cq.get(), latent, hidden, 16, x.weight_type,
+                            x.down_type, stride, x.role_bytes);
+                    }
+                    D.sync_ring.init(*D.uq, chunk);
+                    D.deferred_ring.init(*D.dq, chunk);
+                } catch (const std::exception & e) {
+                    if (d == 0) { throw; }
+                    drop_pinned_device(e.what());
+                }
+            }
             format_mode = true;
             upload_thread = std::thread([this] { upload_loop(); });
             place_threads();
@@ -280,10 +344,27 @@ struct tier {
         }
         allocate_arena(f);
     }
+    // One USM allocation per block of at most min(max_mem_alloc_size, 4 GiB): the decode engine launches once per block
+    // it touches. Returns the slots obtained (fewer than wanted when the device runs out).
+    size_t allocate_blocks(device_state & D, size_t want) {
+        const size_t max_alloc = D.cq->get_device().get_info<sycl::info::device::max_mem_alloc_size>();
+        D.block_slots = std::max<size_t>(1, std::min<size_t>(max_alloc, size_t(4) << 30) / stride);
+        size_t slots = 0;
+        while (slots < want) {
+            const size_t n = std::min(D.block_slots, want - slots);
+            char * p = nullptr;
+            try { p = static_cast<char *>(sycl::malloc_device(n * stride, *D.cq)); } catch (const sycl::exception &) { p = nullptr; }
+            if (!p) { break; }
+            D.blocks.push_back(p);
+            slots += n;
+        }
+        D.slots = slots;
+        return slots;
+    }
     void allocate_arena(const kimi_vram_expert_format & f) {
         std::lock_guard<std::mutex> lock(lifecycle_mutex);
         size_t free_bytes = 0, total = 0;
-        ggml_backend_sycl_get_device_memory(device, &free_bytes, &total);
+        ggml_backend_sycl_get_device_memory(dv[0].index, &free_bytes, &total);
         // what stays free: vram.reserve_mib plus a margin for kernels, queues and the first graphs' late allocations
         const size_t margin = (configuration.reserve_mib + 256) << 20;
         const size_t logical_max = size_t(f.n_layers) * size_t(n_experts);
@@ -296,39 +377,56 @@ struct tier {
                 free_bytes >> 20, margin >> 20, stride);
             return;
         }
-        // one USM allocation per block of at most min(max_mem_alloc_size, 4 GiB): the decode engine launches once per block
-        const size_t max_alloc = cq->get_device().get_info<sycl::info::device::max_mem_alloc_size>();
-        block_slots = std::max<size_t>(1, std::min<size_t>(max_alloc, size_t(4) << 30) / stride);
-        std::vector<char *> got;
-        size_t slots = 0;
-        while (slots < want) {
-            const size_t n = std::min(block_slots, want - slots);
-            char * p = nullptr;
-            try { p = static_cast<char *>(sycl::malloc_device(n * stride, *cq)); } catch (const sycl::exception &) { p = nullptr; }
-            if (!p) { break; }
-            got.push_back(p);
-            slots += n;
+        // the pinned hot tier on the second device: vram.budget_pinned (auto: its free memory less the same margin)
+        size_t want1 = 0, free1 = 0;
+        if (dv[1].index >= 0 && configuration.pinned_budget) {
+            size_t total1 = 0;
+            ggml_backend_sycl_get_device_memory(dv[1].index, &free1, &total1);
+            const uint64_t avail1 = free1 > margin ? free1 - margin : 0;
+            want1 = size_t(std::min<uint64_t>(std::min<uint64_t>(configuration.pinned_budget, avail1) / stride, logical_max));
+            if (want + want1 > logical_max) {
+                want = std::max<size_t>(1, logical_max - std::min(want1, logical_max - 1));
+                want1 = logical_max - want;
+            }
         }
-        if (got.empty()) {
+        if (allocate_blocks(dv[0], want) == 0) {
             disabled = true;
             std::fprintf(stderr, "[ssd_sycl_tier] event=disabled reason=allocation_failed slots_wanted=%zu stride=%zu\n", want, stride);
             return;
         }
-        blocks = std::move(got);
-        capacity_slots = slots;
+        if (want1) {
+            allocate_blocks(dv[1], want1);
+            if (!dv[1].slots) { std::fprintf(stderr, "[ssd_sycl_tier] event=pinned_allocation_failed device=%d slots_wanted=%zu\n", dv[1].index, want1); }
+        }
+        capacity_slots = dv[0].slots + dv[1].slots;
         const std::vector<int> priority(f.layers, f.layers + f.n_layers);
         table = std::make_unique<vram_slot_table>(capacity_slots, priority, true, 2.5, true, 16, 0, KIMI_VRAM_MAX_LAYERS - 1, n_experts);
         table->ram_holds = ram_holds;
         table->ram_holds_arg = ram_holds_arg;
+        if (dv[1].slots) { table->pinned_from = dv[0].slots; }
+        n_layers_declared_supported = 0;
+        for (int i = 0; i < f.n_layers; ++i) {
+            const expert_format * x = format_of(f.layers[i]);
+            n_layers_declared_supported += x && !x->unsupported;
+        }
+        pinned_used = 0;
+        std::fill(pinned_per_layer.begin(), pinned_per_layer.end(), 0);
         arena_epoch = epoch;
         table->next_token(); // prepare needs a token step; begin() has run for this token before the table existed
-        std::fprintf(stderr, "[ssd_sycl_tier] event=allocated device=%d slots=%zu stride=%zu blocks=%zu arena_mib=%zu free_mib_before=%zu "
-            "budget=%s formats=%zu\n", device, capacity_slots, stride, blocks.size(), (capacity_slots * stride) >> 20,
-            free_bytes >> 20, configuration.budget == automatic_budget ? "auto" : "fixed", formats.size());
+        std::fprintf(stderr, "[ssd_sycl_tier] event=allocated stride=%zu formats=%zu budget=%s dev0=%d dev0_role=refill dev0_slots=%zu "
+            "dev0_blocks=%zu dev0_mib=%zu dev0_free_mib_before=%zu dev1=%d dev1_role=pinned dev1_slots=%zu dev1_blocks=%zu dev1_mib=%zu "
+            "dev1_free_mib_before=%zu pinned_budget=%s warmup_tokens=%llu\n", stride, formats.size(),
+            configuration.budget == automatic_budget ? "auto" : "fixed", dv[0].index, dv[0].slots, dv[0].blocks.size(),
+            (dv[0].slots * stride) >> 20, free_bytes >> 20, dv[1].slots ? dv[1].index : -1, dv[1].slots, dv[1].blocks.size(),
+            (dv[1].slots * stride) >> 20, free1 >> 20, configuration.pinned_budget == automatic_budget ? "auto" : "fixed",
+            (unsigned long long) configuration.warmup_tokens);
     }
     void free_storage() {
-        for (char * b : blocks) { try { sycl::free(b, *cq); } catch (...) {} }
-        blocks.clear();
+        for (auto & D : dv) {
+            for (char * b : D.blocks) { try { sycl::free(b, *D.cq); } catch (...) {} }
+            D.blocks.clear();
+            D.slots = 0;
+        }
         capacity_slots = 0;
     }
 
@@ -337,8 +435,8 @@ struct tier {
         if (!cv.wait_for(lock, wait_deadline, pred)) { throw std::runtime_error(std::string("SYCL tier wait timed out: ") + what); }
     }
     void drain() {
-        if (call.active) { call.end.wait(); call.active = false; }
-        if (uq) { sync_ring.wait(); }
+        for (auto & c : calls) { if (c.active) { c.end.wait(); c.active = false; } }
+        for (auto & D : dv) { if (D.uq) { D.sync_ring.wait(); } }
     }
     // Waits until every deferred upload has reached the device or failed. Completed entries stay for collect.
     void drain_deferred() {
@@ -357,13 +455,16 @@ struct tier {
         {
             std::lock_guard<std::mutex> lock(lifecycle_mutex);
             if (table) { table->abort(); }
-            if (cq) { cq->wait(); }
+            for (auto & D : dv) { if (D.cq) { D.cq->wait(); } }
             free_storage();
             table.reset();
         }
         work.clear();
-        call.active = false;
-        call.rows.clear();
+        for (auto & c : calls) { c.active = false; c.rows.clear(); c.engine = nullptr; }
+        std::fill(promote_slot, promote_slot + 16, -1);
+        std::fill(promote_done, promote_done + 16, false);
+        std::fill(pinned_per_layer.begin(), pinned_per_layer.end(), 0);
+        pinned_used = 0;
         have_token = active = false;
         std::lock_guard<std::mutex> lock(mutex);
         failure.clear();
@@ -396,7 +497,7 @@ struct tier {
         double ram = 0, drive = 0, hit = 0;
         {
             std::lock_guard<std::mutex> lock(mutex);
-            ram = ram_us; drive = drive_us; hit = resident_us_per_expert;
+            ram = ram_us; drive = drive_us; hit = dv[0].resident_us_per_expert; // the refill cache's hits price its replacements
         }
         if (!(ram > 0) && !(drive > 0)) { return; }
         const bool ram_cache = ram > 0;
@@ -407,106 +508,176 @@ struct tier {
         table->candidate_saving = ram_cache ? table->ram_saving : table->drive_saving;
         if (++admission_updates == 1 || admission_updates % 256 == 0) {
             std::fprintf(stderr, "[ssd_sycl_admission] ram_us=%.1f drive_us=%.1f hit_us=%.1f upload_us=%.1f evictions=%llu updates=%llu\n",
-                ram_us, drive_us, resident_us_per_expert, upload_us_per_expert, (unsigned long long) table->evictions,
+                ram_us, drive_us, dv[0].resident_us_per_expert, upload_us_per_expert, (unsigned long long) table->evictions,
                 (unsigned long long) admission_updates);
         }
     }
 
     // ---- decode --------------------------------------------------------------------------------------------------
+    // Whether an expert the tier misses should be promoted to the pinned tier instead of admitted to the refill cache:
+    // after the warm-up window, a decayed selection count of at least pin_min_count, a rank among its layer's top `quota`
+    // experts (pinned slots / layers), room in the pinned region and in the layer's quota. Read before the layer's
+    // prepare, so the counts are those of the tokens before this one.
+    size_t pinned_quota() const {
+        return std::max<size_t>(1, table->pinned_slots() / size_t(std::max(1, n_layers_declared_supported)));
+    }
+    bool promotion_candidate(const kimi_vram_request & r) const {
+        if (!table || table->pinned_slots() == 0 || tokens < configuration.warmup_tokens || pinned_used >= table->pinned_slots()) { return false; }
+        if (r.layer < 0 || size_t(r.layer) >= table->layers.size() || r.expert < 0 || r.expert >= n_experts) { return false; }
+        if (table->holds(r.layer, r.expert)) { return false; }
+        const size_t quota = pinned_quota();
+        if (pinned_per_layer[size_t(r.layer)] >= quota) { return false; }
+        const auto & counts = table->layers[size_t(r.layer)].counts;
+        const double c = counts[size_t(r.expert)];
+        if (c < configuration.pin_min_count) { return false; }
+        size_t greater = 0;
+        for (double v : counts) { greater += v > c; }
+        return greater < quota;
+    }
     void prepare_format(const kimi_vram_request * r, int count, const kimi_vram_expert_format * f, int * slots) {
         if (count < 0 || count > 16 || (count && (!r || !slots)) || !f) { throw std::runtime_error("VRAM request count"); }
         if (count) { std::fill(slots, slots + count, -1); }
         if (!active || !count) { return; }
         initialize_format(r, *f);
         // a format the SYCL kernels do not serve, or a tier that could not be allocated: the CPU sink computes it
-        if (disabled || !table || !now().engine) { cpu_requests += size_t(count); return; }
+        if (disabled || !table || !now().engine[0]) { cpu_requests += size_t(count); return; }
         for (int j = 0; j < count; ++j) {
             if (!std::isfinite(r[j].weight) || r[j].weight < 0) { throw std::runtime_error("VRAM routing weight"); }
             for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().role_bytes[i]) { throw std::runtime_error("VRAM role bytes changed"); } }
         }
-        table->prepare(r, count);
+        std::fill(promote_slot, promote_slot + 16, -1);
+        std::fill(promote_done, promote_done + 16, false);
+        uint32_t no_admit = 0;
+        if (table->pinned_slots() && now().engine[1]) {
+            for (int j = 0; j < count; ++j) { if (promotion_candidate(r[j])) { no_admit |= 1u << j; } }
+        }
+        table->prepare(r, count, UINT32_MAX, no_admit);
         std::copy(table->hits.begin(), table->hits.end(), slots);
-        for (int slot : table->hits) { gpu_hits += slot >= 0; cpu_requests += slot < 0; }
+        for (int j = 0; j < count; ++j) {
+            const int slot = table->hits[size_t(j)];
+            if (slot >= 0) { ++gpu_hits; ++dv[device_of(size_t(slot))].hits; continue; }
+            ++cpu_requests;
+            // a promotion: reserve its pinned slot now, fill it when the sink offers the payload (admit), else release at finish
+            if (no_admit & (1u << j)) {
+                const int ps = table->reserve_pinned(r[j]);
+                if (ps >= 0) {
+                    promote_slot[j] = ps;
+                    ++pinned_per_layer[size_t(r[j].layer)];
+                    ++pinned_used;
+                }
+            }
+        }
     }
     void launch_activation(const void * q, size_t bytes, const kimi_vram_activation * a) {
         if (!active || !table || !table->in_flight) { return; }
         if (!format_mode || !q || !a) { throw std::runtime_error("explicit-format VRAM launch without its format"); }
         if (bytes != size_t(latent) * sizeof(float)) { throw std::runtime_error("VRAM input bytes"); }
-        if (call.active) { throw std::runtime_error("GPU job already outstanding"); }
+        for (auto & c : calls) { if (c.active) { throw std::runtime_error("GPU job already outstanding"); } }
         {
             std::lock_guard<std::mutex> lock(mutex);
             failure.clear();
         }
-        // hits sorted by slot: slots of one arena block are then adjacent, which the engine launches as one run
+        // hits sorted by global slot: refill-cache slots come first, then pinned ones; within a device, slots of one arena
+        // block are adjacent, which the engine launches as one run
         std::vector<std::pair<int, size_t>> hits;
         for (size_t j = 0; j < table->hits.size(); ++j) { if (table->hits[j] >= 0) { hits.push_back({ table->hits[j], j }); } }
         activation = *a;
         if (hits.empty()) { return; }
         std::sort(hits.begin(), hits.end());
-        work.clear();
-        call.rows.clear();
-        for (const auto & h : hits) {
-            work.push_back({ blocks[size_t(h.first) / block_slots], int32_t(size_t(h.first) % block_slots) });
-            call.rows.push_back(h.second);
-        }
-        call.engine = now().engine.get();
-        call.count = int(work.size());
-        call.launched = clock_type::now();
-        call.engine->launch(work.data(), call.count, q, bytes, activation, call.start, call.end);
-        call.active = true;
-        ++launches;
-        if (!logged_first_hit) {
-            logged_first_hit = true;
-            std::fprintf(stderr, "[ssd_sycl_tier] event=first_gpu_launch layer=%d experts=%d device=%d format=%s/%s\n",
-                table->requests[0].layer, call.count, device, ggml_type_name(ggml_type(now().weight_type)),
-                ggml_type_name(ggml_type(now().down_type)));
-        }
-    }
-    // The call's time on the device, from the queue's profiling info (host wall time if the queue gives none).
-    double call_us() {
-        try {
-            const double ns = double(call.end.get_profiling_info<sycl::info::event_profiling::command_end>() -
-                call.start.get_profiling_info<sycl::info::event_profiling::command_start>());
-            return ns / 1e3;
-        } catch (const sycl::exception &) {
-            return micros(call.launched);
-        }
-    }
-    void finish(float * output, size_t row_stride) {
-        if (!active || !table || !table->in_flight) { return; }
-        if (call.active) {
-            call.end.wait();
-            call.active = false;
-            const double us = call_us(), per = us / double(call.count);
-            std::lock_guard<std::mutex> lock(mutex);
-            compute_us += us;
-            resident_us_per_expert = resident_us_per_expert > 0 ? 0.9 * resident_us_per_expert + 0.1 * per : per;
-            if (configuration.timing) {
-                std::fprintf(stderr, "[ssd_sycl_tier] event=decode_call layer=%d experts=%d device_us=%.1f\n",
-                    table->requests[0].layer, call.count, us);
+        // Both devices' calls are queued before either is waited on, so the pinned tier computes while the refill cache
+        // does; each call stages the input row to its own device (latent floats).
+        for (int d = 0; d < 2; ++d) {
+            decode_call & c = calls[d];
+            c.rows.clear();
+            work.clear();
+            for (const auto & h : hits) {
+                if (device_of(size_t(h.first)) != d) { continue; }
+                const size_t local = size_t(h.first) - (d ? dv[0].slots : 0);
+                work.push_back({ dv[d].blocks[local / dv[d].block_slots], int32_t(local % dv[d].block_slots) });
+                c.rows.push_back(h.second);
+            }
+            if (work.empty()) { continue; }
+            c.dev = d;
+            c.engine = now().engine[d].get();
+            if (!c.engine) { throw std::runtime_error("VRAM resident on a device without an engine"); }
+            c.count = int(work.size());
+            c.launched = clock_type::now();
+            c.engine->launch(work.data(), c.count, q, bytes, activation, c.start, c.end);
+            c.active = true;
+            ++dv[d].launches;
+            if (!dv[d].logged_first_hit) {
+                dv[d].logged_first_hit = true;
+                std::fprintf(stderr, "[ssd_sycl_tier] event=first_gpu_launch device=%d role=%s layer=%d experts=%d format=%s/%s\n",
+                    dv[d].index, d ? "pinned" : "refill", table->requests[0].layer, c.count, ggml_type_name(ggml_type(now().weight_type)),
+                    ggml_type_name(ggml_type(now().down_type)));
             }
         }
-        cq->throw_asynchronous();
+        work.clear();
+    }
+    // The call's time on the device, from the queue's profiling info (host wall time if the queue gives none).
+    static double call_us(const decode_call & c) {
+        try {
+            const double ns = double(c.end.get_profiling_info<sycl::info::event_profiling::command_end>() -
+                c.start.get_profiling_info<sycl::info::event_profiling::command_start>());
+            return ns / 1e3;
+        } catch (const sycl::exception &) {
+            return micros(c.launched);
+        }
+    }
+    // Each hit's request row is served by exactly one device, so the two devices' partial results land in disjoint
+    // output rows (the sink reduces rows in order): a row is written, never added to.
+    void finish(float * output, size_t row_stride) {
+        if (!active || !table || !table->in_flight) { return; }
+        bool any = false;
+        for (auto & c : calls) {
+            if (!c.active) { continue; }
+            any = true;
+            c.end.wait();
+            c.active = false;
+            const double us = call_us(c), per = us / double(c.count);
+            device_state & D = dv[c.dev];
+            std::lock_guard<std::mutex> lock(mutex);
+            D.compute_us += us;
+            D.resident_us_per_expert = D.resident_us_per_expert > 0 ? 0.9 * D.resident_us_per_expert + 0.1 * per : per;
+            if (configuration.timing) {
+                std::fprintf(stderr, "[ssd_sycl_tier] event=decode_call device=%d role=%s layer=%d experts=%d device_us=%.1f\n",
+                    D.index, c.dev ? "pinned" : "refill", table->requests[0].layer, c.count, us);
+            }
+        }
+        for (auto & D : dv) { if (D.cq) { D.cq->throw_asynchronous(); } }
         {
             std::lock_guard<std::mutex> lock(mutex);
             if (!failure.empty()) { throw std::runtime_error(failure); }
         }
-        if (!call.rows.empty() && (!output || row_stride < size_t(latent))) { throw std::runtime_error("VRAM output geometry"); }
-        const float * rows = call.engine ? call.engine->host_rows() : nullptr;
-        for (size_t i = 0; i < call.rows.size(); ++i) {
-            const size_t row = call.rows[i];
-            const float weight = table->requests[row].weight;
-            for (int col = 0; col < latent; ++col) {
-                volatile float scaled = rows[i * size_t(latent) + size_t(col)] * weight; // the weight multiply rounds on its own
-                output[row * row_stride + size_t(col)] = scaled;
+        if (any && (!output || row_stride < size_t(latent))) { throw std::runtime_error("VRAM output geometry"); }
+        for (auto & c : calls) {
+            const float * rows = c.engine ? c.engine->host_rows() : nullptr;
+            for (size_t i = 0; i < c.rows.size(); ++i) {
+                const size_t row = c.rows[i];
+                const float weight = table->requests[row].weight;
+                for (int col = 0; col < latent; ++col) {
+                    volatile float scaled = rows[i * size_t(latent) + size_t(col)] * weight; // the weight multiply rounds on its own
+                    output[row * row_stride + size_t(col)] = scaled;
+                }
             }
+            c.rows.clear();
+            c.engine = nullptr;
         }
-        call.rows.clear();
+        // promotions the sink offered no payload for: give their pinned slots back
+        for (int j = 0; j < 16; ++j) {
+            if (promote_slot[j] < 0 || promote_done[j]) { continue; }
+            table->cancel_upload(size_t(promote_slot[j]), table->requests[size_t(j)]);
+            --pinned_per_layer[size_t(table->requests[size_t(j)].layer)];
+            --pinned_used;
+            ++pinned_cancelled;
+        }
+        std::fill(promote_slot, promote_slot + 16, -1);
+        std::fill(promote_done, promote_done + 16, false);
         work.clear();
         table->finish();
     }
-    // A miss the sink has computed on the CPU: its roles go to the slot reserved for it (a ring source cannot outlive
-    // this call, so the copy completes here; a RAM-cache source may take the deferred path instead).
+    // The roles go to the slot reserved for them through a pinned staging slot (a ring source cannot outlive the call,
+    // so a synchronous copy completes here; a RAM-cache source may take the deferred path instead).
     void upload_roles(sycl::queue & q, staging_ring & ring, char * dst, const void * const * data, const expert_format & F) {
         for (int i = 0; i < 3; ++i) {
             ring.upload(q, dst, static_cast<const char *>(data[i]), F.role_bytes[i]);
@@ -514,20 +685,34 @@ struct tier {
         }
         ring.wait();
     }
+    void account_upload(int d, double us, size_t bytes) {
+        device_state & D = dv[d];
+        D.upload_us += us; ++D.uploads; D.upload_bytes += bytes;
+        if (d == 0) { upload_us_per_expert = upload_us_per_expert > 0 ? 0.9 * upload_us_per_expert + 0.1 * us : us; }
+    }
     void admit(const kimi_vram_request & r, const void * const * data, bool) {
         if (!active || !table || !table->in_flight) { return; }
-        for (size_t j = 0; j < table->admissions.size(); ++j) {
+        for (size_t j = 0; j < table->requests.size() && j < 16; ++j) {
+            if (!vram_slot_table::same(r, table->requests[j])) { continue; }
+            if (promote_slot[j] >= 0 && !promote_done[j]) {
+                // a promotion: copied once into its pinned slot on the second device, published at once
+                for (int i = 0; i < 3; ++i) { if (!data[i]) { throw std::runtime_error("null VRAM admission source"); } }
+                const auto t = clock_type::now();
+                device_state & D = dv[1];
+                upload_roles(*D.uq, D.sync_ring, slot_base(size_t(promote_slot[j])), data, now());
+                table->publish_pinned(size_t(promote_slot[j]), table->requests[j]);
+                promote_done[j] = true;
+                account_upload(1, micros(t), now().bytes);
+                return;
+            }
             const int slot = table->admissions[j];
-            if (slot < 0 || table->slots[size_t(slot)].valid || table->slots[size_t(slot)].uploading ||
-                    !vram_slot_table::same(r, table->requests[j])) { continue; }
+            if (slot < 0 || table->slots[size_t(slot)].valid || table->slots[size_t(slot)].uploading) { continue; }
             for (int i = 0; i < 3; ++i) { if (!data[i]) { throw std::runtime_error("null VRAM admission source"); } }
             const auto t = clock_type::now();
-            upload_roles(*uq, sync_ring, slot_base(size_t(slot)), data, now());
-            const double us = micros(t);
+            upload_roles(*dv[0].uq, dv[0].sync_ring, slot_base(size_t(slot)), data, now());
             table->publish(j);
-            upload_us += us; ++uploads; upload_bytes += now().bytes;
-            upload_us_per_expert = upload_us_per_expert > 0 ? 0.9 * upload_us_per_expert + 0.1 * us : us;
-            break;
+            account_upload(0, micros(t), now().bytes);
+            return;
         }
     }
 
@@ -549,18 +734,16 @@ struct tier {
             const expert_format & F = *next->format;
             lock.unlock();
             const auto t = clock_type::now();
+            const int d = device_of(size_t(slot));
             std::string error_text;
             try {
-                upload_roles(*dq, deferred_ring, slot_base(size_t(slot)), data, F);
+                upload_roles(*dv[d].dq, dv[d].deferred_ring, slot_base(size_t(slot)), data, F);
             } catch (const std::exception & e) { error_text = e.what(); }
             lock.lock();
-            const auto job = std::find_if(deferred.begin(), deferred.end(), [&](const deferred_job & d) { return d.id == id; });
+            const auto job = std::find_if(deferred.begin(), deferred.end(), [&](const deferred_job & x) { return x.id == id; });
             if (job != deferred.end()) { job->completed = true; }
-            if (error_text.empty()) {
-                const double us = micros(t);
-                upload_us += us; ++uploads; upload_bytes += F.bytes;
-                upload_us_per_expert = upload_us_per_expert > 0 ? 0.9 * upload_us_per_expert + 0.1 * us : us;
-            } else if (failure.empty()) { failure = error_text; }
+            if (error_text.empty()) { account_upload(d, micros(t), F.bytes); }
+            else if (failure.empty()) { failure = error_text; }
             cv.notify_all();
         }
     }
@@ -568,10 +751,12 @@ struct tier {
         if (!queued) { throw std::runtime_error("null deferred VRAM admission result"); }
         *queued = 0;
         if (!active || !table || !table->in_flight) { return; }
-        for (size_t j = 0; j < table->admissions.size(); ++j) {
-            const int slot = table->admissions[j];
-            if (slot < 0 || table->slots[size_t(slot)].valid || table->slots[size_t(slot)].uploading ||
-                    !vram_slot_table::same(r, table->requests[j])) { continue; }
+        for (size_t j = 0; j < table->admissions.size() && j < 16; ++j) {
+            if (!vram_slot_table::same(r, table->requests[j])) { continue; }
+            // a promotion's pinned slot was reserved (uploading) at prepare; a refill takes the victim prepare reserved
+            const bool promotion = promote_slot[j] >= 0 && !promote_done[j];
+            const int slot = promotion ? promote_slot[j] : table->admissions[j];
+            if (slot < 0 || (!promotion && (table->slots[size_t(slot)].valid || table->slots[size_t(slot)].uploading))) { continue; }
             for (int i = 0; i < 3; ++i) { if (!data[i]) { throw std::runtime_error("null VRAM admission source"); } }
             {
                 std::unique_lock<std::mutex> lock(mutex);
@@ -583,7 +768,7 @@ struct tier {
                     wait_for(lock, "deferred capacity", [&] { return !failure.empty() || copying() < deferred_capacity; });
                     if (!failure.empty()) { throw std::runtime_error(failure); }
                 }
-                table->reserve_upload(j);
+                if (promotion) { promote_done[j] = true; } else { table->reserve_upload(j); }
                 deferred.push_back({ ++deferred_sequence, slot, table->requests[j], { data[0], data[1], data[2] }, false, false, false, &now() });
             }
             upload_cv.notify_one();
@@ -773,12 +958,22 @@ void * create_configured_tier(const ssd::settings::snapshot * input, const ssd::
         if (!c.budget || (c.budget != automatic_budget && c.budget > (64ull << 30))) {
             throw std::runtime_error("GPU tier requires a nonzero typed vram.budget");
         }
+        // the pinned hot tier on a second SYCL device (stage C): vram.budget_pinned, absent or 0 = off, auto = its free memory
+        const auto * pinned = settings.find("vram.budget_pinned");
+        const auto * pinned_budget = pinned ? std::get_if<ssd::settings::budget>(&pinned->data) : nullptr;
+        c.pinned_budget = pinned_budget ? (pinned_budget->automatic ? automatic_budget : pinned_budget->bytes) : 0;
+        if (c.pinned_budget != automatic_budget && c.pinned_budget > (64ull << 30)) { throw std::runtime_error("invalid vram.budget_pinned"); }
+        int pinned_device = -1;
+        if (c.pinned_budget) {
+            for (int d = 0; d < ggml_sycl_info().device_count; ++d) { if (d != services->gpu_device) { pinned_device = d; break; } }
+        }
         c.reserve_mib = size_t(*reserve);
         c.max_slots = size_t(*slots);
         if (services->debug) { c.timing = services->debug->profile; }
-        std::fprintf(stderr, "[ssd_sycl_tier] event=create device=%d budget=%s reserve_mib=%zu max_slots=%zu stage=A decode_only=1\n",
-            services->gpu_device, c.budget == automatic_budget ? "auto" : "fixed", c.reserve_mib, c.max_slots);
-        return new tier(c, services->gpu_device);
+        std::fprintf(stderr, "[ssd_sycl_tier] event=create device=%d budget=%s reserve_mib=%zu max_slots=%zu stage=C decode_only=1 "
+            "pinned_device=%d pinned_budget=%s\n", services->gpu_device, c.budget == automatic_budget ? "auto" : "fixed", c.reserve_mib,
+            c.max_slots, pinned_device, !c.pinned_budget ? "0" : c.pinned_budget == automatic_budget ? "auto" : "fixed");
+        return new tier(c, services->gpu_device, pinned_device);
     } catch (const std::exception & e) {
         if (error && size) { std::snprintf(error, size, "%s", e.what()); }
         return nullptr;

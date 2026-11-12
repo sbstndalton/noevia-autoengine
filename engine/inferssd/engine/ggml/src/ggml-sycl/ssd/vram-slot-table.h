@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// SYCL port for autoengine, 2026. Verbatim copy of ggml-cuda/ssd/vram-slot-table.h (backend neutral).
+// SYCL port for autoengine, 2026. Copy of ggml-cuda/ssd/vram-slot-table.h (backend neutral). Stage C adds the pinned
+// region (slots from pinned_from on: the second device's hot tier, never a victim, never refilled by decode admission;
+// filled only by reserve_pinned/publish_pinned) and prepare()'s no_admit_mask.
 #pragma once
 #include "ggml-ssd/gpu/vram-tier-api.h"
 #include <algorithm>
@@ -68,6 +70,37 @@ public:
     void * ram_holds_arg = nullptr;
     bool ram_copy(const kimi_vram_request & key) const { return ram_holds && ram_holds(ram_holds_arg, key.layer, key.expert); }
     uint64_t lease_generation = 0, next_generation = 0;
+    // Stage C: slots [pinned_from, capacity) are pinned. Decode admission never takes one as a victim and the
+    // unrequested reservations (seeds, preloads) skip them; reserve_pinned fills one for a promotion.
+    size_t pinned_from = SIZE_MAX;
+    size_t pinned_slots() const { return pinned_from < slots.size() ? slots.size() - pinned_from : 0; }
+    bool pinned(size_t slot) const { return slot >= pinned_from; }
+    // The first pinned slot nothing holds or has reserved, or -1.
+    int pinned_free_slot() const {
+        for (size_t i = pinned_from; i < slots.size(); ++i) {
+            const auto & e = slots[i];
+            if (!e.valid && !e.uploading && !e.locked && !e.native_refs) { return int(i); }
+        }
+        return -1;
+    }
+    // A promotion's reservation of a pinned slot for `request` (its copy to follow: publish_pinned, or publish_upload
+    // for a deferred copy, or cancel_upload). Valid while a layer is in flight: it does not touch the layer's lease.
+    int reserve_pinned(const kimi_vram_request & request) {
+        if (request.layer < first_layer || size_t(request.layer) >= layers.size() || request.expert < 0 || request.expert >= experts) {
+            throw std::runtime_error("invalid pinned VRAM reservation");
+        }
+        if (find(request, [](const entry & e) { return e.valid || e.uploading; }) >= 0) { return -1; }
+        const int i = pinned_free_slot();
+        if (i < 0) { return -1; }
+        change(slots[size_t(i)], [&](entry & x) { x = {}; x.key = request; x.keyed = true; x.touched = ++clock; x.uploading = true; });
+        return i;
+    }
+    void publish_pinned(size_t slot, const kimi_vram_request & request) {
+        if (slot < pinned_from || slot >= slots.size()) { throw std::runtime_error("VRAM pinned publication of a slot outside the pinned region"); }
+        auto & e = slots[slot];
+        if (!e.uploading || e.valid || !same(e.key, request)) { throw std::runtime_error("pinned VRAM publication lost its reservation"); }
+        change(e, [](entry & x) { x.uploading = false; x.valid = true; }); ++admitted;
+    }
 
     explicit vram_slot_table(size_t capacity, const std::vector<int> & priority, bool decay, double minimum=0,
             bool global=false, double half=2, int first=1, int last=92, int experts_per_layer=896) :
@@ -241,7 +274,9 @@ public:
         }
         return l.counts[e.key.expert]*l.score_factor;
     }
-    void prepare(const kimi_vram_request * input,size_t n,uint32_t demand_mask=UINT32_MAX) {
+    // no_admit_mask: requests that are looked up and counted as usual but never take a victim here (a promotion to the
+    // pinned tier serves them).
+    void prepare(const kimi_vram_request * input,size_t n,uint32_t demand_mask=UINT32_MAX,uint32_t no_admit_mask=0) {
         if(in_flight || lease_generation || !step || n>16)throw std::runtime_error("invalid VRAM prepare phase");
         if(n)requests.assign(input,input+n);else requests.clear();
         hits.assign(n,-1);admissions.assign(n,-1);
@@ -276,10 +311,11 @@ public:
         });
         for(size_t j:order) {
             const double count=l.counts[requests[j].expert];
+            if(no_admit_mask&(1u<<j))continue;
             if(count_decay && (priced()?!(candidate_saving>0):count<minimum_count))continue;
             if(find(requests[j],[](const entry & e){return e.locked || e.native_refs || e.uploading;})>=0)continue;
             int victim=-1;
-            for(size_t i=l.begin;i<l.begin+l.count;++i) {
+            for(size_t i=l.begin;i<l.begin+l.count && i<pinned_from;++i) {
                 const auto & e=slots[i];if(e.locked || e.native_refs || e.uploading)continue;
                 if(!e.valid || e.preloaded){victim=int(i);break;}
                 if(victim<0 || score(e)<score(slots[victim]) ||
@@ -349,7 +385,8 @@ public:
     size_t free_slots(int id) const {
         if(id<first_layer || size_t(id)>=layers.size())return 0;
         const auto & l=layers[id];
-        return size_t(std::count_if(slots.begin()+l.begin,slots.begin()+l.begin+l.count,[&](const entry & e){
+        const size_t end=std::min(l.begin+l.count,pinned_from);
+        return end<=l.begin?0:size_t(std::count_if(slots.begin()+l.begin,slots.begin()+end,[&](const entry & e){
             return available(e,id);}));
     }
     // Seeds the decode after their prefill never selected: prompt heat of a request that is over. Freed before the
@@ -377,7 +414,7 @@ public:
         }
         if(find(request,[](const entry & e){return e.valid || e.uploading;})>=0)return -1;
         const auto & l=layers[request.layer];
-        for(size_t i=l.begin;i<l.begin+l.count;++i) {
+        for(size_t i=l.begin;i<l.begin+l.count && i<pinned_from;++i) {
             auto & e=slots[i];
             if(!available(e,layer))continue;
             change(e,[&](entry & x){evictions+=x.valid;x={};x.key=request;x.keyed=true;x.touched=++clock;x.uploading=true;x.seed=seed;x.preloaded=!seed;});
