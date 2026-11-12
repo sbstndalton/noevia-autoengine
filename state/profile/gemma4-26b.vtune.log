@@ -1,0 +1,3 @@
+vtune: Error: Cannot collect GPU hardware metrics because neither libigdmd.so nor libmd.so was found. Make sure you have installed Metrics Discovery API library from https://github.com/intel/metrics-discovery. See Error Message: Cannot Collect GPU Hardware Metrics help topic for more details.
+vtune: Error: Result path `/work/vt-gemma4-26b' does not exist.
+vtune: Error: Result path `/work/vt-gemma4-26b' does not exist.

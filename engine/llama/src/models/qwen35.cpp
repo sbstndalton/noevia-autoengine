@@ -505,27 +505,29 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     inp->embd = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, hparams.n_embd_inp(), n_tokens);
     ggml_set_input(inp->embd);
 
-    // TODO: make static using `ggml_build_forward_select()`
-    //       see llm_graph_context::build_inp_embd() for reference
-    ggml_tensor * tok_embd;
     ASSERT_EMBD_OR_TOKEN(ubatch);
-    if (ubatch.token) {
-        ggml_tensor * tok_embd_w = layer.nextn.embed_tokens ? layer.nextn.embed_tokens : model.tok_embd;
+    ggml_tensor * tok_embd_w = layer.nextn.embed_tokens ? layer.nextn.embed_tokens : model.tok_embd;
 
-        tok_embd = ggml_get_rows(ctx0, tok_embd_w, inp->tokens);
+    ggml_tensor * tok_embd = ggml_get_rows(ctx0, tok_embd_w, inp->tokens);
+    ggml_build_forward_order(gf, tok_embd);
 
-        // a Hadamard-latent table stores rotated rows; restore the primal basis
-        if (hdmd) {
-            if (const auto it = hdmd->inv.find(tok_embd_w); it != hdmd->inv.end()) {
-                tok_embd = llama_mul_mat_hadamard(ctx0, tok_embd, it->second.rot);
-                if (it->second.signs) {
-                    tok_embd = ggml_mul(ctx0, tok_embd, it->second.signs);
-                }
+    // a Hadamard-latent table stores rotated rows; restore the primal basis
+    if (hdmd) {
+        if (const auto it = hdmd->inv.find(tok_embd_w); it != hdmd->inv.end()) {
+            tok_embd = llama_mul_mat_hadamard(ctx0, tok_embd, it->second.rot);
+            if (it->second.signs) {
+                tok_embd = ggml_mul(ctx0, tok_embd, it->second.signs);
             }
         }
-    } else {
-        tok_embd = inp->embd;
     }
+
+    ggml_tensor * embd = inp->embd;
+    if (tok_embd_w->buffer && !ggml_backend_buffer_is_host(tok_embd_w->buffer)) {
+        embd = ggml_dup(ctx0, embd);
+    }
+
+    ggml_tensor * inps[] = { tok_embd, embd };
+    tok_embd = ggml_build_forward_select(gf, inps, 2, ubatch.token ? 0 : 1);
     cb(tok_embd, "mtp_tok_embd", il);
 
     inp->h = build_inp_embd_state(inp.get(), hparams.n_embd);
@@ -634,7 +636,14 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     ggml_tensor * head_w = layer.nextn.shared_head_head ? layer.nextn.shared_head_head : model.output;
     ggml_tensor * head_s = layer.nextn.shared_head_head ? layer.nextn.shared_head_head_s : model.output_s;
     GGML_ASSERT(head_w && "QWEN35 MTP: missing LM head (nextn.shared_head_head or model.output)");
-    cur = build_lora_mm(head_w, cur, head_s);
+    if (model.mtp_head_trim) {
+        // logits for the kept token ids only; the rest of the vocabulary is -inf
+        cur = build_lora_mm(model.mtp_head_trim, cur, nullptr);
+        cur = ggml_pad(ctx0, cur, (int) (model.mtp_head_trim_mask->ne[0] - cur->ne[0]), 0, 0, 0);
+        cur = ggml_add(ctx0, cur, model.mtp_head_trim_mask);
+    } else {
+        cur = build_lora_mm(head_w, cur, head_s);
+    }
     cb(cur, "result_output", -1);
 
     res->t_logits = cur;
