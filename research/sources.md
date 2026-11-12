@@ -89,3 +89,5 @@ T3 Tools' "agent harness control surface": desktop/mobile UI that drives Claude 
 1. Build the unsloth llama.cpp fork with SYCL and with Vulkan separately; verify `--moe-cache-mib`, `--n-cpu-moe`, `--fit`, `--tensor-split` on 2x Arc (needs devrun and model-load approval).
 2. Port `solver.py` formulation to (layer, expert) knapsack with routing-frequency counts; compare against `llama-fit-params` and plain `--n-cpu-moe` sweeps.
 3. Copy InferSSD's "machine profile + per-launch plan from GGUF header" structure for the tuner's cache keys (GGUF hash + machine fingerprint + build SHA).
+
+> 2026-11-12T22:40Z: clones of t3code, notebooks, deepseek-harness, unsloth, OpenDuet, odysseus and pi were removed from vendor/ref to save boot-SSD space (owner 22:35Z). Their pinned SHAs above are enough to re-fetch them.
