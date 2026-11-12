@@ -1,0 +1,41 @@
+{
+ "step": "008b-moe-q4_0-reorder",
+ "baseline_step": "008a-llama-b303-off",
+ "engine": "ae-llama-b303",
+ "feature": "moe-q4_0-reorder",
+ "note": "Q4_0 experts take the reordered MoE GEMV (GGML_SYCL_MOE_Q4_0_REORDER=1; profile: old kernel ~52 GB/s) (vs 008a)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "MoE 20-40B",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 47.242092932706974,
+   "pp": 1038.5366597259476,
+   "ram_peak_gb": 3.05,
+   "vram_gib": [
+    15.43
+   ],
+   "error": null,
+   "smoke": 10,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 34.91269748912311,
+    "pp": 937.2901917688903
+   },
+   "ratio": {
+    "tg": 1.353,
+    "pp": 1.108
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-12T23:15Z"
+}

@@ -1,0 +1,41 @@
+{
+ "step": "008a-llama-b303-off",
+ "baseline_step": "004b-all-on-gpu0",
+ "engine": "ae-llama-b303",
+ "feature": "moe-q4_0-reorder",
+ "note": "our llama build b303b74, Q4_0 MoE reorder OFF (baseline for 008b)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "MoE 20-40B",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 34.91269748912311,
+   "pp": 937.2901917688903,
+   "ram_peak_gb": 17.87,
+   "vram_gib": [
+    15.43
+   ],
+   "error": null,
+   "smoke": 10,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 32.57696563936163,
+    "pp": 923.6676236064288
+   },
+   "ratio": {
+    "tg": 1.072,
+    "pp": 1.015
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-12T23:14Z"
+}
