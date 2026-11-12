@@ -11,7 +11,8 @@
   "f89d78b10991"
  ],
  "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4@sycl-tier-dual": [
-  "cb81dd44a8ae"
+  "cb81dd44a8ae",
+  "d554d78535dd"
  ],
  "Qwen3.8-Flash-Next-UD-IQ1_S-979849@baseline": [
   "3ba43b29fee6"
