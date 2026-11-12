@@ -142,7 +142,7 @@ def run_step(step: str) -> dict:
                 runner.log(str(e))
                 continue
             m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
-            ok, why = runner._mem_ok(cfg, rules, 0.0)
+            ok, why = runner.preflight(rules, float(cfg.get("planned_host_gb") or 0.0))
             if not ok:
                 runner.log(f"skip {mk}: {why}")
                 continue

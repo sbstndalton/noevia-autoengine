@@ -121,6 +121,59 @@ def vram_gib(log: dict) -> list[float]:
     return [round(out[d] / 1024, 2) for d in sorted(out)]
 
 
+class MemWatchdog:
+    """Host-wide memory guard for OUR containers (incident 2026-11-12T21:35Z: pinned/driver host allocations escaped the
+    container's memory cgroup and the kernel OOM-killed the user manager). Polls MemAvailable every second; below
+    the production reserve it removes the container by exact name, so the OOM killer never has to act."""
+    def __init__(self, names: list[str], floor_gb: float):
+        import threading
+        self.names, self.floor, self.tripped, self.min_gb = names, floor_gb, None, 1e9
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self):
+        while not self._stop.wait(1.0):
+            gb = meminfo().get("MemAvailable", 0) / 1e9
+            self.min_gb = min(self.min_gb, gb)
+            if gb < self.floor and not self.tripped:
+                self.tripped = f"memory watchdog: MemAvailable {gb:.1f} GB < {self.floor:.0f} GB, container removed"
+                log(self.tripped)
+                for n in self.names:
+                    try:
+                        docker("rm", "-f", n, timeout=60)
+                    except subprocess.TimeoutExpired:
+                        pass
+
+    def __enter__(self):
+        self._t.start()
+        return self
+
+    def __exit__(self, *a):
+        self._stop.set()
+        self._t.join(timeout=5)
+
+
+def _install_signal_cleanup():
+    """evalq's own watchdog kills our process group; the docker client dies but the container would keep running.
+    On SIGTERM/SIGINT remove every container this runner owns, then exit."""
+    import signal
+    def handler(signum, frame):
+        for n in (SERVER, PPL, STRATA):
+            try:
+                docker("rm", "-f", n, timeout=60)
+            except subprocess.TimeoutExpired:
+                pass
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, handler)
+    signal.signal(signal.SIGINT, handler)
+
+
+def preflight(rules: Rules, planned_host_gb: float = 0.0) -> tuple[bool, str]:
+    avail = meminfo().get("MemAvailable", 0) / 1e9
+    need = rules.fact("ram_reserve_gb", 18) + 8 + planned_host_gb
+    return avail >= need, f"MemAvailable {avail:.1f} GB, need {need:.1f} GB (reserve + 8 GB + planned {planned_host_gb:.1f})"
+
+
 def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False,
                          predicted_tg: float | None = None) -> dict:
     remove_container(SERVER)
@@ -129,8 +182,10 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         f.write(" ".join(argv) + "\n")
     slog = os.path.join(cdir, "server.log")
     res: dict = {"argv": argv}
+    _install_signal_cleanup()
     with open(slog, "w") as lf:
         p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT)
+    wd = MemWatchdog([SERVER], floor_gb=float(os.environ.get("AE_MEM_FLOOR_GB", 18))).__enter__()
     try:
         c = bench.Client(f"http://127.0.0.1:{PORT}")
         t0 = time.time()
@@ -152,6 +207,10 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     finally:
         res["ram_peak_gb"] = container_mem_peak_gb(SERVER)
         res["vram_fdinfo_gib"] = vram_fdinfo_gib(SERVER)
+        wd.__exit__()
+        res["host_mem_min_gb"] = round(wd.min_gb, 1)
+        if wd.tripped:
+            res["error"] = wd.tripped
         try:
             docker("stop", "-t", "20", SERVER, timeout=60)
         except subprocess.TimeoutExpired:
