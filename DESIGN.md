@@ -7,6 +7,21 @@ passes a quality gate. Quality gates speed: a faster configuration with clearly 
 Status: 2026-11-12. Phase A (control plane, Strata path wiring) built and tested on CPU; Phase B jobs queued behind
 the model campaign (evalq slots 0110+). Research notes: `research/*.md` (every number below is cited there).
 
+## 0. Re-scope (owner inbox 05:00Z-06:47Z)
+
+- **Iterative engine improvement** is the core loop: one engine change per step on a fixed benchmark set
+  (`bench/set.json`: Qwen3.5-9B; Gemma4-26B-A4B; Qwen3.8-Flash-Next SSD-tiered, DeepSeek-V4-Flash next), measured with
+  one protocol (prompt and decode t/s, peak RAM from the container cgroup, VRAM from the server's buffers, G2 + smoke vs
+  the last kept step), kept only if faster with the same quality or the same speed with a bigger model running;
+  one line per step in `ITERATIONS.md` (`ae iter-plan`, `ae iter-run`; `ae/iterate.py`).
+- **Bigger than memory first:** the engine change in progress is the SYCL port of InferSSD's VRAM expert tier
+  (`engine/inferssd`, Apache-2.0 @ 03b8d20a). InferSSD's SSD reader is backend-agnostic and runs on SYCL already; only
+  its VRAM tier is CUDA-only, so on Arc every routed expert runs on the CPU sink. Port plan:
+  `research/inferssd-vram-port.md` (stage A decode on one card, B prefill, C GPU1 pinned-hot set + GPU0 refill cache,
+  owner 06:05Z four-tier placement). Step 001 measures the stock reader against llama.cpp's `--n-cpu-moe` first.
+- **Dropped:** Qwen3.6-35B and Ornith-122B (history only; jobs 0112/0113 cancelled by the manager, 0110 by me).
+  The Strata path stays in the repo (it serves the qwen35moe / qwen4exp families) but gets no new GPU time now.
+
 ## 1. What the owner asked for, and how this design answers it
 
 | Owner requirement (brief + inbox 01:00Z / 01:10Z / 01:25Z) | Answer here |
