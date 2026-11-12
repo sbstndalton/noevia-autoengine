@@ -23,8 +23,8 @@ _BLK = re.compile(r"^blk\.(\d+)\.(.+)$")
 
 
 def classify(name: str, mtp_from: int | None) -> tuple[str, int | None]:
-    if name.startswith("token_embd"):
-        return "embed", None
+    if name.startswith(("token_embd", "per_layer_token_embd")):
+        return "embed", None            # lookup tables: one row per token, kept on the host / mmapped
     if name.startswith("output") or name.startswith("rope_") or name.startswith("per_layer"):
         return "output", None
     m = _BLK.match(name)

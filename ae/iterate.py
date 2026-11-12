@@ -1,0 +1,184 @@
+"""Iterative engine improvement (owner 05:00Z): one engine change per step, measured on the fixed benchmark set
+(bench/set.json), kept only if faster with the same quality, or the same speed (within noise) while a bigger model
+loads and runs. One line per step in ITERATIONS.md; kept steps are committed.
+
+  ae iter-plan STEP --engine KEY [--feature F] [--note TEXT] [--models SLOT,...]   (writes state/iterations/STEP/plan.json, queues a job)
+  ae iter-run STEP                                                                 (inside the evalq job)
+A step's config per model = the planner's best ggml-path variant for that model, with the step's engine image and
+its extra flags; the baseline step uses the stock combo image. Passes are capped at 3 per (model, feature).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import time
+
+from .model import load_profile
+from .planner import plan, config_id
+from .probe import probe
+from .quality import gate
+from .rules import Rules
+from .store import SealError, Store, model_key
+
+AE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODELS_ROOT = "/srv/noevia-models"
+
+
+def load_set() -> dict:
+    with open(os.path.join(AE, "bench", "set.json")) as f:
+        return json.load(f)
+
+
+def step_dir(step: str) -> str:
+    d = os.path.join(AE, "state", "iterations", step)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw) -> dict:
+    m = load_profile(os.path.join(MODELS_ROOT, gguf))
+    p = plan(m, hw, gguf, rules)
+    v = next((x for x in p["variants"] if x["engine"] == "llamacpp" and x["image"] == "combo"), p["variants"][0])
+    cfg = {k: val for k, val in v.items() if k not in ("label", "predicted", "role")}
+    eng = engines[engine_key]
+    cfg["image"] = engine_key
+    if cfg.get("n_cpu_moe") and eng.get("extra_tiered"):
+        cfg["extra_args"] = [x.replace("{gguf}", "/m/" + gguf) for x in eng["extra_tiered"]]
+    return cfg
+
+
+def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[str] | None) -> str:
+    st = load_set()
+    rules = Rules.load(os.path.join(AE, "rules.json"))
+    hw = probe(os.path.join(AE, "state"))
+    models = [x for x in st["models"] if not slots or x["slot"] in slots]
+    doc = {"step": step, "engine": engine_key, "feature": feature, "note": note, "created": time.time(),
+           "engines": st["engines"], "models": []}
+    for x in models:
+        doc["models"].append({"slot": x["slot"], "gguf": x["gguf"],
+                              "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw)})
+    path = os.path.join(step_dir(step), "plan.json")
+    with open(path, "w") as f:
+        json.dump(doc, f, indent=1)
+    return path
+
+
+def baseline_result(slot_gguf: str, before_step: str) -> dict | None:
+    """The newest KEPT step's result for this model (the baseline step counts as kept)."""
+    root = os.path.join(AE, "state", "iterations")
+    best = None
+    for st in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if st >= before_step:
+            continue
+        d = os.path.join(root, st)
+        dec = os.path.join(d, "decision.json")
+        if not os.path.exists(dec):
+            continue
+        with open(dec) as f:
+            dj = json.load(f)
+        if dj.get("decision") != "keep":
+            continue
+        rp = os.path.join(d, model_key(slot_gguf) + ".json")
+        if os.path.exists(rp):
+            with open(rp) as f:
+                best = json.load(f)
+    return best
+
+
+def run_step(step: str) -> dict:
+    from . import runner
+    d = step_dir(step)
+    with open(os.path.join(d, "plan.json")) as f:
+        doc = json.load(f)
+    rules = Rules.load(os.path.join(AE, "rules.json"))
+    store = Store(os.path.join(AE, "state"))
+    thr = rules.fact("quality_gate")
+    noise = rules.fact("noise", 0.03)
+    images = dict(rules.images)
+    images.update(doc["engines"])
+    rows = []
+    for x in doc["models"]:
+        cfg = x["config"]
+        mk = model_key(x["gguf"])
+        cid = config_id(dict(cfg, step=step))
+        out = os.path.join(d, mk + ".json")
+        if os.path.exists(out):
+            with open(out) as f:
+                res = json.load(f)
+        else:
+            try:
+                store.reserve_pass(mk, cid, feature=doc["feature"])
+            except SealError as e:
+                runner.log(str(e))
+                continue
+            m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
+            ok, why = runner._mem_ok(cfg, rules, 0.0)
+            if not ok:
+                runner.log(f"skip {mk}: {why}")
+                continue
+            runner.log(f"step {step} {x['slot']} {mk} on {doc['engine']}")
+            os.makedirs(os.path.join(d, mk), exist_ok=True)
+            res = runner.run_server_candidate(cfg, images, os.path.join(d, mk), tiered=bool(cfg.get("n_cpu_moe")))
+            res["model_bytes"] = m.file_bytes
+            with open(out, "w") as f:
+                json.dump(res, f, indent=1, default=str)
+        base = baseline_result(x["gguf"], step)
+        row = {"slot": x["slot"], "model": mk, "tg": res.get("tg"), "pp": res.get("pp"),
+               "ram_peak_gb": res.get("ram_peak_gb"), "vram_gib": res.get("vram_gib"),
+               "error": res.get("error"), "smoke": (res.get("smoke") or {}).get("score")}
+        if base and base.get("error") and not res.get("error"):
+            q = gate(res, None, thr, is_reference=True)
+            row["quality"] = q
+            row["verdict"] = "keep" if q["pass"] else "revert"     # now loads and runs where the baseline could not
+            row["note"] = "runs where the baseline failed: " + str(base.get("error"))[:80]
+        elif base and not res.get("error"):
+            q = gate(res, base, thr, is_reference=False)
+            row["quality"] = q
+            row["base"] = {"tg": base.get("tg"), "pp": base.get("pp")}
+            rtg = (res["tg"] or 0) / (base.get("tg") or 1)
+            rpp = (res["pp"] or 0) / (base.get("pp") or 1)
+            row["ratio"] = {"tg": round(rtg, 3), "pp": round(rpp, 3)}
+            faster = (rtg > 1 + noise and rpp > 1 - noise) or (rpp > 1 + noise and rtg > 1 - noise)
+            same = rtg >= 1 - noise and rpp >= 1 - noise
+            bigger = (res.get("model_bytes") or 0) > (base.get("model_bytes") or 0)
+            row["verdict"] = ("keep" if q["pass"] and (faster or (same and bigger)) else "revert")
+        elif not base and not res.get("error"):
+            row["verdict"] = "baseline"
+        else:
+            row["verdict"] = "revert"
+        rows.append(row)
+    verdicts = [r["verdict"] for r in rows]
+    decision = "keep" if verdicts and all(v in ("keep", "baseline") for v in verdicts) and \
+        any(v in ("keep", "baseline") for v in verdicts) else "revert"
+    if any(v == "keep" for v in verdicts) and any(v == "revert" for v in verdicts):
+        decision = "keep-partial"   # a model-specific gain: kept as a per-model feature switch
+    dj = {"step": step, "engine": doc["engine"], "feature": doc["feature"], "note": doc["note"],
+          "decision": "keep" if decision in ("keep", "keep-partial") else "revert", "detail": decision, "rows": rows,
+          "at": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())}
+    with open(os.path.join(d, "decision.json"), "w") as f:
+        json.dump(dj, f, indent=1, default=str)
+    append_iterations(dj)
+    return dj
+
+
+def append_iterations(dj: dict) -> None:
+    p = os.path.join(AE, "ITERATIONS.md")
+    if not os.path.exists(p):
+        with open(p, "w") as f:
+            f.write("# Engine iterations (one line per step: change, before -> after, keep/revert)\n\n"
+                    "| when | step | change | model | tg before -> after | pp before -> after | RAM peak GB | VRAM GiB | quality | verdict |\n"
+                    "|---|---|---|---|---|---|---|---|---|---|\n")
+    with open(p, "a") as f:
+        for r in dj["rows"]:
+            b = r.get("base") or {}
+            q = r.get("quality") or {}
+            f.write(f"| {dj['at']} | {dj['step']} | {dj['note']} ({dj['engine']}) | {r['slot']} | "
+                    f"{_n(b.get('tg'))} -> {_n(r.get('tg'))} | {_n(b.get('pp'))} -> {_n(r.get('pp'))} | "
+                    f"{r.get('ram_peak_gb')} | {r.get('vram_gib')} | "
+                    f"{'pass' if q.get('pass') else ('-' if not q else 'FAIL ' + '; '.join(q.get('reasons', [])))}"
+                    f" smoke {r.get('smoke')} | {r['verdict']}{' (' + str(r['error'])[:60] + ')' if r.get('error') else ''} |\n")
+
+
+def _n(v):
+    return f"{v:.1f}" if isinstance(v, (int, float)) else "-"

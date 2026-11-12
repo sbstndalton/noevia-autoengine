@@ -1,0 +1,15 @@
+{
+ "_doc": "Fixed engine benchmark set (owner 05:00Z/05:40Z): one 7-9B, one 20-40B MoE, one SSD-tiered flagship. A slot's gguf may be swapped to the unsloth UD file when it lands; a swap starts a new baseline row. Protocol: ae/bench.py measure_openai (same prompts every step) + peak RAM (cgroup) + VRAM (log buffers) + G2/smoke vs the baseline step.",
+ "models": [
+  {"slot": "7-9B", "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf"},
+  {"slot": "MoE 20-40B", "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "next": "unsloth gemma-4-26B-A4B UD (downloading, newmodels)"},
+  {"slot": "flagship SSD-tiered", "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+   "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)"}
+ ],
+ "engines": {
+  "combo": {"ref": "llama-sycl:459ab1cd-combo-b50", "tool": "/app/llama-server"},
+  "inferssd-stock": {"ref": "inferssd-sycl:03b8d20a-b50", "tool": "/app/inferssd-server",
+                     "extra_tiered": ["--ssd-expert-source", "{gguf}", "--fit", "off", "--defer-experts", "--no-repack", "--cache-ram", "0"]}
+ }
+}

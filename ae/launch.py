@@ -51,6 +51,7 @@ def server_args(cfg: dict, alias: str | None = None) -> list[str]:
     sp = cfg.get("spec")
     if sp and sp.get("type") == "draft-mtp":
         a += ["--spec-type", "draft-mtp", "--spec-draft-n-max", str(sp.get("n_max", 3))]
+    a += [str(x) for x in cfg.get("extra_args") or []]      # engine-specific flags (e.g. the SSD tier's)
     if alias:
         a += ["--alias", alias]
     return a

@@ -135,6 +135,11 @@ def main(argv=None):
     s = sub.add_parser("ingest"); s.add_argument("gguf")
     sub.add_parser("status")
     s = sub.add_parser("probe-measure"); s.add_argument("--nvme")
+    s = sub.add_parser("iter-plan"); s.add_argument("step"); s.add_argument("--engine", required=True)
+    s.add_argument("--feature", default="engine"); s.add_argument("--note", default="")
+    s.add_argument("--models", help="comma-separated slots"); s.add_argument("--slot", type=int, default=114)
+    s.add_argument("--enqueue", action="store_true")
+    s = sub.add_parser("iter-run"); s.add_argument("step")
     a = ap.parse_args(argv)
 
     if a.cmd == "probe":
@@ -192,6 +197,25 @@ def main(argv=None):
             why = st.staleness(mk, fp, ids, hw.fingerprint())
             print(f"{mk:50s} {b['label']:28s} tg {b['tg']:6.1f} pp {b['pp']:7.1f}  "
                   f"{'RE-TUNE: ' + ', '.join(why) if why else 'current'}")
+    elif a.cmd == "iter-plan":
+        from .iterate import plan_step
+        path = plan_step(a.step, a.engine, a.feature, a.note, a.models.split(",") if a.models else None)
+        print("plan", path)
+        if a.enqueue:
+            slot = free_slot(a.slot)
+            name = "ae-iter-" + re.sub(r"[^a-z0-9]+", "-", a.step.lower())[:40]
+            out = subprocess.run([EVALQ, "add", name, "--timeout", "7200", "--est", "90", "--idle", "1800",
+                                  "--containers", "ae-run,ae-ppl,ae-strata", "--",
+                                  f"cd {ROOT} && python3 -m ae.cli iter-run {a.step}"],
+                                 capture_output=True, text=True, timeout=60)
+            src = re.search(r"queued (\S+)", out.stdout).group(1)
+            src = src if os.path.isabs(src) else os.path.join(os.path.expanduser("~/noevia-work/evals"), src)
+            dst = os.path.join(os.path.dirname(src), f"{slot:04d}-{name}.job")
+            shutil.move(src, dst)
+            print("queued", dst)
+    elif a.cmd == "iter-run":
+        from .iterate import run_step
+        print(json.dumps(run_step(a.step), indent=1, default=str)[:3000])
     elif a.cmd == "probe-measure":
         from .measure_hw import measure_all
         print(json.dumps(save_measured(os.path.join(ROOT, "state"), measure_all(a.nvme)), indent=1))

@@ -64,14 +64,16 @@ class Store:
         return os.path.join(self.root, "candidates", mkey, cid)
 
     # ---------- pass budget ----------
-    def passes(self, mkey: str) -> list[str]:
-        return list(_read_json(os.path.join(self.root, "passes.json"), {}).get(mkey, []))
+    def passes(self, mkey: str, feature: str = "tune") -> list[str]:
+        key = mkey if feature == "tune" else f"{mkey}@{feature}"
+        return list(_read_json(os.path.join(self.root, "passes.json"), {}).get(key, []))
 
-    def reserve_pass(self, mkey: str, cid: str, cap: int = PASS_CAP) -> int:
+    def reserve_pass(self, mkey: str, cid: str, cap: int = PASS_CAP, feature: str = "tune") -> int:
         """Called right before a candidate runs. Keyed by candidate id, so a job that evalq re-queues
         (backup-window kill) does not spend a second pass on the same config. Refuses beyond the cap."""
         p = os.path.join(self.root, "passes.json")
         d = _read_json(p, {})
+        mkey = mkey if feature == "tune" else f"{mkey}@{feature}"      # owner: <=3 passes per feature per model
         used = list(d.get(mkey, []))
         if cid in used:
             return len(used)

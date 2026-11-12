@@ -83,6 +83,25 @@ def _mem_ok(cfg: dict, rules: Rules, cpu_expert_gb: float) -> tuple[bool, str]:
     return avail >= need, f"MemAvailable {avail:.1f} GB, need {need:.1f} GB"
 
 
+def container_mem_peak_gb(name: str) -> float | None:
+    """Peak RAM of OUR container (cgroup v2, systemd driver): page cache of mmapped weights included."""
+    try:
+        cid = docker("inspect", "-f", "{{.Id}}", name, timeout=30).stdout.strip()
+        with open(f"/sys/fs/cgroup/system.slice/docker-{cid}.scope/memory.peak") as f:
+            return round(int(f.read()) / 1e9, 2)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def vram_gib(log: dict) -> list[float]:
+    out = {}
+    for k, v in (log.get("buffers_mib") or {}).items():
+        dev = k.split(".")[0]
+        if dev.startswith("SYCL") and dev != "SYCL_Host":
+            out[dev] = out.get(dev, 0) + v
+    return [round(out[d] / 1024, 2) for d in sorted(out)]
+
+
 def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False) -> dict:
     remove_container(SERVER)
     argv = server_argv(cfg, images, SERVER, PORT, alias="ae-candidate")
@@ -110,6 +129,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["error"] = f"{type(e).__name__}: {e}"
         log("candidate error: " + res["error"])
     finally:
+        res["ram_peak_gb"] = container_mem_peak_gb(SERVER)
         try:
             docker("stop", "-t", "20", SERVER, timeout=60)
         except subprocess.TimeoutExpired:
@@ -123,6 +143,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["log"] = parse_server_log(f.read())
     if res["log"]["errors"] and "error" not in res:
         res["error"] = "server log: " + res["log"]["errors"][0]
+    res["vram_gib"] = vram_gib(res["log"])
     return res
 
 

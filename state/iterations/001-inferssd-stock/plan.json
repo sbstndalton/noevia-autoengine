@@ -1,0 +1,69 @@
+{
+ "step": "001-inferssd-stock",
+ "engine": "inferssd-stock",
+ "feature": "inferssd",
+ "note": "stock InferSSD SSD reader (experts on CPU sink) vs llama.cpp n-cpu-moe",
+ "created": 1794466178.5962536,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  }
+ },
+ "models": [
+  {
+   "slot": "flagship SSD-tiered",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+   "config": {
+    "engine": "llamacpp",
+    "image": "inferssd-stock",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     59,
+     39
+    ],
+    "n_cpu_moe": 12,
+    "ctx": 32768,
+    "ubatch": 2048,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {},
+    "extra_args": [
+     "--ssd-expert-source",
+     "/m/candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
+     "--fit",
+     "off",
+     "--defer-experts",
+     "--no-repack",
+     "--cache-ram",
+     "0"
+    ]
+   }
+  }
+ ]
+}

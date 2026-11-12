@@ -325,8 +325,9 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             t = _tiered_layout(m, hw, tb, rules)          # solved with the final ubatch (compute buffer)
             if t:
                 _, fit = placement(m, hw, t, rules)
-                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31),
-                                            fit.cpu_expert_bytes / 1e9 + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
+                host = m.bytes_by_class.get("embed", 0)        # token / per-layer embedding tables stay mmapped on host
+                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (fit.cpu_expert_bytes + host) / 1e9
+                                            + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
                 layouts.append(("tiered", t))
         for name, lay in layouts:
             for sp in specs:
@@ -341,7 +342,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     if not v2:
                         continue
                     _, f2 = placement(m, hw, v2, rules)
-                    v2["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), f2.cpu_expert_bytes / 1e9
+                    v2["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (f2.cpu_expert_bytes
+                                                 + m.bytes_by_class.get("embed", 0)) / 1e9
                                                  + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
                     v = v2
                 if sp:
