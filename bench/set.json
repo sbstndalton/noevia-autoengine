@@ -13,7 +13,11 @@
   {
    "slot": "flagship SSD-tiered",
    "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
-   "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)"
+   "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)",
+   "later": [
+    "unsloth DeepSeek-V4-Flash-0731 UD-IQ3_XXS 103 GB (IQ experts: needs IQ decode in the SYCL tier)",
+    "GLM-5.3-Flash-Coder-RCO-152E Q4_K_M 102.6 GB (K-quant experts: stage-A tier formats; owner 08:30Z, model-card flags)"
+   ]
   },
   {
    "slot": "tier-test MoE",
