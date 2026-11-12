@@ -4,3 +4,4 @@ state/tmp/
 state/membw
 *.tmp
 engine/strata/build-sycl-aot/
+engine/inferssd/build-ae/

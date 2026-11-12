@@ -5229,8 +5229,20 @@ static ggml_backend_dev_t ggml_backend_sycl_reg_get_device(ggml_backend_reg_t re
     return ctx->devices[index];
 }
 
+#ifdef GGML_SYCL_SSD_TIER
+namespace ssd { namespace gpu { struct provider_v1; } }
+// ggml-sycl/ssd/provider.cpp: the SSD store's VRAM expert tier provider (decode, one device)
+extern "C" const ssd::gpu::provider_v1 * ggml_backend_sycl_ssd_api_v1();
+#endif
+
 static void *ggml_backend_sycl_reg_get_proc_address(ggml_backend_reg_t reg, const char *name) {
     GGML_UNUSED(reg);
+
+#ifdef GGML_SYCL_SSD_TIER
+    if (strcmp(name, "ggml_backend_ssd_provider_v1") == 0) {
+        return (void *)ggml_backend_sycl_ssd_api_v1;
+    }
+#endif
 
     if (strcmp(name, "ggml_backend_split_buffer_type") == 0) {
         return (void *)ggml_backend_sycl_split_buffer_type;
