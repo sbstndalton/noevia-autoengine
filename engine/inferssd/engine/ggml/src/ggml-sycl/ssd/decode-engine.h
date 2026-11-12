@@ -13,8 +13,10 @@ namespace ssd_sycl {
 // One resident expert: a slot of an arena block (block base pointer and the slot's index in that block).
 struct expert_ref { const char * base; int32_t index; };
 
-// Whether the decode engine has a matrix-vector kernel for a ggml_type (Q4_0..Q6_K, MXFP4, NVFP4).
+// Whether the decode engine has a matrix-vector kernel for a ggml_type (Q4_0..Q6_K, MXFP4, NVFP4, IQ1_S..IQ4_XS).
 bool engine_supports(int type);
+// "mmvq_q8_1_id" (fused MoE kernel) or "mmvq_iq_per_expert" (IQ types: one launch per resident expert and role).
+const char * engine_kernel(int type);
 
 // Decode engine of one expert format (up/gate type, down type). One call computes the unweighted down rows of up to
 // max_hits experts for an f32 input row, queued on the engine's in-order queue: nothing blocks until the caller
@@ -34,6 +36,8 @@ class decode_engine {
     size_t device_bytes() const { return device_bytes_; }
     size_t host_bytes() const { return host_bytes_; }
   private:
+    bool product(int type, const char * base, size_t role_offset, int first, int n, const int32_t * host_ids,
+                 const void * operand, size_t src1_row_stride, float * out, int columns, int rows);
     void free_all() noexcept;
     sycl::queue * q_;
     int latent_, hidden_, max_hits_, up_type_, down_type_;

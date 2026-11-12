@@ -38,8 +38,24 @@ template <class T> T * host_alloc(sycl::queue * q, size_t count, size_t & accoun
 
 } // namespace
 
+// IQ types have no fused MoE kernel in ggml-sycl: their products run per resident expert on the tensor path's kernels.
+static bool is_iq(int type) {
+    switch (type) {
+        case GGML_TYPE_IQ1_S: case GGML_TYPE_IQ1_M: case GGML_TYPE_IQ2_XXS: case GGML_TYPE_IQ2_XS: case GGML_TYPE_IQ2_S:
+        case GGML_TYPE_IQ3_XXS: case GGML_TYPE_IQ3_S: case GGML_TYPE_IQ4_NL: case GGML_TYPE_IQ4_XS:
+            return true;
+        default:
+            return false;
+    }
+}
+const char * engine_kernel(int type) {
+    return is_iq(type) ? "mmvq_iq_per_expert" : "mmvq_q8_1_id";
+}
+
 bool engine_supports(int type) {
     switch (type) {
+        case GGML_TYPE_IQ1_S: case GGML_TYPE_IQ1_M: case GGML_TYPE_IQ2_XXS: case GGML_TYPE_IQ2_XS: case GGML_TYPE_IQ2_S:
+        case GGML_TYPE_IQ3_XXS: case GGML_TYPE_IQ3_S: case GGML_TYPE_IQ4_NL: case GGML_TYPE_IQ4_XS:
         case GGML_TYPE_Q4_0: case GGML_TYPE_Q4_1: case GGML_TYPE_Q5_0: case GGML_TYPE_Q5_1: case GGML_TYPE_Q8_0:
         case GGML_TYPE_Q2_K: case GGML_TYPE_Q3_K: case GGML_TYPE_Q4_K: case GGML_TYPE_Q5_K: case GGML_TYPE_Q6_K:
         case GGML_TYPE_MXFP4: case GGML_TYPE_NVFP4:
@@ -84,8 +100,9 @@ decode_engine::decode_engine(sycl::queue * queue, int latent, int hidden, int ma
         free_all();
         throw;
     }
-    std::fprintf(stderr, "[ssd_sycl_engine] format=%s/%s latent=%d hidden=%d input=f32 kernel=mmvq_q8_1_id device_bytes=%zu\n",
-        ggml_type_name(ggml_type(up_type_)), ggml_type_name(ggml_type(down_type_)), latent_, hidden_, device_bytes_);
+    std::fprintf(stderr, "[ssd_sycl_engine] format=%s/%s latent=%d hidden=%d input=f32 up_gate_kernel=%s down_kernel=%s device_bytes=%zu\n",
+        ggml_type_name(ggml_type(up_type_)), ggml_type_name(ggml_type(down_type_)), latent_, hidden_, engine_kernel(up_type_),
+        engine_kernel(down_type_), device_bytes_);
 }
 
 decode_engine::~decode_engine() { free_all(); }
@@ -103,6 +120,24 @@ void decode_engine::free_all() noexcept {
     d_q8_in_ = d_q8_hid_ = nullptr;
     d_ids_ = host_ids_ = nullptr;
     host_input_ = host_down_ = nullptr;
+}
+
+// One role of a run of experts of one arena block: out rows [first, first + n) of `out` (rows floats each), each the
+// product of the expert's weights (columns -> rows) with its operand (src1_row_stride bytes apart; 0: shared). Fused MoE
+// kernel where there is one; the IQ types go expert by expert (the expert's slot index is known on the host).
+bool decode_engine::product(int type, const char * base, size_t role_offset, int first, int n, const int32_t * host_ids,
+        const void * operand, size_t src1_row_stride, float * out, int columns, int rows) {
+    if (!is_iq(type)) {
+        return ggml_sycl_mul_mat_vec_q_id(ggml_type(type), base + role_offset,
+            static_cast<const char *>(operand) + size_t(first) * src1_row_stride, d_ids_ + first,
+            out + size_t(first) * rows, columns, rows, n, stride_, size_t(rows) * sizeof(float), src1_row_stride, q_);
+    }
+    for (int k = 0; k < n; ++k) {
+        const char * x = base + size_t(host_ids[first + k]) * stride_ + role_offset;
+        const char * y = static_cast<const char *>(operand) + size_t(first + k) * src1_row_stride;
+        if (!ggml_sycl_mul_mat_vec_q_one_iq(ggml_type(type), x, y, out + size_t(first + k) * rows, columns, rows, q_)) { return false; }
+    }
+    return true;
 }
 
 void decode_engine::launch(const expert_ref * experts, int count, const void * input, size_t input_bytes,
@@ -141,10 +176,8 @@ void decode_engine::launch(const expert_ref * experts, int count, const void * i
     for (int r = 0; r < n_runs; ++r) {
         const run & g = runs[r];
         // up and gate share the quantized input (src1 stride 0); each is `hidden` rows of `latent` columns
-        if (!ggml_sycl_mul_mat_vec_q_id(ggml_type(up_type_), g.base, d_q8_in_, d_ids_ + g.first,
-                d_up_ + size_t(g.first) * hidden_, latent_, hidden_, g.n, stride_, size_t(hidden_) * sizeof(float), 0, q_) ||
-            !ggml_sycl_mul_mat_vec_q_id(ggml_type(up_type_), g.base + role_[0], d_q8_in_, d_ids_ + g.first,
-                d_gate_ + size_t(g.first) * hidden_, latent_, hidden_, g.n, stride_, size_t(hidden_) * sizeof(float), 0, q_)) {
+        if (!product(up_type_, g.base, 0, g.first, g.n, host_ids_, d_q8_in_, 0, d_up_, latent_, hidden_) ||
+            !product(up_type_, g.base, role_[0], g.first, g.n, host_ids_, d_q8_in_, 0, d_gate_, latent_, hidden_)) {
             throw std::runtime_error("SYCL expert engine: up/gate kernel unavailable");
         }
     }
@@ -177,10 +210,8 @@ void decode_engine::launch(const expert_ref * experts, int count, const void * i
     quantize_row_q8_1_sycl<quantize_q8_1>(d_hid_, d_q8_hid_, hidden_, count, hidden_padded, q_);
     for (int r = 0; r < n_runs; ++r) {
         const run & g = runs[r];
-        if (!ggml_sycl_mul_mat_vec_q_id(ggml_type(down_type_), g.base + role_[0] + role_[1],
-                static_cast<const char *>(d_q8_hid_) + size_t(g.first) * q8_hid_row_, d_ids_ + g.first,
-                d_down_ + size_t(g.first) * latent_, hidden_, latent_, g.n, stride_,
-                size_t(latent_) * sizeof(float), q8_hid_row_, q_)) {
+        if (!product(down_type_, g.base, role_[0] + role_[1], g.first, g.n, host_ids_, d_q8_hid_, q8_hid_row_, d_down_,
+                hidden_, latent_)) {
             throw std::runtime_error("SYCL expert engine: down kernel unavailable");
         }
     }

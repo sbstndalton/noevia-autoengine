@@ -185,3 +185,16 @@ Live 003b: decode +3.9% but prefill -7.5% (synchronous migration copies on the s
   slot is marked uploading meanwhile (`pin_source`): still a hit, never a victim.
 - At most 4 migrations in flight, 2 started per call. Report adds `migrations_inflight`, `migrations_inflight_max`,
   `migrate_wait_us`, `rejected_phase`.
+
+### IQ expert formats in the decode engine
+Added up/gate/down types: IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_NL, IQ4_XS (all nine have MMVQ kernels in
+`ggml-sycl/mmvq.cpp`, `mul_mat_vec_iq*_q8_1_sycl`). ggml-sycl has no MoE `_id` kernel for them, so a new exported shim,
+`ggml_sycl_mul_mat_vec_q_one_iq` (mmvq.cpp/.hpp, one expert, standard layout, ncols % 256 or % 32 for IQ4_NL), calls the same
+kernels, and the decode engine launches it per resident expert and role (up, gate, down: 3 launches per hit instead of 3 per
+block run). Q-types keep the fused `_id` kernel; a layer may mix (e.g. IQ3_XXS up/gate with Q5_K down). Still on the CPU
+(slot -1): F16, BF16, Q1_0 and any other type. Each format logs once: `event=format_path format=A/B path=gpu|cpu_sink
+up_gate_kernel=mmvq_q8_1_id|mmvq_iq_per_expert down_kernel=...`.
+SwiGLU clamp (DeepSeek-V4.1, `expert_activation::swiglu_clamp`): the engine's activation is the CPU sink's expression
+(`min(gate, limit)`, `clamp(up, -limit, limit)`, `g / (1 + exp(-g)) * u`) with the per-call limit the sink passes (the layer's
+`swiglu_clamp_exp`), and rejects NaN or limit <= 1e-6 as the CPU does. IQ per-expert launches are slower than the fused path;
+measure before relying on them (expect a lower hit_us gain on IQ layers). Not run on a GPU.

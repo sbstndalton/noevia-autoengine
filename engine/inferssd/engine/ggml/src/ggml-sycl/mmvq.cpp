@@ -1350,3 +1350,28 @@ bool ggml_sycl_mul_mat_vec_q_id(
             return false;
     }
 }
+
+// SYCL port for autoengine, 2026: one expert's matrix-vector product for the IQ types, which have no MoE (_id) kernel.
+// Same kernels as the tensor path (the static mul_mat_vec_iq*_q8_1_sycl above); the SSD tier's decode engine launches it
+// once per resident expert and role. Standard block layout; ncols a multiple of the type's block size.
+bool ggml_sycl_mul_mat_vec_q_one_iq(
+    enum ggml_type     src0_type,
+    const void *       vx,
+    const void *       vy,
+    float *            dst,
+    int                ncols,
+    int                nrows,
+    dpct::queue_ptr    stream) {
+    switch (src0_type) {
+        case GGML_TYPE_IQ1_S:   if (ncols % QK_K) return false;   mul_mat_vec_iq1_s_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);   return true;
+        case GGML_TYPE_IQ1_M:   if (ncols % QK_K) return false;   mul_mat_vec_iq1_m_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);   return true;
+        case GGML_TYPE_IQ2_XXS: if (ncols % QK_K) return false;   mul_mat_vec_iq2_xxs_q8_1_sycl(vx, vy, dst, ncols, nrows, stream); return true;
+        case GGML_TYPE_IQ2_XS:  if (ncols % QK_K) return false;   mul_mat_vec_iq2_xs_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);  return true;
+        case GGML_TYPE_IQ2_S:   if (ncols % QK_K) return false;   mul_mat_vec_iq2_s_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);   return true;
+        case GGML_TYPE_IQ3_XXS: if (ncols % QK_K) return false;   mul_mat_vec_iq3_xxs_q8_1_sycl(vx, vy, dst, ncols, nrows, stream); return true;
+        case GGML_TYPE_IQ3_S:   if (ncols % QK_K) return false;   mul_mat_vec_iq3_s_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);   return true;
+        case GGML_TYPE_IQ4_XS:  if (ncols % QK_K) return false;   mul_mat_vec_iq4_xs_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);  return true;
+        case GGML_TYPE_IQ4_NL:  if (ncols % QK4_NL) return false; mul_mat_vec_iq4_nl_q8_1_sycl(vx, vy, dst, ncols, nrows, stream);  return true;
+        default: return false;
+    }
+}

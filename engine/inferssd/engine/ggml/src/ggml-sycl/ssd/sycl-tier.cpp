@@ -273,9 +273,14 @@ struct tier {
         for (const auto & x : formats) { if (!x.unsupported) { stride = std::max(stride, x.bytes); } }
         latent = f.latent; hidden = f.hidden; n_experts = f.n_experts;
         for (const auto & x : formats) {
+            // once per format: which path its decode takes
             if (x.unsupported) {
-                std::fprintf(stderr, "[ssd_sycl_tier] event=unsupported_format format=%s/%s action=cpu_sink "
+                std::fprintf(stderr, "[ssd_sycl_tier] event=format_path format=%s/%s path=cpu_sink "
                     "reason=no_sycl_mmvq_kernel\n", ggml_type_name(ggml_type(x.weight_type)), ggml_type_name(ggml_type(x.down_type)));
+            } else {
+                std::fprintf(stderr, "[ssd_sycl_tier] event=format_path format=%s/%s path=gpu up_gate_kernel=%s down_kernel=%s\n",
+                    ggml_type_name(ggml_type(x.weight_type)), ggml_type_name(ggml_type(x.down_type)),
+                    ssd_sycl::engine_kernel(x.weight_type), ssd_sycl::engine_kernel(x.down_type));
             }
         }
     }
