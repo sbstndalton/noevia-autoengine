@@ -1,0 +1,20 @@
+{
+ "model": "qwen3-coder-next",
+ "tg4k_base": 25.89,
+ "tg4k_draft": 28.45,
+ "pp4k_base": 709.5,
+ "pp4k_draft": 817.5,
+ "tg_short_base": 24.72,
+ "tg_short_draft": 28.54,
+ "acceptance_rate": null,
+ "accepted_generated": [
+  0,
+  0
+ ],
+ "greedy_outputs_identical": {
+  "smoke": true,
+  "short1": true,
+  "short2": true
+ },
+ "draft_status": "ok"
+}

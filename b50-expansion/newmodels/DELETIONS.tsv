@@ -15,3 +15,4 @@
 2026-11-12T20:56:41Z	mellum21-12b	13G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
 2026-11-12T20:56:41Z	phi4-rv-15b	9.0G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
 2026-11-12T20:56:41Z	heretic-9b	5.3G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
+2026-11-12T22:06:05Z	flint-boot-ssd-copy	24G	owner 2026-11-12 22:35Z: byte-identical (sha256 63c2ecc4...) to candidates/hf-downloads/flint on the 1 TB; boot-SSD duplicate removed

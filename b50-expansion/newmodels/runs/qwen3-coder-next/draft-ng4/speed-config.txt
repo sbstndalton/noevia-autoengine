@@ -1,0 +1,1 @@
+2026-11-12T22:02:38Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/qwen3-coder-next/Qwen3-Coder-Next-UD-IQ4_XS.gguf dev=01 split=layer ctx=32768 denv=[--memory=31g --memory-swap=31g] extra=[-ts 32,16 -ub 2048 -b 2048 --n-cpu-moe 17 -t 16 --no-warmup --spec-type ngram-simple --spec-ngram-simple-size-m 4]

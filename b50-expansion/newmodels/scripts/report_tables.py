@@ -25,8 +25,13 @@ def mean(m, ts):
     return (sum(v or 0 for v in vals) / len(ts), miss) if ts else (None, 0)
 
 def speed(m):
-    try: return json.load(open(f"{NM}/runs/{m}/speed.json"))
+    try: d = json.load(open(f"{NM}/runs/{m}/speed.json"))
     except Exception: return {}
+    try:  # swap check (owner 22:20Z): pswpin grew > 50k pages during the run -> speed invalid
+        if open(f"{NM}/runs/{m}/swap.txt").read().split()[-1] == "SWAPPED":
+            d = {k: (f"{v} SWAPPED" if k in ("tg4k_tps", "tg_short_tps", "pp4k_tps") else v) for k, v in d.items()}
+    except Exception: pass
+    return d
 
 def img(m):
     try: return open(f"{NM}/runs/{m}/image.txt").read().strip().splitlines()[0]

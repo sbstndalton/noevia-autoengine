@@ -15,8 +15,8 @@ case $DEV in 0) DA="--device /dev/dri/renderD128";; 1) DA="--device /dev/dri/ren
 SPA=""; [ "$DEV" = "01" ] && SPA="-sm $SPLIT"
 R=$(getent group render | cut -d: -f3)
 D(){ timeout -k 10 60 docker "$@"; }
-stop(){ D logs $NAME > $OUT/server.log 2>&1; D rm -f $NAME >/dev/null 2>&1; kill ${MON:-0} 2>/dev/null; true; }
-trap stop EXIT
+stop(){ ~/noevia-work/evals/bin/swapchk.sh end $OUT/swap.txt; D logs $NAME > $OUT/server.log 2>&1; D rm -f $NAME >/dev/null 2>&1; kill ${MON:-0} 2>/dev/null; true; }
+trap stop EXIT; ~/noevia-work/evals/bin/swapchk.sh start $OUT/swap.txt
 D ps -q --filter name=^eval-srv- | grep -q . && { echo "another eval-srv running"; exit 3; }
 D rm -f $NAME >/dev/null 2>&1
 echo "$(date -u +%FT%TZ) img=$IMG gguf=$GGUF dev=$DEV split=$SPLIT ctx=$CTX denv=[$DENV] extra=[$EXTRA]" | tee $OUT/speed-config.txt
