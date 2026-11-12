@@ -10,6 +10,7 @@ namespace llama_ssd {
 expert_requirements describe_experts(
         llm_arch architecture, const llama_hparams & hparams, int layer) noexcept {
     switch (architecture) {
+        case LLM_ARCH_DEEPSEEK4:
         case LLM_ARCH_DEEPSEEK41:
             return {expert_quantization::matching_up_gate, expert_activation::swiglu_clamp,
                 layer >= 0 ? hparams.swiglu_clamp_exp[layer] : 0.0f, true, false, true};

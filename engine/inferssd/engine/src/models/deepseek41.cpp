@@ -1103,8 +1103,16 @@ ggml_tensor * llm_build_deepseek41::build_attention_v41(
     return build_attention_tail(out, inp_pos, nt, il);
 }
 
-llm_build_deepseek41::llm_build_deepseek41(const llama_model & model, const llm_graph_params & params) :
+llm_build_deepseek41::llm_build_deepseek41(const llama_model & model, const llm_graph_params & params, no_build) :
     llm_graph_context(params), model(model) {
+}
+
+llm_build_deepseek41::llm_build_deepseek41(const llama_model & model, const llm_graph_params & params) :
+    llm_build_deepseek41(model, params, no_build{}) {
+    build_graph();
+}
+
+void llm_build_deepseek41::build_graph() {
     ggml_tensor * cur;
 
     ggml_tensor * inp = build_inp_embd(model.tok_embd);

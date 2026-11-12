@@ -81,7 +81,6 @@ enum llm_arch {
     LLM_ARCH_DEEPSEEK,
     LLM_ARCH_DEEPSEEK2,
     LLM_ARCH_DEEPSEEK2OCR,
-    // Value 69 is reserved for the retired DeepSeek V4.0 architecture.
     LLM_ARCH_DEEPSEEK41 = 70,
     LLM_ARCH_CHATGLM,
     LLM_ARCH_GLM4,
@@ -144,6 +143,8 @@ enum llm_arch {
     // 129 is reserved for the retired K3 architecture.
     // 130 is reserved for the retired draft architecture.
     LLM_ARCH_UNKNOWN = 131,
+    // DeepSeek-V4 ("deepseek4"), ported from the upstream combo tree's llama_model_deepseek4.
+    LLM_ARCH_DEEPSEEK4 = 132,
 };
 
 enum llm_kv {
@@ -661,6 +662,11 @@ enum llm_tensor {
     LLM_TENSOR_ENGRAM_Q,
     LLM_TENSOR_ENGRAM_WKV,
     LLM_TENSOR_FFN_EXP_PROBS_B_VL,
+    // DeepSeek-V4: the CSA layers' second (indexer) compressor
+    LLM_TENSOR_INDEXER_COMPRESSOR_WKV,
+    LLM_TENSOR_INDEXER_COMPRESSOR_WGATE,
+    LLM_TENSOR_INDEXER_COMPRESSOR_APE,
+    LLM_TENSOR_INDEXER_COMPRESSOR_NORM,
 };
 
 enum llm_tensor_layer {

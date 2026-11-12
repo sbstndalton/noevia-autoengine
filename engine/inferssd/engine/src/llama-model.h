@@ -540,6 +540,11 @@ struct llama_layer {
     struct ggml_tensor * attn_comp_wkv      = nullptr;
     struct ggml_tensor * attn_comp_wgate    = nullptr;
     struct ggml_tensor * attn_comp_norm     = nullptr;
+    struct ggml_tensor * attn_comp_ape      = nullptr; // DeepSeek-V4
+    struct ggml_tensor * indexer_comp_wkv   = nullptr;
+    struct ggml_tensor * indexer_comp_wgate = nullptr;
+    struct ggml_tensor * indexer_comp_ape   = nullptr;
+    struct ggml_tensor * indexer_comp_norm  = nullptr;
     struct ggml_tensor * ffn_exp_probs_b_vl = nullptr;
     struct ggml_tensor * engram_embd        = nullptr;
     struct ggml_tensor * engram_wkv         = nullptr;

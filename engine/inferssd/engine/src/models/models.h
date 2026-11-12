@@ -203,7 +203,12 @@ struct llm_build_deepseek2 : public llm_graph_context {
 // DeepSeek-V4.1, ported from upstream; see src/models/deepseek41.cpp
 struct llm_build_deepseek41 : public llm_graph_context {
     llm_build_deepseek41(const llama_model & model, const llm_graph_params & params);
-private:
+protected:
+    // for llm_build_deepseek4, which shares the hyper-connection stream and attention helpers below
+    struct no_build {};
+    llm_build_deepseek41(const llama_model & model, const llm_graph_params & params, no_build);
+    void build_graph();
+
     struct rope_cfg {
         float   base;
         float   scale;
@@ -249,6 +254,26 @@ private:
     mutable ggml_tensor * candidate_blocks = nullptr;
 
     const llama_model & model;
+};
+
+class llama_dsv4_comp_state;
+class llama_kv_cache_dsv4_comp_context;
+
+// DeepSeek-V4, ported from the combo tree's llama_model_deepseek4::graph (src/models/deepseek4.cpp): a per-layer
+// compressor at ratio 4 (CSA, with its own indexer compressor and lightning top-k) or 128 (HCA), a hyper-connection
+// head, hash-routed first layers. Reuses the V4.1 builder's hyper-connection, mask and attention helpers.
+struct llm_build_deepseek4 : public llm_build_deepseek41 {
+    llm_build_deepseek4(const llama_model & model, const llm_graph_params & params);
+private:
+    ggml_tensor * build_hc_head(ggml_tensor * x, ggml_tensor * hc_fn, ggml_tensor * hc_scale, ggml_tensor * hc_base) const;
+    ggml_tensor * build_overlap_compressed_kv_from_state(
+            ggml_tensor * kv_state, ggml_tensor * score_state, ggml_tensor * state_read_idxs, ggml_tensor * comp_pos,
+            ggml_tensor * norm, int64_t ratio, int64_t n_embd_head, const char * name, int il) const;
+    // pools one compressor's state into cache rows (CSA, its indexer, HCA) and keeps the partial group for the next ubatch
+    void          build_compressor(const llm_graph_input_dsv4::comp_input & inp, const llama_dsv4_comp_state * state,
+            const llama_kv_cache_dsv4_comp_context * cache, ggml_tensor * cur, ggml_tensor * wkv, ggml_tensor * wgate,
+            ggml_tensor * ape, ggml_tensor * norm, int64_t ratio, int64_t head_dim, const char * name, int il) const;
+    ggml_tensor * build_attention_v4(llm_graph_input_dsv4 * inp_dsv4, ggml_tensor * cur, ggml_tensor * inp_pos, int il) const;
 };
 
 struct llm_build_deepseek : public llm_graph_context {

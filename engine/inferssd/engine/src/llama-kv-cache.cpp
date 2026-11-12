@@ -322,7 +322,7 @@ llama_kv_cache::llama_kv_cache(
     // always create Hadamard rotation tensors for DeepSeek lightning indexers
     // fork: upstream also covers DEEPSEEK32/DEEPSEEK4/GLM_DSA/DOTS3NOTE; this fork enables it for DEEPSEEK41 only
     //       (its own DEEPSEEK4 port does not use llama_kv_cache for the indexer)
-    if (model.arch == LLM_ARCH_DEEPSEEK41 && hparams.n_embd_head_k_full == hparams.indexer_head_size) {
+    if ((model.arch == LLM_ARCH_DEEPSEEK4 || model.arch == LLM_ARCH_DEEPSEEK41) && hparams.n_embd_head_k_full == hparams.indexer_head_size) {
         attn_rot_k = true;
     }
 
