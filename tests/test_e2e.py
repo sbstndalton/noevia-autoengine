@@ -32,7 +32,7 @@ class TestE2E(unittest.TestCase):
         sealed = st.sealed(mk)
         self.assertTrue(all(x["valid"] for x in sealed))
         best = st.best()[mk]
-        self.assertEqual(best["tg"], 60.0)                      # the MTP candidate's fake speed wins
+        self.assertAlmostEqual(best["tg"], 60.0, delta=5)       # the MTP candidate wins (wall-clock stream)
         self.assertTrue(os.path.exists(s["emitted"]["router_entry"]))
         with open(os.path.join(tmp, "rules.json")) as f:
             r = json.load(f)
@@ -55,3 +55,40 @@ class TestE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+Q36M = "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
+STRATA_PY = os.path.expanduser("~/noevia-work/strata/venv/bin/python")
+
+
+@unittest.skipUnless(os.path.exists("/srv/noevia-models/" + Q36M) and os.path.exists(STRATA_PY), "q36 or Strata venv absent")
+class TestE2EStrata(unittest.TestCase):
+    def test_mixed_paths(self):
+        from ae import cli, runner
+        from ae.store import Store, model_key
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "state", "packs"))
+        shutil.copy(os.path.join(ROOT, "rules.json"), tmp)
+        shutil.copy(os.path.join(ROOT, "state", "hardware-measured.json"), os.path.join(tmp, "state"))
+        mk = model_key(Q36M)
+        shutil.copytree(os.path.join(ROOT, "state", "packs", "q36"), os.path.join(tmp, "state", "packs", mk))
+        os.environ["FAKE_DOCKER_STATE"] = tempfile.mkdtemp()
+        os.environ["PATH"] = os.path.join(ROOT, "tests", "fake") + os.pathsep + os.environ["PATH"]
+        os.environ["AE_STRATA_EXE"] = os.path.join(ROOT, "tests", "fake", "q36_engine.py")
+        runner.meminfo = lambda: {"MemAvailable": 60 * 10**9}
+        try:
+            rules, hw = cli.ctx_objects()
+            p = cli.do_plan(Q36M, None, True, rules, hw)
+            self.assertTrue(any(c["engine"].startswith("strata") for c in p["candidates"]))
+            path = os.path.join(tmp, "plan.json")
+            with open(path, "w") as f:
+                json.dump({k: v for k, v in p.items() if k != "variants"}, f, default=str)
+            s = runner.run_plan(path, tmp)
+        finally:
+            del os.environ["AE_STRATA_EXE"]
+        st = Store(os.path.join(tmp, "state"))
+        strata = [c for c in s["candidates"] if (c["label"] or "").startswith("strata")][0]
+        self.assertIsNone(strata["error"])
+        self.assertGreater(strata["tg"], 0)
+        self.assertIsNotNone(strata["g2"])                     # G2 vs the llama.cpp reference ran
+        self.assertEqual(len(st.passes(mk)), 3)

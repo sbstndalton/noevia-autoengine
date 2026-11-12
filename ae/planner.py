@@ -170,6 +170,14 @@ def split_label(cfg: dict) -> str:
 
 def predict(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
     pl, fit = placement(m, hw, cfg, rules)
+    if cfg["engine"].startswith("strata"):
+        from . import strata_path
+        sf = strata_path.fit(m, cfg["layer_split"], cfg["ctx"], rules.fact("vram_usable_gib", 15.66),
+                             rules.fact("vram_margin_gib", 0.4))
+        fit.ok = sf["ok"]
+        fit.reasons = [] if sf["ok"] else [f"strata footprint {sf['gpu_gib']} GiB > {sf['limit_gib']}"]
+        for g, gib in zip(fit.per_gpu, sf["gpu_gib"]):
+            g["total"] = int(gib * GiB)
     tiered = bool(cfg.get("n_cpu_moe")) or pl.kv_tier == "ram"
     cls = model_class(m.is_moe, len(cfg["devices"]), tiered)
     ctx_fill = rules.fact("workload_ctx_fill", 4096)
@@ -338,8 +346,32 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     v["label"] = f"{img}/one-card/kv-{kvt}{'' if off else '-ram'}"
                     out.append(v)
                     break
+    out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
         v["predicted"] = predict(m, hw, v, rules)
+    return out
+
+
+def strata_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules) -> list[dict]:
+    """Strata SYCL path (engine/strata): every expert resident on the two cards, MTP drafts."""
+    from . import strata_path
+    out = []
+    for name, e in rules.engines.items():
+        if not name.startswith("strata-q36") or not e.get("servable") or not strata_path.supports(m, e):
+            continue
+        if ctx > e.get("max_ctx", 0):
+            continue
+        k = strata_path.choose_split(m, ctx, rules.fact("vram_usable_gib", 15.66), rules.fact("vram_margin_gib", 0.4))
+        if k is None:
+            continue
+        for sp in ([None, {"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)}] if m.has_mtp else [None]):
+            v = {"engine": name, "image": "strata", "runtime_image": e.get("runtime_image", "dfd8e9bfdc67"),
+                 "binary": e.get("binary", "").split("engine/strata/")[-1] or "build-sycl-aot/strata-q36",
+                 "gguf": gguf_rel, "devices": [0, 1], "split_mode": "layer", "layer_split": k,
+                 "tensor_split": ts_for_blocks(k, m.n_layers), "n_cpu_moe": 0, "ctx": ctx, "ubatch": 512, "batch": 512,
+                 "fa": True, "kv_type": "f32", "kv_offload": True, "spec": sp, "threads": None, "no_warmup": False,
+                 "mem_limit_gb": None, "env": {}, "label": f"strata/layer{k}" + ("+mtp" if sp else "")}
+            out.append(v)
     return out
 
 
@@ -414,6 +446,15 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
             if opts:
                 abl = opts[0]
                 break
+        # several engine paths: the third pass goes to the best variant of the OTHER path (the unit's paths
+        # trade decode against prefill; the workload decides, so both must be measured)
+        other = next((v for v in variants if v["engine"] != best["engine"] and config_id(v) not in ids
+                      and not (chosen and v["engine"] == chosen[0]["engine"] and v["engine"] == best["engine"])), None)
+        if other and len({v["engine"] for v in variants}) > 1:
+            abl = copy.deepcopy(other)
+            abl["role"] = "best-other-path"
+            chosen.append(abl)
+            abl = None
         if abl and len(chosen) < budget:
             abl = copy.deepcopy(abl)
             abl["role"] = "ablation:" + _diff(abl, best)[0]

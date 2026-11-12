@@ -3655,6 +3655,7 @@ struct Serve {
         }
         const long long max_new = std::strtoll(p, &p, 10);
         Sampling smp;
+        int req_lp = -1;   // autoengine: logprobs=K (0..20) -> an "LP logprob id:lp ..." line after each "T id"
         std::vector<uint64_t> img_keys;
         for (;;) {
             while (*p == ' ') ++p;
@@ -3674,6 +3675,7 @@ struct Serve {
             else if (key == "penalty_freq") smp.freq = std::strtof(v, nullptr);
             else if (key == "penalty_present") smp.present = std::strtof(v, nullptr);
             else if (key == "seed") smp.seed = std::strtoull(v, nullptr, 10);
+            else if (key == "logprobs") req_lp = std::clamp(std::atoi(v), -1, 20);
             else if (key == "img_keys") {
                 const char* q = v;
                 img_keys.clear();
@@ -3791,10 +3793,12 @@ struct Serve {
         const char* finish = "length";
         // greedy requests alone with the MTP block: speculative steps of mtp_d drafts (verified, so the text is the greedy
         // text); sampled ones, and requests beside others, one token at a time
-        const bool spec = E.mtp_d > 0 && !smp.needs_logits() && !adm;
+        // logprobs take the host-logits path (one token at a time, as sampled requests do); greedy text is unchanged
+        const bool use_lg = smp.needs_logits() || req_lp >= 0;
+        const bool spec = E.mtp_d > 0 && !use_lg && !adm;
         std::vector<int32_t> fix, drafts;
         int32_t picks[16];
-        int nx = smp.needs_logits() ? -1 : E.greedy();
+        int nx = use_lg ? -1 : E.greedy();
         if (adm) {
             if (smp.needs_logits()) {
                 E.host_logits(lg);
@@ -3829,13 +3833,34 @@ struct Serve {
                          prompt_ms > 0 ? 1000.0 * (double) fresh / prompt_ms : 0.0, cont ? "" : ", done at once");
             return;
         }
+        std::vector<float> lgc;   // the logits before penalties: what LP reports
         for (;;) {
-            if (smp.needs_logits()) {
+            if (use_lg) {
                 E.host_logits(lg);
+                if (req_lp >= 0) lgc = lg;
                 nx = sample(lg, smp, hist, rng);
             }
             auto emit = [&](int t) {   // false: the answer ends here
                 std::printf("T %d\n", t);
+                if (req_lp >= 0 && !lgc.empty() && t >= 0 && (size_t) t < lgc.size()) {
+                    float mx = -INFINITY;
+                    for (const float v : lgc) mx = std::max(mx, v);
+                    double se = 0.0;
+                    for (const float v : lgc) se += std::exp((double) v - mx);
+                    const double lse = (double) mx + std::log(se);
+                    std::printf("LP %.6f", (double) lgc[(size_t) t] - lse);
+                    if (req_lp > 0) {
+                        std::vector<int32_t> ord(lgc.size());
+                        for (size_t v = 0; v < ord.size(); ++v) ord[v] = (int32_t) v;
+                        std::partial_sort(ord.begin(), ord.begin() + req_lp, ord.end(),
+                                          [&](int32_t x1, int32_t x2) { return lgc[(size_t) x1] > lgc[(size_t) x2]; });
+                        for (int j = 0; j < req_lp; ++j)
+                            std::printf(" %d:%.6f", ord[(size_t) j], (double) lgc[(size_t) ord[(size_t) j]] - lse);
+                    }
+                    std::printf("\n");
+                } else if (req_lp >= 0) {
+                    std::printf("LP nan\n");
+                }
                 std::fflush(stdout);
                 ++produced;
                 hist.push_back(t);
@@ -3869,7 +3894,7 @@ struct Serve {
             E.process(&one, 1, [](int64_t) {});
             ss.live.push_back(nx);
             fix.clear();
-            if (!smp.needs_logits()) nx = E.greedy();
+            if (!use_lg) nx = E.greedy();
         }
         E.sess[(size_t) E.cur].pos = E.pos;
         const double decode_ms = ms_since(d0);

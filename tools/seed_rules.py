@@ -71,11 +71,12 @@ IMAGES = {
 ENGINES = {
     "llamacpp": {"servable": True},
     "strata-q36": {
-        "servable": False, "max_ctx": 8192,
+        "servable": True, "max_ctx": 32768, "binary": "engine/strata/build-sycl-aot/strata-q36",
+        "runtime_image": "dfd8e9bfdc67",
         "geometry": {"arch": "qwen35moe", "n_layers": 40, "n_expert": 256},
         "measured": {"tg_mtp3": 76.4, "tg_mtp0": 45.95, "pp_4k": 486.7, "gguf": Q36M},
-        "reason": "stdin token-id protocol (GEN n ids), no HTTP/tokenizer/logprobs, 8K ctx, KL check owed; "
-                  "cannot pass the quality gate or be launched by the router yet (strata-q36/WRITEUP.md)"},
+        "reason": "unit path: Strata serve/server.py (OpenAI, streaming, tools) + our q36 engine with logprobs=K LP lines "
+                  "(autoengine patch) + tokenizer pack from the GGUF; 76.4 t/s measured at 8K (strata-q36/WRITEUP.md)"},
     "strata-flash-next": {
         "servable": True, "max_ctx": 32768,
         "geometry": {"arch": "qwen3next-flash", "n_layers": 49, "n_expert": 512},
@@ -87,6 +88,9 @@ ENGINES = {
 
 # (model, cfg overrides, measured {tg, pp}, ctx_fill of the tg measurement, pp ubatch, source)
 SEEDS = [
+    (Q36M, {"engine": "strata-q36", "image": "strata", "devices": [0, 1], "split_mode": "layer", "layer_split": 24,
+            "tensor_split": [47, 35], "ctx": 8192, "ubatch": 512, "batch": 512, "kv_type": "f32"},
+     {"tg": 45.95, "pp": 508.5}, 300, 512, "strata-q36/WRITEUP.md mtp0 (decode 45.7-46.2 short, pp 508.5 @4.4K)"),
     (Q9, {}, {"tg": 31.3, "pp": 545.8}, 200, 1024, "router/SMOKE.md tg; evals leaderboard-pass1 pp median"),
     (G12, {"ubatch": 512}, {"tg": 24.49, "pp": 734.96}, 0, 512, "b50-expansion/r3-sycl-gemma-4-12b-it-qat-q4_0.gguf.txt"),
     (Q36, {"devices": [0, 1], "split_mode": "layer"}, {"tg": 44.87, "pp": 963.79}, 0, 1024,
@@ -160,7 +164,7 @@ def main():
         c = ceiling(m, hw, pl, ctx_fill=fill, ubatch=ub)
         cls = model_class(m.is_moe, len(cfg["devices"]), bool(cfg.get("n_cpu_moe")))
         split = "none" if len(cfg["devices"]) == 1 else cfg["split_mode"]
-        o = {"source": "seed", "model": gg, "geom": m.geometry, "cls": cls, "engine": "llamacpp", "image": cfg["image"], "split": split,
+        o = {"source": "seed", "model": gg, "geom": m.geometry, "cls": cls, "engine": cfg["engine"], "image": cfg["image"], "split": split,
              "spec": None, "measured": meas, "ceiling": {"tg": round(c.decode_tps, 3), "pp": round(c.prefill_tps, 1)},
              "fit_ok": fit.ok, "src": src}
         if split == "tensor":

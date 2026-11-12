@@ -24,6 +24,7 @@ from .store import SealError, Store, model_key
 
 SERVER = "ae-run"
 PPL = "ae-ppl"
+STRATA = "ae-strata"
 PORT = 18295
 MODELS_ROOT = "/srv/noevia-models"
 
@@ -96,7 +97,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         t0 = time.time()
         res["load_s"] = round(c.wait_healthy(1200 if tiered else 600, alive=lambda: p.poll() is None), 1)
         log(f"healthy after {res['load_s']} s")
-        res.update(bench.measure(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered))
+        res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered))
         res["wall_s"] = round(time.time() - t0, 1)
         # G1 text: the reference's own greedy text (natural, synthetic, deterministic)
         texts = []
@@ -122,6 +123,59 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["log"] = parse_server_log(f.read())
     if res["log"]["errors"] and "error" not in res:
         res["error"] = "server log: " + res["log"]["errors"][0]
+    return res
+
+
+def run_strata_candidate(cfg: dict, cdir: str, mkey: str, root: str, exe: str | None = None) -> dict:
+    """Strata path: serve/server.py (host, existing venv) -> engine/launch/strata-engine.sh -> container ae-strata."""
+    from . import strata_path
+    remove_container(STRATA)
+    tk = strata_path.tokenizer_pack(cfg["gguf"], os.path.join(root, "state", "packs", mkey))
+    conf = strata_path.server_config(cfg, tk, os.path.join(cdir, "engine.log"), STRATA, "ae-candidate", exe=exe)
+    cpath = strata_path.write_config(os.path.join(cdir, "strata-config.json"), conf)
+    argv = strata_path.server_argv(cpath, PORT)
+    with open(os.path.join(cdir, "launch.txt"), "w") as f:
+        f.write(" ".join(argv) + "\n" + conf["env"]["AE_STRATA_ARGS"] + "\n")
+    res: dict = {"argv": argv, "engine_flags": conf["env"]["AE_STRATA_ARGS"]}
+    slog = os.path.join(cdir, "server.log")
+    with open(slog, "w") as lf:
+        p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT)
+    try:
+        c = bench.Client(f"http://127.0.0.1:{PORT}")
+        t0 = time.time()
+        res["load_s"] = round(c.wait_healthy(900, alive=lambda: p.poll() is None), 1)
+        log(f"strata healthy after {res['load_s']} s")
+        res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log))
+        # MTP exactness: the logprobs run takes the one-token path; the same prompts without logprobs take the
+        # speculative path. Greedy verification must give the same text.
+        if cfg.get("spec"):
+            oc = bench.OpenAIClient(f"http://127.0.0.1:{PORT}")
+            same = 0
+            prompts = bench.g2_prompts(24)[:8]
+            for pr, st in zip(prompts, res["g2_steps"][:8]):
+                r = oc.chat_stream(pr, 32)
+                same += r["text"] == "".join(x["tok"] or "" for x in st)
+            res["mtp_text_identical"] = f"{same}/{len(prompts)}"
+            log(f"MTP vs one-token text identical: {res['mtp_text_identical']}")
+        res["wall_s"] = round(time.time() - t0, 1)
+    except Exception as e:                                    # noqa: BLE001
+        res["error"] = f"{type(e).__name__}: {e}"
+        log("candidate error: " + res["error"])
+    finally:
+        p.terminate()
+        try:
+            p.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        remove_container(STRATA)
+    for fn in ("server.log", "engine.log"):
+        fp = os.path.join(cdir, fn)
+        if os.path.exists(fp):
+            with open(fp, errors="replace") as f:
+                txt = f.read()
+            bad = [l.strip() for l in txt.splitlines() if re.search(r"DEVICE_LOST|out of memory|ERR |Traceback|refused", l)]
+            if bad and "error" not in res:
+                res["error"] = f"{fn}: {bad[0][:200]}"
     return res
 
 
@@ -197,6 +251,12 @@ def run_plan(plan_path: str, root: str) -> dict:
             log(f"{cid} skipped: {why}")
             results[cid] = {"error": "memory guard: " + why, "skipped": True}
             continue
+        if cfg["engine"].startswith("strata") and not os.environ.get("AE_STRATA_EXE"):
+            b = os.path.join(root, "engine", "strata", cfg.get("binary", "build-sycl-aot/strata-q36"))
+            if not os.path.exists(b):
+                log(f"{cid} skipped (no pass spent): engine binary {b} not built")
+                results[cid] = {"error": "engine binary missing", "skipped": True}
+                continue
         try:
             n = store.reserve_pass(mkey, cid)
         except SealError as e:
@@ -205,6 +265,14 @@ def run_plan(plan_path: str, root: str) -> dict:
             continue
         log(f"pass {n}/3 {cid} {role} {cand.get('label')} fit={fit.ok} gpus={[round(g['total'] / 2**30, 2) for g in fit.per_gpu]}")
         cdir = store.cdir(mkey, cid)
+        if cfg["engine"].startswith("strata"):
+            res = run_strata_candidate(cfg, cdir, mkey, root, exe=os.environ.get("AE_STRATA_EXE"))
+            res["hw_fp"] = hw.fingerprint()
+            res["mem_available_after_gb"] = round(meminfo().get("MemAvailable", 0) / 1e9, 1)
+            store.write_result(mkey, cid, res)
+            results[cid] = res
+            log(f"{cid}: tg {res.get('tg')} pp {res.get('pp')} smoke {res.get('smoke', {}).get('score')} err {res.get('error')}")
+            continue
         res = run_server_candidate(cfg, images, cdir, tiered=bool(cfg.get("n_cpu_moe")),
                                    want_text=(role == "reference"))
         g1_text = res.pop("g1_text", None)

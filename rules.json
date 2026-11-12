@@ -148,8 +148,10 @@
    "servable": true
   },
   "strata-q36": {
-   "servable": false,
-   "max_ctx": 8192,
+   "servable": true,
+   "max_ctx": 32768,
+   "binary": "engine/strata/build-sycl-aot/strata-q36",
+   "runtime_image": "dfd8e9bfdc67",
    "geometry": {
     "arch": "qwen35moe",
     "n_layers": 40,
@@ -161,7 +163,7 @@
     "pp_4k": 486.7,
     "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
    },
-   "reason": "stdin token-id protocol (GEN n ids), no HTTP/tokenizer/logprobs, 8K ctx, KL check owed; cannot pass the quality gate or be launched by the router yet (strata-q36/WRITEUP.md)"
+   "reason": "unit path: Strata serve/server.py (OpenAI, streaming, tools) + our q36 engine with logprobs=K LP lines (autoengine patch) + tokenizer pack from the GGUF; 76.4 t/s measured at 8K (strata-q36/WRITEUP.md)"
   },
   "strata-flash-next": {
    "servable": true,
@@ -279,6 +281,26 @@
   }
  },
  "observations": [
+  {
+   "source": "seed",
+   "model": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35moe:40:256:347",
+   "cls": "moe-vram",
+   "engine": "strata-q36",
+   "image": "strata",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 45.95,
+    "pp": 508.5
+   },
+   "ceiling": {
+    "tg": 81.23,
+    "pp": 14424.2
+   },
+   "fit_ok": true,
+   "src": "strata-q36/WRITEUP.md mtp0 (decode 45.7-46.2 short, pp 508.5 @4.4K)"
+  },
   {
    "source": "seed",
    "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
@@ -475,8 +497,8 @@
     "pp": 244.0
    },
    "ceiling": {
-    "tg": 27.336,
-    "pp": 1368.0
+    "tg": 5.64,
+    "pp": 337.7
    },
    "fit_ok": true,
    "src": "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"
@@ -527,5 +549,5 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T01:18:44Z"
+ "updated_at": "2026-11-12T04:45:00Z"
 }

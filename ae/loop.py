@@ -45,7 +45,7 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
     if ref_cid is None:
         ref_cid = next((c for c, d in cands.items() if d and d.get("role") == "reference"), None)
     ref_res = store.result(mkey, ref_cid) if ref_cid else None
-    summary = {"model_key": mkey, "candidates": []}
+    summary = {"model_key": mkey, "candidates": [], "workloads": {"agentic": wl, "chat": {"prompt": 512, "gen": 512}}}
     # ---- gate + seal
     for cid, cd in cands.items():
         res = store.result(mkey, cid)
@@ -70,6 +70,7 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
         summary["candidates"].append({"id": cid, "role": cd.get("role"), "label": cd.get("label"),
                                       "lifecycle": seal["lifecycle"], "tg": res.get("tg"), "pp": res.get("pp"),
                                       "latency_s": round(latency(res, wl), 2),
+                                      "latency_chat_s": round(latency(res, {"prompt": 512, "gen": 512}), 2),
                                       "predicted": {k: (cd.get("predicted") or {}).get(k) for k in ("tg", "pp")},
                                       "gate": res.get("gate"), "g1": res.get("g1"), "g2": res.get("g2_vs_ref"),
                                       "smoke": (res.get("smoke") or {}).get("score"),
@@ -89,6 +90,8 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
                               "tg": best["tg"], "pp": best["pp"], "latency_s": best["latency_s"],
                               "label": best["label"], "at": time.time()})
         summary["best"] = best["id"]
+        summary["best_chat"] = min(ok, key=lambda c: c["latency_chat_s"])["id"]
+        summary["best_decode"] = max(ok, key=lambda c: c["tg"] or 0)["id"]
         summary["emitted"] = emit(root, mkey, cands[best["id"]], best, rules)
     # ---- rules: observations (speed is valid even when quality rejected) + levers + buffers
     for c in summary["candidates"]:
@@ -168,6 +171,30 @@ def emit(root: str, mkey: str, cand: dict, best: dict, rules: Rules) -> dict:
     devs = "+".join({0: "renderD128", 1: "renderD129"}[d] for d in cfg["devices"])
     tiered = bool(cfg.get("n_cpu_moe"))
     launch = f"{AE}/bin/ae-launch"
+    if cfg["engine"].startswith("strata"):
+        from . import strata_path
+        tk = os.path.join(root, "state", "packs", mkey, "tokenizer")
+        conf = strata_path.server_config(cfg, tk, os.path.join(root, "logs", f"{mkey}.engine.log"), "nrouter-strata", name)
+        spath = strata_path.write_config(os.path.join(root, "out", "configs", f"{mkey}.strata.json"), conf)
+        argv = " ".join(strata_path.server_argv(spath, 18191))
+        toml = f"""# autoengine sealed candidate {best['id']} ({best['label']}), {time.strftime('%Y-%m-%d', time.gmtime())}
+# measured decode {best['tg']:.1f} t/s, prefill {best['pp']:.0f} t/s; quality gate: pass; engine flags: {conf['env']['AE_STRATA_ARGS']}
+[[models]]
+name = "{name}"
+engine = "strata"
+devices = "{devs}"
+notes = "autoengine {best['id']}: {best['label']}; {best['tg']:.1f} tg / {best['pp']:.0f} pp; gate pass"
+cmd = "exec {argv}"
+proxy = "http://127.0.0.1:18191"
+health = "/health"
+health_expect = '"loaded": true'
+ready_timeout = 900
+containers = ["nrouter-strata"]
+"""
+        tpath = os.path.join(root, "out", "router", f"{mkey}.toml")
+        with open(tpath, "w") as f:
+            f.write(toml)
+        return {"config": spath, "router_entry": tpath, "name": name}
     toml = f"""# autoengine sealed candidate {best['id']} ({best['label']}), {time.strftime('%Y-%m-%d', time.gmtime())}
 # measured decode {best['tg']:.1f} t/s, prefill {best['pp']:.0f} t/s; quality gate: pass
 # exact command: {' '.join(server_argv(cfg, rules.images, 'nrouter-llama', 18190, name))}
