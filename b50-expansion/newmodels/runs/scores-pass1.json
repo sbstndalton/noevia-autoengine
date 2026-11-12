@@ -193,14 +193,44 @@
    8,
    "success"
   ],
+  "humaneval": [
+   0.8,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
   "ifeval": [
-   null,
-   0,
-   "started"
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
   ],
   "mmlu_pro": [
    0.9,
    10,
+   "success"
+  ],
+  "svg_art": [
+   0.875,
+   8,
    "success"
   ]
  },

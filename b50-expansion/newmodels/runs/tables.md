@@ -25,6 +25,8 @@
 | lfm3-omni-2b | Liquid AI | 2026-10-21 | LFM-1.0 | 2.17B (incl. encoders) / ~1.7B LM | dense tri-hybrid, omni (text path only) | Q8_0 (LiquidAI) | 1.85 | 1 GPU | - | - | - | - |
 | gemma4-26b-a4b-ud | Google | 2026-04-28 | Apache-2.0 | ~26B / ~4B | MoE | UD-Q4_K_XL | ~16 | 2 GPUs, layer split | llama-sycl:459ab1cd-combo-b50 | 6 | 37.08 | 1382.5 |
 | lfm3-1.7b-kvg1 | Liquid AI | 2026-10-23 | LFM-1.0 | 1.73B / 1.73B | dense tri-hybrid (conv+SWA+global) | Q8_0 (LiquidAI) | 1.85 | weights GPU0, KV+buffers GPU1 (owner 17:05Z rule) | llama-sycl:459ab1cd-combo-b50 | 3 | 55.68 | 1556.1 |
+| gemma4-e4b | Google | 2026-04-28 | Apache-2.0 | ~8B / ~4B eff. | dense (per-layer embeddings) | UD-Q8_K_XL | 8.7 | 1 GPU | llama-sycl:459ab1cd-combo-b50 | 9 | 30.87 | 3619.3 |
+| gemma4-e2b | Google | 2026-04-28 | Apache-2.0 | ~5B / ~2B eff. | dense (per-layer embeddings) | UD-Q8_K_XL | 5.3 | 1 GPU | - | - | - | - |
 
 ## Pass 1 (P1, thinking off): new models next to the existing ones
 
@@ -38,6 +40,7 @@ Scores in %. P1 mean = mean of the 9 P1 tasks; a missing or errored task counts 
 | q35-9b (existing: Qwen3.5-9B) | 60.0 | 37.5 | 100.0 | 100.0 | 100.0 | 100.0 | 86.7 | 87.5 | 100.0 | **85.7** | 65.8 | 91.4 | 93.8 | - |
 | q36-35b-a3b (existing: Qwen3.6-35B-A3B UD-Q4_K_XL) | 60.0 | 37.5 | 93.1 | 100.0 | 100.0 | 100.0 | 93.3 | 87.5 | 100.0 | **85.7** | 65.8 | 93.6 | 93.8 | - |
 | q38-27b-q6 (existing: Qwen3.8-27B UD-Q6_K_XL) | 60.0 | 37.5 | 100.0 | 100.0 | 100.0 | 100.0 | 93.3 | 87.5 | 90.0 | **85.4** | 65.8 | 90.3 | 93.8 | - |
+| gemma4-e4b | 90.0 | 37.5 | 100.0 | 87.5 | 90.0 | 100.0 | 80.0 | 75.0 | 90.0 | **83.3** | 72.5 | 81.7 | 87.5 | 30.87 |
 | nemotron-bolt-e4b | 50.0 | 37.5 | 93.1 | 100.0 | 90.0 | 100.0 | 86.7 | 75.0 | 100.0 | **81.4** | 59.2 | 87.2 | 87.5 | 33.42 |
 | ~~gemma4-26b-a4b~~ (dropped, historical) | 70.0 | 75.0 | 93.1 | 100.0 | 100.0 | 30.0 | 86.7 | 75.0 | 100.0 | **81.1** | 81.7 | 87.2 | 52.5 | - |
 | nemotron-bolt-74b | 50.0 | 25.0 | 100.0 | 100.0 | 100.0 | 90.0 | 86.7 | 75.0 | 100.0 | **80.7** | 58.3 | 87.2 | 82.5 | 16.84 |

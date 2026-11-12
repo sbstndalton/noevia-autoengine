@@ -48,3 +48,14 @@ Finding: **no gain** (±0.5%, no loss either). The sweep prompts have little ver
 
 ## Nemotron Bolt-74B / Bolt-E4B
 Bolt-74B: hybrid-Mamba MoE with no draft head, not run (n-gram on recurrent-state models cannot roll back cheaply). Bolt-E4B (Gemma-4 E4B arch) was measured earlier with the Gemma E4B MTP head (see REPORT.md speed notes).
+
+## Before/after the combined engine build (2026-11-12 23:13Z, job 0042-0144; same flags, image is the only difference)
+`llama-sycl:459ab1cd-combo-b50` (before) vs `autoengine-llama:b303b74-b50` (after). Speed-only; swap check OK on all runs.
+
+| model (flags) | decode @4K before -> after | short decode before -> after | pp4k before -> after | greedy identical (smoke/s1/s2), before = after |
+|---|---|---|---|---|
+| Gemma4-26B-A4B (MTP n=2; accept 61% -> 64%) | 38.0 -> 37.8 | 48.3 -> 48.2 | 1356 -> 1368 | Y/N/Y both |
+| Qwen3-Coder-Next (n-gram m=8) | 28.6 -> 28.4 | 28.3 -> 29.2 | 813 -> 809 | Y/Y/Y both |
+| GLM-4.7-Flash (no draft) | 24.6 -> 24.5 | 28.1 -> 28.2 | 1384 -> 1383 | Y/Y/Y both |
+
+Verdict: **no regression, no gain** (all within 1-3%, the run-to-run noise); output is unchanged. The new build's wins are in the switched-off features (trimmed qwen35 MTP head, Q4_0 reordered MoE), which these three models do not use.

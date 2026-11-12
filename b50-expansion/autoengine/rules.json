@@ -154,7 +154,7 @@
    "tool": "/app/llama-server",
    "features": {
     "mtp_trim": true,
-    "moe_q4_0_reorder": false
+    "moe_q4_0_reorder": true
    },
    "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008"
   },
@@ -502,6 +502,56 @@
    "src": "state/iterations/005b-mtp-trim"
   },
   {
+   "source": "iteration",
+   "candidate_id": "008a-llama-b303-off:gemma-4-26B_q4_0-it-417f6c",
+   "model": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "geom": "gemma4:30:128:252",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "ae-llama-b303",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+    "n_max": 4,
+    "bytes": 251939328
+   },
+   "measured": {
+    "tg": 34.91269748912311,
+    "pp": 937.2901917688903
+   },
+   "ceiling": {
+    "tg": 92.798,
+    "pp": 11118.3
+   },
+   "src": "state/iterations/008a-llama-b303-off"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "008b-moe-q4_0-reorder:gemma-4-26B_q4_0-it-417f6c",
+   "model": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "geom": "gemma4:30:128:252",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "ae-llama-b303",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+    "n_max": 4,
+    "bytes": 251939328
+   },
+   "measured": {
+    "tg": 47.242092932706974,
+    "pp": 1038.5366597259476
+   },
+   "ceiling": {
+    "tg": 92.798,
+    "pp": 11118.3
+   },
+   "src": "state/iterations/008b-moe-q4_0-reorder"
+  },
+  {
    "source": "seed",
    "model": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
    "geom": "qwen35moe:40:256:347",
@@ -722,6 +772,26 @@
    },
    "fit_ok": true,
    "src": "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "006a-deepseek-llamacpp-tiered:DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "geom": "deepseek4:43:256:2843",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 4.240393237950256,
+    "pp": 26.759059502042717
+   },
+   "ceiling": {
+    "tg": 0.935,
+    "pp": 43.2
+   },
+   "src": "state/iterations/006a-deepseek-llamacpp-tiered"
   }
  ],
  "levers": [
@@ -760,6 +830,30 @@
    ],
    "source": "iteration",
    "src": "state/iterations/005a-own-llama-build: measured 43.6 / predicted 30.6"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "ratio_tg": 1.181,
+   "candidate_ids": [
+    "008a-llama-b303-off:gemma-4-26B_q4_0-it-417f6c",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/008a-llama-b303-off: measured 34.9 / predicted 29.6"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "ratio_tg": 1.599,
+   "candidate_ids": [
+    "008b-moe-q4_0-reorder:gemma-4-26B_q4_0-it-417f6c",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/008b-moe-q4_0-reorder: measured 47.2 / predicted 29.6"
   },
   {
    "lever": "spec:draft-mtp",
@@ -822,5 +916,5 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T22:36:31Z"
+ "updated_at": "2026-11-12T23:21:24Z"
 }

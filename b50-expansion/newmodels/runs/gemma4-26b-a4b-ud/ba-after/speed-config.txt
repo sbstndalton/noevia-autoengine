@@ -1,0 +1,1 @@
+2026-11-12T23:09:07Z img=autoengine-llama:b303b74-b50 gguf=candidates/hf-downloads/gemma4-26b-a4b-ud/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[ --model-draft /m/candidates/hf-downloads/gemma4-26b-a4b-ud/mtp-gemma-4-26B-A4B-it.gguf --spec-type draft-mtp --spec-draft-n-max 2]

@@ -1,0 +1,1 @@
+2026-11-12T23:21:39Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/gemma4-e2b/gemma-4-E2B-it-UD-Q8_K_XL.gguf dev=0 split=none ctx=32768 denv=[] extra=[ ]
