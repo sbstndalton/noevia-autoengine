@@ -1,0 +1,26 @@
+{
+ "step": "002b-sycl-tier",
+ "baseline_step": "002a-sink-cpu",
+ "engine": "ae-tier",
+ "feature": "sycl-tier",
+ "note": "SYCL tier on GPU0 only, 6 GiB (vs 002a; test vehicle)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [
+    2.79,
+    2.16
+   ],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T12:33Z"
+}
