@@ -6,7 +6,10 @@
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@baseline": [
   "bbbc22dc7daf"
  ],
- "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4@sycl-tier": [],
+ "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4@sycl-tier": [
+  "0e16ca9db782",
+  "f89d78b10991"
+ ],
  "Qwen3.8-Flash-Next-UD-IQ1_S-979849@baseline": [
   "3ba43b29fee6"
  ],

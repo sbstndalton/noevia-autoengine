@@ -1,0 +1,42 @@
+{
+ "step": "002b-sycl-tier",
+ "baseline_step": "002a-sink-cpu",
+ "engine": "ae-tier",
+ "feature": "sycl-tier",
+ "note": "SYCL tier on GPU0 only, 6 GiB (vs 002a; test vehicle)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": 30.530175546846937,
+   "pp": 115.29234187359873,
+   "ram_peak_gb": 26.5,
+   "vram_gib": [
+    7.67,
+    1.63
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.101384540504473,
+    "pp": 114.37036838797923
+   },
+   "ratio": {
+    "tg": 1.447,
+    "pp": 1.008
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-12T14:15Z"
+}

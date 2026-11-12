@@ -1,0 +1,26 @@
+{
+ "step": "002a-sink-cpu",
+ "baseline_step": null,
+ "engine": "ae-tier",
+ "feature": "sycl-tier",
+ "note": "SSD sink, VRAM tier off: every expert on CPU (test vehicle)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": 21.101384540504473,
+   "pp": 114.37036838797923,
+   "ram_peak_gb": 26.62,
+   "vram_gib": [
+    1.67,
+    1.63
+   ],
+   "error": null,
+   "smoke": 7,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-12T14:11Z"
+}
