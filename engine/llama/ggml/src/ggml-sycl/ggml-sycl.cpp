@@ -100,6 +100,7 @@ static bool g_sycl_loaded = false;
 int g_ggml_sycl_debug = 0;
 int g_ggml_sycl_dev_debug = 0;
 int g_ggml_sycl_enable_optimize = 1;
+int g_ggml_sycl_moe_iq_reorder = 0;    // GGML_SYCL_MOE_IQ_REORDER: same for IQ3_S / IQ3_XXS MoE experts (AE port, default off)
 int g_ggml_sycl_moe_q4_0_reorder = 0;  // GGML_SYCL_MOE_Q4_0_REORDER: SoA reorder + reorder GEMV for Q4_0 MoE experts (AE port, default off)
 int g_ggml_sycl_enable_graph = 0;
 int g_ggml_sycl_enable_dnn = 1;
@@ -450,6 +451,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_debug = ggml_sycl_get_env("GGML_SYCL_DEBUG", 0);
         g_ggml_sycl_dev_debug = ggml_sycl_get_env("GGML_SYCL_DEV_DEBUG", 0);
         g_ggml_sycl_enable_optimize = ggml_sycl_get_env("GGML_SYCL_ENABLE_OPT", 1);
+        g_ggml_sycl_moe_iq_reorder = ggml_sycl_get_env("GGML_SYCL_MOE_IQ_REORDER", 0);
         g_ggml_sycl_moe_q4_0_reorder = ggml_sycl_get_env("GGML_SYCL_MOE_Q4_0_REORDER", 0);
         g_ggml_sycl_enable_graph = ggml_sycl_get_env("GGML_SYCL_ENABLE_GRAPH", 0);
         g_ggml_sycl_enable_dnn = ggml_sycl_get_env("GGML_SYCL_ENABLE_DNN", 1);
@@ -5088,6 +5090,25 @@ static bool reorder_qw_iq3_xxs(uint8_t * data_device, size_t size, dpct::queue_p
         }, stream);
 }
 
+// Per-expert slices, each reordered on its own (self-contained, like Q3_K above).
+static bool reorder_qw_iq3_s_moe(uint8_t * data_device, size_t expert_bytes, int64_t n_expert, dpct::queue_ptr stream) {
+    for (int64_t e = 0; e < n_expert; ++e) {
+        if (!reorder_qw_iq3_s(data_device + e * expert_bytes, expert_bytes, stream)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool reorder_qw_iq3_xxs_moe(uint8_t * data_device, size_t expert_bytes, int64_t n_expert, dpct::queue_ptr stream) {
+    for (int64_t e = 0; e < n_expert; ++e) {
+        if (!reorder_qw_iq3_xxs(data_device + e * expert_bytes, expert_bytes, stream)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool reorder_qw(const ggml_tensor * src0, dpct::queue_ptr stream) {
     uint8_t * data_device = (uint8_t *) src0->data;
     size_t ncols = src0->ne[0];
@@ -5114,6 +5135,10 @@ static bool reorder_qw(const ggml_tensor * src0, dpct::queue_ptr stream) {
                 return reorder_qw_q5_k_moe(data_device, src0->nb[2], src0->ne[2], stream);
             case GGML_TYPE_Q6_K:
                 return reorder_qw_q6_k_moe(data_device, src0->nb[2], src0->ne[2], stream);
+            case GGML_TYPE_IQ3_S:
+                return g_ggml_sycl_moe_iq_reorder ? reorder_qw_iq3_s_moe(data_device, src0->nb[2], src0->ne[2], stream) : false;
+            case GGML_TYPE_IQ3_XXS:
+                return g_ggml_sycl_moe_iq_reorder ? reorder_qw_iq3_xxs_moe(data_device, src0->nb[2], src0->ne[2], stream) : false;
             case GGML_TYPE_MXFP4:
                 return reorder_qw_mxfp4_moe(data_device, src0->nb[2], src0->ne[2], stream);
             default:
@@ -5194,6 +5219,7 @@ static void opt_for_reorder_id(ggml_backend_sycl_context * ctx, const ggml_tenso
         return;
     }
     if (!(src0->type == GGML_TYPE_Q4_0 && g_ggml_sycl_moe_q4_0_reorder) &&
+        !((src0->type == GGML_TYPE_IQ3_S || src0->type == GGML_TYPE_IQ3_XXS) && g_ggml_sycl_moe_iq_reorder) &&
         src0->type != GGML_TYPE_Q8_0 && src0->type != GGML_TYPE_Q3_K && src0->type != GGML_TYPE_Q4_K &&
         src0->type != GGML_TYPE_Q5_K && src0->type != GGML_TYPE_Q6_K && src0->type != GGML_TYPE_MXFP4) {
         return;
