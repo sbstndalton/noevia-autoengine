@@ -1,0 +1,107 @@
+{
+ "step": "006a-deepseek-llamacpp-tiered",
+ "engine": "combo",
+ "feature": "flagship-ssd",
+ "note": "DeepSeek-V4-Flash 104 GB on stock llama.cpp: n-cpu-moe + mmap, NVMe via page cache (baseline)",
+ "created": 1794516010.134874,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:44a3cbb-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  }
+ },
+ "models": [
+  {
+   "slot": "flagship DeepSeek",
+   "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "predicted_tg": 0.39,
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     73,
+     15
+    ],
+    "n_cpu_moe": 33,
+    "ctx": 32768,
+    "ubatch": 2048,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {},
+    "extra_args": []
+   }
+  }
+ ]
+}

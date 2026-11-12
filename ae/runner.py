@@ -121,7 +121,8 @@ def vram_gib(log: dict) -> list[float]:
     return [round(out[d] / 1024, 2) for d in sorted(out)]
 
 
-def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False) -> dict:
+def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False,
+                         predicted_tg: float | None = None) -> dict:
     remove_container(SERVER)
     argv = server_argv(cfg, images, SERVER, PORT, alias="ae-candidate")
     with open(os.path.join(cdir, "launch.txt"), "w") as f:
@@ -135,7 +136,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         t0 = time.time()
         res["load_s"] = round(c.wait_healthy(1200 if tiered else 600, alive=lambda: p.poll() is None), 1)
         log(f"healthy after {res['load_s']} s")
-        res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered))
+        slow = (predicted_tg is not None and predicted_tg < 5.0)
+        res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered, slow=slow))
         res["wall_s"] = round(time.time() - t0, 1)
         # G1 text: the reference's own greedy text (natural, synthetic, deterministic)
         texts = []

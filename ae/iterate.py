@@ -73,8 +73,15 @@ def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[s
     doc = {"step": step, "engine": engine_key, "feature": feature, "note": note, "created": time.time(),
            "engines": st["engines"], "models": []}
     for x in models:
-        doc["models"].append({"slot": x["slot"], "gguf": x["gguf"],
+        doc["models"].append({"slot": x["slot"], "gguf": x["gguf"], "predicted_tg": None,
                               "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw, force_ssd, extra, layout)})
+    from .planner import predict
+    for x in doc["models"]:
+        try:
+            m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
+            x["predicted_tg"] = predict(m, hw, x["config"], rules).get("tg")
+        except Exception:                                          # noqa: BLE001 - prediction is advisory
+            x["predicted_tg"] = None
     path = os.path.join(step_dir(step), "plan.json")
     with open(path, "w") as f:
         json.dump(doc, f, indent=1)
@@ -142,7 +149,8 @@ def run_step(step: str) -> dict:
             runner.log(f"step {step} {x['slot']} {mk} on {doc['engine']}")
             os.makedirs(os.path.join(d, mk), exist_ok=True)
             res = runner.run_server_candidate(cfg, images, os.path.join(d, mk),
-                                              tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")))
+                                              tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
+                                              predicted_tg=x.get("predicted_tg"))
             res["model_bytes"] = m.file_bytes
             if "before becoming healthy" in str(res.get("error")):
                 store.release_pass(mk, cid, feature=doc["feature"])      # draft: nothing was measured
