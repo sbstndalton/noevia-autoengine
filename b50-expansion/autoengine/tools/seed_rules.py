@@ -39,13 +39,16 @@ FACTS = {
     "compute_buffer_gib_per_1024_ubatch": {"value": 0.35, "src": "orn-p2.server.log: SYCL0 compute 1082 MiB at -ub 2048 (SYCL1 596)"},
     "ram_reserve_gb": {"value": 18, "src": "owner: keep >= 18 GB free for production"},
     "ram_tier_cap_gb": {"value": 31, "src": "bigmodel/REPORT.md: --memory=31g RAM tier (Ornith Q3 fits, Q4 thrashes)"},
+    "resident_services_gb": {"value": 13, "src": "MemTotal 61.5 GiB vs idle MemAvailable 48-53 GB with Kev/Laya/embeddings up (research/measured.md 5)"},
     "ram_tier_headroom_gb": {"value": 3, "src": "cgroup headroom over the CPU-expert bytes"},
     "tiered_ubatch": {"value": 2048, "src": "bigmodel/REPORT.md orn-p2 -ub 2048 -b 2048"},
     "tiered_threads": {"value": 16, "src": "bigmodel/REPORT.md orn-p2 -t 16"},
     "mtp_draft_n": {"value": 3, "src": "q38-27b MTP n=3 (bigmodel/REPORT.md), Strata MTP 3 (strata-q36/WRITEUP.md)"},
-    "mtp_on_tiered": {"value": False, "src": "bigmodel/REPORT.md orn-p2b: MTP hurts tiered (prefill halves, MemAvailable -17 GB)"},
+    "mtp_on_tiered": {"value": True, "src": "owner 2026-11-12 03:20Z: draft heads on by default, gated by quality; prior from "
+                      "bigmodel/REPORT.md orn-p2b (tg x0.94, prefill x0.53) so it ranks below no-MTP unless measured otherwise"},
     "tensor_sync_ms_per_layer": {"value": 0.3, "src": "fitted: Q27 tensor 15.34 t/s and Q36 tensor 47.46 t/s leave ~0.3 ms/layer over the bandwidth time"},
     "ts_bias_gpu0": {"value": 0.6, "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"},
+    "require_both_gpus": {"value": True, "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"},
     "try_tensor_for_one_card_dense": {"value": True, "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"},
     "kv_quant_last": {"value": True, "src": "owner rule: offload KV to RAM / other GPU before quantising"},
     "no_warmup_tiered": {"value": True, "src": "bigmodel/REPORT.md: --no-warmup essential for mmapped tiered MoE"},
@@ -71,11 +74,12 @@ IMAGES = {
 ENGINES = {
     "llamacpp": {"servable": True},
     "strata-q36": {
-        "servable": False, "max_ctx": 8192,
+        "servable": True, "max_ctx": 32768, "binary": "engine/strata/build-sycl-aot/strata-q36",
+        "runtime_image": "dfd8e9bfdc67",
         "geometry": {"arch": "qwen35moe", "n_layers": 40, "n_expert": 256},
         "measured": {"tg_mtp3": 76.4, "tg_mtp0": 45.95, "pp_4k": 486.7, "gguf": Q36M},
-        "reason": "stdin token-id protocol (GEN n ids), no HTTP/tokenizer/logprobs, 8K ctx, KL check owed; "
-                  "cannot pass the quality gate or be launched by the router yet (strata-q36/WRITEUP.md)"},
+        "reason": "unit path: Strata serve/server.py (OpenAI, streaming, tools) + our q36 engine with logprobs=K LP lines "
+                  "(autoengine patch) + tokenizer pack from the GGUF; 76.4 t/s measured at 8K (strata-q36/WRITEUP.md)"},
     "strata-flash-next": {
         "servable": True, "max_ctx": 32768,
         "geometry": {"arch": "qwen3next-flash", "n_layers": 49, "n_expert": 512},
@@ -87,6 +91,9 @@ ENGINES = {
 
 # (model, cfg overrides, measured {tg, pp}, ctx_fill of the tg measurement, pp ubatch, source)
 SEEDS = [
+    (Q36M, {"engine": "strata-q36", "image": "strata", "devices": [0, 1], "split_mode": "layer", "layer_split": 24,
+            "tensor_split": [47, 35], "ctx": 8192, "ubatch": 512, "batch": 512, "kv_type": "f32"},
+     {"tg": 45.95, "pp": 508.5}, 300, 512, "strata-q36/WRITEUP.md mtp0 (decode 45.7-46.2 short, pp 508.5 @4.4K)"),
     (Q9, {}, {"tg": 31.3, "pp": 545.8}, 200, 1024, "router/SMOKE.md tg; evals leaderboard-pass1 pp median"),
     (G12, {"ubatch": 512}, {"tg": 24.49, "pp": 734.96}, 0, 512, "b50-expansion/r3-sycl-gemma-4-12b-it-qat-q4_0.gguf.txt"),
     (Q36, {"devices": [0, 1], "split_mode": "layer"}, {"tg": 44.87, "pp": 963.79}, 0, 1024,
@@ -152,7 +159,14 @@ def main():
                    "hand_tuned": {k: dict(v, cfg=dict(v["cfg"])) for k, v in HAND_TUNED.items()},
                    "observations": [o for o in old.get("observations", []) if o.get("source") != "seed"],
                    "levers": [l for l in old.get("levers", []) if l.get("source") != "seed"]}, path)
+    old_seed = [o for o in old.get("observations", []) if o.get("source") == "seed"]
     for gg, over, meas, fill, ub, src in SEEDS:
+        if not os.path.exists(os.path.join(MROOT, gg)):
+            # model deleted (history row): keep the observation computed while it existed
+            kept = [o for o in old_seed if o["model"] == gg and o.get("src") == src]
+            rules.observations.extend(kept)
+            print(f"{os.path.basename(gg)[:34]:34s} file gone: kept {len(kept)} stored observation(s)")
+            continue
         m = load_profile(os.path.join(MROOT, gg))
         cfg = base_config(m, gg, over.get("ctx", 32768), rules)
         cfg.update(over)
@@ -160,7 +174,7 @@ def main():
         c = ceiling(m, hw, pl, ctx_fill=fill, ubatch=ub)
         cls = model_class(m.is_moe, len(cfg["devices"]), bool(cfg.get("n_cpu_moe")))
         split = "none" if len(cfg["devices"]) == 1 else cfg["split_mode"]
-        o = {"source": "seed", "model": gg, "geom": m.geometry, "cls": cls, "engine": "llamacpp", "image": cfg["image"], "split": split,
+        o = {"source": "seed", "model": gg, "geom": m.geometry, "cls": cls, "engine": cfg["engine"], "image": cfg["image"], "split": split,
              "spec": None, "measured": meas, "ceiling": {"tg": round(c.decode_tps, 3), "pp": round(c.prefill_tps, 1)},
              "fit_ok": fit.ok, "src": src}
         if split == "tensor":

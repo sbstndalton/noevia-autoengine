@@ -17,6 +17,22 @@ class H(http.server.BaseHTTPRequestHandler):
                 {"id": (seed + i) % 50, "token": "t", "logprob": -0.1}, {"id": 99, "token": "z", "logprob": -2.5}]} for i in range(n)]
             self._send({"content": "QA essay text. " * 20, "completion_probabilities": pr if body.get("n_probs") else None,
                         "timings": {"predicted_per_second": TG, "prompt_per_second": 1000.0, "prompt_n": 4000}})
+        elif body.get("stream"):
+            q = body["messages"][0]["content"]
+            smoke = [s[0] for s in quality.SMOKE]
+            n = body.get("max_tokens", 16)
+            toks = [ANS[smoke.index(q)]] if q in smoke else [f"w{(sum(map(ord, q[:40])) + i) % 50} " for i in range(n)]
+            self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+            for t in toks:
+                ch = {"delta": {"content": t}}
+                if body.get("logprobs"):
+                    ch["logprobs"] = {"content": [{"token": t, "logprob": -0.1, "top_logprobs": [
+                        {"token": t, "logprob": -0.1}, {"token": "zz", "logprob": -2.5}]}]}
+                self.wfile.write(b"data: " + json.dumps({"choices": [ch]}).encode() + b"\n\n"); self.wfile.flush()
+                import time; time.sleep(1.0 / TG)
+            u = {"choices": [], "usage": {"prompt_tokens": len(q) // 4 + 5, "completion_tokens": len(toks)},
+                 "timings": {"predicted_per_second": TG}}
+            self.wfile.write(b"data: " + json.dumps(u).encode() + b"\n\ndata: [DONE]\n\n"); self.wfile.flush()
         else:
             q = body["messages"][0]["content"]; i = [s[0] for s in quality.SMOKE].index(q)
             self._send({"choices": [{"message": {"content": ANS[i]}}]})

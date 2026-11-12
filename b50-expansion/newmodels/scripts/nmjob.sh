@@ -29,6 +29,14 @@ if [ "$GROUP" = P1 ]; then
     [ $rc = 6 ] || [ $rc = 5 ] && { echo "FAILED on both images (last $IMG)" > $NM/runs/$MODEL/image.txt; exit $rc; }
   fi
   echo "$IMG" > $NM/runs/$MODEL/image.txt
+  # one draft-head speed run if the conf names one (DRAFT="--spec-type draft-mtp ..."); P1 itself always runs without it
+  DRAFT=$(sed -n 's/^DRAFT="\(.*\)"$/\1/p' models/$MODEL.conf)
+  DF=$(echo "$DRAFT" | sed -n 's#.*--model-draft /m/\([^ ]*\).*#\1#p')
+  if [ -n "$DF" ] && [ ! -f "/srv/noevia-models/$DF" ]; then echo "draft file $DF missing: no draft run"; mkdir -p $NM/runs/$MODEL/draft; echo "{\"status\":\"draft file missing\"}" > $NM/runs/$MODEL/draft/compare.json; DRAFT=""; fi
+  if [ -n "$DRAFT" ]; then
+    XEXTRA="$DRAFT" OUTSUF=/draft IMG=$IMG $NM/scripts/speed4k.sh $MODEL; echo "draft speed4k rc=$? draft=[$DRAFT]"
+    python3 $NM/scripts/draftcmp.py $MODEL || true
+  fi
 else
   IMG=$(cat $NM/runs/$MODEL/image.txt 2>/dev/null || echo $IMG)
 fi

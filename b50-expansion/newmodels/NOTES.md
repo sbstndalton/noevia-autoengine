@@ -28,3 +28,25 @@
 - Inbox 00:07Z: quality is the gate. Faster model preferred only when scores are within noise; never recommend a faster but clearly
   less accurate one. Speed levers in future work must show their quality effect next to the speed gain.
 - Deletions are logged in DELETIONS.tsv (lightning-30b deleted 00:20Z: P1 64.5).
+- Inbox 03:20Z draft heads: speed4k.sh takes XEXTRA/OUTSUF; nmjob.sh runs one extra speed4k with the conf's DRAFT= line into
+  runs/M/draft/ and draftcmp.py writes compare.json (t/s both ways, acceptance, greedy-output identity). P1 always without draft.
+  GGUF scan (nextn_predict_layers): only nemotron-super-120b has MTP among new models -> DRAFT="--spec-type draft-mtp --spec-draft-n-max 3".
+  No same-tokenizer small draft on disk for the others (gemma-eagle3 head is for 26B-A4B only) -> "no draft head". DeepSeek: check after download.
+- Nanbeige svg_art hit the 5400 s task timeout (9 t/s dense). Dense P1 job timeouts raised 10800 -> 18000 (0042/0044/0053/0055).
+
+## 2026-11-12 07:10Z: owner lineup redirect (inbox 05:10Z-06:55Z)
+- dl3 was WAIT-DISK on the cancelled DeepSeek V4.1 (233 GB, over the 150 GB cap): killed. coder-next + mistral had finished.
+- dl4.py (KEEP 20 GB per T3 06:15Z): gemma4-26b-a4b-ud UD-Q4_K_XL + MTP, gemma4-31b MTP head, gemma4-e4b/e2b UD-Q8_K_XL + MTP,
+  DeepSeek-V4-Flash-0731 UD-IQ3_XXS (104.2 GB, 4 shards), Qwen3.8-Flash-Next UD-Q4_K_XL (111.3 GB) last.
+- Disk: 128 GB free at 07:05Z. Gemmas (~33 GB) then DeepSeek (104) needs ~10 GB more than we have (20 GB floor), and
+  Flash-Next Q4 needs ~111 more. OWNER-ASK: deletions are on hold (05:40/05:50Z). Off-lineup files that could go:
+  mistral-small4-119b 40G (untested, job cancelled), nanbeige43-33b 20G (tested, P1 ~79 on 8 tasks, 9 t/s), granite42-30b 17G
+  (killed by owner), axion 24G, north 19G, olmo 20G, agentworld 21G, mellum 13G, phi4 9G (partial). Downloads wait for space.
+- Draft heads: unsloth gemma-4 repos ship MTP drafters (arch gemma4-assistant, present in both images) -> DRAFT= in
+  gemma4-26b-a4b-ud, gemma4-31b, gemma4-e4b, gemma4-e2b and nemotron-bolt-e4b (a Gemma-4-E4B finetune). DeepSeek-V4-Flash has a
+  10.9 GB DSpark drafter: not run, no VRAM left in the tier. Qwen3.8-Flash-Next MTP needs the unsloth fork (not built: owner rule).
+  Qwen3.8-27B built-in MTP: 0062c draftspeed for UD-Q4_K_XL vs UD-Q6_K_XL (layer split, newmodels image).
+- Queue added: 0043d gemma4-26b-a4b-ud P1, 0043e deepseek-v4-flash (flagship-job.sh: >=8 t/s full P1, 3-8 reduced, <3 samples),
+  0062a gemma4-e4b, 0062b gemma4-e2b, 0062c q38-27b MTP speed. Flash-Next Q4 job is queued once its download can start.
+- Gemma4-26B-A4B is back in the lineup (owner 05:40Z+), overriding the earlier "dropped" note; the old QAT row stays historical.
+- 08:45Z: GLM-5.3-RCO Q3_K_M (dl5.py, 75 GB, fits) queued 0043e. DeepSeek-V4-Flash job parked in newmodels/parked/ (not in queue) so it cannot hold the GPU lock while its download waits for disk; re-slot it as 0043f once ALLDONE.

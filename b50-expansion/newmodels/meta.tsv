@@ -22,3 +22,4 @@ mistral-small4-119b	Mistral	mistralai/Mistral-Small-4-119B-2603	2026-01-23	Apach
 deepseek-v41-flash	DeepSeek	deepseek-ai/DeepSeek-V4.1-Flash-1017	2026-10-17	MIT	763B	~16B	MoE	UD-IQ1_S (smallest)	233	tiered: 2 GPUs + experts mmapped from NVMe (31 GB cap)
 lfm3-1.7b	Liquid AI	LiquidAI/LFM3-1.7B	2026-10-23	LFM-1.0	1.73B	1.73B	dense tri-hybrid (conv+SWA+global)	Q8_0 (LiquidAI)	1.85	1 GPU
 lfm3-omni-2b	Liquid AI	LiquidAI/LFM3-Omni-2B	2026-10-21	LFM-1.0	2.17B (incl. encoders)	~1.7B LM	dense tri-hybrid, omni (text path only)	Q8_0 (LiquidAI)	1.85	1 GPU
+gemma4-26b-a4b-ud	Google	google/gemma-4-26B-A4B-it	2026-04-28	Apache-2.0	~26B	~4B	MoE	UD-Q4_K_XL	~16	2 GPUs, layer split

@@ -1,1 +1,4 @@
-2026-11-12T00:15:47Z nemotron-lightning-30b 24G (P1 64.5 vs q36-35b-a3b 85.7)
+2026-11-12T00:15:47Z	nemotron-lightning-30b	24G	P1 64.5 vs q36-35b-a3b 85.7
+2026-11-12T04:56:09Z	muse-glimmer-30b	25G	P1 partial (timeout 9000s at 8 t/s), every finished task <= q38-27b-q6
+2026-11-12T06:03:39Z	ornith-1.5-122b-q3	56G	owner 2026-11-12 05:58Z: dropped, superseded (T3 manager)
+2026-11-12T06:03:39Z	nemotron-super-120b	56G	owner 2026-11-12 05:58Z: delete (T3 manager)

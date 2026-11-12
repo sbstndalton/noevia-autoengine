@@ -1,0 +1,1 @@
+2026-11-12T09:38:43Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/nemotron-bolt-74b/UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf dev=01 split=layer ctx=32768 denv=[--memory=31g --memory-swap=31g] extra=[-ts 72,16 -ub 2048 -b 2048 -ctk f16 -ctv f16 --n-cpu-moe 52 -t 16 --no-warmup ]

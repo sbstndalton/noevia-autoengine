@@ -63,9 +63,12 @@ def usable_vram(rules: Rules, hw: Hardware, i: int) -> int:
 
 
 def ram_budget(rules: Rules, hw: Hardware) -> int:
+    """Stable RAM-tier budget for planning: total - production reserve - always-resident services, capped. The
+    momentary MemAvailable (other jobs) is checked by the runner right before a launch, not baked into plans."""
     reserve = rules.fact("ram_reserve_gb", 18) * 1e9
+    resident = rules.fact("resident_services_gb", 13) * 1e9
     cap = rules.fact("ram_tier_cap_gb", 31) * 1e9
-    return int(max(0, min(cap, hw.ram_available - reserve)))
+    return int(max(0, min(cap, hw.ram_total - reserve - resident)))
 
 
 def layer_device(i: int, n_layers: int, ts: list | None, n_dev: int) -> int:
@@ -170,6 +173,14 @@ def split_label(cfg: dict) -> str:
 
 def predict(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
     pl, fit = placement(m, hw, cfg, rules)
+    if cfg["engine"].startswith("strata"):
+        from . import strata_path
+        sf = strata_path.fit(m, cfg["layer_split"], cfg["ctx"], rules.fact("vram_usable_gib", 15.66),
+                             rules.fact("vram_margin_gib", 0.4))
+        fit.ok = sf["ok"]
+        fit.reasons = [] if sf["ok"] else [f"strata footprint {sf['gpu_gib']} GiB > {sf['limit_gib']}"]
+        for g, gib in zip(fit.per_gpu, sf["gpu_gib"]):
+            g["total"] = int(gib * GiB)
     tiered = bool(cfg.get("n_cpu_moe")) or pl.kv_tier == "ram"
     cls = model_class(m.is_moe, len(cfg["devices"]), tiered)
     ctx_fill = rules.fact("workload_ctx_fill", 4096)
@@ -290,7 +301,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
         info = rules.images[img]
         layouts = []
         one = dict(copy.deepcopy(base), image=img)
-        if placement(m, hw, one, rules)[1].ok:
+        both = rules.fact("require_both_gpus", False)        # owner 08:40Z: every benchmark on both B50s
+        if placement(m, hw, one, rules)[1].ok and not both:
             layouts.append(("one-card", one))
         else:
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
@@ -314,15 +326,27 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             t = _tiered_layout(m, hw, tb, rules)          # solved with the final ubatch (compute buffer)
             if t:
                 _, fit = placement(m, hw, t, rules)
-                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31),
-                                            fit.cpu_expert_bytes / 1e9 + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
+                host = m.bytes_by_class.get("embed", 0)        # token / per-layer embedding tables stay mmapped on host
+                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (fit.cpu_expert_bytes + host) / 1e9
+                                            + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
                 layouts.append(("tiered", t))
         for name, lay in layouts:
             for sp in specs:
                 v = copy.deepcopy(lay)
                 v["spec"] = sp
-                if sp and name == "tiered" and rules.fact("mtp_on_tiered", False) is False:
-                    continue
+                if sp and name == "tiered":
+                    if rules.fact("mtp_on_tiered", True) is False:
+                        continue
+                    # the MTP block lives on GPU1 with the head: solve the tiered layout again with it
+                    tb2 = dict(copy.deepcopy(lay), spec=sp, tensor_split=None, n_cpu_moe=0)
+                    v2 = _tiered_layout(m, hw, tb2, rules)
+                    if not v2:
+                        continue
+                    _, f2 = placement(m, hw, v2, rules)
+                    v2["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (f2.cpu_expert_bytes
+                                                 + m.bytes_by_class.get("embed", 0)) / 1e9
+                                                 + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
+                    v = v2
                 if sp:
                     _, fit = placement(m, hw, v, rules)
                     if not fit.ok:
@@ -338,8 +362,32 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     v["label"] = f"{img}/one-card/kv-{kvt}{'' if off else '-ram'}"
                     out.append(v)
                     break
+    out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
         v["predicted"] = predict(m, hw, v, rules)
+    return out
+
+
+def strata_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules) -> list[dict]:
+    """Strata SYCL path (engine/strata): every expert resident on the two cards, MTP drafts."""
+    from . import strata_path
+    out = []
+    for name, e in rules.engines.items():
+        if not name.startswith("strata-q36") or not e.get("servable") or not strata_path.supports(m, e):
+            continue
+        if ctx > e.get("max_ctx", 0):
+            continue
+        k = strata_path.choose_split(m, ctx, rules.fact("vram_usable_gib", 15.66), rules.fact("vram_margin_gib", 0.4))
+        if k is None:
+            continue
+        for sp in ([None, {"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)}] if m.has_mtp else [None]):
+            v = {"engine": name, "image": "strata", "runtime_image": e.get("runtime_image", "dfd8e9bfdc67"),
+                 "binary": e.get("binary", "").split("engine/strata/")[-1] or "build-sycl-aot/strata-q36",
+                 "gguf": gguf_rel, "devices": [0, 1], "split_mode": "layer", "layer_split": k,
+                 "tensor_split": ts_for_blocks(k, m.n_layers), "n_cpu_moe": 0, "ctx": ctx, "ubatch": 512, "batch": 512,
+                 "fa": True, "kv_type": "f32", "kv_offload": True, "spec": sp, "threads": None, "no_warmup": False,
+                 "mem_limit_gb": None, "env": {}, "label": f"strata/layer{k}" + ("+mtp" if sp else "")}
+            out.append(v)
     return out
 
 
@@ -403,17 +451,29 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
         # the lever with the fewest observations behind its prediction
         order = ["spec", "image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"]
         ref_diff = set(_diff(best, chosen[0])) if chosen else set()
-        order = [l for l in order if l in ref_diff] + [l for l in order if l not in ref_diff]
+        # draft heads (owner 03:20Z): with/without speeds are always reported, so the spec lever is ablated first
+        order = ["spec"] + [l for l in order[1:] if l in ref_diff] + [l for l in order[1:] if l not in ref_diff]
         abl = None
         for lever in order:
+            # a lever's forced layout consequences (MTP on a tiered model moves blocks) belong to the lever
+            follow = {"tensor_split", "n_cpu_moe"} if lever == "spec" else {"tensor_split"}
             opts = [v for v in variants if config_id(v) not in ids
-                    and (d := _diff(v, best)) and d[0] == lever and len(set(d) - {"tensor_split"}) == 1]
+                    and (d := _diff(v, best)) and lever in d and set(d) - follow == {lever}]
             # prefer stepping back to the reference's value of the lever (attributes the gain)
             opts.sort(key=lambda v: (not chosen or v.get(lever) != chosen[0].get(lever),
                                      v["predicted"]["latency_s"]))
             if opts:
                 abl = opts[0]
                 break
+        # several engine paths: the third pass goes to the best variant of the OTHER path (the unit's paths
+        # trade decode against prefill; the workload decides, so both must be measured)
+        other = next((v for v in variants if v["engine"] != best["engine"] and config_id(v) not in ids
+                      and not (chosen and v["engine"] == chosen[0]["engine"] and v["engine"] == best["engine"])), None)
+        if other and len({v["engine"] for v in variants}) > 1:
+            abl = copy.deepcopy(other)
+            abl["role"] = "best-other-path"
+            chosen.append(abl)
+            abl = None
         if abl and len(chosen) < budget:
             abl = copy.deepcopy(abl)
             abl["role"] = "ablation:" + _diff(abl, best)[0]

@@ -105,7 +105,7 @@ class Client:
 
     def chat(self, content: str, max_tokens: int = 384) -> str:
         body = {"messages": [{"role": "user", "content": content}], "max_tokens": max_tokens,
-                "temperature": 0.0, "top_k": 1, "seed": 42, "cache_prompt": False,
+                "temperature": 0.0, "top_k": 1, "seed": 42, "cache_prompt": False, "top_p": 1.0, "min_p": 0.0, "presence_penalty": 0.0, "frequency_penalty": 0.0, "repetition_penalty": 1.0,
                 "chat_template_kwargs": {"enable_thinking": False}}
         r = self._req("/v1/chat/completions", body)
         msg = (r.get("choices") or [{}])[0].get("message", {})
@@ -175,7 +175,7 @@ class OpenAIClient(Client):
     def chat_stream(self, content: str, max_tokens: int, top_logprobs: int = 0, ignore_eos: bool = False,
                     timeout: float | None = None) -> dict:
         body = {"model": "ae-candidate", "messages": [{"role": "user", "content": content}],
-                "max_tokens": max_tokens, "temperature": 0.0, "top_k": 1, "seed": 42, "stream": True,
+                "max_tokens": max_tokens, "temperature": 0.0, "top_k": 1, "seed": 42, "stream": True, "top_p": 1.0, "min_p": 0.0, "presence_penalty": 0.0, "frequency_penalty": 0.0, "repetition_penalty": 1.0,
                 "stream_options": {"include_usage": True}, "cache_prompt": False,
                 "chat_template_kwargs": {"enable_thinking": False}}
         if ignore_eos:
@@ -258,12 +258,18 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["pp"] = statistics.median(pp)
     res["pp_all"] = pp
     res["pp_tokens"] = pn
-    steps, ptoks = [], []
+    steps, ptoks, texts = [], [], []
     for p in g2_prompts(8 if quick else 24):
-        r = c.chat_stream(p, 32, top_logprobs=8)
+        try:
+            r = c.chat_stream(p, 32, top_logprobs=8)
+        except (urllib.error.URLError, OSError, ValueError) as e:      # e.g. logprobs refused with drafting
+            res["g2_error"] = f"{type(e).__name__}: {e}"
+            r = c.chat_stream(p, 32)
         steps.append(r["steps"])
         ptoks.append(r.get("prompt_tokens"))
+        texts.append(r["text"])
     res["g2_steps"] = steps
+    res["g2_texts"] = texts
     res["g2_prompt_tokens"] = ptoks
     res["g2_has_probs"] = any(s and s[0].get("top") for s in steps)
     log(f"G2: {len(steps)} prompts, probs={'yes' if res['g2_has_probs'] else 'NO'}")

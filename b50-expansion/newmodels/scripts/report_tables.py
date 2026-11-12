@@ -12,8 +12,8 @@ ROLE = {"reasoning": ["mmlu_pro", "gpqa", "math"], "coding": ["humaneval", "huma
 meta = {r["model"]: r for r in csv.DictReader(open(f"{NM}/meta.tsv"), delimiter="\t")}
 EXIST = {"ornith-122b": "Ornith-1.5-122B UD-Q3_K_XL tiered", "q38-27b-q6": "Qwen3.8-27B UD-Q6_K_XL", "q38-27b": "Qwen3.8-27B (Q4, P1 incomplete)",
          "q36-35b-a3b": "Qwen3.6-35B-A3B UD-Q4_K_XL", "q35-9b": "Qwen3.5-9B", "gemma4-12b": "Gemma4-12B",
-         "heretic-9b": "Heretic-9B", "gemma4-26b-a4b": "Gemma4-26B-A4B (DROPPED, historical)"}
-DROPPED = {"gemma4-26b-a4b"}
+         "heretic-9b": "Heretic-9B", "gemma4-26b-a4b": "Gemma4-26B-A4B QAT (superseded by -ud row, historical)"}
+DROPPED = {"gemma4-26b-a4b"}  # owner 05:40Z re-added the UD quant as gemma4-26b-a4b-ud; only the old QAT row stays historical
 
 def sc(m, t):
     v = S.get(m, {}).get(t)

@@ -44,6 +44,10 @@
    "value": 31,
    "src": "bigmodel/REPORT.md: --memory=31g RAM tier (Ornith Q3 fits, Q4 thrashes)"
   },
+  "resident_services_gb": {
+   "value": 13,
+   "src": "MemTotal 61.5 GiB vs idle MemAvailable 48-53 GB with Kev/Laya/embeddings up (research/measured.md 5)"
+  },
   "ram_tier_headroom_gb": {
    "value": 3,
    "src": "cgroup headroom over the CPU-expert bytes"
@@ -61,8 +65,8 @@
    "src": "q38-27b MTP n=3 (bigmodel/REPORT.md), Strata MTP 3 (strata-q36/WRITEUP.md)"
   },
   "mtp_on_tiered": {
-   "value": false,
-   "src": "bigmodel/REPORT.md orn-p2b: MTP hurts tiered (prefill halves, MemAvailable -17 GB)"
+   "value": true,
+   "src": "owner 2026-11-12 03:20Z: draft heads on by default, gated by quality; prior from bigmodel/REPORT.md orn-p2b (tg x0.94, prefill x0.53) so it ranks below no-MTP unless measured otherwise"
   },
   "tensor_sync_ms_per_layer": {
    "value": 0.3,
@@ -71,6 +75,10 @@
   "ts_bias_gpu0": {
    "value": 0.6,
    "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"
+  },
+  "require_both_gpus": {
+   "value": true,
+   "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"
   },
   "try_tensor_for_one_card_dense": {
    "value": true,
@@ -148,8 +156,10 @@
    "servable": true
   },
   "strata-q36": {
-   "servable": false,
-   "max_ctx": 8192,
+   "servable": true,
+   "max_ctx": 32768,
+   "binary": "engine/strata/build-sycl-aot/strata-q36",
+   "runtime_image": "dfd8e9bfdc67",
    "geometry": {
     "arch": "qwen35moe",
     "n_layers": 40,
@@ -161,7 +171,7 @@
     "pp_4k": 486.7,
     "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
    },
-   "reason": "stdin token-id protocol (GEN n ids), no HTTP/tokenizer/logprobs, 8K ctx, KL check owed; cannot pass the quality gate or be launched by the router yet (strata-q36/WRITEUP.md)"
+   "reason": "unit path: Strata serve/server.py (OpenAI, streaming, tools) + our q36 engine with logprobs=K LP lines (autoengine patch) + tokenizer pack from the GGUF; 76.4 t/s measured at 8K (strata-q36/WRITEUP.md)"
   },
   "strata-flash-next": {
    "servable": true,
@@ -279,6 +289,26 @@
   }
  },
  "observations": [
+  {
+   "source": "seed",
+   "model": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35moe:40:256:347",
+   "cls": "moe-vram",
+   "engine": "strata-q36",
+   "image": "strata",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 45.95,
+    "pp": 508.5
+   },
+   "ceiling": {
+    "tg": 81.23,
+    "pp": 14424.2
+   },
+   "fit_ok": true,
+   "src": "strata-q36/WRITEUP.md mtp0 (decode 45.7-46.2 short, pp 508.5 @4.4K)"
+  },
   {
    "source": "seed",
    "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
@@ -527,5 +557,5 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T01:18:44Z"
+ "updated_at": "2026-11-12T08:38:51Z"
 }

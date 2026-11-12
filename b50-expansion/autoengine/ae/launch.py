@@ -51,6 +51,7 @@ def server_args(cfg: dict, alias: str | None = None) -> list[str]:
     sp = cfg.get("spec")
     if sp and sp.get("type") == "draft-mtp":
         a += ["--spec-type", "draft-mtp", "--spec-draft-n-max", str(sp.get("n_max", 3))]
+    a += [str(x) for x in cfg.get("extra_args") or []]      # engine-specific flags (e.g. the SSD tier's)
     if alias:
         a += ["--alias", alias]
     return a
@@ -69,7 +70,7 @@ def docker_prefix(cfg: dict, name: str, extra_mounts: list[str] | None = None, p
     if port:
         a += ["-p", f"127.0.0.1:{port}:8080"]
     a += ["-v", f"{MODELS_ROOT}:/m:ro"]
-    for m in extra_mounts or []:
+    for m in list(cfg.get("mounts") or []) + list(extra_mounts or []):
         a += ["-v", m]
     if cfg.get("mem_limit_gb"):
         a += [f"--memory={cfg['mem_limit_gb']}g", f"--memory-swap={cfg['mem_limit_gb']}g"]

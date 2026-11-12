@@ -9,7 +9,8 @@ EV=~/noevia-work/evals; NM=~/noevia-work/newmodels; cd $EV
 MODEL=$1; PORT=${PORT:-18095}; IMG=${IMG:-dfd8e9bfdc67}
 GGUF= DEV= SPLIT=none DENV= CTX=32768 EXTRA= REASONING=off MMPROJ= VISION=no
 . models/$MODEL.conf
-OUT=$NM/runs/$MODEL; mkdir -p $OUT; NAME=eval-srv-$MODEL
+EXTRA="$EXTRA ${XEXTRA:-}"   # XEXTRA/OUTSUF: draft-head speed run (owner inbox 2026-11-12 03:20Z)
+OUT=$NM/runs/$MODEL${OUTSUF:-}; mkdir -p $OUT; NAME=eval-srv-$MODEL
 case $DEV in 0) DA="--device /dev/dri/renderD128";; 1) DA="--device /dev/dri/renderD129";; *) DA="--device /dev/dri/renderD128 --device /dev/dri/renderD129";; esac
 SPA=""; [ "$DEV" = "01" ] && SPA="-sm $SPLIT"
 R=$(getent group render | cut -d: -f3)

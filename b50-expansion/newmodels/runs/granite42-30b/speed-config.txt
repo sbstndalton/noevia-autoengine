@@ -1,0 +1,1 @@
+2026-11-12T05:58:04Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/granite42-30b/granite-4.2-30b-Q4_K_M.gguf dev=01 split=layer ctx=32768 denv=[] extra=[-ts 52,48 ]
