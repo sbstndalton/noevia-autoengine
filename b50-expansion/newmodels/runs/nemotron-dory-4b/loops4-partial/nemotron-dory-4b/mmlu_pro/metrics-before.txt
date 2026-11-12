@@ -1,0 +1,5 @@
+llamacpp:prompt_tokens_total 36
+llamacpp:prompt_seconds_total 2.0593
+llamacpp:tokens_predicted_total 8
+llamacpp:tokens_predicted_seconds_total 0.883692
+llamacpp:n_decode_total 11

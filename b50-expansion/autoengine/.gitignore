@@ -6,3 +6,4 @@ state/membw
 engine/strata/build-sycl-aot/
 engine/inferssd/build-ae/
 rust/*/target/
+engine/llama/build-ae/

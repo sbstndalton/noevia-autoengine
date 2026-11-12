@@ -1,0 +1,61 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading dataset google/IFEval from Hugging Face...
+[11/12/26 19:35:57] WARNING  Warning: You are sending              _http.py:1023
+                             unauthenticated requests to the HF                 
+                             Hub. Please set a HF_TOKEN to enable               
+                             higher rate limits and faster                      
+                             downloads.                                         
+Saving the dataset (0/1 shards):   0%|          | 0/541 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 541/541 [00:00<00:00, 303561.00 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 541/541 [00:00<00:00, 293927.26 examples/s]
+Monitor from another shell: inspect ctl task list   (inspect ctl --help)
+Running 1 tasks...
+---------------------------------------------------------                       
+ifeval (12 samples): openai-api/llamacpp/nemotron-dory-4b                       
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 2048,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+google/IFEval                                                                   
+---------------------------------------------------------                       
+                                                                                
+/home/sebastian/noevia-work/evals/.venv/lib/python3.12/site-packages/numpy/_core/fromnumeric.py:3862: RuntimeWarning: Mean of empty slice
+  return _methods._mean(a, axis=axis, dtype=dtype,
+/home/sebastian/noevia-work/evals/.venv/lib/python3.12/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+[11/12/26 19:35:58] WARNING  Metric inspect_evals/if_metric raised logger.py:279
+                             on an empty sample set; reporting NaN              
+                             instead. (ZeroDivisionError)                       
+generate     | Steps:   1/12   8% | Samples:   0/ 12 | if_metric:  n/a | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   2/12  16% | Samples:   1/ 12 | prompt_strict_acc: 0.00 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   3/12  25% | Samples:   2/ 12 | prompt_strict_acc: 0.50 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   4/12  33% | Samples:   3/ 12 | prompt_strict_acc: 0.33 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   5/12  41% | Samples:   4/ 12 | prompt_strict_acc: 0.50 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   6/12  50% | Samples:   5/ 12 | prompt_strict_acc: 0.60 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   7/12  58% | Samples:   6/ 12 | prompt_strict_acc: 0.67 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   8/12  66% | Samples:   7/ 12 | prompt_strict_acc: 0.71 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:   9/12  75% | Samples:   8/ 12 | prompt_strict_acc: 0.75 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:  10/12  83% | Samples:   9/ 12 | prompt_strict_acc: 0.67 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:  11/12  91% | Samples:  10/ 12 | prompt_strict_acc: 0.70 | openai-api:  0/ 1 | HTTP retries: 0
+generate     | Steps:  12/12 100% | Samples:  11/ 12 | prompt_strict_acc: 0.73 | openai-api:  0/ 1 | HTTP retries: 0
+
+---------------------------------------------------------                       
+ifeval (12 samples): openai-api/llamacpp/nemotron-dory-4b                       
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 2048,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+google/IFEval                                                                   
+                                                                                
+total time:                           0:15:20                                   
+openai-api/llamacpp/nemotron-dory-4b  6,426 tokens [I: 717, CW: 0, CR: 48, O:   
+                                    5,661]                                      
+instruction_following                                                           
+prompt_strict_acc      0.750                                                    
+prompt_strict_stderr   0.131                                                    
+prompt_loose_acc       0.750                                                    
+prompt_loose_stderr    0.131                                                    
+inst_strict_acc        0.778                                                    
+inst_strict_stderr     0.110                                                    
+inst_loose_acc         0.778                                                    
+inst_loose_stderr      0.110                                                    
+final_acc              0.764                                                    
+final_stderr           0.147                                                    
+Log:                                                                            
+results/runs/pass1/nemotron-dory-4b/ifeval/2026-11-12T19-35-58-00-00_ifeval_CeC…
+---------------------------------------------------------                       
+                                                                                

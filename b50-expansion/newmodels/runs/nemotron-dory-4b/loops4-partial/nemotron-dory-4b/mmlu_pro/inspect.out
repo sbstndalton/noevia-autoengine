@@ -1,0 +1,44 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading dataset TIGER-Lab/MMLU-Pro from Hugging Face...
+[11/12/26 18:13:27] WARNING  Warning: You are sending              _http.py:1023
+                             unauthenticated requests to the HF                 
+                             Hub. Please set a HF_TOKEN to enable               
+                             higher rate limits and faster                      
+                             downloads.                                         
+Saving the dataset (0/1 shards):   0%|          | 0/12032 [00:00<?, ? examples/s]Saving the dataset (1/1 shards): 100%|██████████| 12032/12032 [00:00<00:00, 130787.00 examples/s]Saving the dataset (1/1 shards): 100%|██████████| 12032/12032 [00:00<00:00, 130515.06 examples/s]
+Monitor from another shell: inspect ctl task list   (inspect ctl --help)
+Running 1 tasks...
+---------------------------------------------------------                       
+mmlu_pro (10 samples): openai-api/llamacpp/nemotron-dory-4b                     
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 2048,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+TIGER-Lab/MMLU-Pro                                                              
+---------------------------------------------------------                       
+                                                                                
+multiple_... | Steps:   1/10  10% | Samples:   0/ 10 | accuracy:  n/a | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   2/10  20% | Samples:   1/ 10 | accuracy: 0.00 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   3/10  30% | Samples:   2/ 10 | accuracy: 0.00 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   4/10  40% | Samples:   3/ 10 | accuracy: 0.33 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   5/10  50% | Samples:   4/ 10 | accuracy: 0.25 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   6/10  60% | Samples:   5/ 10 | accuracy: 0.40 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   7/10  70% | Samples:   6/ 10 | accuracy: 0.50 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   8/10  80% | Samples:   7/ 10 | accuracy: 0.43 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   9/10  90% | Samples:   8/ 10 | accuracy: 0.38 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:  10/10 100% | Samples:   9/ 10 | accuracy: 0.44 | openai-api:  0/ 1 | HTTP retries: 0
+
+---------------------------------------------------------                       
+mmlu_pro (10 samples): openai-api/llamacpp/nemotron-dory-4b                     
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 2048,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+TIGER-Lab/MMLU-Pro                                                              
+                                                                                
+total time:                           0:25:16                                   
+openai-api/llamacpp/nemotron-dory-4b  11,291 tokens [I: 2,142, CW: 0, CR: 40, O:
+                                    9,109]                                      
+choice                                                                          
+accuracy  0.400                                                                 
+stderr    0.163                                                                 
+Log:                                                                            
+results/runs/pass1/nemotron-dory-4b/mmlu_pro/2026-11-12T18-13-28-00-00_mmlu-pro…
+---------------------------------------------------------                       
+                                                                                

@@ -1,0 +1,9 @@
+Monitor from another shell: inspect ctl task list   (inspect ctl --help)
+Running 1 tasks...
+---------------------------------------------------------                       
+svg_art (8 samples): openai-api/llamacpp/nemotron-dory-4b                       
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 8192,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+svg_art                                                                         
+---------------------------------------------------------                       
+                                                                                
