@@ -2,8 +2,8 @@
  "step": "000-baseline",
  "engine": "combo",
  "feature": "baseline",
- "note": "stock combo image, planner config",
- "created": 1794466178.0653,
+ "note": "stock combo image, planner config, both GPUs",
+ "created": 1794472731.3698058,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -14,7 +14,21 @@
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
-    "{gguf}",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:132bba00-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
     "--fit",
     "off",
     "--defer-experts",
@@ -33,10 +47,14 @@
     "image": "combo",
     "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
     "devices": [
-     0
+     0,
+     1
     ],
-    "split_mode": "none",
-    "tensor_split": null,
+    "split_mode": "layer",
+    "tensor_split": [
+     39,
+     27
+    ],
     "n_cpu_moe": 0,
     "ctx": 32768,
     "ubatch": 1024,
@@ -51,7 +69,8 @@
     "threads": null,
     "no_warmup": false,
     "mem_limit_gb": null,
-    "env": {}
+    "env": {},
+    "extra_args": []
    }
   },
   {
@@ -62,10 +81,14 @@
     "image": "combo",
     "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
     "devices": [
-     0
+     0,
+     1
     ],
-    "split_mode": "none",
-    "tensor_split": null,
+    "split_mode": "layer",
+    "tensor_split": [
+     37,
+     25
+    ],
     "n_cpu_moe": 0,
     "ctx": 32768,
     "ubatch": 1024,
@@ -77,7 +100,8 @@
     "threads": null,
     "no_warmup": false,
     "mem_limit_gb": null,
-    "env": {}
+    "env": {},
+    "extra_args": []
    }
   },
   {
@@ -107,7 +131,39 @@
     "threads": 16,
     "no_warmup": true,
     "mem_limit_gb": 31,
-    "env": {}
+    "env": {},
+    "extra_args": []
+   }
+  },
+  {
+   "slot": "tier-test MoE",
+   "gguf": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     57,
+     39
+    ],
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {},
+    "extra_args": []
    }
   }
  ]

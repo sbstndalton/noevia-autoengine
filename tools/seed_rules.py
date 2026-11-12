@@ -48,6 +48,7 @@ FACTS = {
                       "bigmodel/REPORT.md orn-p2b (tg x0.94, prefill x0.53) so it ranks below no-MTP unless measured otherwise"},
     "tensor_sync_ms_per_layer": {"value": 0.3, "src": "fitted: Q27 tensor 15.34 t/s and Q36 tensor 47.46 t/s leave ~0.3 ms/layer over the bandwidth time"},
     "ts_bias_gpu0": {"value": 0.6, "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"},
+    "require_both_gpus": {"value": True, "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"},
     "try_tensor_for_one_card_dense": {"value": True, "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"},
     "kv_quant_last": {"value": True, "src": "owner rule: offload KV to RAM / other GPU before quantising"},
     "no_warmup_tiered": {"value": True, "src": "bigmodel/REPORT.md: --no-warmup essential for mmapped tiered MoE"},
@@ -158,7 +159,14 @@ def main():
                    "hand_tuned": {k: dict(v, cfg=dict(v["cfg"])) for k, v in HAND_TUNED.items()},
                    "observations": [o for o in old.get("observations", []) if o.get("source") != "seed"],
                    "levers": [l for l in old.get("levers", []) if l.get("source") != "seed"]}, path)
+    old_seed = [o for o in old.get("observations", []) if o.get("source") == "seed"]
     for gg, over, meas, fill, ub, src in SEEDS:
+        if not os.path.exists(os.path.join(MROOT, gg)):
+            # model deleted (history row): keep the observation computed while it existed
+            kept = [o for o in old_seed if o["model"] == gg and o.get("src") == src]
+            rules.observations.extend(kept)
+            print(f"{os.path.basename(gg)[:34]:34s} file gone: kept {len(kept)} stored observation(s)")
+            continue
         m = load_profile(os.path.join(MROOT, gg))
         cfg = base_config(m, gg, over.get("ctx", 32768), rules)
         cfg.update(over)

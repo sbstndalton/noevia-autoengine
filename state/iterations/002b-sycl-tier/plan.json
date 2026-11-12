@@ -2,7 +2,7 @@
  "step": "002b-sycl-tier",
  "engine": "ae-tier",
  "feature": "sycl-tier",
- "note": "SYCL VRAM expert tier stage A, 6 GiB budget (decode on GPU0)",
+ "note": "SYCL VRAM expert tier stage A, 6 GiB budget (decode on GPU0) (vs 002a: same engine, tier off)",
  "created": 1794467274.2417922,
  "engines": {
   "combo": {
@@ -82,5 +82,6 @@
     "tiered_by": "inferssd-sink"
    }
   }
- ]
+ ],
+ "baseline_step": "002a-sink-cpu"
 }

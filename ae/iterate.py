@@ -73,9 +73,14 @@ def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[s
     return path
 
 
-def baseline_result(slot_gguf: str, before_step: str) -> dict | None:
-    """The newest KEPT step's result for this model (the baseline step counts as kept)."""
+def baseline_result(slot_gguf: str, before_step: str, explicit: str | None = None) -> dict | None:
+    """The newest KEPT step's result for this model (the baseline step counts as kept), or the named step's."""
     root = os.path.join(AE, "state", "iterations")
+    if explicit:
+        rp = os.path.join(root, explicit, model_key(slot_gguf) + ".json")
+        if os.path.exists(rp):
+            with open(rp) as f:
+                return json.load(f)
     best = None
     for st in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         if st >= before_step:
@@ -133,7 +138,7 @@ def run_step(step: str) -> dict:
             res["model_bytes"] = m.file_bytes
             with open(out, "w") as f:
                 json.dump(res, f, indent=1, default=str)
-        base = baseline_result(x["gguf"], step)
+        base = baseline_result(x["gguf"], step, doc.get("baseline_step"))
         row = {"slot": x["slot"], "model": mk, "tg": res.get("tg"), "pp": res.get("pp"),
                "ram_peak_gb": res.get("ram_peak_gb"), "vram_gib": res.get("vram_gib"),
                "error": res.get("error"), "smoke": (res.get("smoke") or {}).get("score")}
@@ -163,7 +168,7 @@ def run_step(step: str) -> dict:
         any(v in ("keep", "baseline") for v in verdicts) else "revert"
     if any(v == "keep" for v in verdicts) and any(v == "revert" for v in verdicts):
         decision = "keep-partial"   # a model-specific gain: kept as a per-model feature switch
-    dj = {"step": step, "engine": doc["engine"], "feature": doc["feature"], "note": doc["note"],
+    dj = {"step": step, "baseline_step": doc.get("baseline_step"), "engine": doc["engine"], "feature": doc["feature"], "note": doc["note"],
           "decision": "keep" if decision in ("keep", "keep-partial") else "revert", "detail": decision, "rows": rows,
           "at": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())}
     with open(os.path.join(d, "decision.json"), "w") as f:

@@ -301,7 +301,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
         info = rules.images[img]
         layouts = []
         one = dict(copy.deepcopy(base), image=img)
-        if placement(m, hw, one, rules)[1].ok:
+        both = rules.fact("require_both_gpus", False)        # owner 08:40Z: every benchmark on both B50s
+        if placement(m, hw, one, rules)[1].ok and not both:
             layouts.append(("one-card", one))
         else:
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")

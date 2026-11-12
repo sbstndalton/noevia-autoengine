@@ -76,6 +76,10 @@
    "value": 0.6,
    "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"
   },
+  "require_both_gpus": {
+   "value": true,
+   "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"
+  },
   "try_tensor_for_one_card_dense": {
    "value": true,
    "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"
@@ -553,5 +557,5 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T04:52:44Z"
+ "updated_at": "2026-11-12T08:38:51Z"
 }
