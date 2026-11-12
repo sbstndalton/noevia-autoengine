@@ -57,6 +57,20 @@
     "--cache-ram",
     "0"
    ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:ad3ed57-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
   }
  }
 }
