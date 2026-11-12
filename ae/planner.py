@@ -306,15 +306,16 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
         one = dict(copy.deepcopy(base), image=img)
         both = rules.fact("require_both_gpus", False)        # owner 08:40Z: every benchmark on both B50s
         fits_one = placement(m, hw, one, rules)[1].ok
-        if fits_one and both and rules.fact("one_gpu_weights_rule", True):
+        if fits_one and both and rules.fact("try_kv_only_split", False):     # measured slower (004/004c): off
             r = dict(copy.deepcopy(base), image=img, devices=[0, 1], split_mode="layer", tensor_split=[0, 1],
                      gpu0w_gpu1kv=True, override_tensor=["blk\\..*=SYCL0", "output.*=SYCL0"])
             if placement(m, hw, r, rules)[1].ok:
                 layouts.append(("gpu0w-gpu1kv", r))
         if fits_one and (not both or rules.fact("one_gpu_weights_rule", True)):
             # owner 17:05Z supersedes 08:40Z for models that fit one card: all on GPU0, GPU1 only as spill
+            # (measured 004b: same speed as the two-card split, GPU1 freed)
             layouts.append(("one-card", one))
-        else:
+        if not fits_one:
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
             if lay:
                 layouts.append(("layer", lay))
@@ -324,7 +325,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2")
                     layouts.append(("tensor", ten))
         if layouts and m.is_moe is False and info.get("tensor_split_ok") and layouts[0][0] == "one-card" \
-                and rules.fact("try_tensor_for_one_card_dense", True):
+                and rules.fact("try_tensor_for_one_card_dense", True) and not rules.fact("one_gpu_weights_rule", True):
             ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
             if ten:
                 ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2")

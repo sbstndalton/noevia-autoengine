@@ -1,0 +1,70 @@
+{
+ "step": "004b-all-on-gpu0",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "placement-rule",
+ "note": "rule reading 2: all weights AND KV on GPU0 (fits), GPU1 unused unless spill (vs 000)",
+ "decision": "keep",
+ "detail": "keep: owner 17:05Z rule, equal speed (within noise) with GPU1 freed",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 43.520304585465034,
+   "pp": 1205.1475375470054,
+   "ram_peak_gb": 11.04,
+   "vram_gib": [
+    7.45
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 42.45702979767534,
+    "pp": 1208.668009031484
+   },
+   "ratio": {
+    "tg": 1.025,
+    "pp": 0.997
+   },
+   "verdict": "revert"
+  },
+  {
+   "slot": "MoE 20-40B",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 32.57696563936163,
+   "pp": 923.6676236064288,
+   "ram_peak_gb": 3.3,
+   "vram_gib": [
+    14.99
+   ],
+   "error": null,
+   "smoke": 10,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 32.803885279650586,
+    "pp": 915.3987230086309
+   },
+   "ratio": {
+    "tg": 0.993,
+    "pp": 1.009
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T18:01Z"
+}

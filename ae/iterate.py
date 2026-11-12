@@ -185,7 +185,58 @@ def run_step(step: str) -> dict:
     with open(os.path.join(d, "decision.json"), "w") as f:
         json.dump(dj, f, indent=1, default=str)
     append_iterations(dj)
+    dj["learned"] = learn(step)
     return dj
+
+
+def learn(step: str) -> int:
+    """Feed a step's successful measurements into rules.json as observations (efficiency priors learn from
+    every engine step, not only from sealed tuning candidates). Idempotent per (step, model)."""
+    from .ceilings import ceiling
+    from .planner import placement, split_label
+    from .rules import model_class
+    d = step_dir(step)
+    with open(os.path.join(d, "plan.json")) as f:
+        doc = json.load(f)
+    rules = Rules.load(os.path.join(AE, "rules.json"))
+    hw = probe(os.path.join(AE, "state"))
+    n = 0
+    for x in doc["models"]:
+        rp = os.path.join(d, model_key(x["gguf"]) + ".json")
+        if not os.path.exists(rp):
+            continue
+        with open(rp) as f:
+            res = json.load(f)
+        if res.get("error") or not res.get("tg"):
+            continue
+        cfg = x["config"]
+        if cfg.get("tiered_by") or cfg.get("gpu0w_gpu1kv"):
+            continue                    # SSD-sink / KV-split paths are their own engines; not llama.cpp priors
+        m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
+        pl, _ = placement(m, hw, cfg, rules)
+        cl = ceiling(m, hw, pl, ctx_fill=150, ubatch=cfg["ubatch"])
+        o = {"source": "iteration", "candidate_id": f"{step}:{model_key(x['gguf'])}", "model": x["gguf"],
+             "geom": m.geometry, "engine": cfg["engine"],
+             "cls": model_class(m.is_moe, len(cfg["devices"]), bool(cfg.get("n_cpu_moe"))),
+             "image": cfg["image"], "split": split_label(cfg), "spec": cfg.get("spec"),
+             "measured": {"tg": res["tg"], "pp": res["pp"]},
+             "ceiling": {"tg": round(cl.decode_tps, 3), "pp": round(cl.prefill_tps, 1)},
+             "src": f"state/iterations/{step}"}
+        before = len(rules.observations)
+        rules.add_observation(o)
+        n += len(rules.observations) - before
+        if cfg.get("spec"):
+            # no with/without pair measured: the lever is measured(spec) / predicted(same config without spec)
+            from .planner import predict
+            base_cfg = dict(cfg, spec=None)
+            pred = predict(m, hw, base_cfg, rules)
+            if pred.get("tg"):
+                rules.add_lever({"lever": "spec:" + cfg["spec"]["type"], "engine": cfg["engine"], "cls": o["cls"],
+                                 "ratio_tg": round(res["tg"] / pred["tg"], 3),
+                                 "candidate_ids": [o["candidate_id"], "predicted-no-spec"], "source": "iteration",
+                                 "src": f"state/iterations/{step}: measured {res['tg']:.1f} / predicted {pred['tg']:.1f}"})
+    rules.save()
+    return n
 
 
 def append_iterations(dj: dict) -> None:

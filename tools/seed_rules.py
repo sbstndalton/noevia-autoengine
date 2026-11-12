@@ -50,6 +50,7 @@ FACTS = {
     "ts_bias_gpu0": {"value": 0.6, "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"},
     "require_both_gpus": {"value": True, "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"},
     "one_gpu_weights_rule": {"value": True, "src": "owner 2026-11-12 17:05Z: weights that fit one GPU on GPU0, KV/buffers on GPU1, then RAM, then SSD"},
+    "try_kv_only_split": {"value": False, "src": "ITERATIONS 004/004c: weights GPU0 + KV GPU1 costs ~0.6 ms per card switch, 2 per stateful layer (9B 42.5 -> 15.7 t/s); spill whole layers instead"},
     "try_tensor_for_one_card_dense": {"value": True, "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"},
     "kv_quant_last": {"value": True, "src": "owner rule: offload KV to RAM / other GPU before quantising"},
     "no_warmup_tiered": {"value": True, "src": "bigmodel/REPORT.md: --no-warmup essential for mmapped tiered MoE"},

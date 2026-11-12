@@ -1,0 +1,72 @@
+{
+ "step": "004c-gpu1kv-dev2dev",
+ "baseline_step": "000-baseline",
+ "engine": "combo",
+ "feature": "placement-kv-gpu1",
+ "note": "17:58Z item 2, pass 1: 004 flags + GGML_SYCL_DEV2DEV_MEMCPY=2 (tests: is the cost the per-layer cross-card hops?)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 15.655570617121322,
+   "pp": 399.23349108309696,
+   "ram_peak_gb": 5.0,
+   "vram_gib": [
+    5.94,
+    1.79
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 42.45702979767534,
+    "pp": 1208.668009031484
+   },
+   "ratio": {
+    "tg": 0.369,
+    "pp": 0.33
+   },
+   "verdict": "revert"
+  },
+  {
+   "slot": "MoE 20-40B",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 23.577692230722917,
+   "pp": 361.10050768455136,
+   "ram_peak_gb": 2.94,
+   "vram_gib": [
+    13.31,
+    1.88
+   ],
+   "error": null,
+   "smoke": 10,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 32.803885279650586,
+    "pp": 915.3987230086309
+   },
+   "ratio": {
+    "tg": 0.719,
+    "pp": 0.394
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T18:06Z"
+}

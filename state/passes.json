@@ -6,8 +6,12 @@
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@baseline": [
   "bbbc22dc7daf"
  ],
+ "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@placement-kv-gpu1": [
+  "3c257a7b40b2"
+ ],
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@placement-rule": [
-  "bfb4565fced2"
+  "bfb4565fced2",
+  "f5d0fe4dad16"
  ],
  "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4@sycl-tier": [
   "0e16ca9db782",
@@ -25,7 +29,11 @@
  "gemma-4-26B_q4_0-it-417f6c@baseline": [
   "5051706c86dd"
  ],
+ "gemma-4-26B_q4_0-it-417f6c@placement-kv-gpu1": [
+  "9bee19f1016a"
+ ],
  "gemma-4-26B_q4_0-it-417f6c@placement-rule": [
-  "e37606e96286"
+  "e37606e96286",
+  "e118369b1d2e"
  ]
 }
