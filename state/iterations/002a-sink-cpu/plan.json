@@ -2,8 +2,8 @@
  "step": "002a-sink-cpu",
  "engine": "ae-tier",
  "feature": "sycl-tier",
- "note": "SSD sink, VRAM tier off (budget 0): every expert on CPU",
- "created": 1794481192.5276692,
+ "note": "SSD sink, VRAM tier off: every expert on CPU (test vehicle)",
+ "created": 1794484572.1081514,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -24,7 +24,7 @@
    ]
   },
   "ae-tier": {
-   "ref": "autoengine-sycl:132bba00-b50",
+   "ref": "autoengine-sycl:a359a332-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
@@ -38,7 +38,7 @@
    ]
   },
   "ae-tier-dual": {
-   "ref": "autoengine-sycl:ad3ed57-b50",
+   "ref": "autoengine-sycl:a359a332-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
@@ -94,6 +94,8 @@
      "--cache-ram",
      "0",
      "--ssd-vram-budget",
+     "0",
+     "--ssd-vram-budget-pinned",
      "0"
     ],
     "tiered_by": "inferssd-sink"

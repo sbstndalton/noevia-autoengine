@@ -2,8 +2,8 @@
  "step": "003-dual-gpu-tier",
  "engine": "ae-tier-dual",
  "feature": "sycl-tier-dual",
- "note": "SYCL tier stage C: GPU1 pinned hot set 8 GiB, GPU0 refill 4 GiB (vs 002b)",
- "created": 1794481193.2150068,
+ "note": "SYCL tier GPU1 pinned 8 GiB + GPU0 refill 4 GiB (vs 002b; test vehicle)",
+ "created": 1794484572.7342741,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -24,7 +24,7 @@
    ]
   },
   "ae-tier": {
-   "ref": "autoengine-sycl:132bba00-b50",
+   "ref": "autoengine-sycl:a359a332-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
@@ -38,7 +38,7 @@
    ]
   },
   "ae-tier-dual": {
-   "ref": "autoengine-sycl:ad3ed57-b50",
+   "ref": "autoengine-sycl:a359a332-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",
