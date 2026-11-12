@@ -311,7 +311,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                      gpu0w_gpu1kv=True, override_tensor=["blk\\..*=SYCL0", "output.*=SYCL0"])
             if placement(m, hw, r, rules)[1].ok:
                 layouts.append(("gpu0w-gpu1kv", r))
-        if fits_one and not both:
+        if fits_one and (not both or rules.fact("one_gpu_weights_rule", True)):
+            # owner 17:05Z supersedes 08:40Z for models that fit one card: all on GPU0, GPU1 only as spill
             layouts.append(("one-card", one))
         else:
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")

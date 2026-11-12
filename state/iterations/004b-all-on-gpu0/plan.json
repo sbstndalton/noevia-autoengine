@@ -1,0 +1,114 @@
+{
+ "step": "004b-all-on-gpu0",
+ "engine": "combo",
+ "feature": "placement-rule",
+ "note": "rule reading 2: all weights AND KV on GPU0 (fits), GPU1 unused unless spill (vs 000)",
+ "created": 1794503755.6309319,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0"
+   ]
+  }
+ },
+ "models": [
+  {
+   "slot": "7-9B",
+   "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0
+    ],
+    "split_mode": "none",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 3
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {},
+    "extra_args": []
+   }
+  },
+  {
+   "slot": "MoE 20-40B",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+    "devices": [
+     0
+    ],
+    "split_mode": "none",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {},
+    "extra_args": []
+   }
+  }
+ ]
+}

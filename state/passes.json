@@ -24,5 +24,8 @@
  "Qwen3.8-Flash-Next-UD-IQ1_S-979849@inferssd": [],
  "gemma-4-26B_q4_0-it-417f6c@baseline": [
   "5051706c86dd"
+ ],
+ "gemma-4-26B_q4_0-it-417f6c@placement-rule": [
+  "e37606e96286"
  ]
 }

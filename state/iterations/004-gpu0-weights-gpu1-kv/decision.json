@@ -1,0 +1,72 @@
+{
+ "step": "004-gpu0-weights-gpu1-kv",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "placement-rule",
+ "note": "owner 17:05Z rule: all weights on GPU0, KV+buffers on GPU1 (vs 000 layer split)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 15.657094675628324,
+   "pp": 404.0796520378228,
+   "ram_peak_gb": 11.28,
+   "vram_gib": [
+    5.94,
+    1.79
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 42.45702979767534,
+    "pp": 1208.668009031484
+   },
+   "ratio": {
+    "tg": 0.369,
+    "pp": 0.334
+   },
+   "verdict": "revert"
+  },
+  {
+   "slot": "MoE 20-40B",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 23.625512829773317,
+   "pp": 361.3881862973917,
+   "ram_peak_gb": 17.58,
+   "vram_gib": [
+    13.31,
+    1.88
+   ],
+   "error": null,
+   "smoke": 10,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 32.803885279650586,
+    "pp": 915.3987230086309
+   },
+   "ratio": {
+    "tg": 0.72,
+    "pp": 0.395
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T17:13Z"
+}
