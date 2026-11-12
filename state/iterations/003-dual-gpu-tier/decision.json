@@ -1,0 +1,42 @@
+{
+ "step": "003-dual-gpu-tier",
+ "baseline_step": "002b-sycl-tier",
+ "engine": "ae-tier-dual",
+ "feature": "sycl-tier-dual",
+ "note": "SYCL tier GPU1 pinned 8 GiB + GPU0 refill 4 GiB (vs 002b; test vehicle)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "Qwen3.6-35B-A3B-UD-Q4_K_XL-984cc4",
+   "tg": 29.27184171476601,
+   "pp": 112.00691423561375,
+   "ram_peak_gb": 26.62,
+   "vram_gib": [
+    5.67,
+    9.64
+   ],
+   "error": null,
+   "smoke": 8,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 30.530175546846937,
+    "pp": 115.29234187359873
+   },
+   "ratio": {
+    "tg": 0.959,
+    "pp": 0.972
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T14:50Z"
+}
