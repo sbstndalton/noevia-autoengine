@@ -15,8 +15,9 @@
    "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
    "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)",
    "later": [
-    "unsloth DeepSeek-V4-Flash-0731 UD-IQ3_XXS 103 GB (IQ experts: needs IQ decode in the SYCL tier)",
-    "GLM-5.3-Flash-Coder-RCO-152E Q4_K_M 102.6 GB (K-quant experts: stage-A tier formats; owner 08:30Z, model-card flags)"
+    "Flash-Next UD-Q4_K_XL (qwen4exp: sink-supported, K-quant experts): first real SSD-tier flagship test once downloaded (b50-sonnet)",
+    "DeepSeek-V4-Flash-0731 UD-IQ3_XXS (on disk, 104 GB): GGUF arch 'deepseek4', which the InferSSD fork does not know (only deepseek41); porting it from combo (src/models/deepseek4.cpp 1503 lines + kv-cache/graph/loader hooks + the sink's expert adapter) is an L-size port. Stock llama.cpp run is newmodels job 0043e.",
+    "GLM-5.3-Coder-RCO Q4_K_M: sink refuses its arch"
    ]
   },
   {
