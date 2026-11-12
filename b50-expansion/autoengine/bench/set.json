@@ -59,7 +59,7 @@
    ]
   },
   "ae-tier-dual": {
-   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "ref": "autoengine-sycl:9fb86a3b-b50",
    "tool": "/app/inferssd-server",
    "extra_tiered": [
     "--ssd-expert-source",

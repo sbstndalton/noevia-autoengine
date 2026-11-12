@@ -23,7 +23,7 @@ TG=$(python3 -c "import json;print(json.load(open('$NM/runs/$M/speed.json'))['tg
 if python3 -c "import sys;sys.exit(0 if float('$TG')>=8 else 1)"; then
   REQ_TIMEOUT=7200 bin/run-model.sh $M P1 pass1
 elif python3 -c "import sys;sys.exit(0 if float('$TG')>=3 else 1)"; then
-  echo "3..8 t/s: reduced P1"; REQ_TIMEOUT=7200 bin/run-model.sh $M mmlu_pro,gpqa,ifeval,humaneval pass1
+  echo "3..8 t/s: reduced P1"; PROBE_MIN_TPS=2 REQ_TIMEOUT=7200 bin/run-model.sh $M mmlu_pro,gpqa,ifeval,humaneval pass1
 else
   echo "below 3 t/s: 3 sample answers only"
   . models/$M.conf; NAME=eval-srv-$M; R=$(getent group render | cut -d: -f3)
