@@ -63,9 +63,12 @@ def usable_vram(rules: Rules, hw: Hardware, i: int) -> int:
 
 
 def ram_budget(rules: Rules, hw: Hardware) -> int:
+    """Stable RAM-tier budget for planning: total - production reserve - always-resident services, capped. The
+    momentary MemAvailable (other jobs) is checked by the runner right before a launch, not baked into plans."""
     reserve = rules.fact("ram_reserve_gb", 18) * 1e9
+    resident = rules.fact("resident_services_gb", 13) * 1e9
     cap = rules.fact("ram_tier_cap_gb", 31) * 1e9
-    return int(max(0, min(cap, hw.ram_available - reserve)))
+    return int(max(0, min(cap, hw.ram_total - reserve - resident)))
 
 
 def layer_device(i: int, n_layers: int, ts: list | None, n_dev: int) -> int:
@@ -329,8 +332,18 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             for sp in specs:
                 v = copy.deepcopy(lay)
                 v["spec"] = sp
-                if sp and name == "tiered" and rules.fact("mtp_on_tiered", False) is False:
-                    continue
+                if sp and name == "tiered":
+                    if rules.fact("mtp_on_tiered", True) is False:
+                        continue
+                    # the MTP block lives on GPU1 with the head: solve the tiered layout again with it
+                    tb2 = dict(copy.deepcopy(lay), spec=sp, tensor_split=None, n_cpu_moe=0)
+                    v2 = _tiered_layout(m, hw, tb2, rules)
+                    if not v2:
+                        continue
+                    _, f2 = placement(m, hw, v2, rules)
+                    v2["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), f2.cpu_expert_bytes / 1e9
+                                                 + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
+                    v = v2
                 if sp:
                     _, fit = placement(m, hw, v, rules)
                     if not fit.ok:
@@ -435,11 +448,14 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
         # the lever with the fewest observations behind its prediction
         order = ["spec", "image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"]
         ref_diff = set(_diff(best, chosen[0])) if chosen else set()
-        order = [l for l in order if l in ref_diff] + [l for l in order if l not in ref_diff]
+        # draft heads (owner 03:20Z): with/without speeds are always reported, so the spec lever is ablated first
+        order = ["spec"] + [l for l in order[1:] if l in ref_diff] + [l for l in order[1:] if l not in ref_diff]
         abl = None
         for lever in order:
+            # a lever's forced layout consequences (MTP on a tiered model moves blocks) belong to the lever
+            follow = {"tensor_split", "n_cpu_moe"} if lever == "spec" else {"tensor_split"}
             opts = [v for v in variants if config_id(v) not in ids
-                    and (d := _diff(v, best)) and d[0] == lever and len(set(d) - {"tensor_split"}) == 1]
+                    and (d := _diff(v, best)) and lever in d and set(d) - follow == {lever}]
             # prefer stepping back to the reference's value of the lever (attributes the gain)
             opts.sort(key=lambda v: (not chosen or v.get(lever) != chosen[0].get(lever),
                                      v["predicted"]["latency_s"]))

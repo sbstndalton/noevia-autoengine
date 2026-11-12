@@ -44,6 +44,10 @@
    "value": 31,
    "src": "bigmodel/REPORT.md: --memory=31g RAM tier (Ornith Q3 fits, Q4 thrashes)"
   },
+  "resident_services_gb": {
+   "value": 13,
+   "src": "MemTotal 61.5 GiB vs idle MemAvailable 48-53 GB with Kev/Laya/embeddings up (research/measured.md 5)"
+  },
   "ram_tier_headroom_gb": {
    "value": 3,
    "src": "cgroup headroom over the CPU-expert bytes"
@@ -61,8 +65,8 @@
    "src": "q38-27b MTP n=3 (bigmodel/REPORT.md), Strata MTP 3 (strata-q36/WRITEUP.md)"
   },
   "mtp_on_tiered": {
-   "value": false,
-   "src": "bigmodel/REPORT.md orn-p2b: MTP hurts tiered (prefill halves, MemAvailable -17 GB)"
+   "value": true,
+   "src": "owner 2026-11-12 03:20Z: draft heads on by default, gated by quality; prior from bigmodel/REPORT.md orn-p2b (tg x0.94, prefill x0.53) so it ranks below no-MTP unless measured otherwise"
   },
   "tensor_sync_ms_per_layer": {
    "value": 0.3,
@@ -497,8 +501,8 @@
     "pp": 244.0
    },
    "ceiling": {
-    "tg": 5.64,
-    "pp": 337.7
+    "tg": 27.336,
+    "pp": 1368.0
    },
    "fit_ok": true,
    "src": "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"
@@ -549,5 +553,5 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T04:45:00Z"
+ "updated_at": "2026-11-12T04:52:44Z"
 }

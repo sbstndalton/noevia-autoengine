@@ -28,7 +28,10 @@ def latency(res: dict, wl: dict) -> float:
 
 
 def _lever_diff(a: dict, b: dict) -> list[str]:
-    return [k for k in LEVERS if a.get(k) != b.get(k) and k != "tensor_split"]
+    d = [k for k in LEVERS if a.get(k) != b.get(k) and k != "tensor_split"]
+    if "spec" in d:                     # MTP's forced layout change (tiered) belongs to the spec lever
+        d = [k for k in d if k != "n_cpu_moe"]
+    return d
 
 
 def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
