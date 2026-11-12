@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# ae-launch CONFIG.json --port P --name NAME: exec the exact sealed llama-server command (router entry point)
+cd "$(dirname "$(readlink -f "$0")")/.." && exec python3 -m ae.launch "$@"

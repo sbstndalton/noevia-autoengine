@@ -1,0 +1,423 @@
+"""Planner: engine + placement for a GGUF on this hardware, from measured rules, then <= 3 candidates.
+
+Pipeline:  profile + hardware + rules -> enumerate feasible variants (engine x image x placement x
+spec x kv) -> fit check per card -> predicted t/s = ceiling x learned efficiency (+ fixed sync
+overheads) x lever gains -> rank by workload latency -> pick reference + best + one ablation.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from dataclasses import dataclass, field
+
+from .ceilings import Placement, ceiling
+from .model import ModelProfile, GiB
+from .probe import Hardware
+from .rules import Rules, model_class
+
+KV_BYTES = {"f16": 2.0, "bf16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32, "f32": 4.0}
+
+
+# ------------------------------------------------------------------ config
+
+def config_id(cfg: dict) -> str:
+    c = {k: v for k, v in cfg.items() if k not in ("label", "why", "predicted")}
+    return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def base_config(m: ModelProfile, gguf_rel: str, ctx: int, rules: Rules) -> dict:
+    return {
+        "engine": "llamacpp", "image": rules.fact("baseline_image", "prod"), "gguf": gguf_rel,
+        "devices": [0], "split_mode": "none", "tensor_split": None, "n_cpu_moe": 0,
+        "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": True, "kv_type": "f16", "kv_offload": True,
+        "spec": None, "threads": None, "no_warmup": False, "mem_limit_gb": None, "env": {},
+    }
+
+
+# ------------------------------------------------------------------ placement / fit
+
+@dataclass
+class Fit:
+    ok: bool
+    per_gpu: list = field(default_factory=list)      # dicts: weights, experts, kv, compute, total, usable
+    cpu_expert_bytes: int = 0
+    ram_budget: int = 0
+    nvme_bytes: int = 0
+    reasons: list = field(default_factory=list)
+
+
+def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool) -> int:
+    seen = [b["compute_mib_max"] for b in rules.data.get("buffers", []) if b.get("ubatch") == ubatch]
+    if seen:                                   # learned from parsed server logs of sealed candidates
+        return int(max(seen) * 1.1 * (1 << 20))
+    base = rules.fact("compute_buffer_base_gib", 0.35)
+    per = rules.fact("compute_buffer_gib_per_1024_ubatch", 0.35)
+    return int((base + per * ubatch / 1024) * GiB)
+
+
+def usable_vram(rules: Rules, hw: Hardware, i: int) -> int:
+    usable = rules.fact("vram_usable_gib", 15.92) * GiB
+    usable = min(usable, hw.gpus[i].vram_bytes)
+    return int(usable - rules.fact("vram_margin_gib", 0.5) * GiB)
+
+
+def ram_budget(rules: Rules, hw: Hardware) -> int:
+    reserve = rules.fact("ram_reserve_gb", 18) * 1e9
+    cap = rules.fact("ram_tier_cap_gb", 31) * 1e9
+    return int(max(0, min(cap, hw.ram_available - reserve)))
+
+
+def layer_device(i: int, n_layers: int, ts: list | None, n_dev: int) -> int:
+    """llama.cpp -sm layer: block i goes to the first device whose cumulative split share reaches
+    i/(n_layers+1) (the output layer is unit n_layers). The boundary is inclusive: calibrated on
+    bigmodel/runs/orn-p2.server.log, where -ts 36,13 put blocks 0-36 on SYCL0 (12392 MiB) and 37-47 +
+    output on SYCL1 (14294 MiB), exactly what this function reproduces."""
+    if n_dev == 1:
+        return 0
+    ts = ts or [1] * n_dev
+    tot = sum(ts)
+    cum = 0.0
+    x = i / (n_layers + 1)
+    for d, w in enumerate(ts):
+        cum += w / tot
+        if x <= cum + 1e-9:
+            return d
+    return n_dev - 1
+
+
+def ts_for_blocks(n0: int, n_layers: int) -> list[int]:
+    """-ts that puts exactly blocks [0, n0) on GPU0 and the rest + output on GPU1. The ratio sits half a
+    block between boundaries, so float rounding in llama.cpp cannot move a block across."""
+    return [2 * n0 - 1, 2 * (n_layers + 1) - (2 * n0 - 1)]
+
+
+def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[Placement, Fit]:
+    devs = cfg["devices"]
+    n = len(devs)
+    L = m.n_layers
+    mode = cfg["split_mode"] if n > 1 else "none"
+    ts = cfg.get("tensor_split")
+    kvb = KV_BYTES.get(cfg.get("kv_type", "f16"), 2.0)
+    w = [0] * n
+    ew = [0] * n
+    kv = [0] * n
+    cpu_exp = 0
+    for i in range(L):
+        lb = m.layer_bytes.get(i, 0)
+        eb = m.expert_bytes_per_layer.get(i, 0)
+        on_cpu = i < cfg.get("n_cpu_moe", 0)
+        if on_cpu:
+            cpu_exp += eb
+            lb -= eb
+            eb = 0
+        layer_kv = 0
+        if i in m.kv_elems_per_layer:
+            elems, swa = m.kv_elems_per_layer[i]
+            toks = min(cfg["ctx"], m.swa_window) if swa and m.swa_window else cfg["ctx"]
+            layer_kv = int(elems * kvb * toks)
+        if mode == "tensor":
+            share = [x / sum(ts) for x in ts] if ts else [1 / n] * n
+            for d in range(n):
+                w[d] += int(lb * share[d]); ew[d] += int(eb * share[d]); kv[d] += int(layer_kv * share[d])
+        else:
+            d = layer_device(i, L, ts, n)
+            w[d] += lb; ew[d] += eb; kv[d] += layer_kv
+    out = m.bytes_by_class.get("embed", 0) if m.tied_output else m.bytes_by_class.get("output", 0)
+    unread = [0] * n
+    if mode == "tensor":
+        for d in range(n):
+            w[d] += out // n
+    else:
+        w[n - 1] += out
+    if cfg.get("spec") and cfg["spec"].get("type") == "draft-mtp":
+        # the MTP block lives with the head; its per-token cost is inside the measured lever ratio
+        mtp = m.bytes_by_class.get("mtp", 0)
+        w[n - 1] += mtp
+        unread[n - 1] += mtp
+    kv_tier = "gpu" if cfg.get("kv_offload", True) else "ram"
+    if kv_tier == "ram":
+        kv = [0] * n
+    pl = Placement(gpu_bytes=w, gpu_expert_bytes=ew, cpu_expert_bytes=cpu_exp, kv_tier=kv_tier,
+                   kv_bytes=sum(kv), parallel=(mode == "tensor"), gpu_unread_bytes=unread)
+    fit = Fit(ok=True, cpu_expert_bytes=cpu_exp, ram_budget=ram_budget(rules, hw))
+    cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe)
+    for d in range(n):
+        gi = devs[d]
+        tot = w[d] + kv[d] + cb
+        u = usable_vram(rules, hw, gi)
+        fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
+                            "total": tot, "usable": u})
+        if tot > u:
+            fit.ok = False
+            fit.reasons.append(f"gpu{gi} needs {tot / GiB:.2f} GiB > usable {u / GiB:.2f} GiB")
+    if cpu_exp > fit.ram_budget:
+        fit.nvme_bytes = cpu_exp - fit.ram_budget
+        pl.nvme_expert_bytes = fit.nvme_bytes
+        pl.cpu_expert_bytes = fit.ram_budget
+        fit.reasons.append(f"CPU experts {cpu_exp / 1e9:.1f} GB exceed RAM budget {fit.ram_budget / 1e9:.1f} GB:"
+                           f" {fit.nvme_bytes / 1e9:.1f} GB stream from NVMe")
+    return pl, fit
+
+
+# ------------------------------------------------------------------ prediction
+
+def split_label(cfg: dict) -> str:
+    if len(cfg["devices"]) == 1:
+        return "none"
+    return cfg["split_mode"]
+
+
+def predict(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
+    pl, fit = placement(m, hw, cfg, rules)
+    tiered = bool(cfg.get("n_cpu_moe")) or pl.kv_tier == "ram"
+    cls = model_class(m.is_moe, len(cfg["devices"]), tiered)
+    ctx_fill = rules.fact("workload_ctx_fill", 4096)
+    c = ceiling(m, hw, pl, ctx_fill=ctx_fill, ubatch=cfg["ubatch"],
+                kv_bytes_per_elem=KV_BYTES.get(cfg["kv_type"], 2.0))
+    split = split_label(cfg)
+    eng = cfg["engine"]
+    eff_tg, basis_tg = rules.efficiency("tg", cls, eng, cfg["image"], split, m.geometry)
+    eff_pp, basis_pp = rules.efficiency("pp", cls, eng, cfg["image"], split, m.geometry)
+    overhead_ms = 0.0
+    if split == "tensor":
+        overhead_ms = m.n_layers * rules.fact("tensor_sync_ms_per_layer", 0.3)
+    t_tok = (1e3 / c.decode_tps) / eff_tg + overhead_ms if c.decode_tps else float("inf")
+    tg = 1e3 / t_tok
+    pp = c.prefill_tps * eff_pp
+    gains = {}
+    if cfg.get("spec"):
+        lever = "spec:" + cfg["spec"]["type"]
+        g_tg, n_tg = rules.lever_gain(lever, cls, eng, "tg")
+        g_pp, _ = rules.lever_gain(lever, cls, eng, "pp")
+        tg *= g_tg
+        pp *= g_pp
+        gains[lever] = {"tg": g_tg, "pp": g_pp, "n": n_tg}
+    if cfg.get("kv_type") not in ("f16", "bf16"):
+        g, _ = rules.lever_gain("kv:" + cfg["kv_type"], cls, eng, "tg")
+        tg *= g
+        gains["kv:" + cfg["kv_type"]] = {"tg": g}
+    wl = rules.fact("workload", {"prompt": 4096, "gen": 512})
+    latency = wl["prompt"] / max(pp, 1e-9) + wl["gen"] / max(tg, 1e-9)
+    return {"cls": cls, "split": split, "fit": fit.ok, "fit_reasons": fit.reasons,
+            "per_gpu_gib": [round(g["total"] / GiB, 2) for g in fit.per_gpu],
+            "cpu_expert_gb": round(fit.cpu_expert_bytes / 1e9, 2), "nvme_gb": round(fit.nvme_bytes / 1e9, 2),
+            "ceiling": {"tg": round(c.decode_tps, 2), "pp": round(c.prefill_tps, 1), "bound": c.bound,
+                        "ms": {k: round(v, 3) for k, v in c.decode_ms_by_tier.items()}},
+            "eff": {"tg": round(eff_tg, 3), "tg_basis": basis_tg, "pp": round(eff_pp, 3), "pp_basis": basis_pp},
+            "overhead_ms": round(overhead_ms, 2), "gains": gains,
+            "tg": round(tg, 2), "pp": round(pp, 1), "latency_s": round(latency, 2)}
+
+
+# ------------------------------------------------------------------ variant enumeration
+
+def _tiered_layout(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict | None:
+    """Both cards, layer split. The slow-PCIe card (GPU1) takes the LAST blocks fully resident (it
+    must not read host memory per token); GPU0 takes the rest with as many expert layers as fit;
+    experts of the first n_cpu_moe blocks live in RAM. Returns cfg or None."""
+    L = m.n_layers
+    c = copy.deepcopy(cfg)
+    c.update(devices=[0, 1], split_mode="layer")
+    best = None
+    for n0 in range(L - 1, 0, -1):           # GPU0 = blocks [0, n0), GPU1 = blocks [n0, L) + output
+        c["tensor_split"] = ts_for_blocks(n0, L)
+        c["n_cpu_moe"] = n0                   # worst case for GPU0: all its experts on the CPU
+        _, fit = placement(m, hw, c, rules)
+        if fit.per_gpu[1]["total"] > fit.per_gpu[1]["usable"]:
+            break
+        if fit.per_gpu[0]["total"] <= fit.per_gpu[0]["usable"]:
+            best = n0
+        else:
+            break
+    if best is None:
+        return None
+    n0 = best
+    c["tensor_split"] = ts_for_blocks(n0, L)
+    # now pull expert layers onto GPU0 from the top of its range while it fits
+    ncm = n0
+    while ncm > 0:
+        c["n_cpu_moe"] = ncm - 1
+        _, fit = placement(m, hw, c, rules)
+        if fit.per_gpu[0]["total"] > fit.per_gpu[0]["usable"]:
+            break
+        ncm -= 1
+    c["n_cpu_moe"] = ncm
+    if ncm == 0:
+        return None          # fits without tiering; the VRAM paths cover it
+    return c
+
+
+def _balanced_split(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules, mode: str) -> dict | None:
+    """Two cards, everything in VRAM. -ts biased to GPU0 (fast PCIe, holds the hot path): give GPU0 the
+    largest share that still leaves GPU1 headroom ratio >= GPU0's (bias factor from rules)."""
+    L = m.n_layers
+    c = copy.deepcopy(cfg)
+    c.update(devices=[0, 1], split_mode=mode)
+    bias = rules.fact("ts_bias_gpu0", 0.55)
+    if mode == "tensor":
+        # tensor split reads both shares in parallel: the larger share bounds the token, so stay even
+        # unless memory forces a skew (bias applies to layer split only)
+        for s0 in (50, 55, 60):
+            c["tensor_split"] = [s0, 100 - s0] if s0 != 50 else None
+            if placement(m, hw, c, rules)[1].ok:
+                return c
+        return None
+    best = None
+    for n0 in range(L, 0, -1):
+        c["tensor_split"] = ts_for_blocks(n0, L)
+        _, fit = placement(m, hw, c, rules)
+        if fit.ok:
+            share = n0 / (L + 1)
+            if best is None or abs(share - bias) < abs(best / (L + 1) - bias):
+                best = n0
+    if best is None:
+        return None
+    c["tensor_split"] = ts_for_blocks(best, L)
+    return c
+
+
+def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules,
+                       available_images: list[str] | None = None) -> list[dict]:
+    base = base_config(m, gguf_rel, ctx, rules)
+    imgs = [k for k, v in rules.images.items() if v.get("engine", "llamacpp") == "llamacpp"
+            and (available_images is None or v.get("ref") in available_images or k in available_images)
+            and not v.get("disabled")]
+    out = []
+    specs = [None]
+    if m.has_mtp:
+        specs.append({"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)})
+    for img in imgs:
+        info = rules.images[img]
+        layouts = []
+        one = dict(copy.deepcopy(base), image=img)
+        if placement(m, hw, one, rules)[1].ok:
+            layouts.append(("one-card", one))
+        else:
+            lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
+            if lay:
+                layouts.append(("layer", lay))
+            if info.get("tensor_split_ok"):
+                ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
+                if ten:
+                    ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2")
+                    layouts.append(("tensor", ten))
+        if layouts and m.is_moe is False and info.get("tensor_split_ok") and layouts[0][0] == "one-card" \
+                and rules.fact("try_tensor_for_one_card_dense", True):
+            ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
+            if ten:
+                ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2")
+                layouts.append(("tensor", ten))
+        if not layouts and m.is_moe:
+            tb = dict(copy.deepcopy(base), image=img, ubatch=rules.fact("tiered_ubatch", 2048),
+                      batch=rules.fact("tiered_ubatch", 2048), no_warmup=True,
+                      threads=rules.fact("tiered_threads", 16))
+            t = _tiered_layout(m, hw, tb, rules)          # solved with the final ubatch (compute buffer)
+            if t:
+                _, fit = placement(m, hw, t, rules)
+                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31),
+                                            fit.cpu_expert_bytes / 1e9 + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
+                layouts.append(("tiered", t))
+        for name, lay in layouts:
+            for sp in specs:
+                v = copy.deepcopy(lay)
+                v["spec"] = sp
+                if sp and name == "tiered" and rules.fact("mtp_on_tiered", False) is False:
+                    continue
+                if sp:
+                    _, fit = placement(m, hw, v, rules)
+                    if not fit.ok:
+                        continue
+                v["label"] = f"{img}/{name}" + ("+mtp" if sp else "")
+                out.append(v)
+    # KV policy (owner rule): f16 on GPU first; KV to RAM before quantising; quantise only as last resort
+    if not out:
+        for img in imgs:
+            for kvt, off in (("f16", False), ("q8_0", True)):
+                v = dict(copy.deepcopy(base), image=img, kv_type=kvt, kv_offload=off)
+                if placement(m, hw, v, rules)[1].ok:
+                    v["label"] = f"{img}/one-card/kv-{kvt}{'' if off else '-ram'}"
+                    out.append(v)
+                    break
+    for v in out:
+        v["predicted"] = predict(m, hw, v, rules)
+    return out
+
+
+def strata_option(m: ModelProfile, hw: Hardware, ctx: int, rules: Rules) -> dict | None:
+    """Strata engines are geometry-specific builds: report them, and only offer as a candidate when
+    the engine is servable through an OpenAI-compatible endpoint with logprobs (quality gate)."""
+    for name, e in rules.engines.items():
+        if not name.startswith("strata"):
+            continue
+        g = e.get("geometry", {})
+        if m.arch != g.get("arch") or m.n_layers != g.get("n_layers") or m.n_expert != g.get("n_expert"):
+            continue
+        meas = e.get("measured", {})
+        return {"engine": name, "servable": bool(e.get("servable")), "max_ctx": e.get("max_ctx"),
+                "fits_ctx": ctx <= e.get("max_ctx", 0), "measured": meas, "reason": e.get("reason", "")}
+    return None
+
+
+def inferssd_option(rules: Rules) -> dict:
+    e = rules.engines.get("inferssd", {})
+    return {"engine": "inferssd", "status": e.get("status", "unproven"), "reason": e.get("reason", "")}
+
+
+# ------------------------------------------------------------------ candidate choice
+
+LEVERS = ("image", "split_mode", "spec", "kv_type", "ubatch", "n_cpu_moe", "tensor_split")
+
+
+def _diff(a: dict, b: dict) -> list[str]:
+    return [k for k in LEVERS if a.get(k) != b.get(k)]
+
+
+def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | None = None,
+         reference: dict | None = None, available_images: list[str] | None = None, budget: int = 3) -> dict:
+    ctx = ctx or rules.fact("ctx_default", 32768)
+    variants = [v for v in enumerate_variants(m, hw, gguf_rel, ctx, rules, available_images)
+                if v["predicted"]["fit"] or v["predicted"]["nvme_gb"] > 0]
+    variants.sort(key=lambda v: v["predicted"]["latency_s"])
+    chosen: list[dict] = []
+    if reference:
+        ref = copy.deepcopy(reference)
+        ref.setdefault("label", "reference")
+        ref["role"] = "reference"
+        ref["predicted"] = predict(m, hw, ref, rules)
+        chosen.append(ref)
+    else:
+        # most conservative feasible variant = reference: baseline image, no speculation
+        cons = [v for v in variants if not v.get("spec") and v["image"] == rules.fact("baseline_image", "prod")]
+        if cons or variants:
+            r = copy.deepcopy((cons or variants)[0])
+            r["role"] = "reference"
+            chosen.append(r)
+    ids = {config_id(c) for c in chosen}
+    best = next((v for v in variants if config_id(v) not in ids), None)
+    if best and len(chosen) < budget:
+        best = copy.deepcopy(best)
+        best["role"] = "best-predicted"
+        chosen.append(best)
+        ids.add(config_id(best))
+        # ablation: one lever away from best (crit "without:X"); spec first (it touches output), then
+        # the lever with the fewest observations behind its prediction
+        order = ["spec", "image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"]
+        ref_diff = set(_diff(best, chosen[0])) if chosen else set()
+        order = [l for l in order if l in ref_diff] + [l for l in order if l not in ref_diff]
+        abl = None
+        for lever in order:
+            opts = [v for v in variants if config_id(v) not in ids
+                    and (d := _diff(v, best)) and d[0] == lever and len(set(d) - {"tensor_split"}) == 1]
+            # prefer stepping back to the reference's value of the lever (attributes the gain)
+            opts.sort(key=lambda v: (not chosen or v.get(lever) != chosen[0].get(lever),
+                                     v["predicted"]["latency_s"]))
+            if opts:
+                abl = opts[0]
+                break
+        if abl and len(chosen) < budget:
+            abl = copy.deepcopy(abl)
+            abl["role"] = "ablation:" + _diff(abl, best)[0]
+            chosen.append(abl)
+    return {"model": m.name, "fingerprint": m.fingerprint, "gguf": gguf_rel, "ctx": ctx,
+            "hardware": hw.fingerprint(), "candidates": chosen[:budget],
+            "variants": variants, "strata": strata_option(m, hw, ctx, rules), "inferssd": inferssd_option(rules)}
