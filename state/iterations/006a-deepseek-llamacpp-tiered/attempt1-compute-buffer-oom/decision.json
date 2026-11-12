@@ -1,0 +1,23 @@
+{
+ "step": "006a-deepseek-llamacpp-tiered",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "flagship-ssd",
+ "note": "DeepSeek-V4-Flash 104 GB on stock llama.cpp: n-cpu-moe + mmap, NVMe via page cache (baseline)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship DeepSeek",
+   "model": "DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T21:34Z"
+}

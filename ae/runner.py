@@ -166,6 +166,10 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     if res["log"]["errors"] and "error" not in res:
         res["error"] = "server log: " + res["log"]["errors"][0]
     res["vram_gib"] = list((res.get("vram_fdinfo_gib") or {}).values()) or vram_gib(res["log"])
+    with open(slog, errors="replace") as f:
+        m = re.search(r"failed to allocate SYCL(\d) buffer of size (\d+)", f.read())
+    if m:                                       # the real compute buffer of a layout that did not fit: learn it
+        res["compute_alloc_failed_mib"] = round(int(m.group(2)) / 2**20, 1)
     return res
 
 

@@ -215,9 +215,17 @@ def learn(step: str) -> int:
             continue
         with open(rp) as f:
             res = json.load(f)
+        cfg = x["config"]
+        if res.get("compute_alloc_failed_mib"):
+            m0 = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
+            b = rules.data.setdefault("buffers", [])
+            key = f"{step}:{model_key(x['gguf'])}"
+            if not any(e.get("candidate_id") == key for e in b):
+                b.append({"candidate_id": key, "geom": m0.geometry, "ubatch": cfg["ubatch"],
+                          "compute_mib_max": res["compute_alloc_failed_mib"], "model": x["gguf"], "src": "alloc failure"})
+                n += 1
         if res.get("error") or not res.get("tg"):
             continue
-        cfg = x["config"]
         if cfg.get("tiered_by") or cfg.get("gpu0w_gpu1kv"):
             continue                    # SSD-sink / KV-split paths are their own engines; not llama.cpp priors
         m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))

@@ -49,8 +49,12 @@ class Fit:
     reasons: list = field(default_factory=list)
 
 
-def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool) -> int:
-    seen = [b["compute_mib_max"] for b in rules.data.get("buffers", []) if b.get("ubatch") == ubatch]
+def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | None = None) -> int:
+    bufs = rules.data.get("buffers", [])
+    own = [b["compute_mib_max"] * ubatch / b["ubatch"] for b in bufs if geom and b.get("geom") == geom and b.get("ubatch")]
+    if own:                                    # this model's own measured compute buffer, scaled to the ubatch
+        return int(max(own) * 1.1 * (1 << 20))
+    seen = [b["compute_mib_max"] for b in bufs if b.get("ubatch") == ubatch and not b.get("geom")]
     if seen:                                   # learned from parsed server logs of sealed candidates
         return int(max(seen) * 1.1 * (1 << 20))
     base = rules.fact("compute_buffer_base_gib", 0.35)
@@ -153,7 +157,7 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     pl = Placement(gpu_bytes=w, gpu_expert_bytes=ew, cpu_expert_bytes=cpu_exp, kv_tier=kv_tier,
                    kv_bytes=sum(kv), parallel=(mode == "tensor"), gpu_unread_bytes=unread)
     fit = Fit(ok=True, cpu_expert_bytes=cpu_exp, ram_budget=ram_budget(rules, hw))
-    cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe)
+    cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe, m.geometry)
     for d in range(n):
         gi = devs[d]
         tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)

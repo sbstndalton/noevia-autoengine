@@ -3,7 +3,7 @@
  "engine": "combo",
  "feature": "flagship-ssd",
  "note": "DeepSeek-V4-Flash 104 GB on stock llama.cpp: n-cpu-moe + mmap, NVMe via page cache (baseline)",
- "created": 1794516010.134874,
+ "created": 1794519397.481553,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -74,7 +74,7 @@
   {
    "slot": "flagship DeepSeek",
    "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
-   "predicted_tg": 0.39,
+   "predicted_tg": 0.35,
    "config": {
     "engine": "llamacpp",
     "image": "combo",
@@ -85,10 +85,10 @@
     ],
     "split_mode": "layer",
     "tensor_split": [
-     73,
-     15
+     75,
+     13
     ],
-    "n_cpu_moe": 33,
+    "n_cpu_moe": 35,
     "ctx": 32768,
     "ubatch": 2048,
     "batch": 2048,
