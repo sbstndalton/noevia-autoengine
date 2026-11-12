@@ -1,0 +1,453 @@
+{
+ "model": "Ornith 1.5 122B",
+ "fingerprint": "cbc7635b41a1a997",
+ "gguf": "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf",
+ "ctx": 40960,
+ "hardware": "2c93084e49ce3b76",
+ "candidates": [
+  {
+   "engine": "llamacpp",
+   "image": "prod",
+   "gguf": "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "layer",
+   "tensor_split": [
+    36,
+    13
+   ],
+   "n_cpu_moe": 29,
+   "ctx": 40960,
+   "ubatch": 2048,
+   "batch": 2048,
+   "fa": true,
+   "kv_type": "f16",
+   "kv_offload": true,
+   "spec": null,
+   "threads": 16,
+   "no_warmup": true,
+   "mem_limit_gb": 31,
+   "env": {},
+   "label": "hand-tuned",
+   "role": "reference",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.85,
+     15.24
+    ],
+    "cpu_expert_gb": 28.27,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.34,
+     "pp": 1368.0,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 14.638,
+      "gpu1": 9.99,
+      "ram": 11.505,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.54,
+     "tg_basis": "same model",
+     "pp": 0.178,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 14.75,
+    "pp": 244.0,
+    "latency_s": 51.5
+   }
+  },
+  {
+   "engine": "llamacpp",
+   "image": "combo",
+   "gguf": "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "layer",
+   "tensor_split": [
+    73,
+    25
+   ],
+   "n_cpu_moe": 28,
+   "ctx": 40960,
+   "ubatch": 2048,
+   "batch": 2048,
+   "fa": true,
+   "kv_type": "f16",
+   "kv_offload": true,
+   "spec": null,
+   "threads": 16,
+   "no_warmup": true,
+   "mem_limit_gb": 30,
+   "env": {},
+   "label": "combo/tiered",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.05,
+     15.24
+    ],
+    "cpu_expert_gb": 26.99,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.6,
+     "pp": 1413.6,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 14.817,
+      "gpu1": 9.99,
+      "ram": 10.982,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.541,
+     "tg_basis": "same model x image 1.00",
+     "pp": 0.273,
+     "pp_basis": "same model x image 1.53"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 14.92,
+    "pp": 385.6,
+    "latency_s": 44.94
+   },
+   "role": "best-predicted"
+  },
+  {
+   "engine": "llamacpp",
+   "image": "combo",
+   "gguf": "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "layer",
+   "tensor_split": [
+    77,
+    21
+   ],
+   "n_cpu_moe": 30,
+   "ctx": 40960,
+   "ubatch": 2048,
+   "batch": 2048,
+   "fa": true,
+   "kv_type": "f16",
+   "kv_offload": true,
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "threads": 16,
+   "no_warmup": true,
+   "mem_limit_gb": 31,
+   "env": {},
+   "label": "combo/tiered+mtp",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.22,
+     15.18
+    ],
+    "cpu_expert_gb": 29.56,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.08,
+     "pp": 1325.3,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 15.619,
+      "gpu1": 8.83,
+      "ram": 12.027,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.541,
+     "tg_basis": "same model x image 1.00",
+     "pp": 0.273,
+     "pp_basis": "same model x image 1.53"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 0.94,
+      "pp": 0.53,
+      "n": 1
+     }
+    },
+    "tg": 13.76,
+    "pp": 191.6,
+    "latency_s": 58.57
+   },
+   "role": "ablation:spec"
+  }
+ ],
+ "strata": null,
+ "inferssd": {
+  "engine": "inferssd",
+  "status": "unproven",
+  "reason": "no measured t/s yet (inferssd/runs empty); experts run on the CPU sink on non-CUDA backends; jobs 0100/0101 will tell (research/measured.md section 4)"
+ },
+ "name": "Ornith 1.5 122B",
+ "variants_ranked": [
+  {
+   "label": "combo/tiered",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.05,
+     15.24
+    ],
+    "cpu_expert_gb": 26.99,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.6,
+     "pp": 1413.6,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 14.817,
+      "gpu1": 9.99,
+      "ram": 10.982,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.541,
+     "tg_basis": "same model x image 1.00",
+     "pp": 0.273,
+     "pp_basis": "same model x image 1.53"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 14.92,
+    "pp": 385.6,
+    "latency_s": 44.94
+   }
+  },
+  {
+   "label": "upstream/tiered",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.05,
+     15.24
+    ],
+    "cpu_expert_gb": 26.99,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.6,
+     "pp": 1413.6,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 14.817,
+      "gpu1": 9.99,
+      "ram": 10.982,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.542,
+     "tg_basis": "same model x image 1.00",
+     "pp": 0.198,
+     "pp_basis": "same model x image 1.11"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 14.95,
+    "pp": 279.6,
+    "latency_s": 48.9
+   }
+  },
+  {
+   "label": "prod/tiered",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.05,
+     15.24
+    ],
+    "cpu_expert_gb": 26.99,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.6,
+     "pp": 1413.6,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 14.817,
+      "gpu1": 9.99,
+      "ram": 10.982,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.54,
+     "tg_basis": "same model",
+     "pp": 0.178,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 14.89,
+    "pp": 252.1,
+    "latency_s": 50.63
+   }
+  },
+  {
+   "label": "combo/tiered+mtp",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.22,
+     15.18
+    ],
+    "cpu_expert_gb": 29.56,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.08,
+     "pp": 1325.3,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 15.619,
+      "gpu1": 8.83,
+      "ram": 12.027,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.541,
+     "tg_basis": "same model x image 1.00",
+     "pp": 0.273,
+     "pp_basis": "same model x image 1.53"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 0.94,
+      "pp": 0.53,
+      "n": 1
+     }
+    },
+    "tg": 13.76,
+    "pp": 191.6,
+    "latency_s": 58.57
+   }
+  },
+  {
+   "label": "upstream/tiered+mtp",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.22,
+     15.18
+    ],
+    "cpu_expert_gb": 29.56,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.08,
+     "pp": 1325.3,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 15.619,
+      "gpu1": 8.83,
+      "ram": 12.027,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.542,
+     "tg_basis": "same model x image 1.00",
+     "pp": 0.198,
+     "pp_basis": "same model x image 1.11"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 0.94,
+      "pp": 0.53,
+      "n": 1
+     }
+    },
+    "tg": 13.79,
+    "pp": 138.9,
+    "latency_s": 66.61
+   }
+  },
+  {
+   "label": "prod/tiered+mtp",
+   "predicted": {
+    "cls": "moe-tiered",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     15.22,
+     15.18
+    ],
+    "cpu_expert_gb": 29.56,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 27.08,
+     "pp": 1325.3,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 15.619,
+      "gpu1": 8.83,
+      "ram": 12.027,
+      "kv": 0.449
+     }
+    },
+    "eff": {
+     "tg": 0.54,
+     "tg_basis": "same model",
+     "pp": 0.178,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 0.94,
+      "pp": 0.53,
+      "n": 1
+     }
+    },
+    "tg": 13.74,
+    "pp": 125.3,
+    "latency_s": 69.97
+   }
+  }
+ ]
+}

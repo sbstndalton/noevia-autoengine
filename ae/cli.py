@@ -109,7 +109,7 @@ def enqueue(path: str, mkey: str, est: int, timeout: int, idle: int, slot: int, 
         cmd = f"cd {ROOT} && {{ timeout 600 python3 -m ae.cli probe-measure --nvme {nvme_probe} || true; }} && " \
               f"python3 -m ae.cli run {path}"
     out = subprocess.run([EVALQ, "add", name, "--timeout", str(timeout), "--est", str(est), "--idle", str(idle),
-                          "--containers", "ae-run,ae-ppl", "--", cmd], capture_output=True, text=True, timeout=60)
+                          "--containers", "ae-run,ae-ppl,ae-strata", "--", cmd], capture_output=True, text=True, timeout=60)
     m = re.search(r"queued (\S+)", out.stdout)
     if not m:
         raise SystemExit(f"evalq add failed: {out.stdout} {out.stderr}")

@@ -1,0 +1,633 @@
+{
+ "model": "Qwen3.6-35B-A3B",
+ "fingerprint": "fb73280e6c468838",
+ "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+ "ctx": 32768,
+ "hardware": "2c93084e49ce3b76",
+ "candidates": [
+  {
+   "engine": "llamacpp",
+   "image": "prod",
+   "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "tensor",
+   "tensor_split": null,
+   "n_cpu_moe": 0,
+   "ctx": 32768,
+   "ubatch": 1024,
+   "batch": 2048,
+   "fa": true,
+   "kv_type": "f16",
+   "kv_offload": true,
+   "spec": null,
+   "threads": null,
+   "no_warmup": false,
+   "mem_limit_gb": null,
+   "env": {
+    "GGML_SYCL_DEV2DEV_MEMCPY": "2"
+   },
+   "label": "hand-tuned",
+   "role": "reference",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "tensor",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     11.15,
+     11.15
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 158.01,
+     "pp": 28848.5,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 3.071,
+      "gpu1": 3.071,
+      "kv": 0.187
+     }
+    },
+    "eff": {
+     "tg": 0.677,
+     "tg_basis": "same model",
+     "pp": 0.032,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 12.0,
+    "gains": {},
+    "tg": 46.85,
+    "pp": 937.1,
+    "latency_s": 15.3
+   }
+  },
+  {
+   "engine": "llamacpp",
+   "image": "combo",
+   "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "layer",
+   "tensor_split": [
+    49,
+    33
+   ],
+   "n_cpu_moe": 0,
+   "ctx": 32768,
+   "ubatch": 1024,
+   "batch": 2048,
+   "fa": true,
+   "kv_type": "f16",
+   "kv_offload": true,
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "threads": null,
+   "no_warmup": false,
+   "mem_limit_gb": null,
+   "env": {},
+   "label": "combo/layer+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     9.46
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.552,
+     "tg_basis": "same model",
+     "pp": 0.102,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.041,
+      "pp": 1.0,
+      "n": 1
+     }
+    },
+    "tg": 45.44,
+    "pp": 1474.1,
+    "latency_s": 14.05
+   },
+   "role": "best-predicted"
+  },
+  {
+   "engine": "strata-q36",
+   "image": "strata",
+   "runtime_image": "dfd8e9bfdc67",
+   "binary": "build-sycl-aot/strata-q36",
+   "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "layer",
+   "layer_split": 24,
+   "tensor_split": [
+    47,
+    35
+   ],
+   "n_cpu_moe": 0,
+   "ctx": 32768,
+   "ubatch": 512,
+   "batch": 512,
+   "fa": true,
+   "kv_type": "f32",
+   "kv_offload": true,
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "threads": null,
+   "no_warmup": false,
+   "mem_limit_gb": null,
+   "env": {},
+   "label": "strata/layer24+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     14.99,
+     12.09
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 76.73,
+     "pp": 14424.2,
+     "bound": "gpu1",
+     "ms": {
+      "gpu0": 5.908,
+      "gpu1": 6.375,
+      "kv": 0.749
+     }
+    },
+    "eff": {
+     "tg": 0.566,
+     "tg_basis": "same model",
+     "pp": 0.035,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.663,
+      "pp": 0.957,
+      "n": 1
+     },
+     "kv:f32": {
+      "tg": 1.0
+     }
+    },
+    "tg": 72.18,
+    "pp": 486.6,
+    "latency_s": 15.51
+   },
+   "role": "best-other-path"
+  }
+ ],
+ "strata": {
+  "engine": "strata-q36",
+  "servable": true,
+  "max_ctx": 32768,
+  "fits_ctx": true,
+  "measured": {
+   "tg_mtp3": 76.4,
+   "tg_mtp0": 45.95,
+   "pp_4k": 486.7,
+   "gguf": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
+  },
+  "reason": "unit path: Strata serve/server.py (OpenAI, streaming, tools) + our q36 engine with logprobs=K LP lines (autoengine patch) + tokenizer pack from the GGUF; 76.4 t/s measured at 8K (strata-q36/WRITEUP.md)"
+ },
+ "inferssd": {
+  "engine": "inferssd",
+  "status": "unproven",
+  "reason": "no measured t/s yet (inferssd/runs empty); experts run on the CPU sink on non-CUDA backends; jobs 0100/0101 will tell (research/measured.md section 4)"
+ },
+ "name": "Qwen3.6-35B-A3B",
+ "variants_ranked": [
+  {
+   "label": "combo/layer+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     9.46
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.552,
+     "tg_basis": "same model",
+     "pp": 0.102,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.041,
+      "pp": 1.0,
+      "n": 1
+     }
+    },
+    "tg": 45.44,
+    "pp": 1474.1,
+    "latency_s": 14.05
+   }
+  },
+  {
+   "label": "combo/layer",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     8.97
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.552,
+     "tg_basis": "same model",
+     "pp": 0.102,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 43.65,
+    "pp": 1474.1,
+    "latency_s": 14.51
+   }
+  },
+  {
+   "label": "prod/tensor+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "tensor",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     11.15,
+     11.64
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 158.01,
+     "pp": 28848.5,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 3.071,
+      "gpu1": 3.071,
+      "kv": 0.187
+     }
+    },
+    "eff": {
+     "tg": 0.677,
+     "tg_basis": "same model",
+     "pp": 0.032,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 12.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.041,
+      "pp": 1.0,
+      "n": 1
+     }
+    },
+    "tg": 48.77,
+    "pp": 937.1,
+    "latency_s": 14.87
+   }
+  },
+  {
+   "label": "upstream/layer+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     9.46
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.554,
+     "tg_basis": "same model",
+     "pp": 0.074,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.041,
+      "pp": 1.0,
+      "n": 1
+     }
+    },
+    "tg": 45.53,
+    "pp": 1068.8,
+    "latency_s": 15.08
+   }
+  },
+  {
+   "label": "prod/tensor",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "tensor",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     11.15,
+     11.15
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 158.01,
+     "pp": 28848.5,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 3.071,
+      "gpu1": 3.071,
+      "kv": 0.187
+     }
+    },
+    "eff": {
+     "tg": 0.677,
+     "tg_basis": "same model",
+     "pp": 0.032,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 12.0,
+    "gains": {},
+    "tg": 46.85,
+    "pp": 937.1,
+    "latency_s": 15.3
+   }
+  },
+  {
+   "label": "strata/layer24+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     14.99,
+     12.09
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 76.73,
+     "pp": 14424.2,
+     "bound": "gpu1",
+     "ms": {
+      "gpu0": 5.908,
+      "gpu1": 6.375,
+      "kv": 0.749
+     }
+    },
+    "eff": {
+     "tg": 0.566,
+     "tg_basis": "same model",
+     "pp": 0.035,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.663,
+      "pp": 0.957,
+      "n": 1
+     },
+     "kv:f32": {
+      "tg": 1.0
+     }
+    },
+    "tg": 72.18,
+    "pp": 486.6,
+    "latency_s": 15.51
+   }
+  },
+  {
+   "label": "prod/layer+mtp",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     9.46
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.551,
+     "tg_basis": "same model",
+     "pp": 0.067,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "spec:draft-mtp": {
+      "tg": 1.041,
+      "pp": 1.0,
+      "n": 1
+     }
+    },
+    "tg": 45.35,
+    "pp": 963.8,
+    "latency_s": 15.54
+   }
+  },
+  {
+   "label": "upstream/layer",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     8.97
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.554,
+     "tg_basis": "same model",
+     "pp": 0.074,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 43.73,
+    "pp": 1068.8,
+    "latency_s": 15.54
+   }
+  },
+  {
+   "label": "prod/layer",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     13.33,
+     8.97
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 79.0,
+     "pp": 14424.2,
+     "bound": "gpu0",
+     "ms": {
+      "gpu0": 6.162,
+      "gpu1": 6.121,
+      "kv": 0.374
+     }
+    },
+    "eff": {
+     "tg": 0.551,
+     "tg_basis": "same model",
+     "pp": 0.067,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {},
+    "tg": 43.56,
+    "pp": 963.8,
+    "latency_s": 16.0
+   }
+  },
+  {
+   "label": "strata/layer24",
+   "predicted": {
+    "cls": "moe-vram",
+    "split": "layer",
+    "fit": true,
+    "fit_reasons": [],
+    "per_gpu_gib": [
+     14.99,
+     12.09
+    ],
+    "cpu_expert_gb": 0.0,
+    "nvme_gb": 0.0,
+    "ceiling": {
+     "tg": 76.73,
+     "pp": 14424.2,
+     "bound": "gpu1",
+     "ms": {
+      "gpu0": 5.908,
+      "gpu1": 6.375,
+      "kv": 0.749
+     }
+    },
+    "eff": {
+     "tg": 0.566,
+     "tg_basis": "same model",
+     "pp": 0.035,
+     "pp_basis": "same model"
+    },
+    "overhead_ms": 0.0,
+    "gains": {
+     "kv:f32": {
+      "tg": 1.0
+     }
+    },
+    "tg": 43.41,
+    "pp": 508.5,
+    "latency_s": 19.85
+   }
+  }
+ ]
+}
