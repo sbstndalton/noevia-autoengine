@@ -1,0 +1,346 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+build_info: unknown
+system_info: n_threads = 4 (n_threads_batch = 4) / 24 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | REPACK = 1 | 
+Running without SSL
+init: using 23 threads for HTTP server
+Web UI is disabled
+start: binding port with default address family
+main: loading model
+srv    load_model: loading model '/m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf'
+llama_model_load_from_file_impl: using device SYCL0 (Intel(R) Arc(TM) Pro B50 Graphics) (unknown id) - 16223 MiB free
+llama_model_load_from_file_impl: using device SYCL1 (Intel(R) Arc(TM) Pro B50 Graphics) (unknown id) - 16245 MiB free
+llama_model_loader: loaded meta data with 60 key-value pairs and 844 tensors from /m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf (version GGUF V3 (latest))
+llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+llama_model_loader: - kv   0:                       general.architecture str              = deepseek2
+llama_model_loader: - kv   1:                               general.type str              = model
+llama_model_loader: - kv   2:                     general.sampling.top_p f32              = 0.950000
+llama_model_loader: - kv   3:                      general.sampling.temp f32              = 1.000000
+llama_model_loader: - kv   4:                               general.name str              = Glm-4.7-Flash
+llama_model_loader: - kv   5:                           general.basename str              = Glm-4.7-Flash
+llama_model_loader: - kv   6:                       general.quantized_by str              = Unsloth
+llama_model_loader: - kv   7:                         general.size_label str              = 64x2.6B
+llama_model_loader: - kv   8:                            general.license str              = mit
+llama_model_loader: - kv   9:                           general.repo_url str              = https://huggingface.co/unsloth
+llama_model_loader: - kv  10:                   general.base_model.count u32              = 1
+llama_model_loader: - kv  11:                  general.base_model.0.name str              = GLM 4.7 Flash
+llama_model_loader: - kv  12:          general.base_model.0.organization str              = Zai Org
+llama_model_loader: - kv  13:              general.base_model.0.repo_url str              = https://huggingface.co/zai-org/GLM-4....
+llama_model_loader: - kv  14:                               general.tags arr[str,2]       = ["unsloth", "text-generation"]
+llama_model_loader: - kv  15:                          general.languages arr[str,2]       = ["en", "zh"]
+llama_model_loader: - kv  16:                      deepseek2.block_count u32              = 47
+llama_model_loader: - kv  17:                   deepseek2.context_length u32              = 202752
+llama_model_loader: - kv  18:                 deepseek2.embedding_length u32              = 2048
+llama_model_loader: - kv  19:              deepseek2.feed_forward_length u32              = 10240
+llama_model_loader: - kv  20:             deepseek2.attention.head_count u32              = 20
+llama_model_loader: - kv  21:          deepseek2.attention.head_count_kv u32              = 1
+llama_model_loader: - kv  22:                   deepseek2.rope.freq_base f32              = 1000000.000000
+llama_model_loader: - kv  23: deepseek2.attention.layer_norm_rms_epsilon f32              = 0.000010
+llama_model_loader: - kv  24:                deepseek2.expert_used_count u32              = 4
+llama_model_loader: - kv  25:               deepseek2.expert_group_count u32              = 1
+llama_model_loader: - kv  26:          deepseek2.expert_group_used_count u32              = 1
+llama_model_loader: - kv  27:               deepseek2.expert_gating_func u32              = 2
+llama_model_loader: - kv  28:        deepseek2.leading_dense_block_count u32              = 1
+llama_model_loader: - kv  29:                       deepseek2.vocab_size u32              = 154880
+llama_model_loader: - kv  30:            deepseek2.attention.q_lora_rank u32              = 768
+llama_model_loader: - kv  31:           deepseek2.attention.kv_lora_rank u32              = 512
+llama_model_loader: - kv  32:             deepseek2.attention.key_length u32              = 576
+llama_model_loader: - kv  33:           deepseek2.attention.value_length u32              = 512
+llama_model_loader: - kv  34:         deepseek2.attention.key_length_mla u32              = 256
+llama_model_loader: - kv  35:       deepseek2.attention.value_length_mla u32              = 256
+llama_model_loader: - kv  36:       deepseek2.expert_feed_forward_length u32              = 1536
+llama_model_loader: - kv  37:                     deepseek2.expert_count u32              = 64
+llama_model_loader: - kv  38:              deepseek2.expert_shared_count u32              = 1
+llama_model_loader: - kv  39:             deepseek2.expert_weights_scale f32              = 1.800000
+llama_model_loader: - kv  40:              deepseek2.expert_weights_norm bool             = true
+llama_model_loader: - kv  41:             deepseek2.rope.dimension_count u32              = 64
+llama_model_loader: - kv  42:                       tokenizer.ggml.model str              = gpt2
+llama_model_loader: - kv  43:                         tokenizer.ggml.pre str              = glm4
+llama_model_loader: - kv  44:                      tokenizer.ggml.tokens arr[str,154880]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+llama_model_loader: - kv  45:                  tokenizer.ggml.token_type arr[i32,154880]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+llama_model_loader: - kv  46:                      tokenizer.ggml.merges arr[str,321649]  = ["Ġ Ġ", "Ġ ĠĠĠ", "ĠĠ ĠĠ", "...
+llama_model_loader: - kv  47:                tokenizer.ggml.eos_token_id u32              = 154820
+llama_model_loader: - kv  48:            tokenizer.ggml.padding_token_id u32              = 154821
+llama_model_loader: - kv  49:                tokenizer.ggml.bos_token_id u32              = 154822
+llama_model_loader: - kv  50:                tokenizer.ggml.eot_token_id u32              = 154827
+llama_model_loader: - kv  51:            tokenizer.ggml.unknown_token_id u32              = 154820
+llama_model_loader: - kv  52:                tokenizer.ggml.eom_token_id u32              = 154829
+llama_model_loader: - kv  53:                    tokenizer.chat_template str              = [gMASK]<sop>\n{%- if tools -%}\n<|syste...
+llama_model_loader: - kv  54:               general.quantization_version u32              = 2
+llama_model_loader: - kv  55:                          general.file_type u32              = 15
+llama_model_loader: - kv  56:                      quantize.imatrix.file str              = GLM-4.7-Flash-GGUF/imatrix_unsloth.gguf
+llama_model_loader: - kv  57:                   quantize.imatrix.dataset str              = unsloth_calibration_GLM-4.7-Flash.txt
+llama_model_loader: - kv  58:             quantize.imatrix.entries_count u32              = 607
+llama_model_loader: - kv  59:              quantize.imatrix.chunks_count u32              = 85
+llama_model_loader: - type  f32:  281 tensors
+llama_model_loader: - type  f16:    5 tensors
+llama_model_loader: - type q8_0:  180 tensors
+llama_model_loader: - type q4_K:  306 tensors
+llama_model_loader: - type q5_K:   23 tensors
+llama_model_loader: - type q6_K:   49 tensors
+print_info: file format = GGUF V3 (latest)
+print_info: file type   = Q4_K - Medium
+print_info: file size   = 16.31 GiB (4.68 BPW) 
+load: 0 unused tokens
+load: special_eot_id is not in special_eog_ids - the tokenizer config may be incorrect
+load: special_eom_id is not in special_eog_ids - the tokenizer config may be incorrect
+load: printing all EOG tokens:
+load:   - 154820 ('<|endoftext|>')
+load:   - 154827 ('<|user|>')
+load:   - 154829 ('<|observation|>')
+load: special tokens cache size = 36
+load: token to piece cache size = 0.9811 MB
+print_info: arch                  = deepseek2
+print_info: vocab_only            = 0
+print_info: no_alloc              = 0
+print_info: n_ctx_train           = 202752
+print_info: n_embd                = 2048
+print_info: n_embd_inp            = 2048
+print_info: n_layer               = 47
+print_info: n_head                = 20
+print_info: n_head_kv             = 1
+print_info: n_rot                 = 64
+print_info: n_swa                 = 0
+print_info: is_swa_any            = 0
+print_info: n_embd_head_k         = 576
+print_info: n_embd_head_v         = 512
+print_info: n_gqa                 = 20
+print_info: n_embd_k_gqa          = 576
+print_info: n_embd_v_gqa          = 512
+print_info: f_norm_eps            = 0.0e+00
+print_info: f_norm_rms_eps        = 1.0e-05
+print_info: f_clamp_kqv           = 0.0e+00
+print_info: f_max_alibi_bias      = 0.0e+00
+print_info: f_logit_scale         = 0.0e+00
+print_info: f_attn_scale          = 0.0e+00
+print_info: n_ff                  = 10240
+print_info: n_expert              = 64
+print_info: n_expert_used         = 4
+print_info: n_expert_groups       = 1
+print_info: n_group_used          = 1
+print_info: causal attn           = 1
+print_info: pooling type          = -1
+print_info: rope type             = 0
+print_info: rope scaling          = linear
+print_info: freq_base_train       = 1000000.0
+print_info: freq_scale_train      = 1
+print_info: n_ctx_orig_yarn       = 202752
+print_info: rope_yarn_log_mul     = 0.0000
+print_info: rope_finetuned        = unknown
+print_info: model type            = 30B.A3B
+print_info: model params          = 29.94 B
+print_info: general.name          = Glm-4.7-Flash
+print_info: n_layer_dense_lead    = 1
+print_info: n_lora_q              = 768
+print_info: n_lora_kv             = 512
+print_info: n_embd_head_k_mla     = 256
+print_info: n_embd_head_v_mla     = 256
+print_info: n_ff_exp              = 1536
+print_info: n_expert_shared       = 1
+print_info: expert_weights_scale  = 1.8
+print_info: expert_weights_norm   = 1
+print_info: expert_gating_func    = sigmoid
+print_info: vocab type            = BPE
+print_info: n_vocab               = 154880
+print_info: n_merges              = 321649
+print_info: BOS token             = 154822 '[gMASK]'
+print_info: EOS token             = 154820 '<|endoftext|>'
+print_info: EOT token             = 154827 '<|user|>'
+print_info: EOM token             = 154829 '<|observation|>'
+print_info: UNK token             = 154820 '<|endoftext|>'
+print_info: PAD token             = 154821 '[MASK]'
+print_info: LF token              = 198 'Ċ'
+print_info: FIM PRE token         = 154838 '<|code_prefix|>'
+print_info: FIM SUF token         = 154840 '<|code_suffix|>'
+print_info: FIM MID token         = 154839 '<|code_middle|>'
+print_info: EOG token             = 154820 '<|endoftext|>'
+print_info: EOG token             = 154827 '<|user|>'
+print_info: EOG token             = 154829 '<|observation|>'
+print_info: max token length      = 1024
+load_tensors: loading model tensors, this can take a while... (mmap = true, direct_io = false)
+load_tensors: defer expert mmap probe: defer_experts=1 use_mmap=1 expert_ranges=1 dense=1.50 GiB deferred=14.81 GiB active=1
+load_tensors: offloading output layer to GPU
+load_tensors: offloading 46 repeating layers to GPU
+load_tensors: offloaded 48/48 layers to GPU
+load_tensors:   CPU_Mapped model buffer size =   170.16 MiB
+load_tensors:        SYCL0 model buffer size =  9907.38 MiB
+load_tensors:        SYCL1 model buffer size =  6622.00 MiB
+Build with Macros:
+  GGML_SYCL_FORCE_MMQ: no
+  GGML_SYCL_F16: yes
+  GGML_SYCL_GRAPH: yes
+  GGML_SYCL_DNNL: yes
+Running with Environment Variables:
+  GGML_SYCL_DEBUG: 0
+  GGML_SYCL_DISABLE_OPT: 0
+  GGML_SYCL_DISABLE_GRAPH: 1
+  GGML_SYCL_DISABLE_DNN: 0
+  GGML_SYCL_PRIORITIZE_DMMV: 0
+  GGML_SYCL_ENABLE_FLASH_ATTN: 1
+Found 2 SYCL devices:
+|  |                   |                                       |       |Max    |        |Max  |Global |                     |
+|  |                   |                                       |       |compute|Max work|sub  |mem    |                     |
+|ID|        Device Type|                                   Name|Version|units  |group   |group|size   |       Driver version|
+|--|-------------------|---------------------------------------|-------|-------|--------|-----|-------|---------------------|
+| 0| [level_zero:gpu:0]|             Intel Arc Pro B50 Graphics|   20.1|    128|    1024|   32| 17095M|         1.15.38308+1|
+| 1| [level_zero:gpu:1]|             Intel Arc Pro B50 Graphics|   20.1|    128|    1024|   32| 17095M|         1.15.38308+1|
+SYCL Optimization Feature:
+|ID|        Device Type|Reorder|
+|--|-------------------|-------|
+| 0| [level_zero:gpu:0]|      Y|
+| 1| [level_zero:gpu:1]|      Y|
+load_all_data: device SYCL0 tensors read with direct I/O into pinned buffers
+............................................................load_all_data: device SYCL1 tensors read with direct I/O into pinned buffers
+........................................
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+warning: madvise(..., MADV_DONTNEED) failed: Cannot allocate memory
+load_tensors: dense parameters loaded, expert mmap pages deferred/dropped (dense 1.50 GiB, deferred 14.81 GiB)
+common_init_result: added <|endoftext|> logit bias = -inf
+common_init_result: added <|user|> logit bias = -inf
+common_init_result: added <|observation|> logit bias = -inf
+[moe_stream_batch] GGUF alias: direct reads enabled: /m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf
+[moe_stream_batch] GGUF alias: loaded 8832 entries from /ae/ssd/experts.tsv sources=1 skipped_duplicates=0 bad_rows=0 rows=8832
+[ssd.settings] {"values":{"expert.source":["/ae/ssd/experts.tsv"],"cpu.io_cpus":[],"cpu.decode_participants":0,"prefetch.depth":64,"place.costs":{},"prefill.lookahead":1,"vram.budget":0,"vram.max_slots":0,"vram.reserve_mib":0,"host.headroom_mib":512,"host.budget_mib":0,"model.engram_prefetch":0,"model.hc_fused":1},"sources":{"expert.source":{"origin":"cli","location":"--ssd-expert-source","receipt":""},"cpu.io_cpus":{"origin":"default","location":"registry","receipt":""},"cpu.decode_participants":{"origin":"default","location":"registry","receipt":""},"prefetch.depth":{"origin":"default","location":"registry","receipt":""},"place.costs":{"origin":"default","location":"registry","receipt":""},"prefill.lookahead":{"origin":"default","location":"registry","receipt":""},"vram.budget":{"origin":"cli","location":"--ssd-vram-budget","receipt":""},"vram.max_slots":{"origin":"default","location":"registry","receipt":""},"vram.reserve_mib":{"origin":"default","location":"registry","receipt":""},"host.headroom_mib":{"origin":"default","location":"registry","receipt":""},"host.budget_mib":{"origin":"default","location":"registry","receipt":""},"model.engram_prefetch":{"origin":"default","location":"registry","receipt":""},"model.hc_fused":{"origin":"default","location":"registry","receipt":""}}}
+llama_context: constructing llama_context
+llama_init_from_model: failed to initialize the context: SSD CPU experts do not support this model architecture
+common_init_result: failed to create context with model '/m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf'
+common_init_from_params: failed to create context with model '/m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf'
+srv    load_model: failed to create_context with model '/m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf'
+srv    operator(): operator(): cleaning up before exit...
+main: exiting due to model loading error

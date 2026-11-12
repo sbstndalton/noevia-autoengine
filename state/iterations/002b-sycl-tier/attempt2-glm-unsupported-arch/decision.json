@@ -1,0 +1,26 @@
+{
+ "step": "002b-sycl-tier",
+ "baseline_step": "002a-sink-cpu",
+ "engine": "ae-tier",
+ "feature": "sycl-tier",
+ "note": "SYCL VRAM expert tier stage A, 6 GiB budget (vs 002a)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [
+    9.68,
+    6.47
+   ],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T10:58Z"
+}

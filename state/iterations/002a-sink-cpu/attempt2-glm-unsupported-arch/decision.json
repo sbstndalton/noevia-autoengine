@@ -1,0 +1,26 @@
+{
+ "step": "002a-sink-cpu",
+ "baseline_step": null,
+ "engine": "ae-tier",
+ "feature": "sycl-tier",
+ "note": "SSD sink, VRAM tier off (budget 0): every expert on CPU",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "tier-test MoE",
+   "model": "GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [
+    9.68,
+    6.47
+   ],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T10:57Z"
+}
