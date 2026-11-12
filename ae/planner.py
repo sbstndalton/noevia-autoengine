@@ -7,6 +7,7 @@ overheads) x lever gains -> rank by workload latency -> pick reference + best + 
 from __future__ import annotations
 
 import copy
+import os
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from .model import ModelProfile, GiB
 from .probe import Hardware
 from .rules import Rules, model_class
 
+MODELS_ROOT = "/srv/noevia-models"
 KV_BYTES = {"f16": 2.0, "bf16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32, "f32": 4.0}
 
 
@@ -133,11 +135,15 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
             w[d] += out // n
     else:
         w[n - 1] += out
-    if cfg.get("spec") and cfg["spec"].get("type") == "draft-mtp":
+    sp = cfg.get("spec") or {}
+    if sp.get("type") == "draft-mtp" and not sp.get("model"):
         # the MTP block lives with the head; its per-token cost is inside the measured lever ratio
         mtp = m.bytes_by_class.get("mtp", 0)
         w[n - 1] += mtp
         unread[n - 1] += mtp
+    elif sp.get("bytes"):
+        w[n - 1] += int(sp["bytes"])          # external drafter (MTP / EAGLE3 / DSpark file) resident with the head
+        unread[n - 1] += int(sp["bytes"])
     if cfg.get("gpu0w_gpu1kv") and n == 2:
         # owner 17:05Z: every weight on GPU0 (fast link), KV and buffers on GPU1 (-sm layer -ts 0,1 -ot ...=SYCL0)
         w, ew, kv = [sum(w), 0], [sum(ew), 0], [0, sum(kv)]
@@ -290,6 +296,44 @@ def _balanced_split(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules, mode
     return c
 
 
+def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
+    """Draft heads for speculative decoding (owner 03:20Z / 18:45Z: on by default where available, quality-gated):
+    the model's own MTP/NextN layers, a sibling MTP / EAGLE3 / DSpark drafter GGUF next to the model (or in a
+    candidates/<name>-eagle3 style folder), and n-gram lookup for code models."""
+    import glob
+    import re as _re
+    out = []
+    if m.has_mtp:
+        out.append({"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)})
+    d = os.path.dirname(os.path.join(MODELS_ROOT, gguf_rel))
+    base = _re.sub(r"(-UD)?-(I?Q\d|Q\d|BF16|F16).*$", "", os.path.basename(gguf_rel), flags=_re.I).lower()
+    cands = glob.glob(os.path.join(d, "*.gguf")) + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*.gguf"))
+    for f in sorted(set(cands)):
+        n = os.path.basename(f).lower()
+        if os.path.abspath(f) == os.path.abspath(os.path.join(MODELS_ROOT, gguf_rel)):
+            continue
+        same_dir = os.path.dirname(f) == d
+        kind = ("draft-mtp" if n.startswith("mtp-") else "draft-eagle3" if "eagle3" in n
+                else "draft-dspark" if "dspark" in n else None)
+        if not kind:
+            continue
+        stem = _re.sub(r"^(mtp-)|(\.eagle3.*|-speculator.*|-dspark.*|\.gguf)$", "", n)
+        norm = lambda t: _re.sub(r"[_.\s]+", "-", t)
+        key_b, key_n, key_s = norm(base)[:11], norm(n), norm(stem)[:11]
+        if same_dir or (key_b and key_b in key_n) or (key_s and key_s in norm(base)):
+            out.append({"type": kind, "model": os.path.relpath(f, MODELS_ROOT),
+                        "n_max": 4 if kind == "draft-mtp" else 6, "bytes": os.path.getsize(f)})
+    if not out and _re.search(r"coder|code", gguf_rel, _re.I):
+        out.append({"type": "ngram-mod", "n_max": 8})
+    seen, uniq = set(), []
+    for x in out:
+        k = (x["type"], x.get("model"))
+        if k not in seen:
+            seen.add(k)
+            uniq.append(x)
+    return uniq
+
+
 def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules,
                        available_images: list[str] | None = None) -> list[dict]:
     base = base_config(m, gguf_rel, ctx, rules)
@@ -297,9 +341,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             and (available_images is None or v.get("ref") in available_images or k in available_images)
             and not v.get("disabled")]
     out = []
-    specs = [None]
-    if m.has_mtp:
-        specs.append({"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)})
+    specs = [None] + discover_drafts(m, gguf_rel, rules)
     for img in imgs:
         info = rules.images[img]
         layouts = []
@@ -362,7 +404,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     _, fit = placement(m, hw, v, rules)
                     if not fit.ok:
                         continue
-                v["label"] = f"{img}/{name}" + ("+mtp" if sp else "")
+                v["label"] = f"{img}/{name}" + (f"+{sp['type'].replace('draft-', '')}" if sp else "")
                 out.append(v)
     # KV policy (owner rule): f16 on GPU first; KV to RAM before quantising; quantise only as last resort
     if not out:
