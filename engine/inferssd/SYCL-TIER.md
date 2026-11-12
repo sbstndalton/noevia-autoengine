@@ -173,3 +173,15 @@ released for refills (`release_slot`), so lookups then find the pinned copy and 
 New one-line counters in `event=report`: `pin_candidates_seen rejected_warmup rejected_count rejected_quota rejected_full
 offers_received migrations warmup_tokens_done warmup_tokens_needed promotions`. If `pin_candidates_seen` is 0 nothing reached
 the check; the `rejected_*` counter that dominates names the rule that blocks.
+
+### Stage C, step 003c: asynchronous migration, decode tokens only
+Live 003b: decode +3.9% but prefill -7.5% (synchronous migration copies on the sink thread). Changes:
+- Promotion and migration run only on consecutive decode tokens (`begin(decode)` with token = previous + 1 of the same epoch);
+  never in a prefill phase, on a first token after prefill, or a non-consecutive batch call (`rejected_phase` counts them).
+- Migration is asynchronous: stage 1 dev0 slot -> pinned host buffer on dev0's copy queue (`mq`), started at `finish`;
+  stage 2 buffer -> dev1 slot on dev1's copy queue, submitted by the next prepare's poll once stage 1 completed; the pinned slot
+  is published and the dev0 slot released when stage 2 completed. The two SYCL contexts cannot share an event dependency, so
+  the chain is advanced by polling event status, never by a host wait (only release/destroy waits: `migrate_wait_us`). The dev0
+  slot is marked uploading meanwhile (`pin_source`): still a hit, never a victim.
+- At most 4 migrations in flight, 2 started per call. Report adds `migrations_inflight`, `migrations_inflight_max`,
+  `migrate_wait_us`, `rejected_phase`.

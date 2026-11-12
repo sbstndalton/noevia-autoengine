@@ -93,7 +93,7 @@ struct tier {
     // slot arena blocks and the staging rings of its uploads.
     struct device_state {
         int index = -1;
-        std::unique_ptr<sycl::queue> cq, uq, dq;
+        std::unique_ptr<sycl::queue> cq, uq, dq, mq; // mq: migration copies (dev0 -> host on dev0's, host -> dev1 on dev1's)
         std::vector<char *> blocks;
         size_t block_slots = 0, slots = 0;
         staging_ring sync_ring, deferred_ring;
@@ -137,7 +137,21 @@ struct tier {
     std::vector<uint32_t> pinned_per_layer = std::vector<uint32_t>(KIMI_VRAM_MAX_LAYERS, 0);
     uint64_t pin_seen = 0, rej_warmup = 0, rej_count = 0, rej_quota = 0, rej_full = 0, offers_received = 0, migrations = 0;
     struct migration { size_t row; int src, dst; };
-    std::vector<migration> migrating;
+    std::vector<migration> migrating; // hits of the layer in flight chosen to move (started at finish)
+    // Asynchronous migrations of hot dev0 hits to the pinned tier. stage 1: dev0 slot -> pinned host buffer on dev0's copy
+    // queue; stage 2 (submitted by a later poll once stage 1 completed): buffer -> dev1 slot on dev1's copy queue; the pinned
+    // slot is published and the dev0 slot released when stage 2 completed. The sink thread never waits on them. The dev0
+    // slot is marked uploading meanwhile: it still serves hits but is never a victim.
+    struct inflight_migration {
+        int src, dst, stage; kimi_vram_request key; char * buf; sycl::event e0, e1; clock_type::time_point started; size_t bytes;
+    };
+    std::vector<inflight_migration> inflight;
+    std::vector<char *> mig_free, mig_all;
+    static constexpr size_t max_inflight = 4, max_per_call = 2;
+    size_t inflight_max = 0;
+    uint64_t rej_phase = 0;
+    double migrate_wait_us = 0;
+    bool migrate_ok = false; // this token is one more decode token of its sequence (not a prompt batch or a first token)
     uint64_t pinned_promotions = 0, pinned_cancelled = 0, late_dev1_bytes = 0, report_dev1_bytes = 0, report_dev0_bytes = 0;
     double report_dev0_us = 0;
     int n_layers_declared_supported = 0;
@@ -193,7 +207,8 @@ struct tier {
             "dev1_hit_us_per_expert=%.1f dev1_uploads=%llu dev1_upload_bytes=%llu dev1_upload_bytes_delta=%llu "
             "dev1_upload_gbps=%.2f promotions=%llu promotions_cancelled=%llu migrations=%llu "
             "pin_candidates_seen=%llu rejected_warmup=%llu rejected_count=%llu rejected_quota=%llu rejected_full=%llu "
-            "offers_received=%llu warmup_tokens_done=%llu warmup_tokens_needed=%llu\n",
+            "offers_received=%llu warmup_tokens_done=%llu warmup_tokens_needed=%llu rejected_phase=%llu "
+            "migrations_inflight=%zu migrations_inflight_max=%zu migrate_wait_us=%.0f\n",
             reason, (unsigned long long) tokens, n_dev(), (unsigned long long) cpu_requests, stride,
             a.index, a.slots, (unsigned long long) a.hits, (unsigned long long) a.launches, a.compute_us, a.resident_us_per_expert,
             (unsigned long long) a.uploads, (unsigned long long) a.upload_bytes, gbps(a.upload_bytes, a.upload_us),
@@ -204,7 +219,8 @@ struct tier {
             (unsigned long long) pinned_promotions, (unsigned long long) pinned_cancelled, (unsigned long long) migrations,
             (unsigned long long) pin_seen, (unsigned long long) rej_warmup, (unsigned long long) rej_count,
             (unsigned long long) rej_quota, (unsigned long long) rej_full, (unsigned long long) offers_received,
-            (unsigned long long) std::min<uint64_t>(tokens, configuration.warmup_tokens), (unsigned long long) configuration.warmup_tokens);
+            (unsigned long long) std::min<uint64_t>(tokens, configuration.warmup_tokens), (unsigned long long) configuration.warmup_tokens,
+            (unsigned long long) rej_phase, inflight.size(), inflight_max, migrate_wait_us);
         report_dev0_bytes = a.upload_bytes;
         report_dev1_bytes = b.upload_bytes;
     }
@@ -329,7 +345,7 @@ struct tier {
                 device_state & D = dv[d];
                 if (D.index < 0) { continue; }
                 try {
-                    D.cq = make_queue(D.index); D.uq = make_queue(D.index); D.dq = make_queue(D.index);
+                    D.cq = make_queue(D.index); D.uq = make_queue(D.index); D.dq = make_queue(D.index); D.mq = make_queue(D.index);
                     for (auto & x : formats) {
                         if (x.unsupported || x.engine[d]) { continue; }
                         x.engine[d] = std::make_unique<ssd_sycl::decode_engine>(D.cq.get(), latent, hidden, 16, x.weight_type,
@@ -455,6 +471,7 @@ struct tier {
     }
     void release() {
         drain();
+        drain_migrations();
         if (format_mode) { drain_deferred(); }
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -464,6 +481,8 @@ struct tier {
             std::lock_guard<std::mutex> lock(lifecycle_mutex);
             if (table) { table->abort(); }
             for (auto & D : dv) { if (D.cq) { D.cq->wait(); } }
+            for (char * b : mig_all) { try { sycl::free(b, *dv[1].mq); } catch (...) {} }
+            mig_all.clear(); mig_free.clear();
             free_storage();
             table.reset();
         }
@@ -483,10 +502,12 @@ struct tier {
             if (format_mode) { drain(); drain_deferred(); }
             have_token = false;
             active = false;
+            migrate_ok = false;
             return;
         }
         if (table && arena_epoch != e) { release(); }
         const bool next_token = !have_token || epoch != e || token != t;
+        migrate_ok = have_token && epoch == e && t == token + 1; // consecutive decode tokens only
         if (next_token) {
             if (table) { table->next_token(); }
             have_token = true;
@@ -536,6 +557,7 @@ struct tier {
         if (r.layer < 0 || size_t(r.layer) >= table->layers.size() || r.expert < 0 || r.expert >= n_experts) { return false; }
         if (!hit && table->holds(r.layer, r.expert)) { return false; }
         ++pin_seen;
+        if (!migrate_ok) { ++rej_phase; return false; } // promotion and migration only on decode tokens
         if (tokens < configuration.warmup_tokens) { ++rej_warmup; return false; }
         if (pinned_used >= table->pinned_slots()) { ++rej_full; return false; }
         const size_t quota = pinned_quota();
@@ -555,6 +577,7 @@ struct tier {
         initialize_format(r, *f);
         // a format the SYCL kernels do not serve, or a tier that could not be allocated: the CPU sink computes it
         if (disabled || !table || !now().engine[0]) { cpu_requests += size_t(count); return; }
+        poll_migrations();
         for (int j = 0; j < count; ++j) {
             if (!std::isfinite(r[j].weight) || r[j].weight < 0) { throw std::runtime_error("VRAM routing weight"); }
             for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().role_bytes[i]) { throw std::runtime_error("VRAM role bytes changed"); } }
@@ -574,7 +597,7 @@ struct tier {
                 ++gpu_hits; ++dv[device_of(size_t(slot))].hits;
                 // a hot refill-cache hit moves to the pinned tier (copied dev0 -> host -> dev1 at finish, while its slot is
                 // still leased); at most two a layer keep the copies off the decode's critical path
-                if (device_of(size_t(slot)) == 0 && migrating.size() < 2 && table->pinned_slots() && pin_check(r[j], true)) {
+                if (device_of(size_t(slot)) == 0 && migrating.size() < max_per_call && inflight.size() + migrating.size() < max_inflight && table->pinned_slots() && pin_check(r[j], true)) {
                     const int ps = table->reserve_pinned(r[j], true);
                     if (ps >= 0) {
                         migrating.push_back({ size_t(j), slot, ps });
@@ -691,15 +714,9 @@ struct tier {
             c.rows.clear();
             c.engine = nullptr;
         }
-        // hot hits moving to the pinned tier: their dev0 slots are still leased, so the bytes are stable
-        for (const auto & m : migrating) {
-            const auto t = clock_type::now();
-            migrate(m.src, m.dst, now());
-            table->publish_pinned(size_t(m.dst), table->requests[m.row]);
-            table->release_slot(size_t(m.src)); // lookups then find the pinned copy; the dev0 slot is free for refills
-            account_upload(1, micros(t), now().bytes);
-            ++pinned_promotions; ++migrations; ++offers_received;
-        }
+        // hot hits moving to the pinned tier: start stage 1 of each (asynchronous; their dev0 slots are leased now and
+        // stay protected, as uploading, until the migration completes)
+        for (const auto & m : migrating) { start_migration(m); }
         migrating.clear();
         // promotions the sink offered no payload for: give their pinned slots back
         for (int j = 0; j < 16; ++j) {
@@ -723,22 +740,69 @@ struct tier {
         }
         ring.wait();
     }
-    // dev0 slot -> pinned host staging -> dev1 slot (separate SYCL contexts: no direct copy), chunk by chunk.
-    void migrate(int src_slot, int dst_slot, const expert_format & F) {
-        staging_ring & R = dv[1].sync_ring;
-        const char * src = slot_base(size_t(src_slot));
-        char * dst = slot_base(size_t(dst_slot));
-        for (size_t off = 0; off < F.bytes;) {
-            const size_t len = std::min(R.cap, F.bytes - off);
-            const int k = R.next;
-            R.next = (R.next + 1) % staging_ring::slots;
-            if (R.used[k]) { R.ev[k].wait(); }
-            dv[0].uq->memcpy(R.buf[k], src + off, len).wait();
-            R.ev[k] = dv[1].uq->memcpy(dst + off, R.buf[k], len);
-            R.used[k] = true;
-            off += len;
+    // Stage 1 of a migration: dev0 slot -> pinned host buffer, queued on dev0's copy queue; nothing waits.
+    void start_migration(const migration & m) {
+        if (mig_free.empty()) {
+            if (mig_all.size() >= max_inflight) { cancel_reservation(m); return; }
+            char * b = sycl::malloc_host<char>(stride, *dv[1].mq);
+            if (!b) { cancel_reservation(m); return; }
+            mig_all.push_back(b);
+            mig_free.push_back(b);
         }
-        R.wait();
+        char * buf = mig_free.back();
+        mig_free.pop_back();
+        table->pin_source(size_t(m.src));
+        inflight_migration x{ m.src, m.dst, 1, table->requests[m.row], buf, {}, {}, clock_type::now(), now().bytes };
+        x.e0 = dv[0].mq->memcpy(buf, slot_base(size_t(m.src)), now().bytes);
+        inflight.push_back(std::move(x));
+        inflight_max = std::max(inflight_max, inflight.size());
+    }
+    void cancel_reservation(const migration & m) {
+        table->cancel_upload(size_t(m.dst), table->requests[m.row]);
+        --pinned_per_layer[size_t(table->requests[m.row].layer)];
+        --pinned_used;
+        ++pinned_cancelled;
+    }
+    static bool done(const sycl::event & e) {
+        return e.get_info<sycl::info::event::command_execution_status>() == sycl::info::event_command_status::complete;
+    }
+    // Advances the migrations whose copies completed (each prepare, outside a layer's lease): stage 1 done -> submit stage 2
+    // on dev1's copy queue; stage 2 done -> publish the pinned slot and release the dev0 slot.
+    void poll_migrations() {
+        for (size_t i = 0; i < inflight.size();) {
+            auto & x = inflight[i];
+            if (x.stage == 1 && done(x.e0)) {
+                x.e1 = dv[1].mq->memcpy(slot_base(size_t(x.dst)), x.buf, x.bytes);
+                x.stage = 2;
+            }
+            if (x.stage == 2 && done(x.e1)) {
+                const bool intact = table->slots[size_t(x.src)].valid && table->slots[size_t(x.src)].uploading &&
+                    vram_slot_table::same(table->slots[size_t(x.src)].key, x.key);
+                if (intact) {
+                    table->publish_pinned(size_t(x.dst), x.key);
+                    table->release_slot(size_t(x.src)); // lookups find the pinned copy; the dev0 slot is free for refills
+                    account_upload(1, micros(x.started), x.bytes);
+                    ++pinned_promotions; ++migrations; ++offers_received;
+                } else {
+                    table->cancel_upload(size_t(x.dst), x.key);
+                    --pinned_per_layer[size_t(x.key.layer)]; --pinned_used; ++pinned_cancelled;
+                }
+                mig_free.push_back(x.buf);
+                inflight.erase(inflight.begin() + long(i));
+                continue;
+            }
+            ++i;
+        }
+    }
+    // Waits out every migration (release/destroy only): the one place a host wait on them exists.
+    void drain_migrations() {
+        const auto t = clock_type::now();
+        for (auto & x : inflight) {
+            try { x.e0.wait(); if (x.stage == 2) { x.e1.wait(); } } catch (...) {}
+        }
+        for (auto & x : inflight) { mig_free.push_back(x.buf); }
+        inflight.clear();
+        migrate_wait_us += micros(t);
     }
     void account_upload(int d, double us, size_t bytes) {
         device_state & D = dv[d];

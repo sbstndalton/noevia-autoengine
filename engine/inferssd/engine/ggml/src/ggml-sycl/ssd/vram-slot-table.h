@@ -96,6 +96,11 @@ public:
         change(slots[size_t(i)], [&](entry & x) { x = {}; x.key = request; x.keyed = true; x.touched = ++clock; x.uploading = true; });
         return i;
     }
+    // A valid slot whose bytes are being copied out (a migration): still a hit, never a victim until released.
+    void pin_source(size_t slot) {
+        if (slot >= slots.size() || !slots[slot].valid) { throw std::runtime_error("VRAM pin of an empty slot"); }
+        change(slots[slot], [](entry & x) { x.uploading = true; });
+    }
     // Empties a slot (its expert moved to the pinned tier); the layer lease's later unlock finds it empty.
     void release_slot(size_t slot) {
         if (slot >= slots.size()) { throw std::runtime_error("VRAM release of a slot out of range"); }
