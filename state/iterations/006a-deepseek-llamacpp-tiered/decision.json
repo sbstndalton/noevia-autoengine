@@ -1,0 +1,26 @@
+{
+ "step": "006a-deepseek-llamacpp-tiered",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "flagship-ssd",
+ "note": "DeepSeek-V4-Flash 104 GB on stock llama.cpp: n-cpu-moe + mmap, NVMe via page cache (baseline)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "flagship DeepSeek",
+   "model": "DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "tg": 4.240393237950256,
+   "pp": 26.759059502042717,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    14.65,
+    13.67
+   ],
+   "error": null,
+   "smoke": 7,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-12T23:21Z"
+}
