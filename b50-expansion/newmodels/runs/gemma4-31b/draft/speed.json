@@ -1,0 +1,57 @@
+{
+ "model": "gemma4-31b",
+ "load_s": 6,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 1.4,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 22.73,
+   "tg_n": 4,
+   "pp_tps": 22.7
+  },
+  {
+   "name": "short1",
+   "wall_s": 8.7,
+   "content": "Here is a clean, efficient implementation of a function to merge two sorted lists. \n\nThis approach uses the **two-pointer technique**, which ensures the time complexity is $O(n + m)$, where $n$ and $m",
+   "reasoning_chars": 0,
+   "tg_tps": 33.67,
+   "tg_n": 256,
+   "pp_tps": 24.3
+  },
+  {
+   "name": "short2",
+   "wall_s": 11.5,
+   "content": "To understand how a B-tree insert works, you first need to understand the **Golden Rule** of B-trees: **B-trees always grow from the bottom up.** \n\nUnlike a Binary Search Tree, where you simply add a ",
+   "reasoning_chars": 0,
+   "tg_tps": 24.88,
+   "tg_n": 256,
+   "pp_tps": 22.7
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 28.6,
+   "prompt_n": 3945,
+   "tg_n": 128,
+   "metrics_pp_tps": 297.1,
+   "metrics_tg_tps": 8.46,
+   "timings_pp_tps": 297.1,
+   "timings_tg_tps": 8.39
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 31.7,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 331.8,
+   "metrics_tg_tps": 6.62,
+   "timings_pp_tps": 331.8,
+   "timings_tg_tps": 6.57
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 331.8,
+ "tg4k_tps": 6.62,
+ "tg_short_tps": 24.88
+}
