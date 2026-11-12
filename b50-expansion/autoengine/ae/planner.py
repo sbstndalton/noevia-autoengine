@@ -138,6 +138,9 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
         mtp = m.bytes_by_class.get("mtp", 0)
         w[n - 1] += mtp
         unread[n - 1] += mtp
+    if cfg.get("gpu0w_gpu1kv") and n == 2:
+        # owner 17:05Z: every weight on GPU0 (fast link), KV and buffers on GPU1 (-sm layer -ts 0,1 -ot ...=SYCL0)
+        w, ew, kv = [sum(w), 0], [sum(ew), 0], [0, sum(kv)]
     kv_tier = "gpu" if cfg.get("kv_offload", True) else "ram"
     if kv_tier == "ram":
         kv = [0] * n
@@ -147,7 +150,7 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe)
     for d in range(n):
         gi = devs[d]
-        tot = w[d] + kv[d] + cb
+        tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
         u = usable_vram(rules, hw, gi)
         fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
                             "total": tot, "usable": u})
@@ -302,7 +305,14 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
         layouts = []
         one = dict(copy.deepcopy(base), image=img)
         both = rules.fact("require_both_gpus", False)        # owner 08:40Z: every benchmark on both B50s
-        if placement(m, hw, one, rules)[1].ok and not both:
+        fits_one = placement(m, hw, one, rules)[1].ok
+        if fits_one and both and rules.fact("one_gpu_weights_rule", True):
+            r = dict(copy.deepcopy(base), image=img, devices=[0, 1], split_mode="layer", tensor_split=[0, 1],
+                     gpu0w_gpu1kv=True, override_tensor=["blk\\..*=SYCL0", "output.*=SYCL0"])
+            if placement(m, hw, r, rules)[1].ok:
+                layouts.append(("gpu0w-gpu1kv", r))
+        if fits_one and (not both or rules.fact("one_gpu_weights_rule", True)):
+            # owner 17:05Z supersedes 08:40Z for models that fit one card: all on GPU0, GPU1 only as spill
             layouts.append(("one-card", one))
         else:
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
@@ -413,7 +423,7 @@ def inferssd_option(rules: Rules) -> dict:
 
 # ------------------------------------------------------------------ candidate choice
 
-LEVERS = ("image", "split_mode", "spec", "kv_type", "ubatch", "n_cpu_moe", "tensor_split")
+LEVERS = ("image", "split_mode", "spec", "kv_type", "ubatch", "n_cpu_moe", "tensor_split", "gpu0w_gpu1kv")
 
 
 def _diff(a: dict, b: dict) -> list[str]:

@@ -80,6 +80,10 @@
    "value": true,
    "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"
   },
+  "one_gpu_weights_rule": {
+   "value": true,
+   "src": "owner 2026-11-12 17:05Z: weights that fit one GPU on GPU0, KV/buffers on GPU1, then RAM, then SSD"
+  },
   "try_tensor_for_one_card_dense": {
    "value": true,
    "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"
@@ -557,5 +561,5 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T08:38:51Z"
+ "updated_at": "2026-11-12T17:06:36Z"
 }

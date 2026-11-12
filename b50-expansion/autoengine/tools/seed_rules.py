@@ -49,6 +49,7 @@ FACTS = {
     "tensor_sync_ms_per_layer": {"value": 0.3, "src": "fitted: Q27 tensor 15.34 t/s and Q36 tensor 47.46 t/s leave ~0.3 ms/layer over the bandwidth time"},
     "ts_bias_gpu0": {"value": 0.6, "src": "owner: -ts biased to GPU0; Strata q36 split 24/40, Ornith 36/49"},
     "require_both_gpus": {"value": True, "src": "owner 2026-11-12 08:40Z: every benchmark runs on both GPUs"},
+    "one_gpu_weights_rule": {"value": True, "src": "owner 2026-11-12 17:05Z: weights that fit one GPU on GPU0, KV/buffers on GPU1, then RAM, then SSD"},
     "try_tensor_for_one_card_dense": {"value": True, "src": "Q27 tensor +57% decode vs layer (llama-upstream/sweeps/base-27b-tensor.md)"},
     "kv_quant_last": {"value": True, "src": "owner rule: offload KV to RAM / other GPU before quantising"},
     "no_warmup_tiered": {"value": True, "src": "bigmodel/REPORT.md: --no-warmup essential for mmapped tiered MoE"},
