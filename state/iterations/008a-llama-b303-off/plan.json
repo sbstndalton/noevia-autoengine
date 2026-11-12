@@ -1,0 +1,121 @@
+{
+ "step": "008a-llama-b303-off",
+ "engine": "ae-llama-b303",
+ "feature": "moe-q4_0-reorder",
+ "note": "our llama build b303b74, Q4_0 MoE reorder OFF (baseline for 008b)",
+ "created": 1794522011.5672631,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:44a3cbb-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "MoE 20-40B",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "predicted_tg": 30.76,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-b303",
+    "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+    "devices": [
+     0
+    ],
+    "split_mode": "none",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+     "n_max": 4,
+     "bytes": 251939328
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {},
+    "extra_args": []
+   }
+  }
+ ],
+ "baseline_step": "004b-all-on-gpu0"
+}

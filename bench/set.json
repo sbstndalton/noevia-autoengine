@@ -103,6 +103,10 @@
     "--ssd-host-headroom-mib",
     "22528"
    ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
   }
  }
 }
