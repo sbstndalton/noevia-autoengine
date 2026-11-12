@@ -47,7 +47,12 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw, fo
     if (cfg.get("n_cpu_moe") or force_ssd) and eng.get("extra_tiered"):
         from .gguf import shard_paths
         shards = json.dumps(["/m/" + os.path.relpath(x, MODELS_ROOT) for x in shard_paths(os.path.join(MODELS_ROOT, gguf))])
-        cfg["extra_args"] = [x.replace("{gguf_shards_json}", shards) for x in eng["extra_tiered"]]
+        from . import ssd_index
+        idx_dir = os.path.join(AE, "state", "ssd", model_key(gguf))
+        ssd_index.build(gguf, idx_dir)                          # alias TSV of every routed expert part
+        cfg["mounts"] = [f"{idx_dir}:/ae/ssd:ro"]
+        src = json.dumps(["/ae/ssd/experts.tsv"])
+        cfg["extra_args"] = [x.replace("{gguf_shards_json}", src) for x in eng["extra_tiered"]]
         cfg["n_cpu_moe"] = 0                # the SSD sink owns every routed expert
         cfg["tiered_by"] = "inferssd-sink"
         cfg["no_warmup"] = True
@@ -136,6 +141,9 @@ def run_step(step: str) -> dict:
             res = runner.run_server_candidate(cfg, images, os.path.join(d, mk),
                                               tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")))
             res["model_bytes"] = m.file_bytes
+            if "before becoming healthy" in str(res.get("error")):
+                store.release_pass(mk, cid, feature=doc["feature"])      # draft: nothing was measured
+                res["draft"] = True
             with open(out, "w") as f:
                 json.dump(res, f, indent=1, default=str)
         base = baseline_result(x["gguf"], step, doc.get("baseline_step"))

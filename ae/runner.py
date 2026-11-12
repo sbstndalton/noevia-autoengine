@@ -93,6 +93,25 @@ def container_mem_peak_gb(name: str) -> float | None:
         return None
 
 
+def vram_fdinfo_gib(name: str) -> dict | None:
+    """Resident VRAM per card of OUR container's main process, from the xe driver's DRM fdinfo
+    (drm-pdev + drm-resident-vram0 per open DRM file); the combo image's log prints no buffer sizes."""
+    try:
+        out = docker("exec", name, "sh", "-c",
+                     "for f in /proc/1/fdinfo/*; do grep -E 'drm-pdev|drm-resident-vram0' $f; done", timeout=30).stdout
+    except subprocess.TimeoutExpired:
+        return None
+    per, dev = {}, None
+    for line in out.splitlines():
+        k, _, v = line.partition(":")
+        if k == "drm-pdev":
+            dev = v.strip()
+        elif k == "drm-resident-vram0" and dev:
+            kib = int(v.split()[0])
+            per[dev] = max(per.get(dev, 0), kib)
+    return {d: round(x / 1048576, 2) for d, x in sorted(per.items())} or None
+
+
 def vram_gib(log: dict) -> list[float]:
     out = {}
     for k, v in (log.get("buffers_mib") or {}).items():
@@ -130,6 +149,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         log("candidate error: " + res["error"])
     finally:
         res["ram_peak_gb"] = container_mem_peak_gb(SERVER)
+        res["vram_fdinfo_gib"] = vram_fdinfo_gib(SERVER)
         try:
             docker("stop", "-t", "20", SERVER, timeout=60)
         except subprocess.TimeoutExpired:
@@ -143,7 +163,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["log"] = parse_server_log(f.read())
     if res["log"]["errors"] and "error" not in res:
         res["error"] = "server log: " + res["log"]["errors"][0]
-    res["vram_gib"] = vram_gib(res["log"])
+    res["vram_gib"] = list((res.get("vram_fdinfo_gib") or {}).values()) or vram_gib(res["log"])
     return res
 
 

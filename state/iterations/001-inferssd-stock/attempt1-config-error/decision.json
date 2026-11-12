@@ -1,0 +1,23 @@
+{
+ "step": "001-inferssd-stock",
+ "baseline_step": null,
+ "engine": "inferssd-stock",
+ "feature": "inferssd",
+ "note": "stock InferSSD SSD reader (experts on CPU sink) vs llama.cpp n-cpu-moe",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-IQ1_S-979849",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T09:38Z"
+}

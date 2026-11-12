@@ -2,8 +2,8 @@
  "step": "002b-sycl-tier",
  "engine": "ae-tier",
  "feature": "sycl-tier",
- "note": "SYCL VRAM expert tier stage A, 6 GiB budget (decode on GPU0) (vs 002a: same engine, tier off)",
- "created": 1794467274.2417922,
+ "note": "SYCL VRAM expert tier stage A, 6 GiB budget (vs 002a)",
+ "created": 1794476706.2534773,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -67,9 +67,12 @@
     "no_warmup": true,
     "mem_limit_gb": 31,
     "env": {},
+    "mounts": [
+     "/home/sebastian/noevia-work/autoengine/state/ssd/GLM-4.7-Flash-UD-Q4_K_XL-116057:/ae/ssd:ro"
+    ],
     "extra_args": [
      "--ssd-expert-source",
-     "[\"/m/candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf\"]",
+     "[\"/ae/ssd/experts.tsv\"]",
      "--fit",
      "off",
      "--defer-experts",

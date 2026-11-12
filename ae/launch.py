@@ -70,7 +70,7 @@ def docker_prefix(cfg: dict, name: str, extra_mounts: list[str] | None = None, p
     if port:
         a += ["-p", f"127.0.0.1:{port}:8080"]
     a += ["-v", f"{MODELS_ROOT}:/m:ro"]
-    for m in extra_mounts or []:
+    for m in list(cfg.get("mounts") or []) + list(extra_mounts or []):
         a += ["-v", m]
     if cfg.get("mem_limit_gb"):
         a += [f"--memory={cfg['mem_limit_gb']}g", f"--memory-swap={cfg['mem_limit_gb']}g"]

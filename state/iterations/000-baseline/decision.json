@@ -1,0 +1,56 @@
+{
+ "step": "000-baseline",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "baseline",
+ "note": "stock combo image, planner config, both GPUs",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 42.45702979767534,
+   "pp": 1208.668009031484,
+   "ram_peak_gb": 11.46,
+   "vram_gib": [],
+   "error": null,
+   "smoke": 7,
+   "verdict": "baseline"
+  },
+  {
+   "slot": "MoE 20-40B",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 32.803885279650586,
+   "pp": 915.3987230086309,
+   "ram_peak_gb": 17.67,
+   "vram_gib": [],
+   "error": null,
+   "smoke": 10,
+   "verdict": "baseline"
+  },
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-IQ1_S-979849",
+   "tg": 17.524596468420647,
+   "pp": 389.09661569438015,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [],
+   "error": null,
+   "smoke": 8,
+   "verdict": "baseline"
+  },
+  {
+   "slot": "tier-test MoE",
+   "model": "GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "tg": 28.194869109784783,
+   "pp": 1201.6982526952725,
+   "ram_peak_gb": 18.85,
+   "vram_gib": [],
+   "error": null,
+   "smoke": 8,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-12T09:37Z"
+}

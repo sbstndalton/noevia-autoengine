@@ -39,6 +39,7 @@ class Tensor:
     offset: int
     nbytes: int = 0
     shard: int = 0
+    data_start: int = 0          # absolute file offset of this shard's tensor data section
 
     @property
     def n_elements(self) -> int:
@@ -149,6 +150,8 @@ def _read_one(path: str, shard: int, want_kv: bool):
         align = int(kv.get("general.alignment", 32))
         data_start = (f.tell() + align - 1) // align * align
         fsize = os.path.getsize(path)
+    for t in tensors:
+        t.data_start = data_start
     # sizes from offset deltas (exact incl. padding); type table as a cross-check fallback
     order = sorted(tensors, key=lambda t: t.offset)
     for i, t in enumerate(order):

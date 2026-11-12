@@ -1,0 +1,16 @@
+{
+ "GLM-4.7-Flash-UD-Q4_K_XL-116057@baseline": [
+  "730b45f83fcc"
+ ],
+ "GLM-4.7-Flash-UD-Q4_K_XL-116057@sycl-tier": [],
+ "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@baseline": [
+  "bbbc22dc7daf"
+ ],
+ "Qwen3.8-Flash-Next-UD-IQ1_S-979849@baseline": [
+  "3ba43b29fee6"
+ ],
+ "Qwen3.8-Flash-Next-UD-IQ1_S-979849@inferssd": [],
+ "gemma-4-26B_q4_0-it-417f6c@baseline": [
+  "5051706c86dd"
+ ]
+}

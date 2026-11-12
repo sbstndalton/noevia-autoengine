@@ -84,6 +84,14 @@ class Store:
         _write_json(p, d)
         return len(used)
 
+    def release_pass(self, mkey: str, cid: str, feature: str = "tune") -> None:
+        """crit: a draft that never reached a healthy server (load/config failure) measured nothing and is free."""
+        p = os.path.join(self.root, "passes.json")
+        d = _read_json(p, {})
+        key = mkey if feature == "tune" else f"{mkey}@{feature}"
+        d[key] = [x for x in d.get(key, []) if x != cid]
+        _write_json(p, d)
+
     # ---------- candidates ----------
     def create(self, mkey: str, cfg: dict, meta: dict) -> str:
         cid = config_id(cfg)
