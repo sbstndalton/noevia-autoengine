@@ -58,5 +58,6 @@
  "mix": false,
  "note": "step 3 pass 1: prefetch hint reads the next layer own HC FFN mix (AE_PREFETCH_HINT=nextmix), image a2c2c5b (vs 0301/0303)",
  "trace": false,
- "fill4k": true
+ "fill4k": true,
+ "fill4k_n": 4
 }

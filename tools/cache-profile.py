@@ -197,7 +197,8 @@ def main():
         if spec.get("fill4k", True):
             rnd = random.Random(12)
             # the 4K probe (newmodels/scripts/speed4k.py protocol): /metrics deltas of the second, warm request
-            for i in (1, 2):
+            n4k = int(spec.get("fill4k_n", 2))  # 1 cold + (n - 1) warm requests
+            for i in range(1, n4k + 1):
                 mark(f"fill4k_{i}")
                 prompt = synth(base, 4096 - 136, rnd)
                 m0, t = metrics(base), time.time()
@@ -213,9 +214,12 @@ def main():
                      "timings_tg_tps": round(tm.get("predicted_per_second", 0), 2)}
                 log(json.dumps(r))
                 res["runs"].append(r)
-            res["tg4k"] = res["runs"][-1]["metrics_tg_tps"]
-            res["pp4k"] = res["runs"][-1]["metrics_pp_tps"]
-            res["tg4k_cold"] = res["runs"][-2]["metrics_tg_tps"]
+            probes = [r for r in res["runs"] if r["name"].startswith("fill4k_")]
+            warm = sorted(r["metrics_tg_tps"] for r in probes[1:]) or [probes[0]["metrics_tg_tps"]]
+            res["tg4k"] = warm[len(warm) // 2]  # median of the warm requests
+            res["tg4k_all"] = [r["metrics_tg_tps"] for r in probes]
+            res["pp4k"] = probes[-1]["metrics_pp_tps"]
+            res["tg4k_cold"] = probes[0]["metrics_tg_tps"]
         mark("end")
     except Exception as e:  # noqa: BLE001 - recorded, run fails
         res["error"] = f"{type(e).__name__}: {e}"

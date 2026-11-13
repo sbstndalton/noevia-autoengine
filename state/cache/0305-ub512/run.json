@@ -56,5 +56,6 @@
  "mix": false,
  "note": "RAM-tier retention: ubatch/batch 1024 -> 512 (4K prefill workspace shrank the RAM cache by ~4.4 GB and 16.6 GB was re-read), image aaad206 (vs 0301/0303)",
  "trace": false,
- "fill4k": true
+ "fill4k": true,
+ "fill4k_n": 4
 }
