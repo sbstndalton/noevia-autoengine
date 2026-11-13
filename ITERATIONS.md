@@ -289,3 +289,21 @@
 > - The head now pays more too: the pin cuts the CPU expert bytes that every verify row needs.
 > 2026-11-13T20:15Z li60: deepinfer ideas logged in PORT-CANDIDATES (Apache-2.0, ideas only). DSpark-style confidence-scheduled draft length = llama.cpp's existing `--spec-draft-p-min`: tested as 046a (27B) / 046b (Flash-Next), MTP n_max 5 + p-min 0.6. SWA replay is N/A for Qwen3.8; async host scheduling waits for b50-link 2a. hotx confirmation pair 045d (off) / 045e (on) queued first.
 > 2026-11-13T20:30Z li61 deepinfer survey (b50-haiku-deepinfer, PORT-CANDIDATES li61): EPLB does not beat our hot-expert ranking for single-user decode (equal-size experts, so top-N by hit probability is optimal; EPLB balances across EP ranks, while our layer split runs one GPU per layer). Ideas to take, all Rust-side: (1) windowed expert counts with periodic re-rank, so the hot pin adapts online to the workload (today a static ranking from one trace); (2) zero-overhead scheduling (prepare step n+1 from speculated tokens), after b50-link 2a. The rest is NVIDIA/Ascend-only or N/A for Qwen3.8.
+| 2026-11-13T20:04Z | 045d-flashnext-hotx-off-2 | hotx confirmation pair (lead li60): pin OFF, back to back with 045e (ae-llama-hotx) | stock | 18.3 -> 18.0 (@4K 19.3, load 1) | 233.7 -> 245.7 | 33.29 | [3.74, 11.95] | pass smoke 8 | keep |
+| 2026-11-13T20:09Z | 045e-flashnext-hotx-on-2 | hotx confirmation pair: pin ON (045c config), back to back with 045d (ae-llama-hotx) | stock | 18.0 -> 17.9 (@4K 15.9, load 5) | 245.7 -> 222.4 | 33.29 | [11.88, 15.12] | pass smoke 8 | revert |
+> 2026-11-13T20:40Z **hotx confirmation FAILED: the 045c gain was page-cache warmth, not the pin.**
+>
+> | run | pin | short | @4K | pp | ran after |
+> |---|---|---|---|---|---|
+> | 045a | off | 17.19 | 14.27 | 200 | a 27B run (cold page cache) |
+> | 045c | on | 18.26 | 17.67 | 234 | 045a (Flash-Next) |
+> | 045d | off | 17.96 | **19.33** | 246 | 045c (warm) |
+> | 045e | on | 17.88 | 15.95 | 222 | 045d (warm), load 4.6 |
+>
+> The n-cpu-moe path reads its CPU experts from the mmap'd 76 GB GGUF, which does not fit the 61 GB of RAM, so the page-cache contents left by the previous job swing the result by up to ~35 %. **The +24 % claim is withdrawn.** Interleaved ABAB runs on a warm cache are queued: 045f on, 045g off, 045h on, 045i off.
+>
+> learn() promoted 045d (pin off, warm cache, 19.33 @4K) to measured_best: a real measurement and the simpler config, so it is the default until the ABAB settles it.
+>
+> Harness lessons:
+> - (1) CPU-expert / mmap configs must be compared interleaved on a warm cache (or after a fixed warm-up read), never against a run that followed a different model;
+> - (2) measured_best should require a confirmation (2 runs) before replacing a default; that is a follow-up for learn().
