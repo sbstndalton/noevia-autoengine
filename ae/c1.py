@@ -21,7 +21,8 @@ import time
 
 EVALS = os.path.expanduser("~/noevia-work/evals")
 AE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHUNK_PAGES = 1 << 18          # mincore vector size per call (1 GiB of file)
+CHUNK_PAGES = 1 << 18
+_LOWBIT = bytes(i & 1 for i in range(256))          # mincore vector size per call (1 GiB of file)
 
 
 # ---------- host counters ----------
@@ -199,7 +200,7 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
                     npg = (n + page - 1) // page
                     if libc.mincore(base + pos, n, ctypes.addressof(vec)) != 0:
                         raise OSError(ctypes.get_errno(), "mincore failed", path)
-                    res += sum(1 for i in range(npg) if vec[i] & 1) * page
+                    res += bytes(vec)[:npg].translate(_LOWBIT).count(1) * page
                     tot += npg * page
                     pos += n
             return res, tot
