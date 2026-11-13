@@ -575,6 +575,22 @@ fn main() {
                 ..current("")
             },
             Policy {
+                name: "A1: current + ram ARC per-layer".into(),
+                ram: TierCfg { slots: rs, score: Score::Arc, guarded: false, per_layer: true, min_count: 0.0 },
+                ..current("")
+            },
+            Policy {
+                name: "A2: current + ram ARC global".into(),
+                ram: TierCfg { slots: rs, score: Score::Arc, guarded: false, per_layer: false, min_count: 0.0 },
+                ..current("")
+            },
+            Policy {
+                name: "A3: current + ram ARC global, exclusive".into(),
+                ram: TierCfg { slots: rs, score: Score::Arc, guarded: false, per_layer: false, min_count: 0.0 },
+                exclusive: true,
+                ..current("")
+            },
+            Policy {
                 name: "G2: current + gpu0 min count 4".into(),
                 gpu0: TierCfg { slots: g0, score: Score::Decay(16.0), guarded: true, per_layer: false, min_count: 4.0 },
                 ..current("")

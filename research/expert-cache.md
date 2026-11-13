@@ -62,3 +62,28 @@ margin + RAM exclusive 6.5 %; RAM half-life 32 per layer 9.2 % (worse); GPU0 hal
 (worse). Conclusion: at 38.5 % of the experts in GPU+RAM, the adaptive tiers already sit within ~1-2 points of NVMe
 share of what any policy gets on unseen prompts; capacity (margin) and prefetch accuracy are the cache levers left, and
 most of the 4K decode time is outside the cache (sink "other", the dense graph and the handoffs).
+
+### Step 2: ranking and pinning (decided by trace replay; no GPU pass spent)
+Replayed the 0300 trace (3591 tokens) through `sim` with the real tier sizes; held-out split = code + long requests,
+rankings/heat learned on bench + chat. NVMe share of expert accesses (lower is better), base budgets / margin budgets:
+
+| policy (one change vs today's) | base 11/8 GiB | margin 12.75/9.75 GiB |
+|---|---|---|
+| today: GPU1 promote@32 per-layer quota, GPU0 decay-16 guarded, RAM count_decay2 per layer | 8.8 | 7.5 |
+| GPU1 = PowerInfer-style knapsack (count x bytes) of the calibration profile, static | 9.5 | 8.5 |
+| knapsack ranked on the whole trace (oracle, all requests) | 9.3 (vs 9.5 today on the same split) | - |
+| RAM LRU global / ARC per layer / ARC global | 8.5 / - / - | 7.1 / 7.7 / 7.4 |
+| RAM exclusive (drop the RAM copy when GPU0 takes it) | ~7.8 | 6.5 |
+| RAM ARC global + exclusive / decay-32 global guarded + exclusive | - | 6.3 / 6.4 |
+| RAM count_decay half-life 32 per layer (AE_RAM_HALF_LIFE=32) | 9.2 | 7.8 |
+| GPU0 half-life 64 (refills 13 -> 24/token) / GPU0 min count 4 (refills -> 5/token, GPU0 hits -6 pts) | 8.8 / 7.5 | 7.7 / 7.5 |
+
+- The knapsack-ranked pinned set loses on unseen prompts and gains only 0.2 points even as an oracle: Flash-Next's
+  routing is flat (per-layer entropy 7.7-8.3 of 9 bits) and content-dependent, so the adaptive promotion already pins
+  as well as a profile can. Not run on the GPU; the `AE_EXPERT_RANKING` path stays in the image, inert.
+- RAM policy: exclusivity is the only lever (~1 point), and the sink's existing rule (a RAM backup of a GPU-held expert
+  is the first victim) already gives it: the real run sits at ~7.9 % (5 % demand misses + 2.9 % prefetch hits) vs 8.3 %
+  simulated exclusive and 9.5 % simulated inclusive. LFU/ARC/decay variants add <= 0.5 point: not built.
+  `AE_RAM_HALF_LIFE` stays in the source, unbuilt (h=32 is worse).
+- Capacity is the lever: GPU tiers at the 1.5 GiB/card margin cut NVMe 8.8 -> 7.5 % and GPU0 refills 13.4 -> 11.2 per token
+  (step 0302, measured on the GPU).
