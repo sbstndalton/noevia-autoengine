@@ -439,3 +439,34 @@ if (TARGET gguf-model-data)
     target_link_libraries(test-export-graph-ops PRIVATE gguf-model-data)
     target_compile_definitions(test-export-graph-ops PRIVATE LLAMA_HF_FETCH)
 endif()
+
+# autoengine (VBATCH.md): MTP verify batches through the SSD CPU sink, model-free (synthetic Q3_K pack in TMPDIR;
+# needs a finite cgroup v2 memory envelope and O_DIRECT on TMPDIR, else exit 77 = skipped). Built on request only.
+if (NOT WIN32)
+    find_package(Threads REQUIRED)
+    add_executable(test-ae-verify-batch EXCLUDE_FROM_ALL ssd/test-ae-verify-batch.cpp)
+    target_compile_features(test-ae-verify-batch PRIVATE cxx_std_17)
+    target_include_directories(test-ae-verify-batch PRIVATE ../ggml/src ../ggml/src/ggml-cpu ../src ../include)
+    target_link_libraries(test-ae-verify-batch PRIVATE ggml-ssd ggml-cpu ggml-base Threads::Threads)
+    # the union planner (step 3), when engine/build-vbatch-prep.sh has built it
+    set(AE_TEST_AEB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build-ae-rust")
+    if (EXISTS "${AE_TEST_AEB_DIR}/libverify_batch.a" AND EXISTS "${AE_TEST_AEB_DIR}/verify_batch.h")
+        target_include_directories(test-ae-verify-batch PRIVATE "${AE_TEST_AEB_DIR}")
+        target_compile_definitions(test-ae-verify-batch PRIVATE AE_TEST_HAVE_AEB=1)
+        target_link_libraries(test-ae-verify-batch PRIVATE "${AE_TEST_AEB_DIR}/libverify_batch.a" ${CMAKE_DL_LIBS} m)
+    endif()
+    add_test(NAME ae_verify_batch COMMAND test-ae-verify-batch)
+    set_tests_properties(ae_verify_batch PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
+# autoengine: the SYCL VRAM tier's decode engine (ggml-sycl/ssd/decode-engine.cpp) on synthetic quantized experts
+# against the host reference of SSD_SYCL_TIER_VERIFY; no model. Needs a SYCL GPU (exit 77 without one). On request only.
+if (TARGET ggml-sycl AND GGML_SYCL_SSD_TIER)
+    find_package(Threads REQUIRED)
+    add_executable(test-ae-tier-iq-decode EXCLUDE_FROM_ALL ssd/test-ae-tier-iq-decode.cpp)
+    target_compile_features(test-ae-tier-iq-decode PRIVATE cxx_std_17)
+    target_include_directories(test-ae-tier-iq-decode PRIVATE ../ggml/src ../ggml/include)
+    target_compile_options(test-ae-tier-iq-decode PRIVATE -fsycl)
+    target_link_options(test-ae-tier-iq-decode PRIVATE -fsycl)
+    target_link_libraries(test-ae-tier-iq-decode PRIVATE ggml-sycl ggml-base Threads::Threads)
+endif()

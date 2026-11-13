@@ -1256,6 +1256,7 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
         cparams_dft.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
     }
     cparams_dft.n_rs_seq = 0;
+    cparams_dft.ssd_options = nullptr; // InferSSD port: no SSD runtime in a draft context
 
     const common_fit_extra_model extra = {
         /*.paths_model  =*/ params_dft.model.get_paths(),
@@ -1264,6 +1265,9 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
         /*.shares_model =*/ !has_draft, // an MTP context runs on the weights of the main model
     };
 
+    // InferSSD port (SSD-PORT.md): the fit's measurement contexts run without the SSD runtime
+    const llama_ssd_options * ssd_options = cparams.ssd_options;
+    cparams.ssd_options = nullptr;
     common_fit_params(params.model.get_paths(), &mparams, &cparams,
         params.tensor_split,
         params.tensor_buft_overrides.data(),
@@ -1271,6 +1275,7 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
         params.fit_params_min_ctx,
         has_draft || spec_mtp ? &extra : nullptr,
         params.verbosity >= LOG_LEVEL_DEBUG ? GGML_LOG_LEVEL_DEBUG : GGML_LOG_LEVEL_ERROR);
+    cparams.ssd_options = ssd_options;
 }
 
 common_init_result::common_init_result(common_params & params, bool model_only) :
@@ -1699,6 +1704,7 @@ struct llama_model_params common_model_params_to_llama(common_params & params) {
     mparams.check_tensors   = params.check_tensors;
     mparams.use_extra_bufts = !params.no_extra_bufts;
     mparams.no_host         = params.no_host;
+    mparams.defer_experts   = params.defer_experts;
 
     if (params.kv_overrides.empty()) {
         mparams.kv_overrides = NULL;
@@ -1773,6 +1779,8 @@ struct llama_context_params common_context_params_to_llama(const common_params &
 
     cparams.moe_cache_size      = params.moe_cache_size;
     cparams.moe_cache_cpu_share = params.moe_cache_cpu_share;
+
+    cparams.ssd_options = params.ssd_options.get(); // InferSSD port
 
     return cparams;
 }

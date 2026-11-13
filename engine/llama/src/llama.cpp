@@ -348,6 +348,11 @@ static std::pair<int, llama_model *> llama_model_load(struct gguf_context * meta
         } catch(const std::exception & e) {
             throw std::runtime_error("error loading model hyperparameters: " + std::string(e.what()));
         }
+        // InferSSD port (SSD-PORT.md): --defer-experts
+        ml.defer_experts = params.defer_experts;
+        if (params.defer_experts && ml.use_mmap) {
+            ml.build_expert_tensor_index(model->hparams);
+        }
         if (model->arch == LLM_ARCH_CLIP) {
             throw std::runtime_error("CLIP cannot be used as main model, use it with --mmproj instead");
         }

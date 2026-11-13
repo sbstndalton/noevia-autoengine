@@ -992,6 +992,11 @@ struct llama_model {
 
     bool has_tensor_overrides() const;
 
+    // InferSSD port (SSD-PORT.md): under --defer-experts, release every mapped expert page after a prompt batch
+    void drop_expert_mmap_pages_after_prompt() const;
+    // whether t's data lies in one of the model's file mappings
+    bool file_mapped(const ggml_tensor * t) const;
+
     const struct ggml_tensor * get_tensor(const char * name) const;
 
     // the RoPE of a layer, used by both the model graph and the K-shift

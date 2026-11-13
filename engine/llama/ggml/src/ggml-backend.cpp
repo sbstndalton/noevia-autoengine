@@ -1186,6 +1186,14 @@ struct ggml_backend_sched_split {
 struct ggml_backend_sched {
     bool is_reset; // true if the scheduler has been reset since the last graph split
     bool is_alloc;
+    // InferSSD port (SSD-PORT.md): prepared-graph admission and SSD runtime hooks
+    bool is_split; // source pointers already borrow this scheduler's copy metadata
+    bool auto_reserve; // explicit per-context fallback policy; default true
+    struct ggml_cgraph * prepared_graph;
+    uint64_t prepared_uid;
+    bool prepared_reserved;
+    const struct ggml_backend_sched_ssd_hooks * ssd_hooks;
+    void * ssd_userdata;
 
     int n_backends;
 
@@ -1481,10 +1489,13 @@ static void ggml_backend_sched_set_if_supported(ggml_backend_sched_t sched, stru
 
 // assigns backends to ops and splits the graph into subgraphs that can be computed on the same backend
 void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
+    sched->prepared_graph = nullptr;
+    sched->prepared_reserved = false;
     // reset splits
     sched->n_splits = 0;
     sched->n_graph_inputs = 0;
     sched->is_reset = false;
+    sched->is_split = true;
 
     struct ggml_init_params params = {
         /* .mem_size =   */ sched->context_buffer_size,
@@ -2047,6 +2058,10 @@ static bool ggml_backend_sched_alloc_splits(ggml_backend_sched_t sched) {
 
     // allocate graph
     if (backend_ids_changed || !ggml_gallocr_alloc_graph(sched->galloc, &sched->graph)) {
+        if (!sched->auto_reserve) {
+            GGML_LOG_ERROR("%s: explicit graph reservation required\n", __func__);
+            return false;
+        }
 #ifndef NDEBUG
         GGML_LOG_DEBUG("%s: failed to allocate graph, reserving (backend_ids_changed = %d)\n", __func__, backend_ids_changed);
 #endif
@@ -2314,6 +2329,7 @@ ggml_backend_sched_t ggml_backend_sched_new(
     const char * GGML_SCHED_DEBUG_REALLOC = getenv("GGML_SCHED_DEBUG_REALLOC");
     sched->debug_realloc = GGML_SCHED_DEBUG_REALLOC ? atoi(GGML_SCHED_DEBUG_REALLOC) : sched->debug_realloc;
 
+    sched->auto_reserve = true;
     sched->n_backends = n_backends;
     sched->n_copies = parallel ? GGML_SCHED_MAX_COPIES : 1;
 
@@ -2397,6 +2413,11 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
 
 void ggml_backend_sched_reset(ggml_backend_sched_t sched) {
     GGML_ASSERT(sched);
+    sched->prepared_graph = nullptr;
+    sched->prepared_reserved = false;
+    sched->is_split = false;
+    if (sched->ssd_hooks) { sched->ssd_hooks->reset(sched->ssd_userdata); }
+
     // reset state for the next run
     if (!sched->is_reset) {
         ggml_hash_set_reset(&sched->hash_set);
@@ -2439,10 +2460,101 @@ bool ggml_backend_sched_reserve(ggml_backend_sched_t sched, struct ggml_cgraph *
     return true;
 }
 
+// InferSSD port (SSD-PORT.md): the prepared-graph admission transaction (see ggml-backend.h)
+bool ggml_backend_sched_prepare_graph(ggml_backend_sched_t sched, struct ggml_cgraph * graph, size_t * sizes) {
+    GGML_ASSERT(sched && graph && sizes);
+    GGML_ASSERT((int)sched->hash_set.size >= graph->n_nodes + graph->n_leafs);
+    // Explicit assignments mark is_reset=false without creating any copies.
+    // They must survive; only an actual previous split prevents preparation.
+    if (sched->is_alloc || sched->is_split || sched->prepared_graph) {
+        if (sched->prepared_graph) { ggml_backend_sched_reset(sched); }
+        return false;
+    }
+    ggml_backend_sched_synchronize(sched);
+    // Copies are selected before the sole split and stay fixed through compute.
+    sched->cur_copy = sched->next_copy;
+    sched->next_copy = (sched->next_copy + 1) % sched->n_copies;
+    ggml_backend_sched_split_graph(sched, graph);
+    ggml_gallocr_reserve_n_size(sched->galloc, &sched->graph,
+        sched->node_backend_ids, sched->leaf_backend_ids, sizes);
+    sched->prepared_graph = graph;
+    sched->prepared_uid = graph->uid;
+    return true;
+}
+
+static bool ggml_backend_sched_is_prepared(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
+    return !sched->is_alloc && sched->prepared_graph == graph && graph && graph->uid == sched->prepared_uid;
+}
+
+bool ggml_backend_sched_reserve_prepared(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
+    GGML_ASSERT(sched);
+    if (!ggml_backend_sched_is_prepared(sched, graph) || sched->prepared_reserved) {
+        if (sched->prepared_graph) { ggml_backend_sched_reset(sched); }
+        return false;
+    }
+    if (!ggml_gallocr_reserve_n(sched->galloc, &sched->graph, sched->node_backend_ids, sched->leaf_backend_ids)) {
+        ggml_backend_sched_reset(sched);
+        return false;
+    }
+    sched->prepared_reserved = true;
+    return true;
+}
+
+bool ggml_backend_sched_alloc_prepared(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
+    GGML_ASSERT(sched);
+    if (!ggml_backend_sched_is_prepared(sched, graph) || !sched->prepared_reserved) {
+        if (sched->prepared_graph) { ggml_backend_sched_reset(sched); }
+        return false;
+    }
+    if (!ggml_gallocr_alloc_graph(sched->galloc, &sched->graph)) {
+        ggml_backend_sched_reset(sched);
+        return false;
+    }
+    sched->prepared_graph = nullptr;
+    sched->prepared_reserved = false;
+    sched->is_alloc = true;
+    return true;
+}
+
+void ggml_backend_sched_set_ssd_runtime(ggml_backend_sched_t sched,
+        const struct ggml_backend_sched_ssd_hooks * hooks, void * userdata) {
+    GGML_ASSERT(sched && !sched->is_alloc);
+    GGML_ASSERT(!hooks || (hooks->version == 1 && hooks->size == sizeof(*hooks) &&
+        hooks->drive_home && hooks->copy_dense && hooks->phase && hooks->stats && hooks->reset));
+    sched->ssd_hooks = hooks;
+    sched->ssd_userdata = userdata;
+}
+
+void ggml_backend_sched_kimi_set_profile_phase(ggml_backend_sched_t sched, int phase) {
+    if (sched && sched->ssd_hooks) { sched->ssd_hooks->phase(sched->ssd_userdata, phase); }
+}
+
+void ggml_backend_sched_kimi_copy_stats_get(ggml_backend_sched_t sched,
+        struct ggml_backend_sched_kimi_copy_stats * stats) {
+    if (!stats) { return; }
+    *stats = {};
+    if (sched && sched->ssd_hooks) { sched->ssd_hooks->stats(sched->ssd_userdata, stats); }
+}
+
+void ggml_backend_sched_set_host_prefault(ggml_backend_sched_t sched, size_t page_size) {
+    GGML_ASSERT(sched);
+    ggml_gallocr_set_host_prefault(sched->galloc, page_size);
+}
+
+void ggml_backend_sched_set_auto_reserve(ggml_backend_sched_t sched, bool enabled) {
+    GGML_ASSERT(sched);
+    sched->auto_reserve = enabled;
+    ggml_gallocr_set_auto_reserve(sched->galloc, enabled);
+}
+
 bool ggml_backend_sched_alloc_graph(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
     GGML_ASSERT(sched);
     GGML_ASSERT((int)sched->hash_set.size >= graph->n_nodes + graph->n_leafs);
     GGML_ASSERT(!sched->is_alloc);
+    if (sched->prepared_graph) {
+        ggml_backend_sched_reset(sched);
+        return false;
+    }
 
     sched->cur_copy = sched->next_copy;
     sched->next_copy = (sched->next_copy + 1) % sched->n_copies;
@@ -2466,6 +2578,10 @@ enum ggml_status ggml_backend_sched_graph_compute(ggml_backend_sched_t sched, st
 
 enum ggml_status ggml_backend_sched_graph_compute_async(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
     GGML_ASSERT(sched);
+    if (sched->prepared_graph) {
+        ggml_backend_sched_reset(sched);
+        return GGML_STATUS_ALLOC_FAILED;
+    }
     if (!sched->is_reset && !sched->is_alloc) {
         ggml_backend_sched_reset(sched);
     }

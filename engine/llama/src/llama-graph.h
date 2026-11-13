@@ -18,6 +18,9 @@ struct ggml_context;
 struct ggml_tensor;
 
 struct llama_cparams;
+// InferSSD port (SSD-PORT.md): the SSD CPU sink's graph node and context runtime (src/ssd/cpu-runtime.h)
+struct llama_kimi_cpu_sink_node;
+struct llama_kimi_cpu_sink_runtime;
 struct llama_layer;
 struct llama_model;
 struct llama_prec_policy;
@@ -835,6 +838,14 @@ struct llm_graph_params {
 
     uint32_t n_outputs;
 
+    // InferSSD port (SSD-PORT.md): routed experts of this graph run on the SSD CPU sink
+    bool cpu_sink_decode = false;
+    bool cpu_sink_prefill = false;
+    bool cpu_sink_prefill_hint = false; // a sink prefill predicts each next layer's routes (prefill.lookahead)
+    // autoengine (VBATCH.md): decode batches of up to this many tokens (an MTP verify) are sink nodes; 1 = one token
+    uint32_t cpu_sink_decode_max = 1;
+    llama_kimi_cpu_sink_runtime * cpu_sink_runtime = nullptr;
+
     llm_graph_cb cb;
 
     llm_graph_result * res;
@@ -904,6 +915,11 @@ struct llm_graph_params {
         }
 
         return
+            cpu_sink_decode       == other.cpu_sink_decode       &&
+            cpu_sink_prefill      == other.cpu_sink_prefill      &&
+            cpu_sink_prefill_hint == other.cpu_sink_prefill_hint &&
+            cpu_sink_decode_max   == other.cpu_sink_decode_max   &&
+            cpu_sink_runtime      == other.cpu_sink_runtime      &&
             cparams.embeddings              == other.cparams.embeddings              &&
             cparams.embeddings_nextn        == other.cparams.embeddings_nextn        &&
             cparams.embeddings_nextn_masked == other.cparams.embeddings_nextn_masked &&
@@ -930,7 +946,7 @@ class llm_graph_result {
 public:
     llm_graph_result(int64_t max_nodes);
 
-    virtual ~llm_graph_result() = default;
+    virtual ~llm_graph_result();
 
     ggml_tensor * get_inp_tokens()  const { return t_inp_tokens; }
     ggml_tensor * get_logits()      const { return t_logits; }
@@ -988,6 +1004,9 @@ public:
 
     std::vector<llm_graph_input_ptr> inputs;
     std::vector<llm_graph_fused_node> fused_nodes;
+
+    // InferSSD port: the SSD CPU sink nodes of this graph (their descriptors live as long as the graph)
+    std::vector<std::unique_ptr<llama_kimi_cpu_sink_node>> cpu_sink_nodes;
 
     std::map<std::pair<const ggml_tensor *, const ggml_tensor *>, ggml_tensor *> hdmd_inputs;
 
@@ -1067,6 +1086,15 @@ struct llm_graph_context {
 
     const int64_t n_tokens;
     const int64_t n_outputs;
+    // InferSSD port (SSD-PORT.md)
+    const bool cpu_sink_decode;
+    const bool cpu_sink_prefill;
+    const bool cpu_sink_prefill_hint;
+    const uint32_t cpu_sink_decode_max; // autoengine (VBATCH.md)
+    llama_kimi_cpu_sink_runtime * const cpu_sink_runtime;
+    // Set by a model around its build_moe_ffn call: the next layer's predicted experts for the CPU sink, a decode
+    // token's for its prefetch, every token's of a sink prefill for its read-ahead.
+    ggml_tensor * cpu_sink_prefetch_hint = nullptr;
     const int32_t n_ctx_orig; // yarn
 
     const enum llama_pooling_type pooling_type;
@@ -1195,6 +1223,19 @@ struct llm_graph_context {
          llm_ffn_op_type   type_op,
        llm_ffn_gate_type   type_gate,
                      int   il) const;
+
+    // InferSSD port (SSD-PORT.md): the CPU sink's next-layer prefetch hint for single-token decode: the next layer's
+    // router (with its own pre-FFN norm, gating function and selection bias) applied to this layer's FFN input.
+    // Returns the model's top-k expert ids, best first, or nullptr when the next layer has no router to apply or no
+    // sink runs.
+    ggml_tensor * build_moe_prefetch_hint(
+             ggml_tensor * ffn_inp,
+             ggml_tensor * next_norm,
+             ggml_tensor * next_gate_inp,
+             ggml_tensor * next_exp_probs_b,
+    llama_expert_gating_func_type gating_op,
+                 int64_t   n_expert,
+                     int   il);
 
     // build MoE FFN without bias tensors
     ggml_tensor * build_moe_ffn(

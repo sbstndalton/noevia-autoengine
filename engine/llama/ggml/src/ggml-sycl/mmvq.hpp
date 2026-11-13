@@ -120,4 +120,15 @@ bool ggml_sycl_mul_mat_vec_q_glu_plain(
 bool ggml_sycl_mul_mat_vec_q_id_supports_type(enum ggml_type src0_type);
 bool ggml_sycl_mul_mat_vec_q_id_reorder_supports_type(enum ggml_type src0_type);
 
+// One expert's product for IQ1_S/IQ1_M/IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S/IQ4_NL/IQ4_XS (no _id kernel exists for them).
+// vy: Q8_1 input row; dst: nrows floats. Returns false if the type or ncols is not handled.
+bool ggml_sycl_mul_mat_vec_q_one_iq(
+    enum ggml_type     src0_type,
+    const void *       vx,
+    const void *       vy,
+    float *            dst,
+    int                ncols,
+    int                nrows,
+    dpct::queue_ptr    stream);
+
 #endif // GGML_SYCL_MMVQ_HPP

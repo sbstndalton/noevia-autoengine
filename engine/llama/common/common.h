@@ -3,6 +3,7 @@
 #pragma once
 
 #include "llama-cpp.h"
+#include "llama-ssd.h"
 
 #include "ggml-opt.h"
 #include "ggml.h"
@@ -467,6 +468,13 @@ struct lr_opt {
 struct ggml_opt_optimizer_params common_opt_lr_pars(void * userdata);
 
 struct common_params {
+    // InferSSD port (SSD-PORT.md): --ssd-settings, --ssd-telemetry and the --ssd-<setting> overrides
+    bool ssd_enabled = false;
+    std::string ssd_settings_file;
+    std::string ssd_telemetry_file;
+    std::vector<std::pair<std::string, std::string>> ssd_overrides;
+    std::shared_ptr<llama_ssd_options> ssd_options;
+
     int32_t n_predict             =    -1; // max. number of new tokens to predict, -1 == no limit
     int32_t n_ctx                 =     0; // context size, 0 == context the model was trained with
     int32_t n_batch               =  2048; // logical batch size for prompt processing (must be >=32 to use BLAS)
@@ -602,6 +610,7 @@ struct common_params {
     bool no_op_offload     = false; // globally disable offload host tensor operations to device
     bool no_extra_bufts    = false; // disable extra buffer types (used for weight repacking)
     bool no_host           = false; // bypass host buffer allowing extra buffers to be used
+    bool defer_experts     = false; // InferSSD port: defer expert mmap residency
     bool load_mtp          = false; // load MTP/NextN layers
 
     bool single_turn       = false; // single turn chat conversation

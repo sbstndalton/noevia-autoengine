@@ -355,6 +355,7 @@ extern "C" {
         bool no_host;         // bypass host buffer allowing extra buffers to be used
         bool no_alloc;        // only load metadata and simulate memory allocations
         bool load_mtp;        // whether to load MTP layers
+        bool defer_experts;   // InferSSD port: defer expert mmap residency (routed experts stay plain mmaps, pages dropped)
     };
 
     struct llama_sampler_seq_config {
@@ -427,6 +428,10 @@ extern "C" {
         // a source/target/parent context
         // can be utilized in various ways, for example by sharing results or llama_memory between 2 contexts
         struct llama_context * ctx_other;
+
+        // InferSSD port (SSD-PORT.md): optional immutable SSD extension (llama-ssd.h); copied during context
+        // creation. nullptr (default) = no SSD expert sink.
+        const struct llama_ssd_options * ssd_options;
     };
 
     struct llama_model_tensor_override {

@@ -2852,6 +2852,10 @@ common_speculative_init_result::common_speculative_init_result(
     //       the extra memory for small models is likely negligible?
     cparams.n_rs_seq  = 0;
     cparams.ctx_other = ctx_tgt;
+    // InferSSD port (SSD-PORT.md): the SSD expert sink belongs to the target context only. Its store resolves experts
+    // by tensor name, so a draft model must not read the target's; an MTP context's experts run MUL_MAT_ID over the
+    // mapped tensors.
+    cparams.ssd_options = nullptr;
 
     std::string model_path;
     if (has_draft) {

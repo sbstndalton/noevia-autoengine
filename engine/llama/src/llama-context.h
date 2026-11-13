@@ -13,10 +13,15 @@
 #include "ggml-opt.h"
 
 #include <array>
+#include <functional>
 #include <map>
+#include <string>
 #include <vector>
 
 struct llama_model;
+// InferSSD port (SSD-PORT.md): the context's SSD runtime (src/ssd/options.h) and CPU sink (src/ssd/cpu-runtime.h)
+struct llama_ssd_context;
+struct llama_kimi_cpu_sink_runtime;
 class llama_batch_allocr;
 class llama_moe_cache;
 
@@ -42,6 +47,27 @@ struct llama_memory_buffer {
 
 using llama_memory_buffers = std::map<ggml_backend_buffer_type_t, llama_memory_buffer>;
 
+// InferSSD port (SSD-PORT.md). The copies of the weights homed on the drive in one phase of a request (the
+// [dense_stream] line): the prefill from the request's start to its end, the decode from there to the request's end.
+// begin when the phase starts, add the tokens of each ubatch, end when it ends with the scheduler's counters then.
+// end returns the line, without a newline, and nothing for a phase that copied no such weight.
+struct llama_dense_stream_meter {
+    const char * phase = nullptr;       // nullptr: between requests
+    uint64_t tokens = 0;
+    ggml_backend_sched_kimi_copy_stats start = {};
+
+    void begin(const char * p, const ggml_backend_sched_kimi_copy_stats & now) { phase = p; tokens = 0; start = now; }
+    void add(uint32_t n_tokens) { tokens += n_tokens; }
+    std::string end(const ggml_backend_sched_kimi_copy_stats & now);
+};
+
+// InferSSD port. The ubatch of a request's prefill graph when a graph of the request's own size, target, does not
+// fit (graphs sized to the request). Every pass of a smaller ubatch reads its layers' experts again, so the search
+// takes the largest size that fits: binary, in steps of the granularity, at least 256 tokens and at most half the
+// target, and ending with one token. reserve(n): reserve the graph of n tokens. Returns the selected ubatch, 0 if
+// none fits.
+uint32_t llama_prefill_ubatch_search(uint32_t target, uint32_t granularity, const std::function<bool(uint32_t)> & reserve);
+
 struct llama_context {
     // init scheduler and compute buffers, reserve worst-case graphs
     llama_context(
@@ -57,6 +83,18 @@ struct llama_context {
     //   - changing attention type
     //   - etc.
     void sched_reserve();
+
+    // InferSSD port (SSD-PORT.md): request-scoped scheduler/cache exchange of the SSD CPU sink (llama_ssd_prefill_phase)
+    bool moe_prefill_phase_workspace(bool active, uint32_t requested_tokens, uint32_t prefill_tokens);
+    // at load, after the load's passes: the expert caches filled from the drive (llama_ssd_preload)
+    bool ssd_preload();
+    // up, gate and down of every routed layer, in layer order
+    std::vector<const ggml_tensor *> routed_experts() const;
+    // the SSD CPU sink of this context, nullptr without one (host reservations, llama-ssd.h)
+    llama_kimi_cpu_sink_runtime * ssd_sink() const;
+    void host_note_memory_change() noexcept;
+    // autoengine (VBATCH.md): llama_ssd_verify_commit
+    void ssd_verify_commit(int32_t n_rows_accepted) noexcept;
 
     void synchronize();
 
@@ -280,6 +318,9 @@ public:
     // returns the result of ggml_backend_sched_graph_compute_async execution
     ggml_status graph_compute(ggml_cgraph * gf, bool batched);
 
+    // InferSSD port: reserve a graph's compute buffers through the SSD host-memory admission when the sink is active
+    bool reserve_compute_graph(ggml_cgraph * graph, bool prefill);
+
     // reserve a graph with a dummy ubatch of the specified size
     ggml_cgraph * graph_reserve(
         uint32_t n_tokens, uint32_t n_seqs, uint32_t n_outputs, const llama_memory_context_i * mctx, bool split_only = false, size_t * sizes = nullptr);
@@ -337,7 +378,34 @@ private:
 
     const llama_model & model;
 
+    // InferSSD port (SSD-PORT.md). Declared before the executors: reverse destruction then joins every borrowed
+    // publisher before closing the event stream.
+    std::unique_ptr<llama_ssd_context> ssd_runtime;
+
     llama_cparams cparams;
+
+    // InferSSD port: SSD CPU sink state (all inactive without --ssd-* options)
+    void discard_failed_graph() noexcept;
+    bool cpu_sink_enabled = false;        // every pass computes the experts on the CPU sink
+    bool cpu_prefill_hint = false;        // a sink prefill predicts each next layer's routes for its read-ahead
+    llama_dense_stream_meter dense_stream;
+    bool cpu_prefill_actual_shape_enabled = false;
+    bool cpu_prefill_actual_shape_active = false;
+    uint32_t cpu_prefill_configured_ubatch = 0;
+    uint32_t cpu_prefill_selected_ubatch = 0;
+    uint32_t cpu_prefill_graph_granularity = 1;
+    bool cpu_sink_decode_active = false;
+    bool cpu_sink_multi_token_reported = false;
+    bool cpu_sink_cache_batch_decode = false;
+    // autoengine (VBATCH.md): decode batches of up to cpu_sink_verify_max tokens (an MTP verify) go through the sink
+    // (1: one token, the InferSSD behaviour). With it > 1 the sink's decode token is a step counter: every eligible
+    // decode batch of the sequence is the next token (a verify advances the position by its accepted rows, a replay
+    // moves it back), so the caches and the tier keep their consecutive-token state.
+    uint32_t cpu_sink_verify_max = 1;
+    bool cpu_sink_step_valid = false;
+    uint64_t cpu_sink_step = 0;
+    uint64_t cpu_sink_verify_epoch = 0;   // the open verify batch (aeb_begin), 0: none
+    std::unique_ptr<llama_kimi_cpu_sink_runtime> cpu_sink_runtime;
 
     llama_adapter_cvec_ptr  cvec;
     llama_adapter_loras_ptr loras;

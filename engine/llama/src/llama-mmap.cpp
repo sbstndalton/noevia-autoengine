@@ -708,6 +708,7 @@ static llama_mmap::ranges ranges_complement(llama_mmap::ranges ranges, size_t li
 struct llama_mmap::impl {
 #ifdef _POSIX_MAPPED_FILES
     std::vector<std::pair<size_t, size_t>> mapped_fragments;
+    int fadvise_fd = -1; // InferSSD port: drops file-cache pages together with mapped pages (dontneed_fragment)
 
     impl(struct llama_file * file, size_t prefetch, bool numa, const llama_mmap::ranges & lazy_ranges) {
         size = file->size();
@@ -726,6 +727,13 @@ struct llama_mmap::impl {
         if (addr == MAP_FAILED) {
             throw std::runtime_error(format("mmap failed: %s", strerror(errno)));
         }
+#ifdef __linux__
+        // InferSSD port: the fixed SSD reclaim policy drops file-cache pages together with mappings.
+        fadvise_fd = dup(fd);
+        if (fadvise_fd == -1) {
+            LLAMA_LOG_WARN("warning: cannot retain mmap reclaim descriptor: %s\n", strerror(errno));
+        }
+#endif
 
         // page-aligned madvise over [beg, end), clamped to the file
         auto advise = [&](size_t beg, size_t end, int advice, const char * name) {
@@ -806,12 +814,55 @@ struct llama_mmap::impl {
         mapped_fragments = std::move(new_mapped_fragments);
     }
 
+    // InferSSD port: advise only whole pages contained in [first, last), preserving the mapping. Success reports
+    // accepted advice, not an amount of physical memory reclaimed.
+    bool dontneed_fragment(size_t first, size_t last, size_t * len_out) {
+        int page_size = sysconf(_SC_PAGESIZE);
+        align_range(&first, &last, page_size);
+        size_t len = last - first;
+        if (len_out) {
+            *len_out = len;
+        }
+
+        if (len == 0) {
+            return true;
+        }
+
+        GGML_ASSERT(first % page_size == 0);
+        GGML_ASSERT(last % page_size == 0);
+        GGML_ASSERT(last >= first);
+
+#if defined(__linux__) || defined(__APPLE__)
+        bool ok = true;
+        if (madvise((uint8_t *) addr + first, len, MADV_DONTNEED)) {
+            LLAMA_LOG_WARN("warning: madvise(..., MADV_DONTNEED) failed: %s\n", strerror(errno));
+            ok = false;
+        }
+#ifdef __linux__
+        if (fadvise_fd != -1) {
+            const int rc = posix_fadvise(fadvise_fd, (off_t) first, (off_t) len, POSIX_FADV_DONTNEED);
+            if (rc != 0) {
+                LLAMA_LOG_WARN("warning: posix_fadvise(..., POSIX_FADV_DONTNEED) failed: %s\n", strerror(rc));
+                ok = false;
+            }
+        }
+#endif
+        return ok;
+#endif
+        return true;
+    }
+
     ~impl() {
         for (const auto & frag : mapped_fragments) {
             if (munmap((char *) addr + frag.first, frag.second - frag.first)) {
                 LLAMA_LOG_WARN("warning: munmap failed: %s\n", strerror(errno));
             }
         }
+#ifdef __linux__
+        if (fadvise_fd != -1) {
+            close(fadvise_fd);
+        }
+#endif
     }
 #elif defined(_WIN32)
     HANDLE hMapping = nullptr;
@@ -870,6 +921,32 @@ struct llama_mmap::impl {
         GGML_UNUSED(last);
     }
 
+    // InferSSD port: unlocking pages that are not locked removes them from the working set: a read-only view's pages
+    // go to the standby list, which counts as available memory, as madvise(MADV_DONTNEED) drops them on POSIX.
+    bool dontneed_fragment(size_t first, size_t last, size_t * len_out) {
+        SYSTEM_INFO system{};
+        GetSystemInfo(&system);
+        const size_t page_size = system.dwPageSize;
+        const size_t offset_in_page = first & (page_size - 1);
+        first += offset_in_page == 0 ? 0 : page_size - offset_in_page;
+        last = last & ~(page_size - 1);
+        if (last <= first) {
+            last = first;
+        }
+        const size_t len = last - first;
+        if (len_out) {
+            *len_out = len;
+        }
+        if (len == 0) {
+            return true;
+        }
+        if (!VirtualUnlock((uint8_t *) addr + first, len) && GetLastError() != ERROR_NOT_LOCKED) {
+            LLAMA_LOG_WARN("warning: VirtualUnlock failed: %s\n", llama_format_win_err(GetLastError()).c_str());
+            return false;
+        }
+        return true;
+    }
+
     ~impl() {
         if (hMapping) {
             if (addr) {
@@ -900,6 +977,15 @@ struct llama_mmap::impl {
 
         throw std::runtime_error("mmap not supported");
     }
+
+    bool dontneed_fragment(size_t first, size_t last, size_t * len_out) {
+        GGML_UNUSED(first);
+        GGML_UNUSED(last);
+        if (len_out) {
+            *len_out = 0;
+        }
+        throw std::runtime_error("mmap not supported");
+    }
 #endif
 
     void * addr;
@@ -914,6 +1000,7 @@ size_t llama_mmap::size() const { return pimpl->size; }
 void * llama_mmap::addr() const { return pimpl->addr; }
 
 void llama_mmap::unmap_fragment(size_t first, size_t last) { pimpl->unmap_fragment(first, last); }
+bool llama_mmap::dontneed_fragment(size_t first, size_t last, size_t * len_out) { return pimpl->dontneed_fragment(first, last, len_out); }
 
 #if defined(_POSIX_MEMLOCK_RANGE) || defined(_WIN32)
 const bool llama_mmap::SUPPORTED  = true;

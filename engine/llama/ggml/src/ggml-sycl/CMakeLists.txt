@@ -32,6 +32,27 @@ list(APPEND GGML_SOURCES_SYCL ${SRCS})
 
 target_sources(ggml-sycl PRIVATE ${GGML_HEADERS_SYCL} ${GGML_SOURCES_SYCL})
 
+# SYCL VRAM expert tier for the SSD store (InferSSD port, SSD-PORT.md: decode, one device + pinned second device).
+# Follows LLAMA_SSD_STORE.
+if (DEFINED LLAMA_SSD_STORE)
+    set(GGML_SYCL_SSD_TIER_DEFAULT ${LLAMA_SSD_STORE})
+else()
+    set(GGML_SYCL_SSD_TIER_DEFAULT OFF)
+endif()
+option(GGML_SYCL_SSD_TIER "ggml-sycl: VRAM expert tier provider for the SSD expert store" ${GGML_SYCL_SSD_TIER_DEFAULT})
+if (GGML_SYCL_SSD_TIER)
+    target_sources(ggml-sycl PRIVATE
+        ssd/provider.cpp
+        ssd/sycl-tier.cpp
+        ssd/decode-engine.cpp
+        ssd/decode-engine.h
+        ssd/vram-slot-table.h)
+    target_link_libraries(ggml-sycl PRIVATE ggml-ssd ${CMAKE_DL_LIBS}) # dlopen of the optional libb50link.so ring
+    target_compile_definitions(ggml-sycl PRIVATE GGML_SYCL_SSD_TIER)
+    # the tier mirrors the CUDA tier's numerics rules: no contraction across the weight multiply
+    set_source_files_properties(ssd/sycl-tier.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 if (WIN32)
     # To generate a Visual Studio solution, using Intel C++ Compiler for ggml-sycl is mandatory
     if( ${CMAKE_GENERATOR} MATCHES "Visual Studio" AND NOT (${CMAKE_GENERATOR_TOOLSET} MATCHES "Intel C"))
