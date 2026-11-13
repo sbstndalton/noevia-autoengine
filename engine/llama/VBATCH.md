@@ -8,7 +8,7 @@ Design: `research/VERIFY-BATCH-PLAN.md` (line numbers there are InferSSD's; the 
 | tag | commit | contents | status |
 |---|---|---|---|
 | `autoengine-llama:94068b4-vbatch` | 94068b4 | ssdport fd1c917 + master + the 0-row sink fix below; no verify-batch code yet | built 07:05Z (evalq `0042-0180-ae-build-vbatch-0`, 406 s, rc 0; image sha256:362ca09de754) |
-| `autoengine-llama:f3e72d7-vbatch` | f3e72d7 | + the decode-token fix (0b) + step 4 (engine multi-row, no caller yet) | evalq `0042-0188` queued 08:20Z (build + image) |
+| `autoengine-llama:f3e72d7-vbatch` | f3e72d7 | + the decode-token fix (0b) + step 4 (engine multi-row, no caller yet) | built 08:31Z (evalq `0042-0188` rc 0; llama-context.cpp.o compiled after the fix; image sha256:c9fafe25446d). Test `0042-0187` PASS (decode-token rule, 1-token sequence admits then hits K/K). Smoke: `--help` 17 `ssd-` lines |
 | `autoengine-llama:614f424-vbatch` | 614f424 | + step 2 (verify batches, rows mode) + step 6 (MTP experts), `LLAMA_AE_VERIFY_BATCH=ON` | build `0042-0183` rc 0 (375 s); image `0042-0185` 07:39Z rc 0, sha256:95ae2cfcace3. Smoke (no GPU): `--help` lists the 17 `ssd-` lines, `ldd -r libllama.so` no undefined symbols, `aeb_*` linked in |
 
 ## 0b. Fix: the sink never began a decode token (commit 3963a8b, also needed on ssdport)
