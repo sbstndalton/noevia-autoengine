@@ -111,3 +111,21 @@ on the CPU sink (vram_experts = 0: the SYCL tier has no prefill path, stage B); 
 experts per layer from NVMe and ~65 from RAM (synthetic prompts route narrowly), ~13 GB per ubatch, ~13 s of a 57 s
 4K prefill: prefill is CPU-bound more than NVMe-bound. The largest prefill lever is GPU prefill on the tier (stage B),
 outside the cache.
+
+### Step 3: prefetch (0304 kept: `AE_PREFETCH_HINT=nextmix`)
+qwen4exp's hint ran the next router on this layer's FFN input (this layer's HC norm and gates). With hyper-connections
+the next layer's router input is `hc_mix(l+1)` of the residual stream, so the hint now applies the next layer's own HC
+FFN mix (norm, down/up gates) to the post-attention stream before its router (the deepseek4 pattern: pre-norm stream +
+the next layer's norm). Read-only: the layer's own computation is unchanged. Sink counters (0303b -> 0304):
+
+| | base | nextmix |
+|---|---|---|
+| issued prefetch reads used | 51 % | 67 % |
+| used by hint rank 0 / 1 / 2 / 4 / 9 | 73 / 68 / 59 / 46 / 20 % | 94 / 89 / 83 / 70 / 29 % |
+| prefetch hits / unused reads | 28.8k / 26.3k | 44.4k / 16.5k |
+| bench decode / 4K warm median / pp | 11.75 / 8.85 / 61.4 | 12.04 / 9.24 / 61.8 |
+
+Limits after nextmix (0304 report, 2.1K tokens): every novel expert the hint ranks 0-4 predicted was read and used;
+ranks 5-9 left ~10k routed experts unread (declined by the read-value model or late), which would cost ~35k extra reads
+at ~23 % use (~50 MB/token on a drive already near its ceiling); reads finish in time (spill 1.0 s over the run), so a
+two-layer lookahead buys little. The remaining ~20 demand misses/token are mostly outside the hint's top 10.
