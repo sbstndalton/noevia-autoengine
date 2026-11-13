@@ -94,6 +94,16 @@ def save_plan(p: dict) -> str:
     return path
 
 
+def shared_counter() -> int:
+    """Next free 4-digit number after the highest 0042-NNNN job in evals/{queue,running,done,failed}."""
+    hi = 0
+    for f in glob.glob(os.path.expanduser("~/noevia-work/evals/*/0042-*.job")):
+        m = re.match(r"^0042-(\d{4})", os.path.basename(f))
+        if m and os.path.basename(os.path.dirname(f)) in ("queue", "running", "done", "failed"):
+            hi = max(hi, int(m.group(1)))
+    return hi + 1
+
+
 def free_slot(start: int) -> int:
     used = {int(m.group(1)) for f in glob.glob(os.path.expanduser("~/noevia-work/evals/*/*.job"))
             if (m := re.match(r"^(?:\d{4}-)?(\d{4})-ae-", os.path.basename(f)))}
@@ -206,7 +216,6 @@ def main(argv=None):
                          a.force_ssd, a.extra.split() if a.extra else None, a.layout)
         print("plan", path)
         if a.enqueue:
-            slot = free_slot(a.slot)
             name = "ae-iter-" + re.sub(r"[^a-z0-9]+", "-", a.step.lower())[:40]
             out = subprocess.run([EVALQ, "add", name, "--timeout", "7200", "--est", "90", "--idle", "1800",
                                   "--containers", "ae-run,ae-ppl,ae-strata", "--",
@@ -214,7 +223,8 @@ def main(argv=None):
                                  capture_output=True, text=True, timeout=60)
             src = re.search(r"queued (\S+)", out.stdout).group(1)
             src = src if os.path.isabs(src) else os.path.join(os.path.expanduser("~/noevia-work/evals"), src)
-            dst = os.path.join(os.path.dirname(src), f"0042-{slot:04d}-{name}.job")   # finished work jumps the queue (owner 08:35Z)
+            # lead 08:45Z: one queued job per engineer, numbered from the shared counter (arrival order across engineers)
+            dst = os.path.join(os.path.dirname(src), f"0042-{shared_counter():04d}-autoengine-{name[3:]}.job")
             shutil.move(src, dst)
             print("queued", dst)
     elif a.cmd == "iter-run":
