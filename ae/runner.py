@@ -14,7 +14,7 @@ import re
 import subprocess
 import time
 
-from . import bench, quality
+from . import bench, c1, quality
 from .launch import perplexity_argv, server_argv
 from .model import load_profile
 from .planner import config_id, placement, predict, _balanced_split
@@ -27,6 +27,7 @@ PPL = "ae-ppl"
 STRATA = "ae-strata"
 PORT = int(os.environ.get("AE_PORT", 18295))   # tests use their own port (010c: a test server on 18295 was measured)
 MODELS_ROOT = "/srv/noevia-models"
+AE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def log(msg: str) -> None:
@@ -240,6 +241,15 @@ def _assert_own_server(c, cfg: dict) -> None:
     if mp and os.path.basename(mp) != os.path.basename(cfg["gguf"]):
         raise RuntimeError(f"server on port {PORT} serves {mp}, not {cfg['gguf']}: foreign server")
 
+def _write_c1(cdir: str, rec: dict) -> None:
+    """The C1 run record next to the result (<cdir>/c1.json); a write failure never fails the run."""
+    try:
+        with open(os.path.join(cdir, "c1.json"), "w") as f:
+            json.dump(rec, f, indent=1, default=str)
+    except OSError as e:
+        log(f"c1.json not written: {e}")
+
+
 def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False,
                          predicted_tg: float | None = None) -> dict:
     remove_container(SERVER)
@@ -257,6 +267,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT)
     wd = MemWatchdog([SERVER], floor_gb=float(os.environ.get("AE_MEM_FLOOR_GB", 18))).__enter__()
     swap0 = swap_in_pages()
+    # protocol C1 run record (cache state next to the result); host-RAM-read weights are in scope
+    c1rec = c1.RunRecord(os.path.join(MODELS_ROOT, cfg["gguf"]), SERVER, bool(tiered or cfg.get("n_cpu_moe")), AE_ROOT)
     try:
         c = bench.Client(f"http://127.0.0.1:{PORT}")
         t0 = time.time()
@@ -264,6 +276,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         log(f"healthy after {res['load_s']} s")
         _assert_own_server(c, cfg)
         slow = (predicted_tg is not None and predicted_tg < 5.0)
+        c1rec.window_start()
         res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered, slow=slow))
         res["wall_s"] = round(time.time() - t0, 1)
         # G1 text: the reference's own greedy text (natural, synthetic, deterministic)
@@ -277,6 +290,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["error"] = f"{type(e).__name__}: {e}"
         log("candidate error: " + res["error"])
     finally:
+        res["c1"] = c1rec.finish()
+        _write_c1(cdir, res["c1"])
         res["ram_peak_gb"] = container_mem_peak_gb(SERVER)
         res["vram_fdinfo_gib"] = vram_fdinfo_gib(SERVER)
         wd.__exit__()

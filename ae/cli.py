@@ -7,6 +7,8 @@
   ae run PLAN.json                 (inside the evalq job) measure, gate, seal, update rules, emit
   ae ingest GGUF                   re-run gate/seal/best/rules/emit from the store (idempotent)
   ae status                        best per model + re-tune triggers (model / image / hardware changed)
+  ae sizing GGUF [--hot F] [--out F]  S0.5 sizing table from the GGUF header (no GPU)
+  ae iter-abab A B [--enqueue|--run]  protocol C1: A,B,A,B in one evalq job, paired verdict (both pairs must agree)
   ae probe-measure [--nvme FILE]   (inside an evalq job) RAM and NVMe bandwidth -> state/hardware-measured.json
 GGUF paths are relative to /srv/noevia-models (absolute paths under it are accepted).
 """
@@ -152,7 +154,14 @@ def main(argv=None):
     s.add_argument("--enqueue", action="store_true"); s.add_argument("--force-ssd", action="store_true")
     s.add_argument("--extra", default="", help="extra engine flags, space separated")
     s.add_argument("--layout", help="pick the planner variant whose label contains this (e.g. gpu0w-gpu1kv)")
+    s = sub.add_parser("sizing", help="S0.5: CPU-expert bytes, bytes per expert and route coverage vs bytes (no GPU)")
+    s.add_argument("gguf"); s.add_argument("--hot", help="hot.tsv (default: newest state/hotx/*hot*.tsv)")
+    s.add_argument("--ncm", help="comma-separated --n-cpu-moe values (default: the model's measured best plus a ladder)")
+    s.add_argument("--out", help="write the markdown here (default: print)")
     s = sub.add_parser("iter-run"); s.add_argument("step")
+    s = sub.add_parser("iter-abab", help="protocol C1: A,B,A,B in ONE evalq job with the paired verdict")
+    s.add_argument("a"); s.add_argument("b"); s.add_argument("--step"); s.add_argument("--metric", default="tg_4k")
+    s.add_argument("--enqueue", action="store_true"); s.add_argument("--run", action="store_true")
     a = ap.parse_args(argv)
 
     if a.cmd == "probe":
@@ -230,6 +239,42 @@ def main(argv=None):
     elif a.cmd == "iter-run":
         from .iterate import run_step
         print(json.dumps(run_step(a.step), indent=1, default=str)[:3000])
+    elif a.cmd == "sizing":
+        from . import sizing
+        g = rel(a.gguf)
+        m = load_profile(os.path.join(MODELS_ROOT, g))
+        rules = Rules.load(os.path.join(ROOT, "rules.json"))
+        dflt = int(((rules.measured_best.get(model_key(g)) or {}).get("config") or {}).get("n_cpu_moe") or 0) or m.n_layers
+        ladder = sorted({int(x) for x in a.ncm.split(",")} | {dflt}) if a.ncm else \
+            sorted({n for n in (0, m.n_layers // 2, dflt - 8, dflt - 4, dflt, m.n_layers) if 0 <= n <= m.n_layers})
+        hp = sizing.find_hot(ROOT, a.hot)
+        txt = sizing.render(m, sizing.read_hot(hp) if hp else None, hp, ladder, dflt, [40, 44, 48, 52, 56],
+                            f"Sizing table: {m.name}")
+        if a.out:
+            with open(a.out, "w") as f:
+                f.write(txt)
+            print("wrote", a.out)
+        else:
+            print(txt)
+    elif a.cmd == "iter-abab":
+        from .iterate import abab_step_name, format_abab, plan_abab, run_abab
+        step = a.step or abab_step_name(a.a, a.b)
+        if a.run:
+            print(format_abab(run_abab(a.a, a.b, a.step, a.metric)))
+        else:
+            print("abab plan", plan_abab(a.a, a.b, a.step, a.metric))
+            if a.enqueue:
+                name = "ae-abab-" + re.sub(r"[^a-z0-9]+", "-", step.lower())[:40]
+                out = subprocess.run([EVALQ, "add", name, "--timeout", "7200", "--est", "60", "--idle", "1800",
+                                      "--containers", "ae-run,ae-ppl,ae-strata", "--",
+                                      f"cd {ROOT} && python3 -m ae.cli iter-abab {a.a} {a.b} --step {step} "
+                                      f"--metric {a.metric} --run"],
+                                     capture_output=True, text=True, timeout=60)
+                src = re.search(r"queued (\S+)", out.stdout).group(1)
+                src = src if os.path.isabs(src) else os.path.join(os.path.expanduser("~/noevia-work/evals"), src)
+                dst = os.path.join(os.path.dirname(src), f"0042-{max(shared_counter(), 500):04d}-b50-sonnet-harness-{name[3:]}.job")
+                shutil.move(src, dst)
+                print("queued", dst)
     elif a.cmd == "probe-measure":
         from .measure_hw import measure_all
         print(json.dumps(save_measured(os.path.join(ROOT, "state"), measure_all(a.nvme)), indent=1))
