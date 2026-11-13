@@ -458,3 +458,15 @@ if (NOT WIN32)
     add_test(NAME ae_verify_batch COMMAND test-ae-verify-batch)
     set_tests_properties(ae_verify_batch PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+
+# autoengine: the SYCL VRAM tier's decode engine (ggml-sycl/ssd/decode-engine.cpp) on synthetic quantized experts
+# against the host reference of SSD_SYCL_TIER_VERIFY; no model. Needs a SYCL GPU (exit 77 without one). On request only.
+if (TARGET ggml-sycl AND GGML_SYCL_SSD_TIER)
+    find_package(Threads REQUIRED)
+    add_executable(test-ae-tier-iq-decode EXCLUDE_FROM_ALL ssd/test-ae-tier-iq-decode.cpp)
+    target_compile_features(test-ae-tier-iq-decode PRIVATE cxx_std_17)
+    target_include_directories(test-ae-tier-iq-decode PRIVATE ../ggml/src ../ggml/include)
+    target_compile_options(test-ae-tier-iq-decode PRIVATE -fsycl)
+    target_link_options(test-ae-tier-iq-decode PRIVATE -fsycl)
+    target_link_libraries(test-ae-tier-iq-decode PRIVATE ggml-sycl ggml-base Threads::Threads)
+endif()
