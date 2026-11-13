@@ -318,7 +318,10 @@ def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
         out.append({"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)})
     d = os.path.dirname(os.path.join(MODELS_ROOT, gguf_rel))
     base = _re.sub(r"(-UD)?-(I?Q\d|Q\d|BF16|F16).*$", "", os.path.basename(gguf_rel), flags=_re.I).lower()
-    cands = glob.glob(os.path.join(d, "*.gguf")) + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*.gguf"))
+    cands = (glob.glob(os.path.join(d, "*.gguf")) + glob.glob(os.path.join(d, "*", "*.gguf"))
+             + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*.gguf"))
+             + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*", "*.gguf"))
+             + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*", "*", "*.gguf")))
     for f in sorted(set(cands)):
         n = os.path.basename(f).lower()
         if os.path.abspath(f) == os.path.abspath(os.path.join(MODELS_ROOT, gguf_rel)):
