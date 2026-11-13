@@ -68,7 +68,7 @@ bool engine_supports(int type) {
 }
 
 decode_engine::decode_engine(sycl::queue * queue, int latent, int hidden, int max_hits, int weight_type,
-        int down_type, size_t slot_stride, const size_t role_bytes[3]) :
+        int down_type, size_t slot_stride, const size_t role_bytes[3], bool multi_row) :
         q_(queue), latent_(latent), hidden_(hidden), max_hits_(max_hits), up_type_(weight_type), down_type_(down_type),
         stride_(slot_stride) {
     for (int i = 0; i < 3; ++i) { role_[i] = role_bytes[i]; }
@@ -77,7 +77,7 @@ decode_engine::decode_engine(sycl::queue * queue, int latent, int hidden, int ma
             ggml_type_name(ggml_type(weight_type)) + "/" + ggml_type_name(ggml_type(down_type)));
     }
     auto whole_blocks = [](int columns, int type) { return columns % ggml_blck_size(ggml_type(type)) == 0; };
-    if (latent <= 0 || hidden <= 0 || latent > 16384 || hidden > 16384 || max_hits < 1 || max_hits > 16 ||
+    if (latent <= 0 || hidden <= 0 || latent > 16384 || hidden > 16384 || max_hits < 1 || max_hits > (multi_row ? 32 : 16) ||
             !whole_blocks(latent, weight_type) || !whole_blocks(hidden, down_type) ||
             latent % QK8_1 || hidden % QK8_1 || role_[0] < ggml_row_size(ggml_type(weight_type), latent) * size_t(hidden) ||
             role_[2] < ggml_row_size(ggml_type(down_type), hidden) * size_t(latent) ||
@@ -98,6 +98,11 @@ decode_engine::decode_engine(sycl::queue * queue, int latent, int hidden, int ma
         host_input_ = host_alloc<float>(q_, size_t(latent), host_bytes_);
         host_down_ = host_alloc<float>(q_, size_t(max_hits) * latent, host_bytes_);
         host_ids_ = host_alloc<int32_t>(q_, size_t(max_hits), host_bytes_);
+        if (multi_row) {
+            d_inputs_ = device_alloc<float>(q_, size_t(max_hits) * latent, device_bytes_);
+            d_q8_ins_ = device_alloc<char>(q_, size_t(max_hits) * q8_in_bytes_, device_bytes_);
+            host_inputs_ = host_alloc<float>(q_, size_t(max_hits) * latent, host_bytes_);
+        }
     } catch (...) {
         free_all();
         throw;
@@ -115,7 +120,7 @@ void decode_engine::free_all() noexcept {
     } catch (...) {}
     for (void * p : { (void *) d_input_, (void *) d_up_, (void *) d_gate_, (void *) d_hid_, (void *) d_down_,
                       d_q8_in_, d_q8_hid_, (void *) d_ids_, (void *) host_input_, (void *) host_down_,
-                      (void *) host_ids_ }) {
+                      (void *) host_ids_, (void *) d_inputs_, d_q8_ins_, (void *) host_inputs_ }) {
         if (p) { try { sycl::free(p, *q_); } catch (...) {} }
     }
     ssd::host::pinned_sub(host_bytes_);
@@ -124,6 +129,8 @@ void decode_engine::free_all() noexcept {
     d_q8_in_ = d_q8_hid_ = nullptr;
     d_ids_ = host_ids_ = nullptr;
     host_input_ = host_down_ = nullptr;
+    d_inputs_ = host_inputs_ = nullptr;
+    d_q8_ins_ = nullptr;
 }
 
 // One role of a run of experts of one arena block: out rows [first, first + n) of `out` (rows floats each), each the
@@ -144,11 +151,7 @@ bool decode_engine::product(int type, const char * base, size_t role_offset, int
     return true;
 }
 
-void decode_engine::launch(const expert_ref * experts, int count, const void * input, size_t input_bytes,
-        const kimi_vram_activation & activation, sycl::event & start, sycl::event & end) {
-    if (!experts || !input || count < 1 || count > max_hits_ || input_bytes != size_t(latent_) * sizeof(float)) {
-        throw std::runtime_error("SYCL expert engine input shape");
-    }
+void decode_engine::check_activation(const kimi_vram_activation & activation) const {
     if (activation.kind == KIMI_VRAM_ACTIVATION_SWIGLU_CLAMP) {
         if (std::isnan(activation.swiglu_limit) || activation.swiglu_limit <= 1e-6f) {
             throw std::runtime_error("SYCL expert engine invalid SwiGLU clamp");
@@ -160,28 +163,68 @@ void decode_engine::launch(const expert_ref * experts, int count, const void * i
     } else if (activation.kind != KIMI_VRAM_ACTIVATION_SWIGLU) {
         throw std::runtime_error("SYCL expert engine activation kind");
     }
+}
+
+int decode_engine::stage_ids(const expert_ref * experts, int count) {
     for (int i = 0; i < count; ++i) {
         if (!experts[i].base || experts[i].index < 0) { throw std::runtime_error("SYCL expert engine null resident slot"); }
         host_ids_[i] = experts[i].index;
     }
     // Runs of experts in one arena block are one launch each (the kernel addresses base + id * stride).
-    struct run { const char * base; int first, n; };
-    run runs[16];
-    int n_runs = 0;
+    n_runs_ = 0;
     for (int i = 0; i < count; ++i) {
-        if (n_runs && runs[n_runs - 1].base == experts[i].base) { ++runs[n_runs - 1].n; }
-        else { runs[n_runs++] = { experts[i].base, i, 1 }; }
+        if (n_runs_ && runs_[n_runs_ - 1].base == experts[i].base) { ++runs_[n_runs_ - 1].n; }
+        else { runs_[n_runs_++] = { experts[i].base, i, 1 }; }
     }
+    return n_runs_;
+}
+
+void decode_engine::launch(const expert_ref * experts, int count, const void * input, size_t input_bytes,
+        const kimi_vram_activation & activation, sycl::event & start, sycl::event & end) {
+    if (!experts || !input || count < 1 || count > std::min(max_hits_, 16) || input_bytes != size_t(latent_) * sizeof(float)) {
+        throw std::runtime_error("SYCL expert engine input shape");
+    }
+    check_activation(activation);
+    stage_ids(experts, count);
     std::memcpy(host_input_, input, input_bytes);
     start = q_->memcpy(d_input_, host_input_, input_bytes);
     q_->memcpy(d_ids_, host_ids_, size_t(count) * sizeof(int32_t));
-    const int latent_padded = int(padded_columns(latent_)), hidden_padded = int(padded_columns(hidden_));
+    const int latent_padded = int(padded_columns(latent_));
     quantize_row_q8_1_sycl<quantize_q8_1>(d_input_, d_q8_in_, latent_, 1, latent_padded, q_);
-    for (int r = 0; r < n_runs; ++r) {
-        const run & g = runs[r];
-        // up and gate share the quantized input (src1 stride 0); each is `hidden` rows of `latent` columns
-        if (!product(up_type_, g.base, 0, g.first, g.n, host_ids_, d_q8_in_, 0, d_up_, latent_, hidden_) ||
-            !product(up_type_, g.base, role_[0], g.first, g.n, host_ids_, d_q8_in_, 0, d_gate_, latent_, hidden_)) {
+    // up and gate share the quantized input (src1 stride 0)
+    compute(count, d_q8_in_, 0, activation, end);
+}
+
+void decode_engine::launch_rows(const expert_ref * experts, const int32_t * row_of, int count, const float * rows,
+        size_t row_stride, int n_rows, const kimi_vram_activation & activation, sycl::event & start, sycl::event & end) {
+    if (!host_inputs_ || !experts || !row_of || !rows || count < 1 || count > max_hits_ || n_rows < 1 ||
+            row_stride < size_t(latent_)) {
+        throw std::runtime_error("SYCL expert engine multi-row input shape");
+    }
+    check_activation(activation);
+    for (int i = 0; i < count; ++i) {
+        if (row_of[i] < 0 || row_of[i] >= n_rows) { throw std::runtime_error("SYCL expert engine hit row out of range"); }
+    }
+    stage_ids(experts, count);
+    // each hit's token row in place on the host: hit i's operand is row i of the quantized block
+    for (int i = 0; i < count; ++i) {
+        std::memcpy(host_inputs_ + size_t(i) * latent_, rows + size_t(row_of[i]) * row_stride, size_t(latent_) * sizeof(float));
+    }
+    start = q_->memcpy(d_inputs_, host_inputs_, size_t(count) * latent_ * sizeof(float));
+    q_->memcpy(d_ids_, host_ids_, size_t(count) * sizeof(int32_t));
+    const int latent_padded = int(padded_columns(latent_));
+    quantize_row_q8_1_sycl<quantize_q8_1>(d_inputs_, d_q8_ins_, latent_, count, latent_padded, q_);
+    compute(count, d_q8_ins_, q8_in_bytes_, activation, end);
+}
+
+void decode_engine::compute(int count, const void * q8_in, size_t in_stride, const kimi_vram_activation & activation,
+        sycl::event & end) {
+    const int hidden_padded = int(padded_columns(hidden_));
+    for (int r = 0; r < n_runs_; ++r) {
+        const run & g = runs_[r];
+        // up and gate: each `hidden` rows of `latent` columns
+        if (!product(up_type_, g.base, 0, g.first, g.n, host_ids_, q8_in, in_stride, d_up_, latent_, hidden_) ||
+            !product(up_type_, g.base, role_[0], g.first, g.n, host_ids_, q8_in, in_stride, d_gate_, latent_, hidden_)) {
             throw std::runtime_error("SYCL expert engine: up/gate kernel unavailable");
         }
     }
@@ -212,8 +255,8 @@ void decode_engine::launch(const expert_ref * experts, int count, const void * i
         });
     }
     quantize_row_q8_1_sycl<quantize_q8_1>(d_hid_, d_q8_hid_, hidden_, count, hidden_padded, q_);
-    for (int r = 0; r < n_runs; ++r) {
-        const run & g = runs[r];
+    for (int r = 0; r < n_runs_; ++r) {
+        const run & g = runs_[r];
         if (!product(down_type_, g.base, role_[0] + role_[1], g.first, g.n, host_ids_, d_q8_hid_, q8_hid_row_, d_down_,
                 hidden_, latent_)) {
             throw std::runtime_error("SYCL expert engine: down kernel unavailable");

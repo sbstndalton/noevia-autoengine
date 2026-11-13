@@ -24,14 +24,25 @@ const char * engine_kernel(int type);
 class decode_engine {
   public:
     // slot_stride: bytes between slots of an arena block; role_bytes: the format's padded up, gate and down bytes.
+    // multi_row (autoengine, VBATCH.md step 4): also allocate one input row per hit for launch_rows; max_hits <= 32
+    // then (16 otherwise).
     decode_engine(sycl::queue * queue, int latent, int hidden, int max_hits, int weight_type, int down_type,
-                  size_t slot_stride, const size_t role_bytes[3]);
+                  size_t slot_stride, const size_t role_bytes[3], bool multi_row = false);
     ~decode_engine();
     decode_engine(const decode_engine &) = delete;
     decode_engine & operator=(const decode_engine &) = delete;
     // Queues a call. start/end bracket it (end is the copy of the rows into host_rows()).
     void launch(const expert_ref * experts, int count, const void * input, size_t input_bytes,
                 const kimi_vram_activation & activation, sycl::event & start, sycl::event & end);
+    // autoengine (VBATCH.md step 4): a call of `count` (expert, token) pairs, each its own hit: hit i multiplies expert
+    // experts[i] with input row rows[row_of[i]] (f32, `row_stride` floats apart, n_rows of them). The rows are staged
+    // per hit on the host and quantized in one call; up and gate read them with a per-hit src1 stride. Needs a
+    // multi_row engine; count <= max_hits (32).
+    void launch_rows(const expert_ref * experts, const int32_t * row_of, int count, const float * rows,
+                     size_t row_stride, int n_rows, const kimi_vram_activation & activation, sycl::event & start,
+                     sycl::event & end);
+    int max_hits() const { return max_hits_; }
+    bool multi_row() const { return host_inputs_ != nullptr; }
     const float * host_rows() const { return host_down_; } // [max_hits][latent], complete once `end` has completed
     size_t device_bytes() const { return device_bytes_; }
     size_t host_bytes() const { return host_bytes_; }
@@ -39,6 +50,14 @@ class decode_engine {
     bool product(int type, const char * base, size_t role_offset, int first, int n, const int32_t * host_ids,
                  const void * operand, size_t src1_row_stride, float * out, int columns, int rows);
     void free_all() noexcept;
+    void check_activation(const kimi_vram_activation & activation) const;
+    int stage_ids(const expert_ref * experts, int count); // host ids, runs of one arena block; returns the run count
+    // up/gate over the quantized operand (src1 stride in_stride: 0 shared, else per hit), activation, down, copy out
+    void compute(int count, const void * q8_in, size_t in_stride, const kimi_vram_activation & activation,
+                 sycl::event & end);
+    struct run { const char * base; int first, n; };
+    run runs_[32];
+    int n_runs_ = 0;
     sycl::queue * q_;
     int latent_, hidden_, max_hits_, up_type_, down_type_;
     size_t stride_, role_[3];
@@ -47,6 +66,8 @@ class decode_engine {
     void * d_q8_in_ = nullptr, * d_q8_hid_ = nullptr;
     int32_t * d_ids_ = nullptr;
     float * host_input_ = nullptr, * host_down_ = nullptr;
+    float * d_inputs_ = nullptr, * host_inputs_ = nullptr; // multi_row: [max_hits][latent]
+    void * d_q8_ins_ = nullptr;                             // multi_row: [max_hits][q8_in_bytes_]
     int32_t * host_ids_ = nullptr;
 };
 
