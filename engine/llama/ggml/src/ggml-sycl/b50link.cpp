@@ -29,7 +29,7 @@ struct devring_api {
     uint32_t * (*err_word)(const void *, uint32_t);
     void (*disable)(const void *);
     void (*free_)(void *);
-    void * (*alloc_bridge)(void *, void *, void *, size_t, void **);
+    void * (*alloc_bridge)(void *, void *, void *, size_t, uint32_t, void **);
     void (*free_bridge)(void *, void *);
 };
 
@@ -81,8 +81,7 @@ struct ggml_sycl_b50link_devring {
     void *      ring = nullptr;
     void *      mem = nullptr;
     void *      bridge_ctx = nullptr;   // ze context when the memory came from b50l_devring_alloc_bridge
-    sycl::context shared_ctx;           // when both queues share one SYCL context (sycl::malloc_host there)
-    bool        shared = false;
+    u32         flags = 0;
     u32 *       err[2] = {};
     u32         spin_lim = 0;
 };
@@ -119,8 +118,7 @@ static bool wait_deadline(sycl::event & e, double secs) {
 static void devring_release(ggml_sycl_b50link_devring * r) {
     if (r->ring) r->api.free_(r->ring);
     if (r->mem) {
-        if (r->shared) sycl::free(r->mem, r->shared_ctx);
-        else if (r->api.free_bridge) r->api.free_bridge(r->bridge_ctx, r->mem);
+        if (r->api.free_bridge) r->api.free_bridge(r->bridge_ctx, r->mem);
     }
     r->ring = r->mem = r->bridge_ctx = nullptr;
 }
@@ -189,17 +187,16 @@ ggml_sycl_b50link_devring * ggml_sycl_b50link_devring_init(sycl::queue * q0, syc
         r->spin_lim         = env_u32("GGML_SYCL_B50LINK_SPIN", 1u << 26);
         const size_t bytes  = r->api.bytes(max_words, n_slot);
 
-        r->shared = q0->get_context() == q1->get_context();
-        if (r->shared) {
-            r->shared_ctx = q0->get_context();
-            r->mem = sycl::malloc_host(bytes, r->shared_ctx);
-        } else {
-            // separate SYCL contexts (the 27B config): host memory in a Level Zero context over both cards
+        // host memory in a Level Zero context over both cards: reachable from both cards' kernels whether the engine
+        // shares one SYCL context or keeps one per card (the 27B config). The allocation bias decides whether a
+        // card's stores reach memory while its kernel still runs (probe s0 vis3): 2 = BIAS_UNCACHED.
+        const u32 flags = r->flags = env_u32("GGML_SYCL_B50LINK_ALLOC_FLAGS", 2);
+        {
             namespace s = sycl;
             auto drv = s::get_native<s::backend::ext_oneapi_level_zero>(q0->get_device().get_platform());
             auto z0  = s::get_native<s::backend::ext_oneapi_level_zero>(q0->get_device());
             auto z1  = s::get_native<s::backend::ext_oneapi_level_zero>(q1->get_device());
-            r->mem = r->api.alloc_bridge((void *) drv, (void *) z0, (void *) z1, bytes, &r->bridge_ctx);
+            r->mem = r->api.alloc_bridge((void *) drv, (void *) z0, (void *) z1, bytes, flags, &r->bridge_ctx);
         }
         if (!r->mem) { why = "ring memory allocation failed"; break; }
         r->ring = r->api.new_(r->mem, bytes, max_words, n_slot, fused_max);
@@ -210,8 +207,8 @@ ggml_sycl_b50link_devring * ggml_sycl_b50link_devring_init(sycl::queue * q0, syc
             r->api.disable(r->ring);
             break;
         }
-        std::fprintf(stderr, "b50link devring: active (%s memory, %u words max, %u slots, fused <= %u words, spin %u)\n",
-                     r->shared ? "shared-context host" : "bridge-context host", max_words, n_slot, fused_max, r->spin_lim);
+        std::fprintf(stderr, "b50link devring: active (bridge host memory, alloc flags 0x%x, %u words max, %u slots, "
+                     "fused <= %u words, spin %u)\n", r->flags, max_words, n_slot, fused_max, r->spin_lim);
         return r;
     } while (false);
     std::fprintf(stderr, "b50link devring: OFF, legacy exchange (%s)\n", why.c_str());
