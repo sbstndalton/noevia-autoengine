@@ -59,6 +59,7 @@
 #include "ggml.h"
 #include "ggml-sycl.h"
 #include "ggml-impl.h"
+#include "b50link.hpp"
 #include "ggml-backend-impl.h"
 
 #include "ggml-sycl/add-id.hpp"
@@ -114,6 +115,7 @@ int g_ggml_sycl_enable_vmm = 1;
 int g_ggml_sycl_enable_fusion = 1;
 int g_ggml_sycl_enable_esimd = 1;
 int g_ggml_sycl_mmvq_wide = 1;
+int g_ggml_sycl_b50link = 0;
 int g_ggml_sycl_enable_xmx_esimd = 1;
 int g_ggml_sycl_xmx_max_cols = GGML_SYCL_XMX_MAX_COLS_DEFAULT;
 int g_ggml_sycl_xmx_glu_max_cols = GGML_SYCL_XMX_GLU_MAX_COLS;
@@ -465,6 +467,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_enable_fusion = ggml_sycl_get_env("GGML_SYCL_ENABLE_FUSION", 1);
         g_ggml_sycl_enable_esimd = ggml_sycl_get_env("GGML_SYCL_ENABLE_ESIMD", 1);
         g_ggml_sycl_mmvq_wide = ggml_sycl_get_env("GGML_SYCL_MMVQ_WIDE", 1);
+        g_ggml_sycl_b50link = ggml_sycl_get_env("GGML_SYCL_B50LINK", 0);
         g_ggml_sycl_enable_xmx_esimd = ggml_sycl_get_env("GGML_SYCL_ENABLE_XMX_ESIMD", 1);
         g_ggml_sycl_xmx_max_cols = std::max(0, ggml_sycl_get_env("GGML_SYCL_XMX_MAX_COLS", GGML_SYCL_XMX_MAX_COLS_DEFAULT));
         g_ggml_sycl_xmx_glu_max_cols =
@@ -620,6 +623,7 @@ static void ggml_check_sycl() try {
 #endif
 
         GGML_LOG_INFO("  GGML_SYCL_MMVQ_WIDE: %d\n", g_ggml_sycl_mmvq_wide);
+        GGML_LOG_INFO("  GGML_SYCL_B50LINK: %d\n", g_ggml_sycl_b50link);
 
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_XMX_ESIMD: %d\n", g_ggml_sycl_enable_xmx_esimd);
         GGML_LOG_INFO("  GGML_SYCL_XMX_MAX_COLS: %d\n", g_ggml_sycl_xmx_max_cols);
@@ -8087,6 +8091,7 @@ struct ggml_backend_sycl_comm_context {
                                        void * dst0, const void * src1, void * dst1, const void * src0,
                                        size_t nbytes);
     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
+    b50link_state * b50link = nullptr;     // GGML_SYCL_B50LINK=1: event-ordered relay (or nullptr = legacy)
 
     void free_host() {
         for (int i = 0; i < 2; ++i) {
@@ -8212,6 +8217,18 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
     return { e_h2d_0, e_h2d_1, 0 };
 }
 
+// GGML_SYCL_B50LINK=1: route the exchange through the b50-link relay (no host wait on the enqueue thread).
+// Logic lives in libb50link.so; see b50link.hpp. Falls back to the legacy slow path if a call cannot proceed.
+static ggml_sycl_comm_xchg ggml_sycl_comm_exchange_b50link(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
+                                             void * dst0, const void * src1, void * dst1, const void * src0,
+                                             size_t nbytes) {
+    sycl::event e0, e1;
+    if (b50link_exchange(comm->b50link, q0, q1, dst0, src1, dst1, src0, nbytes, &e0, &e1)) {
+        return { e0, e1, 1 };
+    }
+    return ggml_sycl_comm_exchange(comm, q0, q1, dst0, src1, dst1, src0, nbytes);
+}
+
 void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends) try {
     for (size_t i = 0; i < n_backends; ++i) {
         if (!ggml_backend_is_sycl(backends[i])) {
@@ -8240,6 +8257,18 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
                        ? ggml_sycl_comm_exchange_fast
                        : ggml_sycl_comm_exchange;
 #endif
+    if (g_ggml_sycl_b50link) {
+        queue_ptr q0 = sctx0->stream();
+        queue_ptr q1 = sctx1->stream();
+        void * ze_ctx0 = (void *) sycl::get_native<sycl::backend::ext_oneapi_level_zero>(q0->get_context());
+        void * ze_dev0 = (void *) sycl::get_native<sycl::backend::ext_oneapi_level_zero>(q0->get_device());
+        void * ze_ctx1 = (void *) sycl::get_native<sycl::backend::ext_oneapi_level_zero>(q1->get_context());
+        void * ze_dev1 = (void *) sycl::get_native<sycl::backend::ext_oneapi_level_zero>(q1->get_device());
+        ctx->b50link = b50link_try_init(ze_ctx0, ze_dev0, ze_ctx1, ze_dev1, q0, q1);
+        if (ctx->b50link) {
+            ctx->comm_exchange = ggml_sycl_comm_exchange_b50link;
+        }
+    }
     return ctx;
 }
 catch (const sycl::exception &) { return nullptr; }
@@ -8263,6 +8292,10 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
         } catch (...) { /* best effort during shutdown */ }
     }
 
+    if (comm_ctx->b50link) {
+        b50link_free(comm_ctx->b50link);
+        comm_ctx->b50link = nullptr;
+    }
     delete comm_ctx;
 }
 
