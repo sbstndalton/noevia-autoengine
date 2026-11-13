@@ -15,6 +15,12 @@
 #include <future>
 #include <regex>
 #include <unordered_set>
+#ifdef __linux__
+#include <dlfcn.h>
+#endif
+
+// AE switches (INTEGRATION-PLAN.md S0.3 / S0.4, rust/cachectl): off unless set to something other than "" or "0"
+static bool ae_env_on(const char * k) { const char * v = getenv(k); return v && *v && strcmp(v, "0") != 0; }
 
 static const size_t kiB = 1024;
 static const size_t MiB = 1024*kiB;
@@ -1540,7 +1546,8 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
                 }
             }
 
-            const size_t prefetch_size = prefetch && use_mmap ? -1 : 0;
+            // AE_LOAD_HYGIENE: no MAP_POPULATE / WILLNEED of the whole file (it reads every CPU expert and lookup table)
+            const size_t prefetch_size = prefetch && use_mmap && !ae_env_on("AE_LOAD_HYGIENE") ? -1 : 0;
 
             std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
                     lazy.for_file(idx));
@@ -1846,8 +1853,16 @@ bool llama_model_loader::load_all_data(
                 auto & mmap_used = mmaps_used[weight->idx];
                 mmap_used.first  = std::min(mmap_used.first,  weight->offs);
                 mmap_used.second = std::max(mmap_used.second, weight->offs + n_size);
+                int il = -1;
+                if (ae_env_on("AE_RAM_EXPERTS") && cur->ne[2] > 1 && strstr(cur->name, "_exps") &&
+                        sscanf(cur->name, "blk.%d.", &il) == 1 && il >= 0) {
+                    ae_ram_experts.push_back({(uint32_t) il, (uint32_t) cur->ne[2], data, (uint64_t) cur->nb[2]});
+                }
             } else {
                 ggml_backend_tensor_set(cur, data, 0, n_size);
+                if (ae_env_on("AE_LOAD_HYGIENE") && cur->buffer && !ggml_backend_buffer_is_host(cur->buffer)) {
+                    mapping->dontneed_fragment(weight->offs, weight->offs + n_size); // on a GPU now: drop its file pages
+                }
             }
         } else {
             const auto & file = files.at(weight->idx);
@@ -1980,6 +1995,21 @@ bool llama_model_loader::load_all_data(
                 }
             }
         }
+#ifdef __linux__
+        if (!ae_ram_experts.empty()) { // AE_RAM_EXPERTS=<hot.tsv>: lock the CPU experts in rank order (libcachectl)
+            const char * lib = getenv("AE_CACHECTL_LIB");
+            void * h = dlopen(lib ? lib : "/app/libcachectl.so", RTLD_NOW | RTLD_LOCAL);
+            using fn_t = uint64_t (*)(const void *, size_t, const char *, char *, size_t);
+            fn_t fn = h ? (fn_t) dlsym(h, "ae_cachectl_ram_cache") : nullptr;
+            char msg[1024];
+            snprintf(msg, sizeof(msg), "libcachectl not loadable: %s", h ? "no ae_cachectl_ram_cache" : dlerror());
+            if (fn) {
+                fn(ae_ram_experts.data(), ae_ram_experts.size(), getenv("AE_RAM_EXPERTS"), msg, sizeof(msg));
+            }
+            LLAMA_LOG_WARN("ae_ram_experts: %zu expert tensors: %s\n", ae_ram_experts.size(), msg);
+            ae_ram_experts.clear();
+        }
+#endif
         if (progress_callback) {
             // Even though the model is done loading, we still honor
             // cancellation since we need to free allocations.

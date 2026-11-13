@@ -1,0 +1,26 @@
+[package]
+name = "cachectl"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: page-cache control for mmap'd GGUF weights (INTEGRATION-PLAN S0.1/S0.3/S0.4): residency per tensor class (mincore), major faults, fadvise drops, ranked pre-warm, ranked RAM expert cache (MADV_POPULATE_READ + mlock, C ABI)"
+license = "MIT"
+
+[lib]
+name = "cachectl"
+path = "src/lib.rs"
+# cdylib: the engine dlopens /app/libcachectl.so only when AE_RAM_EXPERTS is set (engine/llama/src/llama-model-loader.cpp)
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "cachectl"
+path = "src/bin/cachectl.rs"
+
+[dependencies]
+libc = "0.2"
+# hot.tsv reader (the ranking the hot-expert pin uses)
+hot-experts = { path = "../hot-experts" }
+
+[profile.release]
+panic = "abort"
+debug = false
+opt-level = 3
