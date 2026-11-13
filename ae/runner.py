@@ -37,17 +37,20 @@ def docker(*args, timeout: int = 60) -> subprocess.CompletedProcess:
     return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
 
 
-def remove_container(name: str) -> None:
-    """Remove OUR container by exact name and verify it is gone."""
-    for _ in range(6):
+def remove_container(name: str, deadline_s: float = 600.0) -> None:
+    """Remove OUR container by exact name and verify it is gone. 013b: a tensor-split server took > 2 min to release
+    the GPUs after rm -f, so wait up to deadline_s (the container is already being torn down; never touch others)."""
+    t0 = time.time()
+    while True:
         try:
             if not docker("ps", "-a", "-q", "--filter", f"name=^{name}$").stdout.strip():
                 return
             docker("rm", "-f", name, timeout=90)
         except subprocess.TimeoutExpired:
             pass
-        time.sleep(2)
-    raise RuntimeError(f"container {name} could not be removed")
+        if time.time() - t0 > deadline_s:
+            raise RuntimeError(f"container {name} could not be removed")
+        time.sleep(5)
 
 
 def image_ids(images: dict) -> dict:
@@ -263,7 +266,10 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
             docker("stop", "-t", "20", SERVER, timeout=60)
         except subprocess.TimeoutExpired:
             pass
-        remove_container(SERVER)
+        try:
+            remove_container(SERVER)
+        except RuntimeError as e:      # the measurement stands; the next launch waits for the name again
+            res["cleanup_error"] = str(e)
         try:
             p.wait(timeout=60)
         except subprocess.TimeoutExpired:
