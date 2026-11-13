@@ -73,6 +73,20 @@ fn preload_counts_passes_waits_copies() {
     assert_eq!(pci, ["0000:04:00.0", "0000:08:00.0"]);
     assert_eq!(sv["devices"][1]["copy_only_ordinals"], 2);
     assert!(dir.join("mark.ack").exists());
+
+    // b50-report over the same trace: one window, 4 target + 4 draft passes, 2 blocking waits per pass
+    // (+1 trailing cmdlist sync), 1 D2H copy of 4 KiB per pass
+    let rep = Command::new(env!("CARGO_BIN_EXE_b50-report")).arg(&trace).arg("--json").output().unwrap();
+    assert!(rep.status.success());
+    let r: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&rep.stdout).lines().next().unwrap()).unwrap();
+    assert_eq!(r["window"], "win");
+    assert_eq!(r["target_passes"], 4);
+    assert_eq!(r["draft_passes"], 4);
+    assert_eq!(r["host_waits"], 17.0);
+    assert_eq!(r["d2h"], 8.0);
+    assert_eq!(r["d2h_kb"], 32.0);
+    assert_eq!(r["launches"], 24.0);
+    assert_eq!(r["host_waits_per_target_pass"], 17.0 / 4.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
