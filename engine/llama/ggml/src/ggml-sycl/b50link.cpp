@@ -12,7 +12,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <dlfcn.h>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -44,6 +46,21 @@ struct b50link_state {
     void *  link = nullptr;
     b50l_api api{};
 };
+
+// Poll a sycl::event to completion with a wall-clock deadline (sycl::event has no timed wait). Returns false
+// if it is still not complete after `secs` -- so a hung relay fails closed instead of blocking forever.
+static bool wait_deadline(sycl::event & e, double secs) {
+    const auto t0 = std::chrono::steady_clock::now();
+    for (;;) {
+        if (e.get_info<sycl::info::event::command_execution_status>() == sycl::info::event_command_status::complete) {
+            return true;
+        }
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > secs) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
 
 static bool exchange(b50link_state * st, sycl::queue * q0, sycl::queue * q1,
                      void * dst0, const void * src1, void * dst1, const void * src0,
@@ -93,8 +110,14 @@ static bool self_test(b50link_state * st, sycl::queue * q0, sycl::queue * q1) {
         sycl::event e0, e1;
         ok = exchange(st, q0, q1, b0, a1, b1, a0, bytes, &e0, &e1);
         if (ok) {
-            e0.wait();
-            e1.wait();
+            // Hard deadline: a hung relay (e.g. a go event that never signals) must fail the self-test and
+            // fall back to the legacy exchange, not block model load forever (0417 sat ~19 min unhealthy).
+            ok = wait_deadline(e0, 10.0) && wait_deadline(e1, 10.0);
+            if (!ok) {
+                fprintf(stderr, "b50link: self-test exchange did not complete within 10 s\n");
+            }
+        }
+        if (ok) {
             q0->memcpy(r0.data(), b0, bytes).wait(); // b0 must equal a1 (= h1)
             q1->memcpy(r1.data(), b1, bytes).wait(); // b1 must equal a0 (= h0)
             for (size_t i = 0; i < n && ok; i++) {

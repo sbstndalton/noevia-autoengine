@@ -18,7 +18,7 @@
 use crate::ze::*;
 use crate::zeapi::Ze;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 
 pub const SLOTS: usize = 32;
 const RESERVE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -28,6 +28,7 @@ pub struct Stats {
     pub n_xchg: AtomicU64,
     pub memcpy_ns: AtomicU64,
     pub second_side_late: AtomicU64, // both-done handled by the second host_task (the overlap we want)
+    pub watchdog_timeouts: AtomicU64,
 }
 
 struct Ctx {
@@ -42,12 +43,19 @@ struct Ctx {
 unsafe impl Send for Ctx {}
 unsafe impl Sync for Ctx {}
 
-/// Per-slot exchange state shared with the host_tasks.
+/// Per-slot exchange state shared with the host_tasks and the watchdog.
 #[derive(Default)]
 struct Slot {
-    done: AtomicU32, // bit i set when card i's D2H host_task has fired; 3 = both
+    done: AtomicU32,       // bit i set when card i's D2H host_task has fired; 3 = both
     nbytes: AtomicUsize,
+    armed_ms: AtomicU64,   // ms-since-start when armed, 0 = idle (watchdog deadline reference)
+    completing: AtomicBool, // CAS guard so exactly one of {second host_task, watchdog} completes the slot
 }
+
+/// A host_task that never fires (or an event that never signals) must not wedge the GPU queue forever: the
+/// watchdog force-completes a slot armed longer than this, signalling its go events (result is wrong, but the
+/// relay is OFF by default and the self-test gates it on). Chosen >> any real exchange.
+const WATCHDOG_DEADLINE_MS: u64 = 3000;
 
 pub struct Link {
     ze: Ze,
@@ -57,6 +65,14 @@ pub struct Link {
     bytes: usize,
     next_slot: usize,
     stats: Stats,
+    shutdown: std::sync::Arc<AtomicBool>,
+    watchdog: Option<std::thread::JoinHandle<()>>,
+}
+
+fn now_ms() -> u64 {
+    use std::sync::OnceLock;
+    static T0: OnceLock<std::time::Instant> = OnceLock::new();
+    T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
 fn event_pool_desc(count: u32) -> ze_event_pool_desc_t {
@@ -128,7 +144,7 @@ impl Link {
         // SAFETY: handles come from the SYCL L0 interop of the two backend queues.
         let c0 = unsafe { Ctx::new(&ze, ctx0, dev0)? };
         let c1 = unsafe { Ctx::new(&ze, ctx1, dev1)? };
-        Ok(Box::new(Link {
+        let mut b = Box::new(Link {
             ze,
             ctx: [c0, c1],
             slots: std::array::from_fn(|_| Slot::default()),
@@ -136,7 +152,27 @@ impl Link {
             bytes: 0,
             next_slot: 0,
             stats: Stats::default(),
-        }))
+            shutdown: std::sync::Arc::new(AtomicBool::new(false)),
+            watchdog: None,
+        });
+        // The watchdog reads the boxed Link's atomics and signals its events; it is joined in Drop before the
+        // handles are destroyed, so the raw pointer stays valid for its whole life.
+        let ptr = SendPtr(&*b as *const Link);
+        let sd = b.shutdown.clone();
+        b.watchdog = Some(
+            std::thread::Builder::new()
+                .name("b50link-watchdog".into())
+                .spawn(move || {
+                    let link = ptr;
+                    while !sd.load(Acquire) {
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                        // SAFETY: the link outlives the watchdog (Drop sets shutdown and joins first).
+                        unsafe { (*link.0).watchdog_scan() };
+                    }
+                })
+                .map_err(|_| "b50link: watchdog spawn failed")?,
+        );
+        Ok(b)
     }
 
     pub fn reserve(&mut self, nbytes: usize) -> Result<(), &'static str> {
@@ -186,28 +222,42 @@ impl Link {
             (self.ze.event_host_reset)(self.ctx[1].go[slot]);
         }
         self.slots[slot].nbytes.store(nbytes, Relaxed);
-        self.slots[slot].done.store(0, Release);
+        self.slots[slot].completing.store(false, Relaxed);
+        self.slots[slot].done.store(0, Relaxed);
+        self.slots[slot].armed_ms.store(now_ms().max(1), Release);
         self.inflight.fetch_add(1, AcqRel);
     }
 
-    /// Called from the host_task that depends on card `side`'s D2H. When both cards have reported, cross-copy
-    /// the staging and host-signal both go events, releasing the two H2Ds.
+    /// Called from the host_task that depends on card `side`'s D2H. When both cards have reported, complete.
     pub fn d2h_done(&self, slot: usize, side: u32) {
         let prev = self.slots[slot].done.fetch_or(1 << side, AcqRel);
-        if prev | (1 << side) != 3 {
-            return; // first side; wait for the other
+        if prev | (1 << side) == 3 {
+            self.complete(slot, true);
         }
-        self.stats.second_side_late.fetch_add(1, Relaxed);
-        let n = self.slots[slot].nbytes.load(Relaxed);
-        let t = std::time::Instant::now();
-        // SAFETY: both D2Hs are done and both H2Ds are parked on go[slot]; nothing else touches this slot's
-        // staging now. Cross copy: card0 receives card1's bytes and vice versa.
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.ctx[1].out[slot] as *const u8, self.ctx[0].in_[slot] as *mut u8, n);
-            std::ptr::copy_nonoverlapping(self.ctx[0].out[slot] as *const u8, self.ctx[1].in_[slot] as *mut u8, n);
+    }
+
+    /// Finish an exchange exactly once (either the second host_task, or the watchdog on timeout): cross-copy
+    /// the staging (real only) and host-signal both go events to release the two H2Ds.
+    fn complete(&self, slot: usize, real: bool) {
+        if self.slots[slot].completing.swap(true, AcqRel) {
+            return; // already completed by the other path
         }
-        self.stats.memcpy_ns.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
-        // SAFETY: release the two H2Ds.
+        if real {
+            self.stats.second_side_late.fetch_add(1, Relaxed);
+            let n = self.slots[slot].nbytes.load(Relaxed);
+            let t = std::time::Instant::now();
+            // SAFETY: both D2Hs are done and both H2Ds are parked on go[slot]; nothing else touches this
+            // slot's staging now. Cross copy: card0 receives card1's bytes and vice versa.
+            unsafe {
+                std::ptr::copy_nonoverlapping(self.ctx[1].out[slot] as *const u8, self.ctx[0].in_[slot] as *mut u8, n);
+                std::ptr::copy_nonoverlapping(self.ctx[0].out[slot] as *const u8, self.ctx[1].in_[slot] as *mut u8, n);
+            }
+            self.stats.memcpy_ns.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+        } else {
+            self.stats.watchdog_timeouts.fetch_add(1, Relaxed);
+        }
+        self.slots[slot].armed_ms.store(0, Release);
+        // SAFETY: release the two H2Ds (real: with crossed data; watchdog: to unwedge the queue).
         unsafe {
             (self.ze.event_host_signal)(self.ctx[0].go[slot]);
             (self.ze.event_host_signal)(self.ctx[1].go[slot]);
@@ -216,13 +266,36 @@ impl Link {
         self.inflight.fetch_sub(1, AcqRel);
     }
 
+    /// Force-complete any slot armed longer than the deadline (a host_task that never fired / an event that
+    /// never signalled), so the GPU queue cannot hang forever on the experimental path.
+    fn watchdog_scan(&self) {
+        let now = now_ms();
+        for s in 0..SLOTS {
+            let armed = self.slots[s].armed_ms.load(Acquire);
+            if armed != 0 && now.saturating_sub(armed) > WATCHDOG_DEADLINE_MS {
+                self.complete(s, false);
+            }
+        }
+    }
+
     pub fn stats(&self) -> &Stats {
         &self.stats
     }
 }
 
+/// Raw pointer to the boxed Link for the watchdog thread; valid because Drop joins the thread before the
+/// Link is destroyed.
+struct SendPtr(*const Link);
+// SAFETY: see the field doc; the watchdog only touches atomics and L0 event signalling.
+unsafe impl Send for SendPtr {}
+
 impl Drop for Link {
     fn drop(&mut self) {
+        // Stop and join the watchdog first, so it cannot touch freed staging/events.
+        self.shutdown.store(true, Release);
+        if let Some(h) = self.watchdog.take() {
+            let _ = h.join();
+        }
         // Wait out any in-flight host_task so it does not touch freed staging/events.
         let end = std::time::Instant::now() + RESERVE_DEADLINE;
         while self.inflight.load(Acquire) != 0 && std::time::Instant::now() < end {
@@ -255,6 +328,7 @@ pub struct CStats {
     pub n_xchg: u64,
     pub memcpy_ns: u64,
     pub second_side_late: u64,
+    pub watchdog_timeouts: u64,
 }
 
 #[no_mangle]
@@ -315,6 +389,7 @@ pub unsafe extern "C" fn b50l_link_stats(link: *mut Link, out: *mut CStats) {
         o.n_xchg = s.n_xchg.load(Relaxed);
         o.memcpy_ns = s.memcpy_ns.load(Relaxed);
         o.second_side_late = s.second_side_late.load(Relaxed);
+        o.watchdog_timeouts = s.watchdog_timeouts.load(Relaxed);
     }
 }
 
