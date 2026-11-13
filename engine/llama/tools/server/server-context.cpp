@@ -5018,6 +5018,16 @@ private:
 
                 const uint32_t n_rollback = slot.spec_draft.size() + 1 - accepted.size();
 
+                // autoengine (VBATCH.md): the verify's real rows (row 0 and the accepted drafts) keep their selections
+                // in the SSD sink's RAM-cache heat; a checkpoint restore replays them, so none counts now, and a
+                // replayed batch is all real. No-op without verify batches through the sink.
+                {
+                    const bool restore = n_rollback > 0 && (ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_FULL ||
+                        (ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_RS && n_draft > llama_n_rs_seq(ctx_tgt)));
+                    llama_ssd_verify_commit(slot.ctx_tgt,
+                        restore ? 0 : slot.spec_is_replay ? INT32_MAX : (int32_t) accepted.size());
+                }
+
                 // the recurrent snapshots are only guaranteed for batches of up to n_rs_seq + 1 tokens, so a longer draft uses its checkpoint
                 const bool use_ckpt_tgt =
                     ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_FULL ||

@@ -1580,6 +1580,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     cpu_sink_decode  (params.cpu_sink_decode),
     cpu_sink_prefill (params.cpu_sink_prefill),
     cpu_sink_prefill_hint (params.cpu_sink_prefill_hint),
+    cpu_sink_decode_max   (params.cpu_sink_decode_max),
     cpu_sink_runtime (params.cpu_sink_runtime),
     n_ctx_orig       (cparams.n_ctx_orig_yarn),
     pooling_type     (cparams.pooling_type),
@@ -2211,7 +2212,9 @@ ggml_tensor * llm_graph_context::build_moe_prefetch_hint(
 llama_expert_gating_func_type gating_op,
              int64_t   n_expert,
                  int   il) {
-    if (!cpu_sink_runtime || !next_gate_inp || !(cpu_sink_prefill ? cpu_sink_prefill_hint : n_tokens == 1)) {
+    // autoengine (VBATCH.md): a decode batch's rows (an MTP verify) give one hint row each
+    if (!cpu_sink_runtime || !next_gate_inp ||
+            !(cpu_sink_prefill ? cpu_sink_prefill_hint : n_tokens >= 1 && n_tokens <= cpu_sink_decode_max)) {
         return nullptr;
     }
     // a router that reads the stream as it is has no norm of its own
@@ -2467,7 +2470,9 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         cb(empty, "ffn_moe_cpu_sink_empty", il);
         return empty;
     }
-    if ((cpu_sink_decode && n_tokens == 1) || (cpu_sink_prefill && n_tokens >= 1)) {
+    // autoengine (VBATCH.md): with verify batches on (cpu_sink_decode_max > 1), a decode batch of up to that many
+    // tokens is a sink node too (llama_kimi_cpu_sink_compute runs it row by row)
+    if ((cpu_sink_decode && n_tokens >= 1 && n_tokens <= cpu_sink_decode_max) || (cpu_sink_prefill && n_tokens >= 1)) {
         GGML_ASSERT(n_tokens >= 1);
 
         // combo port: the sink reads the experts as stored; a Hadamard-folded expert needs a rotated input it does not apply
@@ -2516,7 +2521,10 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         descriptor->post_exp_norm_eps = execution.post_norm_eps;
         descriptor->layer = il;
         descriptor->prefill = cpu_sink_prefill;
-        ggml_tensor * hint = cpu_sink_prefill || n_tokens == 1 ? cpu_sink_prefetch_hint : nullptr;
+        descriptor->decode_batch = !cpu_sink_prefill && n_tokens > 1;
+        // the hint is the next layer's prediction for this layer's rows: an output-cropped layer has fewer
+        ggml_tensor * hint = cpu_sink_prefetch_hint;
+        if (hint && !cpu_sink_prefill && hint->ne[1] != n_tokens) { hint = nullptr; }
         // slots: input, ids, weights, then the post-expert norm, then the hint
         ggml_tensor * args[] = {
             ggml_cont(ctx0, cur), ggml_cont(ctx0, selected_experts), ggml_cont(ctx0, weights),

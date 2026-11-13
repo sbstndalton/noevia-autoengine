@@ -65,6 +65,16 @@ GGML_BACKEND_API void kimi_cpu_sink_prefetch_hint(struct kimi_cpu_sink * sink, i
 GGML_BACKEND_API void kimi_cpu_sink_prefill_hint(struct kimi_cpu_sink * sink, int32_t layer, const int32_t * experts,
     int ntokens, int k);
 
+// autoengine (VBATCH.md): a decode batch (an MTP verify of nrows consecutive tokens) runs each MoE layer as nrows
+// one-token runs. Before row `row` of `layer`: rows after the first prepare the RAM cache again within the token
+// (lookups, admission, their own heat; the first row's protection stays), and the queued next-layer reads of
+// layers layer..layer+1 survive a row's drain when that row does not select them. nrows <= 1 (or layer < 0) ends it.
+GGML_BACKEND_API void kimi_cpu_sink_decode_rows(struct kimi_cpu_sink * sink, int32_t layer, int row, int nrows);
+// autoengine (VBATCH.md): subtract count[i] selections of expert[i] from routed layer layer[i]'s RAM-cache heat (the
+// rejected rows of a verify batch, aeb_heat_correction). No run may be in progress.
+GGML_BACKEND_API void kimi_cpu_sink_heat_correct(struct kimi_cpu_sink * sink, const int32_t * layer,
+        const int32_t * expert, const uint32_t * count, int n);
+
 // Configure while no run is in progress. Layer quotas are assigned in priority
 // order, up to max_experts_per_layer each; a final layer may receive a partial
 // quota. Layer IDs refer to canonical blk.N.ffn_{up,gate,down}_exps.weight names.

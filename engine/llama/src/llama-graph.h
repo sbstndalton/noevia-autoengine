@@ -842,6 +842,8 @@ struct llm_graph_params {
     bool cpu_sink_decode = false;
     bool cpu_sink_prefill = false;
     bool cpu_sink_prefill_hint = false; // a sink prefill predicts each next layer's routes (prefill.lookahead)
+    // autoengine (VBATCH.md): decode batches of up to this many tokens (an MTP verify) are sink nodes; 1 = one token
+    uint32_t cpu_sink_decode_max = 1;
     llama_kimi_cpu_sink_runtime * cpu_sink_runtime = nullptr;
 
     llm_graph_cb cb;
@@ -916,6 +918,7 @@ struct llm_graph_params {
             cpu_sink_decode       == other.cpu_sink_decode       &&
             cpu_sink_prefill      == other.cpu_sink_prefill      &&
             cpu_sink_prefill_hint == other.cpu_sink_prefill_hint &&
+            cpu_sink_decode_max   == other.cpu_sink_decode_max   &&
             cpu_sink_runtime      == other.cpu_sink_runtime      &&
             cparams.embeddings              == other.cparams.embeddings              &&
             cparams.embeddings_nextn        == other.cparams.embeddings_nextn        &&
@@ -1087,6 +1090,7 @@ struct llm_graph_context {
     const bool cpu_sink_decode;
     const bool cpu_sink_prefill;
     const bool cpu_sink_prefill_hint;
+    const uint32_t cpu_sink_decode_max; // autoengine (VBATCH.md)
     llama_kimi_cpu_sink_runtime * const cpu_sink_runtime;
     // Set by a model around its build_moe_ffn call: the next layer's predicted experts for the CPU sink, a decode
     // token's for its prefetch, every token's of a sink prefill for its read-ahead.

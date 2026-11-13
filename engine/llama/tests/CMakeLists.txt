@@ -439,3 +439,15 @@ if (TARGET gguf-model-data)
     target_link_libraries(test-export-graph-ops PRIVATE gguf-model-data)
     target_compile_definitions(test-export-graph-ops PRIVATE LLAMA_HF_FETCH)
 endif()
+
+# autoengine (VBATCH.md): MTP verify batches through the SSD CPU sink, model-free (synthetic Q3_K pack in TMPDIR;
+# needs a finite cgroup v2 memory envelope and O_DIRECT on TMPDIR, else exit 77 = skipped). Built on request only.
+if (NOT WIN32)
+    find_package(Threads REQUIRED)
+    add_executable(test-ae-verify-batch EXCLUDE_FROM_ALL ssd/test-ae-verify-batch.cpp)
+    target_compile_features(test-ae-verify-batch PRIVATE cxx_std_17)
+    target_include_directories(test-ae-verify-batch PRIVATE ../ggml/src ../ggml/src/ggml-cpu)
+    target_link_libraries(test-ae-verify-batch PRIVATE ggml-ssd ggml-cpu ggml-base Threads::Threads)
+    add_test(NAME ae_verify_batch COMMAND test-ae-verify-batch)
+    set_tests_properties(ae_verify_batch PROPERTIES SKIP_RETURN_CODE 77)
+endif()

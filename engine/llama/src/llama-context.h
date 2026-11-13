@@ -93,6 +93,8 @@ struct llama_context {
     // the SSD CPU sink of this context, nullptr without one (host reservations, llama-ssd.h)
     llama_kimi_cpu_sink_runtime * ssd_sink() const;
     void host_note_memory_change() noexcept;
+    // autoengine (VBATCH.md): llama_ssd_verify_commit
+    void ssd_verify_commit(int32_t n_rows_accepted) noexcept;
 
     void synchronize();
 
@@ -395,6 +397,14 @@ private:
     bool cpu_sink_decode_active = false;
     bool cpu_sink_multi_token_reported = false;
     bool cpu_sink_cache_batch_decode = false;
+    // autoengine (VBATCH.md): decode batches of up to cpu_sink_verify_max tokens (an MTP verify) go through the sink
+    // (1: one token, the InferSSD behaviour). With it > 1 the sink's decode token is a step counter: every eligible
+    // decode batch of the sequence is the next token (a verify advances the position by its accepted rows, a replay
+    // moves it back), so the caches and the tier keep their consecutive-token state.
+    uint32_t cpu_sink_verify_max = 1;
+    bool cpu_sink_step_valid = false;
+    uint64_t cpu_sink_step = 0;
+    uint64_t cpu_sink_verify_epoch = 0;   // the open verify batch (aeb_begin), 0: none
     std::unique_ptr<llama_kimi_cpu_sink_runtime> cpu_sink_runtime;
 
     llama_adapter_cvec_ptr  cvec;

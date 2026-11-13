@@ -19,6 +19,10 @@
 #include <string>
 #include <vector>
 
+#ifdef LLAMA_AE_VERIFY_BATCH
+#include "verify_batch.h" // autoengine (VBATCH.md): rust/verify-batch planner
+#endif
+
 
 // Only metadata is retained here. Expert tensors are deliberately absent from
 // the custom op's graph sources, so the scheduler cannot copy their payloads.
@@ -39,7 +43,25 @@ struct llama_kimi_cpu_sink_node {
     bool post_exp_norm = false;
     float post_exp_norm_eps = 0.0f;
     bool prefill = false;
+    // autoengine (VBATCH.md): a decode batch of 2.. tokens (an MTP verify), run row by row
+    bool decode_batch = false;
 };
+
+// autoengine (VBATCH.md): a decode batch's per-row stats, summed into the layer's
+inline void llama_kimi_cpu_sink_add_stats(kimi_cpu_sink_stats & a, const kimi_cpu_sink_stats & b) {
+    a.experts += b.experts; a.read_requests += b.read_requests; a.read_bytes += b.read_bytes;
+    a.read_errors += b.read_errors; a.fallback_count += b.fallback_count; a.ring_bytes += b.ring_bytes;
+    a.total_us += b.total_us; a.io_us += b.io_us; a.compute_us += b.compute_us; a.wait_io_us += b.wait_io_us;
+    a.input_quantize_us += b.input_quantize_us; a.hidden_quantize_us += b.hidden_quantize_us;
+    a.up_gate_us += b.up_gate_us; a.down_reduce_us += b.down_reduce_us; a.demand_bytes += b.demand_bytes;
+    a.cache_hits += b.cache_hits; a.cache_hit_bytes += b.cache_hit_bytes; a.cache_misses += b.cache_misses;
+    a.cache_admitted += b.cache_admitted; a.cache_admitted_bytes += b.cache_admitted_bytes;
+    a.cache_copy_us += b.cache_copy_us; a.cache_fill_read_requests += b.cache_fill_read_requests;
+    a.cache_fill_read_bytes += b.cache_fill_read_bytes; a.ring_read_requests += b.ring_read_requests;
+    a.ring_read_bytes += b.ring_read_bytes; a.fixed_read_requests += b.fixed_read_requests;
+    a.read_completions += b.read_completions; a.pending_reads += b.pending_reads;
+    a.cache_new_slot_bytes += b.cache_new_slot_bytes;
+}
 
 struct llama_kimi_cpu_sink_runtime {
     // Resolve the logical native range; the callback below aligns its physical I/O.
@@ -79,6 +101,10 @@ struct llama_kimi_cpu_sink_runtime {
     std::map<std::string, std::pair<size_t, int64_t>> expert_shapes;
     decltype(&kimi_cpu_sink_prefetch_hint) prefetch_hint = nullptr; // optional
     decltype(&kimi_cpu_sink_prefill_hint) prefill_hint = nullptr;
+    // autoengine (VBATCH.md): optional (CPU backend procs); without them a decode batch still runs row by row
+    decltype(&kimi_cpu_sink_decode_rows) decode_rows = nullptr;
+    decltype(&kimi_cpu_sink_heat_correct) heat_correct = nullptr;
+    uint64_t batch_calls = 0, batch_rows = 0, batch_union = 0, batch_routes = 0; // decode-batch layer calls
     bool sequence_known = false;
     llama_seq_id sequence = 0;
     bool cache_decode_active = false;
@@ -200,6 +226,10 @@ struct llama_kimi_cpu_sink_runtime {
         cache_get_stats = cpu_api->cache_get_stats;
         prefetch_hint = cpu_api->prefetch_hint;
         prefill_hint = cpu_api->prefill_hint;
+        decode_rows = reinterpret_cast<decltype(decode_rows)>(
+            ggml_backend_reg_get_proc_address(registry, "kimi_cpu_sink_decode_rows"));
+        heat_correct = reinterpret_cast<decltype(heat_correct)>(
+            ggml_backend_reg_get_proc_address(registry, "kimi_cpu_sink_heat_correct"));
         constexpr int ring_experts = 8;
         char error[512] = {};
         sink = create(&settings, &services, resolve_source, this, error, sizeof(error));
@@ -362,6 +392,13 @@ struct llama_kimi_cpu_sink_runtime {
         return cache_prefill_room(sink, &settings, &services, pages, host_bytes, device_bytes);
     }
 
+    // autoengine (VBATCH.md): after a verify, the rejected rows' selections leave the RAM cache's heat
+    // (aeb_heat_correction, drained by llama_context::ssd_verify_commit). No graph may be running.
+    void correct_heat(const int32_t * layer, const int32_t * expert, const uint32_t * count, int n) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (sink && heat_correct && n > 0) { heat_correct(sink, layer, expert, count, n); }
+    }
+
     bool phase_complete(bool decode) {
         std::lock_guard<std::mutex> lock(mutex);
         if (decode) { prefill_open = false; }
@@ -448,6 +485,78 @@ inline void llama_kimi_cpu_sink_compute(ggml_tensor * dst, int ith, int nth, voi
             &activation, static_cast<float *>(dst->data),
             &grouped_stats, error, sizeof(error));
         stats = grouped_stats.stream;
+    } else if (node.decode_batch) {
+        // autoengine (VBATCH.md), step 2: an MTP verify batch of ntokens consecutive rows, as ntokens one-token runs
+        // of the sink in row order (each bit-identical to that token decoded alone). Before the first row the next
+        // layer's predicted union (aeb_prefetch over every row's hint) goes to the sink's prefetch, read while the
+        // rows run; the rows after the first look up and admit the RAM cache within the token (decode_rows), so an
+        // expert an earlier row or the prefetch brought in is a hit.
+        GGML_ASSERT(ntokens > 1);
+        const int latent = static_cast<int>(node.up.ne[0]);
+        const int out_rows = static_cast<int>(dst->ne[0]);
+        const float * in = static_cast<const float *>(input->data);
+        const int32_t * route_ids = static_cast<const int32_t *>(ids->data);
+        const float * route_weights = static_cast<const float *>(weights->data);
+        float * out = static_cast<float *>(dst->data);
+        const ggml_tensor * hint = dst->src[4];
+        int32_t next[64];
+        int n_next = 0;
+        if (hint) {
+            GGML_ASSERT(hint->type == GGML_TYPE_I32 && ggml_is_contiguous(hint) && hint->ne[1] == ntokens);
+#ifdef LLAMA_AE_VERIFY_BATCH
+            n_next = aeb_prefetch(node.layer + 1, static_cast<const int32_t *>(hint->data), ntokens,
+                static_cast<int>(hint->ne[0]), next);
+#else
+            // no planner linked: the rows' hints in row order, first appearance, at most 64
+            const int32_t * h = static_cast<const int32_t *>(hint->data);
+            for (int64_t i = 0; i < ggml_nelements(hint) && n_next < 64; ++i) {
+                if (h[i] >= 0 && std::find(next, next + n_next, h[i]) == next + n_next) { next[n_next++] = h[i]; }
+            }
+#endif
+            if (n_next < 0) { n_next = 0; }
+        }
+#ifdef LLAMA_AE_VERIFY_BATCH
+        {
+            // the layer's union, recorded into the open verify batch (aeb_begin) for aeb_commit's heat correction
+            std::vector<int32_t> uni(size_t(ntokens) * nslots), route_idx(size_t(ntokens) * nslots);
+            std::vector<uint8_t> mult(size_t(ntokens) * nslots);
+            const int n_uni = aeb_plan(node.layer, route_ids, ntokens, nslots, nullptr, 0,
+                uni.data(), route_idx.data(), mult.data());
+            if (n_uni > 0) { runtime.batch_union += uint64_t(n_uni); }
+        }
+#endif
+        runtime.batch_calls++;
+        runtime.batch_rows += uint64_t(ntokens);
+        ok = true;
+        for (int t = 0; t < ntokens && ok; ++t) {
+            if (runtime.decode_rows) { runtime.decode_rows(runtime.sink, node.layer, t, ntokens); }
+            if (t == 0 && n_next > 0 && runtime.prefetch_hint) {
+                runtime.prefetch_hint(runtime.sink, node.layer + 1, next, n_next);
+            }
+            kimi_cpu_sink_stats row = {};
+            const size_t r = size_t(t) * size_t(nslots);
+            for (int j = 0; j < nslots; ++j) { runtime.batch_routes += route_ids[r + j] >= 0; }
+            if (situ) {
+                ok = runtime.run(runtime.sink, &node.up, &node.gate, &node.down,
+                    in + size_t(t) * latent, route_ids + r, route_weights + r, nslots,
+                    node.situ_beta, node.situ_linear_beta, out + size_t(t) * out_rows, &row, error, sizeof(error));
+            } else {
+                ok = runtime.run_activation(runtime.sink, &node.up, &node.gate, &node.down,
+                    in + size_t(t) * latent, route_ids + r, route_weights + r, nslots, &activation,
+                    out + size_t(t) * out_rows, &row, error, sizeof(error));
+            }
+            llama_kimi_cpu_sink_add_stats(stats, row);
+        }
+        // the last MoE layer has no next one: the batch's kept reads end with it
+        if (runtime.decode_rows && !hint) { runtime.decode_rows(runtime.sink, -1, 0, 0); }
+        if (runtime.batch_calls == 1 || runtime.batch_calls % 4800 == 0 ||
+                (runtime.services.debug && runtime.services.debug->trace)) {
+            std::fprintf(stderr,
+                "[ae_verify_batch] layer=%d rows=%d slots=%d next_hint=%d batch_calls=%" PRIu64
+                " union_mean=%.2f routes=%" PRIu64 " mode=rows\n", node.layer, ntokens, nslots, n_next,
+                runtime.batch_calls, runtime.batch_calls ? double(runtime.batch_union) / double(runtime.batch_calls) : 0.0,
+                runtime.batch_routes);
+        }
     } else if (situ) {
         GGML_ASSERT(ntokens == 1);
         ok = runtime.run(runtime.sink, &node.up, &node.gate, &node.down,

@@ -50,6 +50,12 @@ LLAMA_API void llama_ssd_host_reservation_finish(
 // interval. Contexts without a Linux SSD registration treat this as a no-op.
 LLAMA_API void llama_ssd_host_note_memory_change(struct llama_context * ctx);
 
+// autoengine (engine/llama/VBATCH.md): after an MTP verify batch through the SSD sink, the number of its rows that
+// were real tokens (row 0, the last accepted token, plus the accepted drafts; 0 when the batch is replayed), so the
+// RAM cache's heat keeps only those rows' selections. A no-op without verify batches (LLAMA_AE_VERIFY_BATCH build,
+// AE_VERIFY_MAX > 1, an SSD sink) or without an open batch.
+LLAMA_API void llama_ssd_verify_commit(struct llama_context * ctx, int32_t n_rows_accepted);
+
 #ifdef __cplusplus
 }
 #endif

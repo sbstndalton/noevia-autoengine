@@ -150,6 +150,7 @@ struct expert_cache {
     int quota = 8;
     uint64_t epoch = 0, token = 0;
     bool active = false, has_token = false, paused = false, elastic_prefill = false;
+    bool batch_row = false; // autoengine (VBATCH.md): a decode batch's row after its first is being prepared
     enum policy_type { window, lru, lfu, decay, count_decay2 } policy = window;
     // Room for the cache comes from the host-memory ledger, which every other host allocation asks too. Its cgroup
     // reserve is CACHE_RESERVE_BYTES; opt-in CACHE_RECLAIMABLE_FILE counts file-backed pages as cgroup headroom.
@@ -800,6 +801,17 @@ struct expert_cache {
             }
         }
     }
+    // autoengine (VBATCH.md): remove `count` selections of `expert` from routed layer `layer_id`'s heat, those of a
+    // verify batch's rejected rows (their prepare counted them as a token's). Clamped at 0; decay is unaffected (the
+    // values are kept in the frame of their layer's count_step).
+    void correct_heat(int32_t layer_id, int32_t expert, uint32_t count) {
+        auto found = std::find_if(layers.begin(), layers.end(), [&](const layer & l) { return l.id == layer_id; });
+        if (found == layers.end() || !count) { return; }
+        auto c = found->count_frequency.find(expert);
+        if (c != found->count_frequency.end()) { c->second = std::max(0.0, c->second - double(count)); }
+        auto f = found->frequency.find(expert);
+        if (f != found->frequency.end() && f->second != UINT64_MAX) { f->second -= std::min<uint64_t>(f->second, count); }
+    }
     void prepare(std::vector<expert_request> & requests, const ggml_tensor * const * tensors,
                  const size_t * bytes, kimi_cpu_sink_stats & current) {
         if (!active || paused || !stats.budget_bytes) { return; }
@@ -817,10 +829,15 @@ struct expert_cache {
         } catch (const std::bad_alloc &) { pause(requests, current, "metadata_allocation_failed"); return; }
         layer & l = *found;
         const size_t layer_index = size_t(found - layers.begin());
-        if (!l.count || (l.seen && l.token == token)) { return; }
+        // autoengine (VBATCH.md): a later row of a decode batch (an MTP verify) prepares the layer again within the
+        // token. It keeps the protection and reservations of the rows before it (no window pass) and counts its own
+        // selections, looks up and admits as a token does; the verify's rejected rows are subtracted afterwards
+        // (correct_heat). Otherwise a layer prepares once a token, as before.
+        const bool repeat_row = batch_row && l.seen && l.token == token;
+        if (!l.count || (l.seen && l.token == token && !repeat_row)) { return; }
         // Entries from a skipped token are not a previous-token window.
         const bool previous = l.seen && l.token != UINT64_MAX && l.token + 1 == token;
-        for (size_t i = l.begin; i < l.begin + l.count; ++i) {
+        for (size_t i = l.begin; i < l.begin + l.count && !repeat_row; ++i) {
             auto & e = entries[i];
             if (e.leases) { throw std::runtime_error("CPU sink prepare with an outstanding cache lease"); }
             e.protected_now = false;

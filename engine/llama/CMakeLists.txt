@@ -221,6 +221,12 @@ if (LLAMA_SSD_STORE AND LLAMA_USE_SYSTEM_GGML)
     message(FATAL_ERROR "LLAMA_SSD_STORE requires the bundled ggml; system-ggml store builds are unsupported")
 endif()
 
+# autoengine (VBATCH.md): MTP verify batches through the SSD sink, planned by rust/verify-batch (libverify_batch.a,
+# built by engine/build-vbatch-prep.sh into LLAMA_AE_VERIFY_BATCH_DIR with its header). OFF: nothing of it is compiled.
+option(LLAMA_AE_VERIFY_BATCH "Route MTP verify batches through the SSD sink (rust/verify-batch)" OFF)
+set(LLAMA_AE_VERIFY_BATCH_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build-ae-rust" CACHE PATH
+    "Directory holding libverify_batch.a and verify_batch.h")
+
 if (LLAMA_USE_SYSTEM_GGML)
     message(STATUS "Using system-provided libggml, skipping ggml build")
     find_package(ggml REQUIRED)

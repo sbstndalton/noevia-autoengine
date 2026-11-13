@@ -435,6 +435,17 @@ llama_context::llama_context(
             throw std::runtime_error("SSD CPU experts and the MoE cache (--moe-cache) are exclusive");
         }
         cpu_prefill_hint = *ssd_runtime->settings.integer("prefill.lookahead") != 0;
+#ifdef LLAMA_AE_VERIFY_BATCH
+        // autoengine (VBATCH.md): MTP verify batches of up to AE_VERIFY_MAX tokens (default 4; 0 or 1: off) through
+        // the sink
+        {
+            const char * env = std::getenv("AE_VERIFY_MAX");
+            long value = env && *env ? std::strtol(env, nullptr, 10) : 4;
+            cpu_sink_verify_max = uint32_t(std::clamp<long>(value, 1, std::min<long>(AEB_MAX_NTOK, 16)));
+            LLAMA_LOG_INFO("[ae_verify_batch] max_tokens=%u (AE_VERIFY_MAX%s) mode=rows\n", cpu_sink_verify_max,
+                env && *env ? "" : " unset, default 4");
+        }
+#endif
     }
     cpu_prefill_actual_shape_enabled = cpu_sink_enabled;
     if (cpu_prefill_actual_shape_enabled) { cpu_prefill_configured_ubatch = cparams.n_ubatch; }
@@ -2279,8 +2290,8 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         return nullptr;
     }
 
-    // InferSSD port (SSD-PORT.md)
-    if (cpu_sink_decode_active && ubatch.n_tokens > 1 && !cpu_sink_multi_token_reported) {
+    // InferSSD port (SSD-PORT.md); autoengine (VBATCH.md): up to cpu_sink_verify_max tokens are sink nodes
+    if (cpu_sink_decode_active && ubatch.n_tokens > cpu_sink_verify_max && !cpu_sink_multi_token_reported) {
         // the sink decodes one token at a time and its grouped prefill is for prefill: a larger decode ubatch (a draft
         // to verify) runs ggml's MUL_MAT_ID over the mapped experts, where the scheduler puts it
         LLAMA_LOG_WARN("[kimi_cpu_sink] n_tokens=%u in decode runs ggml's MUL_MAT_ID over the mapped experts; "
@@ -2364,13 +2375,40 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
     // decode token, on new and reused graphs. Whole-batch eligibility excludes one-token tails of a larger batch.
     if (cpu_sink_cache_batch_decode && cpu_sink_runtime) {
         ggml_backend_sched_synchronize(sched.get());
+        // autoengine (VBATCH.md): a verify batch (2..cpu_sink_verify_max rows of one sequence) is a decode token too
+        bool rows_one_seq = ubatch.n_tokens >= 1 && ubatch.n_tokens <= cpu_sink_verify_max;
+        for (uint32_t i = 0; rows_one_seq && i < ubatch.n_tokens; ++i) {
+            rows_one_seq = ubatch.n_seq_id[i] == 1 && ubatch.seq_id[i][0] == ubatch.seq_id[0][0] && ubatch.pos[i] >= 0;
+        }
         const bool cache_decode = cpu_sink_cache_batch_decode &&
             gtype == LLM_GRAPH_TYPE_DECODER && !res->cpu_sink_nodes.empty() &&
-            ubatch.n_tokens == 1 && ubatch.n_seqs_unq == 1 &&
+            rows_one_seq && ubatch.n_seqs_unq == 1 &&
             ubatch.n_seq_id[0] == 1 && ubatch.pos[0] >= 0;
         auto * registry = backend_cpu ? ggml_backend_dev_backend_reg(ggml_backend_get_device(backend_cpu)) : nullptr;
-        cpu_sink_runtime->begin(registry, cache_decode ? static_cast<uint64_t>(ubatch.pos[0]) : 0,
-            cache_decode, cache_decode ? ubatch.seq_id[0][0] : 0);
+        uint64_t token = cache_decode ? static_cast<uint64_t>(ubatch.pos[0]) : 0;
+        if (cpu_sink_verify_max > 1) {
+            // a step counter (see cpu_sink_verify_max); a sequence change still resets in the runtime's begin
+            if (cache_decode) {
+                token = cpu_sink_step_valid ? cpu_sink_step + 1 : static_cast<uint64_t>(ubatch.pos[0]);
+                cpu_sink_step = token;
+            }
+            cpu_sink_step_valid = cache_decode;
+        }
+        cpu_sink_runtime->begin(registry, token, cache_decode, cache_decode ? ubatch.seq_id[0][0] : 0);
+#ifdef LLAMA_AE_VERIFY_BATCH
+        // the verify's rows: their routes are recorded (aeb_plan in the sink nodes) until llama_ssd_verify_commit;
+        // a batch never committed is abandoned by the next aeb_begin (no heat correction)
+        if (cpu_sink_verify_max > 1) {
+            if (cache_decode && ubatch.n_tokens > 1) {
+                cpu_sink_verify_epoch = (cpu_sink_runtime->epoch << 32) ^ (cpu_sink_step + 1);
+                if (aeb_begin(cpu_sink_verify_epoch, int(ubatch.n_tokens)) != 0) { cpu_sink_verify_epoch = 0; }
+            } else if (cpu_sink_verify_epoch) {
+                // not a verify the caches count: no heat to correct
+                aeb_commit(cpu_sink_verify_epoch, AEB_MAX_NTOK);
+                cpu_sink_verify_epoch = 0;
+            }
+        }
+#endif
     }
 
     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
@@ -2749,7 +2787,9 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
 
     // InferSSD port (SSD-PORT.md): a single-token batch in the decode phase is one logical decode token of the
     // sink; any other batch is a non-decode phase for its caches and VRAM tier
-    cpu_sink_cache_batch_decode = cpu_sink_enabled && cpu_sink_decode_active && n_tokens_all == 1;
+    // autoengine (VBATCH.md): with verify batches on, a batch of up to cpu_sink_verify_max tokens too
+    cpu_sink_cache_batch_decode = cpu_sink_enabled && cpu_sink_decode_active && n_tokens_all >= 1 &&
+        uint32_t(n_tokens_all) <= cpu_sink_verify_max;
     const bool cpu_sink_non_decode_phase = !cpu_sink_cache_batch_decode && cpu_sink_runtime &&
         (cpu_sink_runtime->cache_budget || cpu_sink_runtime->vram_budget);
     // A decode step that needs a new reserve takes the larger buffers the way a prefill does: the VRAM tier yields
@@ -3652,6 +3692,7 @@ llm_graph_params llama_context::graph_params(
         /*.cpu_sink_decode       =*/ cpu_sink_enabled && cpu_sink_decode_active,
         /*.cpu_sink_prefill      =*/ cpu_sink_enabled && !cpu_sink_decode_active,
         /*.cpu_sink_prefill_hint =*/ cpu_prefill_hint,
+        /*.cpu_sink_decode_max   =*/ cpu_sink_verify_max,
         /*.cpu_sink_runtime      =*/ cpu_sink_runtime.get(),
         /*.cb          =*/ graph_get_cb(),
         /*.res         =*/ res,
@@ -5278,6 +5319,31 @@ void llama_ssd_host_reservation_finish(llama_ssd_host_reservation * reservation,
 
 void llama_ssd_host_note_memory_change(llama_context * ctx) {
     if (ctx) { ctx->host_note_memory_change(); }
+}
+
+void llama_ssd_verify_commit(llama_context * ctx, int32_t n_rows_accepted) {
+    if (ctx) { ctx->ssd_verify_commit(n_rows_accepted); }
+}
+
+// autoengine (VBATCH.md): the open verify batch's rejected rows leave the RAM cache's heat
+void llama_context::ssd_verify_commit(int32_t n_rows_accepted) noexcept {
+#ifdef LLAMA_AE_VERIFY_BATCH
+    if (!cpu_sink_verify_epoch || !cpu_sink_runtime) { return; }
+    const int rejected = aeb_commit(cpu_sink_verify_epoch, n_rows_accepted);
+    cpu_sink_verify_epoch = 0;
+    if (rejected <= 0) { return; }
+    try {
+        int32_t layer[256], expert[256];
+        uint32_t count[256];
+        for (int n; (n = aeb_heat_correction(layer, expert, count, 256)) > 0;) {
+            cpu_sink_runtime->correct_heat(layer, expert, count, n);
+        }
+    } catch (...) {
+        LLAMA_LOG_WARN("[ae_verify_batch] heat correction failed\n");
+    }
+#else
+    (void) n_rows_accepted;
+#endif
 }
 
 uint32_t llama_n_seq_max(const llama_context * ctx) {

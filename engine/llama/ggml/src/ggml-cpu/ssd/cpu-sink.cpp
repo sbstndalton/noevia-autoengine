@@ -636,6 +636,9 @@ struct kimi_cpu_sink {
         int32_t hint[64] = {}; // the predicted experts of layer hint_layer, best first, for the coming run
         int hint_n = 0;
         int32_t hint_layer = -1;
+        // autoengine (VBATCH.md): during a decode batch's rows, the queued reads of layers keep_lo..keep_hi stay
+        // queued at a row's drain when that row does not select them (a later row may); -1: none kept
+        int32_t keep_lo = -1, keep_hi = -1;
         std::mutex mutex;
         std::condition_variable cv;
         std::vector<std::unique_ptr<prefetch_job>> jobs; // unfinished jobs; a reader holds one only while it reads
@@ -1158,24 +1161,30 @@ struct kimi_cpu_sink {
             if (!prefetch.spilling++) { prefetch.spill_since = closed; }
         }
         if (ids) {
+            const auto kept = [&](const prefetch_job & job) {
+                return prefetch.keep_lo >= 0 && !job.failed && job.layer >= prefetch.keep_lo && job.layer <= prefetch.keep_hi;
+            };
             // every allocation comes before the first change, so a failure leaves the queues for the full drain
-            std::deque<std::pair<prefetch_job *, int>> urgent;
+            std::deque<std::pair<prefetch_job *, int>> urgent, keep;
             for (auto * q : { &prefetch.urgent, &prefetch.queue }) {
                 for (const auto & item : *q) {
                     if (needed(*item.first)) {
                         prefetch_alloc(prefetch.throw_drain, prefetch.allocs_drain);
                         urgent.push_back(item);
+                    } else if (kept(*item.first)) {
+                        keep.push_back(item);
                     }
                 }
             }
             prefetch.pending.reserve(prefetch.jobs.size());
             for (auto * q : { &prefetch.urgent, &prefetch.queue }) {
                 for (const auto & item : *q) {
-                    if (!needed(*item.first)) { --item.first->queued; prefetch_settle(*item.first); }
+                    if (!needed(*item.first) && !kept(*item.first)) { --item.first->queued; prefetch_settle(*item.first); }
                 }
                 q->clear();
             }
             prefetch.urgent.swap(urgent);
+            prefetch.queue.swap(keep);
         } else {
             for (auto * q : { &prefetch.urgent, &prefetch.queue }) {
                 for (const auto & item : *q) { --item.first->queued; prefetch_settle(*item.first); }
@@ -4372,6 +4381,24 @@ extern "C" void kimi_cpu_sink_prefill_hint(struct kimi_cpu_sink * sink, int32_t 
     auto & la = sink->lookahead;
     la.hint.assign(experts, experts + size_t(ntokens) * size_t(k));
     la.hint_layer = layer; la.hint_tokens = ntokens; la.hint_k = k;
+}
+
+// autoengine (VBATCH.md): see cpu-sink.h.
+extern "C" void kimi_cpu_sink_decode_rows(struct kimi_cpu_sink * sink, int32_t layer, int row, int nrows) {
+    if (!sink) { return; }
+    std::lock_guard<sink_run_mutex> serial(sink->run_mutex);
+    const bool batch = layer >= 0 && nrows > 1 && row >= 0 && row < nrows;
+    sink->cache.batch_row = batch && row > 0;
+    std::lock_guard<std::mutex> lock(sink->prefetch.mutex);
+    sink->prefetch.keep_lo = batch ? layer : -1;
+    sink->prefetch.keep_hi = batch ? layer + 1 : -1;
+}
+
+extern "C" void kimi_cpu_sink_heat_correct(struct kimi_cpu_sink * sink, const int32_t * layer, const int32_t * expert,
+        const uint32_t * count, int n) {
+    if (!sink || !layer || !expert || !count || n <= 0) { return; }
+    std::lock_guard<sink_run_mutex> serial(sink->run_mutex);
+    for (int i = 0; i < n; ++i) { sink->cache.correct_heat(layer[i], expert[i], count[i]); }
 }
 
 extern "C" void kimi_cpu_sink_cache_reset(struct kimi_cpu_sink * sink) {
