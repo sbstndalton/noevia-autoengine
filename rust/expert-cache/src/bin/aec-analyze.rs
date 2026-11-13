@@ -204,6 +204,7 @@ fn synthetic(n_tokens: usize, n_layers: usize, n_experts: usize) -> Vec<Token> {
         .map(|ti| Token {
             segment: (ti / 256) as u32,
             offset: ti as u64,
+            id: Some((ti % 61) as i32),
             layers: (0..n_layers)
                 .map(|l| {
                     let mut s: Vec<u16> = Vec::new();
@@ -474,6 +475,84 @@ fn main() {
     }
     rep.line(format!("next-layer prediction recall (train even segments, test odd):{rl}"));
     rep.put("next_layer_recall", format!("[{}]", rj.join(",")));
+
+    // ---- tier-4 (Engram-style routing table): the experts a layer selects, predicted from the token ids alone
+    if tokens.iter().any(|t| t.id.is_some()) {
+        type Table = std::collections::HashMap<(u16, u64), BTreeMap<u16, u32>>;
+        let (mut uni, mut bi): (Table, Table) = (Default::default(), Default::default());
+        let key2 = |a: i32, b: i32| ((a as u32 as u64) << 32) | (b as u32 as u64);
+        let mut prev: Option<i32> = None;
+        let mut last_seg = u32::MAX;
+        for t in &tokens {
+            if t.segment != last_seg {
+                prev = None;
+                last_seg = t.segment;
+            }
+            let Some(id) = t.id else { prev = None; continue };
+            if t.segment % 2 == 0 {
+                for (l, ids) in &t.layers {
+                    for &e in ids {
+                        *uni.entry((*l, id as u32 as u64)).or_default().entry(e).or_default() += 1;
+                        if let Some(p) = prev {
+                            *bi.entry((*l, key2(p, id))).or_default().entry(e).or_default() += 1;
+                        }
+                    }
+                }
+            }
+            prev = Some(id);
+        }
+        let mut hits = BTreeMap::<usize, (u64, u64)>::new(); // k -> (uni-or-bi hits, uni hits)
+        let (mut denom, mut covered_bi, mut covered_uni, mut layers_tested) = (0u64, 0u64, 0u64, 0u64);
+        prev = None;
+        last_seg = u32::MAX;
+        let top = |row: Option<&BTreeMap<u16, u32>>, k: usize| -> HashSet<u16> {
+            let Some(row) = row else { return HashSet::new() };
+            let mut v: Vec<(&u16, &u32)> = row.iter().collect();
+            v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            v.into_iter().take(k).map(|x| *x.0).collect()
+        };
+        for t in &tokens {
+            if t.segment != last_seg {
+                prev = None;
+                last_seg = t.segment;
+            }
+            let Some(id) = t.id else { prev = None; continue };
+            if t.segment % 2 == 1 {
+                for (l, ids) in &t.layers {
+                    layers_tested += 1;
+                    let u = uni.get(&(*l, id as u32 as u64));
+                    let b = prev.and_then(|p| bi.get(&(*l, key2(p, id))));
+                    covered_uni += u.is_some() as u64;
+                    covered_bi += b.is_some() as u64;
+                    denom += ids.len() as u64;
+                    for k in [10usize, 20, 40] {
+                        let pu = top(u, k);
+                        let pb = if b.is_some() { top(b, k) } else { pu.clone() };
+                        let e = hits.entry(k).or_default();
+                        for x in ids {
+                            e.0 += pb.contains(x) as u64;
+                            e.1 += pu.contains(x) as u64;
+                        }
+                    }
+                }
+            }
+            prev = Some(id);
+        }
+        let d = denom.max(1) as f64;
+        let lt = layers_tested.max(1) as f64;
+        let mut line = String::new();
+        let mut js = Vec::new();
+        for (k, (b, u)) in &hits {
+            let _ = write!(line, " k={k}: bigram->unigram {:.1}% unigram {:.1}%;", 100.0 * *b as f64 / d, 100.0 * *u as f64 / d);
+            js.push(format!("[{k},{:.4},{:.4}]", *b as f64 / d, *u as f64 / d));
+        }
+        rep.line(format!(
+            "tier-4 routing table (keys seen in even segments: unigram {:.1} %, bigram {:.1} % of odd-segment layers): recall{line}",
+            100.0 * covered_uni as f64 / lt,
+            100.0 * covered_bi as f64 / lt
+        ));
+        rep.put("routing_table_recall", format!("[{}]", js.join(",")));
+    }
 
     // ---- policy simulation
     let current = |name: &str| Policy {

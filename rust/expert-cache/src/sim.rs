@@ -486,7 +486,7 @@ mod tests {
     use super::*;
 
     fn toks(seq: &[&[u16]]) -> Vec<Token> {
-        seq.iter().map(|ids| Token { segment: 0, offset: 0, layers: vec![(0, ids.to_vec())] }).collect()
+        seq.iter().map(|ids| Token { segment: 0, offset: 0, layers: vec![(0, ids.to_vec())], id: None }).collect()
     }
 
     fn tier(slots: usize, score: Score) -> TierCfg {
@@ -563,7 +563,7 @@ mod tests {
 
     #[test]
     fn per_layer_pools() {
-        let t = vec![Token { segment: 0, offset: 0, layers: vec![(0, vec![0]), (1, vec![0])] }; 3];
+        let t = vec![Token { segment: 0, offset: 0, layers: vec![(0, vec![0]), (1, vec![0])], id: None }; 3];
         let bytes = vec![1u64; 4];
         let p = Policy {
             name: "p".into(),

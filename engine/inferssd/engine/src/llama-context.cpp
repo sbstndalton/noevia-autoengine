@@ -1,5 +1,14 @@
 #include "llama-context.h"
 
+#include <dlfcn.h>
+
+// autoengine routing trace (rust/expert-cache, linked into ggml-cpu; AE_EXPERT_TRACE=<file>): each ubatch's token ids,
+// so the routing that follows can be keyed by token (the tier-4 routing-table measurement). A no-op without the library.
+static void ae_trace_tokens(const llama_token * ids, int32_t n) {
+    static const auto fn = reinterpret_cast<void (*)(const int32_t *, int32_t)>(dlsym(RTLD_DEFAULT, "aec_trace_tokens"));
+    if (fn && ids && n > 0) { fn(ids, n); }
+}
+
 #include "ggml.h"
 #include "llama-arch.h"
 #include "llama-impl.h"
@@ -2321,6 +2330,7 @@ int llama_context::decode(const llama_batch & batch_inp) {
         ggml_status status = GGML_STATUS_FAILED;
         const llm_graph_result * res = nullptr;
         try {
+            ae_trace_tokens(ubatch.token, int32_t(ubatch.n_tokens));
             res = process_ubatch(ubatch, LLM_GRAPH_TYPE_DECODER, mctx.get(), status);
         } catch (const std::exception & error) {
             LLAMA_LOG_ERROR("%s: ubatch graph/runtime error: %s\n", __func__, error.what());
