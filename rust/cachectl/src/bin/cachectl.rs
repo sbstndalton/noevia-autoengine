@@ -30,9 +30,17 @@ impl Args {
         let mut i = 0;
         while i < v.len() {
             let k = v[i].strip_prefix("--").unwrap_or_else(|| usage()).to_string();
-            let val = v.get(i + 1).cloned().unwrap_or_else(|| usage());
-            m.insert(k, val);
-            i += 2;
+            // a bare flag (`--json`: output is always JSON) takes no value
+            match v.get(i + 1).filter(|x| !x.starts_with("--")) {
+                Some(val) => {
+                    m.insert(k, val.clone());
+                    i += 2;
+                }
+                None => {
+                    m.insert(k, "1".into());
+                    i += 1;
+                }
+            }
         }
         Args(m)
     }
