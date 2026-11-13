@@ -6,6 +6,7 @@
 //! * `sim`: the tier simulator the offline profiler (`aec-analyze`) runs over a trace.
 
 pub mod model;
+pub mod policy;
 pub mod rank;
 pub mod sim;
 pub mod trace;

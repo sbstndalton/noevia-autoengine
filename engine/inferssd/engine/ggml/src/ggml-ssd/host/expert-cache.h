@@ -8,6 +8,7 @@
 #include "../gpu/vram-tier-api.h"
 #include "../platform/file.h"
 #include "../platform/memory.h"
+#include "../../ggml-cpu/ssd/ae-expert-cache.h"
 #include "ggml.h"
 #include <algorithm>
 #include <atomic>
@@ -151,6 +152,7 @@ struct expert_cache {
     uint64_t epoch = 0, token = 0;
     bool active = false, has_token = false, paused = false, elastic_prefill = false;
     enum policy_type { window, lru, lfu, decay, count_decay2 } policy = window;
+    double count_half_life = 2.0; // count_decay2's selection-count half-life in tokens
     // Room for the cache comes from the host-memory ledger, which every other host allocation asks too. Its cgroup
     // reserve is CACHE_RESERVE_BYTES; opt-in CACHE_RECLAIMABLE_FILE counts file-backed pages as cgroup headroom.
     cache_client_view ledger;
@@ -316,6 +318,11 @@ struct expert_cache {
         else if (p.cache_policy == "decay") { policy = decay; }
         else if (p.cache_policy == "count_decay2") { policy = count_decay2; }
         else { throw std::runtime_error("invalid explicit test cache policy"); }
+        // autoengine (rust/expert-cache): AE_RAM_HALF_LIFE=<tokens> overrides count_decay2's half-life of 2 tokens
+        if (const double h = aec_ram_half_life(); h > 0) {
+            count_half_life = h;
+            std::fprintf(stderr, "[kimi_cpu_sink_cache] count_half_life=%.1f (AE_RAM_HALF_LIFE)\n", h);
+        }
         if (p.cache_allocation == "priority") { allocation = priority_order; }
         else if (p.cache_allocation == "uniform") { allocation = uniform; }
         else if (p.cache_allocation == "global") { allocation = global; }
@@ -506,7 +513,7 @@ struct expert_cache {
             const auto & item = layers.at(layer_id);
             const auto found = item.count_frequency.find(expert);
             const double value = found == item.count_frequency.end() ? 0.0 : found->second;
-            return { 0, value * std::exp2(-double(age_steps - item.count_step) / 2.0) };
+            return { 0, value * std::exp2(-double(age_steps - item.count_step) / count_half_life) };
         }
         const auto & counts = layers.at(layer_id).frequency;
         const auto found = counts.find(expert);
@@ -841,7 +848,7 @@ struct expert_cache {
             if (!frequency_ticket) {
                 reject_admission(requests, current, "cgroup_count_frequency_headroom"); return;
             }
-            const double factor = std::exp2(-double(age_steps - l.count_step) / 2.0);
+            const double factor = std::exp2(-double(age_steps - l.count_step) / count_half_life);
             for (auto & item : l.count_frequency) { item.second *= factor; }
             l.count_step = age_steps;
             try {
