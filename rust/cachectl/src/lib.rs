@@ -274,19 +274,29 @@ pub fn ram_cache(tensors: &[ExpertTensor], rank_path: &str) -> (u64, String) {
     let bi = budget_inputs_from_env();
     let b = budget(&bi);
     let p = plan_lock(tensors, &ranking, b);
+    // the tail stays on plain mmap: MADV_RANDOM so a tail fault reads only its own pages, not readahead of neighbouring
+    // (cold) experts into the little page cache the cgroup has left (AE_RAM_EXPERTS_TAIL_RANDOM=0 keeps the default)
+    let random = std::env::var("AE_RAM_EXPERTS_TAIL_RANDOM").map(|v| v != "0").unwrap_or(true);
+    if random {
+        for t in tensors {
+            let s = Slice { addr: t.base as usize, len: (t.stride * t.n_expert as u64) as usize };
+            let (a, l) = page_align(s, sys::page_size());
+            unsafe { libc::madvise(a as *mut libc::c_void, l, libc::MADV_RANDOM) };
+        }
+    }
     let threads = env_u64("AE_RAM_EXPERTS_THREADS").unwrap_or(8) as usize;
     let r = lock_slices(&p.slices, threads);
     let after = sys::meminfo().unwrap_or_default();
     let msg = format!(
         "locked {:.2} GB = {} of {} ranked CPU experts ({:.1} % of their ranked routes) in {:.1} s; CPU experts {:.2} GB, \
          tail {:.2} GB on mmap; budget {:.2} GB (MemAvailable {:.2} GB - floor {:.0} - margin {:.0}, cgroup headroom {}, cap {}); \
-         MemAvailable after {:.2} GB{}{}",
+         MemAvailable after {:.2} GB; tail MADV_RANDOM {}{}{}",
         r.locked_bytes as f64 / GB as f64, p.experts, p.ranked_cpu_entries, 100.0 * p.route_share, r.secs,
         p.total_bytes as f64 / GB as f64, p.total_bytes.saturating_sub(r.locked_bytes) as f64 / GB as f64,
         b as f64 / GB as f64, bi.mem_available as f64 / GB as f64, bi.floor as f64 / GB as f64, bi.margin as f64 / GB as f64,
         bi.cgroup_headroom.map(|h| format!("{:.2} GB", h as f64 / GB as f64)).unwrap_or_else(|| "none".into()),
         bi.cap.map(|h| format!("{:.2} GB", h as f64 / GB as f64)).unwrap_or_else(|| "none".into()),
-        after.available as f64 / GB as f64,
+        after.available as f64 / GB as f64, random,
         if r.populate_unsupported { "; MADV_POPULATE_READ unsupported (mlock faulted the pages)" } else { "" },
         r.error.as_ref().map(|e| format!("; STOPPED: {e}")).unwrap_or_default(),
     );
