@@ -162,58 +162,109 @@ Same flags as SSD-PORT.md section 7 plus `--spec-type draft-mtp` (draft n = 2 gi
 - Failure signals: as SSD-PORT.md, plus `CPU sink layer=... failed` from a row and `[ae_verify_batch] heat
   correction failed`.
 
-## Status of steps 3-5 (not implemented) and known gaps
+## Step 4: decode_engine multi-row (commit f3e72d7)
 
-- **Step 3 (grouped `decode_batch` mode)**: not done. `kimi_cpu_prefill_run_activation` / `stream_hybrid` start
-  with prefill-phase transitions: `kimi_cpu_sink_cache_begin(0,0,false)`, then `vram.begin(0,0,false)` and
-  `cache.begin(0,0,false)` in `stream_hybrid`, then the tier's `prepare_prefill` and the RAM cache's read-only
-  `prepare_prefill_read`. A decode-batch mode must skip all of these and prepare in decode mode (tier lookups that
-  pin hits, RAM admission), keeping the lookahead off. On SYCL the tier's prefill lane is NONE (step 5), so without
-  step 5 a grouped verify would compute the tier's VRAM-held experts on the CPU, reading them from the drive. That
-  is slower than rows mode, which serves them per row through the decode engine. Order: 4 -> 5 -> 3. The test
-  harness and fixture in `tests/ssd/test-ae-verify-batch.cpp` are ready for its check: ntok=3 grouped vs three
-  single runs, ssd bytes = union bytes.
-- **Step 4 (decode_engine multi-row, commit f3e72d7)**: done in the engine (`ggml-sycl/ssd/decode-engine.{h,cpp}`), no caller yet.
-  - `decode_engine(..., multi_row = true)` allows up to 32 hits and allocates one f32 input row and one Q8_1 row
-    per hit.
-  - `launch_rows(experts, row_of, count, rows, row_stride, n_rows, ...)` treats each (expert slot, token) pair as a
-    hit. It copies hit i's token row into input row i on the host, quantizes all `count` rows with one
-    `quantize_row_q8_1_sycl` call, and runs up/gate through `ggml_sycl_mul_mat_vec_q_id` with the per-hit src1
-    stride (`q8_in_bytes_`, 0 before). Activation and down are the existing path.
-  - Split a verify's GPU pairs into passes with `aeb_passes` (at most 32 pairs).
-  - `launch` (decode) is unchanged in order and kernels, now via the shared `stage_ids`/`compute` helpers. The tier
-    still builds its engines with `multi_row = false`, 16 hits: same allocations, same behaviour.
-  - Check: compile only; no GPU here. The host reference for step 5 should be `verify_call` with a per-hit input
-    row (`verify_input` becomes `[count][latent]` indexed by `row_of`).
-- **Step 5 (SYCL `prefill_api` vector lane)**: not done. Design from reading the sink and the CUDA tier:
-  - In `cpu-sink-vram.inc`, `prepare_prefill`, the sink uses the tier's prefill API only when `lane.engine != NONE`.
-    The enum has only NONE and BATCHED, and "vector" is `lane.vector_tokens` inside BATCHED (CUDA:
-    `vector_tokens = 1`, a pass of at most that many tokens runs the decode engine once per token). BATCHED also
-    makes the sink plan RAM/SSD transients and stream SSD reads through the ring (`prefill_batched`,
-    `streaming_ssd`).
-  - So the SYCL lane must report `{BATCHED, vector_tokens = 4, in_place = 0, post_norm = 1}` only in the decode
-    phase (the step-3 caller), and stay NONE in prefill, which must keep today's behaviour.
-  - `prepare` pins the union's residents read-only (`table->hits` without admission, demand mask, no heat).
-  - `launch` refuses `ntokens > 4` or any transient. It builds (slot, token) pairs from `route_request_index`,
-    splits them into passes of at most 32 (`aeb_passes`, or in order), and calls `launch_rows` per device.
-  - `finish` adds `weight * row` to the token-major output (it adds, it does not overwrite) and releases the pins.
-  - `cancel` releases the pins.
-- **Step 3**: in the grouped path add `decode_batch` to `kimi_cpu_sink_prefill_batch` (and a
-  `kimi_cpu_prefill_run_activation` flag). With it set:
-  - skip `kimi_cpu_sink_cache_begin(0,0,false)`, `reserve_accumulator`, `vram_phase_complete(false)`, and the
-    `vram.begin`/`cache.begin(0,0,false)` and `lookahead_*` of `stream_hybrid`;
-  - `select_prefill_transient` selects nothing, and `streaming_ssd` stays false;
-  - run the RAM cache's decode `prepare` (lookups, admission, `decode_rows` heat) instead of
-    `prepare_prefill_read`.
-  The `tests/ssd/test-ae-verify-batch.cpp` fixture then checks grouped ntok=3 against three single runs bit for bit,
-  and ssd bytes = union bytes. The slot-order reduce is the same in both paths (`reduce_tokens` starts from the first
-  live slot's product, as decode's does).
-- Tier heat: the SYCL slot table counts a layer's selections once per tier token (`l.observed != step`). In rows
-  mode only row 0 adds tier heat (accepted drafts are under-counted, rejected ones never count), so no tier
-  correction is applied. `aeb_heat_correction` corrects the RAM cache only.
-- The prefetch's per-rank use statistics (`prefetch_check`) see each row's run of a layer, so they count up to n
-  times per verify. This only skews the value rule that declines reads.
+In the engine (`ggml-sycl/ssd/decode-engine.{h,cpp}`); its caller is step 5's lane.
+- `decode_engine(..., multi_row = true)` allows up to 32 hits and allocates one f32 input row and one Q8_1 row
+  per hit.
+- `launch_rows(experts, row_of, count, rows, row_stride, n_rows, ...)` treats each (expert slot, token) pair as a
+  hit. It copies hit i's token row into input row i on the host, quantizes all `count` rows with one
+  `quantize_row_q8_1_sycl` call, and runs up/gate through `ggml_sycl_mul_mat_vec_q_id` with the per-hit src1
+  stride (`q8_in_bytes_`, 0 before). Activation and down are the existing path.
+- Split a verify's GPU pairs into passes with `aeb_passes` (at most 32 pairs).
+- `launch` (decode) is unchanged in order and kernels, now via the shared `stage_ids`/`compute` helpers. The tier
+  still builds its engines with `multi_row = false`, 16 hits: same allocations, same behaviour.
+- Check: compile only; no GPU here. The host reference for step 5 should be `verify_call` with a per-hit input
+  row (`verify_input` becomes `[count][latent]` indexed by `row_of`).
+
+## Steps 5 and 3: union mode (`AE_VERIFY_MODE=union`)
+
+Enable: same build (`-DLLAMA_AE_VERIFY_BATCH=ON`, libverify_batch.a rebuilt by `engine/build-vbatch-prep.sh`), then
+`AE_VERIFY_MODE=union` at runtime (unset, empty or `rows`: step 2's rows mode, the default until GPU validation; an
+unknown value logs a warning and keeps rows). `AE_VERIFY_MAX` bounds the batch as before.
+
+### Step 5: the SYCL tier's decode-batch lane (`ggml-sycl/ssd/sycl-tier.cpp`, ported from the CUDA tier)
+
+`kimi_vram_prefill_api` entries, ported from `ggml-cuda/ssd/vram-tier.cpp` (`prepare_prefill`, `lane`,
+`launch_prefill`, `finish_prefill`, `cancel_prefill`, and `run_prefill_worker`'s vector engine), decode phase only:
+- `lane`: `{BATCHED, vector_tokens = 4, in_place = 0, post_norm = 1}` while a decode layer is open (tier active, its
+  decode prepare in flight, a format the engines serve); NONE otherwise, so prefill keeps today's behaviour (the sink
+  cancels and computes everything on the CPU). `transient_available` stays 0; seeds stay no-ops.
+- `prepare` (`prepare_batch`): the union, after the sink's decode prepare of row 0 for the same layer (else it
+  throws). Each union member the tier holds (valid slot, a device with an engine) gets its global slot; the ones row 0's
+  prepare did not already lock are locked read-only (no heat, no admission). In the prefill phase: all -1, as before.
+  A union without residents leaves nothing prepared.
+- `launch` (`launch_batch`): refuses any transient, more than 4 x 16 routes, a launch without its prepare. Builds the
+  (slot, token) pairs of resident routes in route order, splits each device's into passes of at most 32, and queues
+  each device's first pass on a multi-row decode engine (`decode_engine(..., 32, multi_row = true)`, made per format and
+  device at first use; the decode engines keep `multi_row = false`, 16 hits). Inputs and post norm are copied.
+- `finish` (`finish_batch`): runs each device's remaining passes in turn, then adds each pair's row (post-normed as
+  `kimi_cpu_sink_normalize_expert` does, then the separately rounded weight multiply) into the token-major output in
+  route order (adds, never overwrites), unpins, reports stats (`resident_experts/routes`, `gpu_fit_us`). The layer's
+  decode finish (`api->finish`, no decode launch) follows and closes row 0's hits and admissions.
+- `cancel`: waits for launched passes, unpins.
+- `SSD_SYCL_TIER_VERIFY=1` also checks batch passes (per-hit input rows): lines end in `path=batch` (decode: `path=decode`).
+- Periodic `[ssd_sycl_tier] event=report` lines gain `batch_layers batch_routes batch_passes batch_pinned batch_us`; the
+  first lane launch logs `[ssd_sycl_tier] event=first_batch_launch layer=.. tokens=.. slots=1 pairs=.. passes=..`.
+
+### Step 3: decode-batch mode of the grouped CPU path
+
+- Rust: `aeb_verify_mode` (`src/mode.rs`, `AE_VERIFY_MODE` parsing). The union, route indices and per-member row
+  counts come from `aeb_plan` (held = NULL: first appearance, row 0's experts first).
+- Runtime (`src/ssd/cpu-runtime.h`, decode-batch node, union mode): `aeb_plan`, the next layer's `aeb_prefetch` union
+  as the sink's prefetch hint, then one call of the new CPU proc `kimi_cpu_prefill_run_decode_batch`
+  (`cpu-prefill.h`, exported via `ggml_backend_reg_get_proc_address`; without it the batch stays row by row). No
+  `decode_rows`. Log every 4800 union calls (or with the trace channel):
+  `[ae_verify_batch] layer=0 rows=3 slots=10 mode=union union=U ssd_experts=.. ssd_bytes=.. ram_experts=.. gpu_experts=..
+  gpu_routes=.. union_calls=1 mean_union=.. mean_ssd_experts=.. mean_ram_experts=.. mean_gpu_experts=.. mean_gpu_routes=..`.
+- `cpu-prefill.cpp`: the union's groups in `aeb_plan` order (each route checked against it); none of the prefill-phase
+  switches (`cache_begin(0,0,false)`, `reserve_accumulator`, `vram_phase_complete(false)`); `batch.decode_batch`. The
+  reduce sums every route of a token in slot order from the first live one, GPU routes included (`gpu_route`/`gpu_rows`),
+  so each row is bit-identical to rows mode, also with GPU hits.
+- `cpu-sink.cpp` `kimi_cpu_sink_stream_hybrid` with `decode_batch` (prefill behaviour unchanged otherwise):
+  - entry as decode: `lookahead_quiesce`, `return_borrowed(-1)`, `prefetch_drain(layer, union)` (an in-flight
+    prefetch of a member becomes a hit the consumer waits for, 120 s deadline); no `vram.begin`/`cache.begin(0,0,false)`,
+    no `refresh_floor`, no `lookahead_*`, no seeds, no `prepare_prefill_read`, no transients (`streaming_ssd` false),
+    no calibration, `[kimi_cpu_prefill_sources]` only with the trace channel;
+  - tiers (a hook of `prepare`): row 0 through the tier's decode prepare (heat, hits, admissions, as rows mode's first
+    row), then the lane's prepare of the union, then the RAM cache's decode `prepare` of the CPU members (lookups,
+    admission; `expert_request::batch_rows` = the member's rows, counted as that many selections, so heat equals rows
+    mode's before `aeb_commit`'s correction), `pin_ram_batch`;
+  - an admitted miss is read into its RAM-cache slot; after the consumer computes it, `vram.admit` (row 0's reserved
+    admissions) and `cache.admit`; the next layer's `prefetch_schedule` runs once this layer's reads are published;
+  - GPU routes go to the lane one row each (pseudo-token = route: its token row, member, weight; `nslots = 1`), into
+    `gpu_rows` prefilled with -0 (so each row is exactly its weighted product); then the decode finish of the layer;
+  - error path also cancels the tier's decode layer (`vram.cancel`) and drains the prefetch.
+- Test (`test-ae-verify-batch`, links `build-ae-rust/libverify_batch.a` when present and uses `aeb_plan`): the 3-row
+  batch as one grouped run per layer: rows bit-identical to single-token runs; cold layer 1 `ssd_experts = |union|`,
+  `ssd_bytes = |union| x expert bytes`; reads admitted (`cache_admitted = ssd_experts`); a repeated verify reads nothing
+  and stays bit-identical; a following one-token decode of row 0 hits K of K.
+
+### GPU validation of union mode (not run here)
+
+Same flags as rows mode plus `AE_VERIFY_MODE=union`. Expected:
+- load: `[ae_verify_batch] max_tokens=4 mode=union` (stderr);
+- first verify layer: `[ae_verify_batch] layer=0 rows=3 slots=10 mode=union union=~21.7 ...`; `mean_ssd_experts` well
+  below rows mode's per-verify misses; `gpu_routes > 0` once the tier holds experts;
+- `[ssd_sycl_tier] event=first_batch_launch ...` early in decode; periodic `event=report` with `batch_layers` growing,
+  `tokens` growing and `dev0_hits > 0` (row 0's decode prepare still admits, so the tier fills under MTP);
+- never `[kimi_cpu_sink] n_tokens=K in decode runs ggml's MUL_MAT_ID` for 2..max rows; no `CPU sink layer=... failed`,
+  no `decode-batch prepare outside the decode prepare of its layer`, no `prefetch read of a used expert`;
+- pass: greedy output identical to rows mode and `AE_VERIFY_MAX=1` (bit-identical per row by construction, GPU routes
+  included), `SSD_SYCL_TIER_VERIFY=1` shows no large `path=batch` errors, decode t/s vs rows mode.
+
+## Known gaps
+
+- Rows mode: the prefetch's per-rank use statistics (`prefetch_check`) see each row's run of a layer, so they count
+  up to n times per verify (union mode: once).
+- Tier heat counts row 0's selections only (its decode prepare), as rows mode; the RAM cache counts every row's
+  (`batch_rows`) and `aeb_commit` subtracts the rejected rows. Rejected rows' experts can still be admitted to the RAM
+  cache by a union read (they were read anyway).
+- The miss-ratio statistics (`mrc.observe`) and the decode cost lines (`report_miss_cost`, `observe_decode_layer`)
+  learn from one-token decode layers only; union layers do not feed them.
 - A verify graph has `batched = true` in `graph_compute`, so it runs on `n_threads_batch` rather than the sink's
-  `decode_threads` choice.
+  `decode_threads` choice. The grouped path computes on the call's participants (`begin_participants(false)`).
+- The lane serves VRAM-resident experts only: a member the tier does not hold is computed on the CPU (no transient
+  upload, as specified).
 - `AE_MTP_EXPERTS=vram` follows the nextn layer's device assignment (`-ngl`). It does not force a device; use the
   override form for that.

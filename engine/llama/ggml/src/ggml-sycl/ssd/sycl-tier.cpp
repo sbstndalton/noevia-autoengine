@@ -8,6 +8,9 @@
 // become USM (sycl::malloc_device/malloc_host), in-order sycl::queues and sycl::events; cudaHostRegister is replaced
 // by a pinned malloc_host staging ring (SYCL cannot register pageable memory). Dropped (stage B/C or CUDA specific):
 // grouped prefill (the sink keeps prefill on the CPU), elastic growth/reclaim, host jobs, unified memory.
+// autoengine (engine/llama/VBATCH.md step 5): the prefill API's batched lane serves the decode phase only, for MTP
+// verify batches (the CUDA tier's vector engine, a call per token, ported as one multi-row decode-engine call per pass
+// of at most 32 (expert, row) pairs); prefill keeps lane NONE.
 #include "vram-slot-table.h"
 #include "decode-engine.h"
 #include "../common.hpp"
@@ -113,6 +116,7 @@ struct tier {
         int weight_type = -1, down_type = -1;
         size_t role_bytes[3] = {}, bytes = 0;
         std::unique_ptr<ssd_sycl::decode_engine> engine[2]; // one per device
+        std::unique_ptr<ssd_sycl::decode_engine> batch_engine[2]; // VBATCH.md step 5: multi-row, made at first use
         bool unsupported = false;
     };
     std::vector<expert_format> formats;
@@ -142,6 +146,27 @@ struct tier {
     std::vector<float> verify_input;
     std::vector<ssd_sycl::expert_ref> work;
     kimi_vram_activation activation = {};
+    // ---- decode batches (VBATCH.md step 5): the prefill API's batched lane in the decode phase ---------------------
+    // An MTP verify batch's layer: the sink's decode prepare of its first row (heat, hits, admissions: table->in_flight)
+    // comes first; the lane's prepare then pins the union's other residents read-only (no heat, no admission); launch
+    // queues their (expert, row) pairs as passes of at most 32 on each device's multi-row engine; finish adds the weighted
+    // rows to the caller's token-major output in route order and unpins (the decode finish closes the layer after).
+    static constexpr int batch_vector_tokens = 4, batch_max_pairs = 32;
+    struct batch_pair { int32_t route, token; int slot; float weight; };
+    struct batch_pass { int dev = 0; std::vector<size_t> pairs; sycl::event start, end; bool launched = false; clock_type::time_point at; };
+    bool batch_prepared = false;
+    int batch_layer = -1, batch_ntokens = 0;
+    size_t batch_row_floats = 0;
+    std::vector<int> batch_slots, batch_pins;   // per union request: its global slot or -1; the slots this lane locked
+    std::vector<batch_pair> batch_pairs;        // the GPU routes in route order
+    std::vector<batch_pass> batch_passes;
+    std::vector<float> batch_input, batch_rows, batch_post_norm, batch_scratch;
+    std::vector<int32_t> batch_row_of;
+    float batch_post_norm_eps = 0;
+    kimi_vram_activation batch_activation = {};
+    uint64_t batch_layers = 0, batch_routes = 0, batch_pass_count = 0, batch_pinned = 0;
+    double batch_us = 0;
+    bool batch_logged = false;
     // pinned promotions of the layer in flight: per request the reserved pinned slot (-1: none) and whether its copy was queued
     int promote_slot[16];
     bool promote_done[16];
@@ -207,7 +232,7 @@ struct tier {
         upload_cv.notify_all();
         if (upload_thread.joinable()) { upload_thread.join(); }
         report("destroy");
-        for (auto & x : formats) { for (auto & e : x.engine) { e.reset(); } } // engines free through their queue, which outlives them
+        for (auto & x : formats) { for (auto & e : x.engine) { e.reset(); } for (auto & e : x.batch_engine) { e.reset(); } } // engines free through their queue, which outlives them
         for (auto & d : dv) { if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); } }
     }
     void report(const char * reason) {
@@ -222,7 +247,8 @@ struct tier {
             "dev1_upload_gbps=%.2f promotions=%llu promotions_cancelled=%llu migrations=%llu "
             "pin_candidates_seen=%llu rejected_warmup=%llu rejected_count=%llu rejected_quota=%llu rejected_full=%llu "
             "offers_received=%llu warmup_tokens_done=%llu warmup_tokens_needed=%llu rejected_phase=%llu "
-            "migrations_inflight=%zu migrations_inflight_max=%zu migrate_wait_us=%.0f\n",
+            "migrations_inflight=%zu migrations_inflight_max=%zu migrate_wait_us=%.0f "
+            "batch_layers=%llu batch_routes=%llu batch_passes=%llu batch_pinned=%llu batch_us=%.0f\n",
             reason, (unsigned long long) tokens, n_dev(), (unsigned long long) cpu_requests, stride,
             a.index, a.slots, (unsigned long long) a.hits, (unsigned long long) a.launches, a.compute_us, a.resident_us_per_expert,
             (unsigned long long) a.uploads, (unsigned long long) a.upload_bytes, gbps(a.upload_bytes, a.upload_us),
@@ -234,7 +260,9 @@ struct tier {
             (unsigned long long) pin_seen, (unsigned long long) rej_warmup, (unsigned long long) rej_count,
             (unsigned long long) rej_quota, (unsigned long long) rej_full, (unsigned long long) offers_received,
             (unsigned long long) std::min<uint64_t>(tokens, configuration.warmup_tokens), (unsigned long long) configuration.warmup_tokens,
-            (unsigned long long) rej_phase, inflight.size(), inflight_max, migrate_wait_us);
+            (unsigned long long) rej_phase, inflight.size(), inflight_max, migrate_wait_us,
+            (unsigned long long) batch_layers, (unsigned long long) batch_routes, (unsigned long long) batch_pass_count,
+            (unsigned long long) batch_pinned, batch_us);
         report_dev0_bytes = a.upload_bytes;
         report_dev1_bytes = b.upload_bytes;
     }
@@ -340,7 +368,7 @@ struct tier {
     // The second device failed to come up: the tier runs on the attached device alone (stage A's behaviour).
     void drop_pinned_device(const char * why) {
         std::fprintf(stderr, "[ssd_sycl_tier] event=pinned_disabled device=%d reason=%s\n", pinned_device, why);
-        for (auto & x : formats) { x.engine[1].reset(); }
+        for (auto & x : formats) { x.engine[1].reset(); x.batch_engine[1].reset(); }
         device_state & d = dv[1];
         if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); }
         d = device_state();
@@ -479,6 +507,7 @@ struct tier {
     }
     void drain() {
         for (auto & c : calls) { if (c.active) { c.end.wait(); c.active = false; } }
+        for (auto & p : batch_passes) { if (p.launched) { p.end.wait(); p.launched = false; } }
         for (auto & D : dv) { if (D.uq) { D.sync_ring.wait(); } }
     }
     // Waits until every deferred upload has reached the device or failed. Completed entries stay for collect.
@@ -506,6 +535,7 @@ struct tier {
             table.reset();
         }
         work.clear();
+        batch_clear(); // table->abort() above unlocked every slot
         for (auto & c : calls) { c.active = false; c.rows.clear(); c.engine = nullptr; }
         std::fill(promote_slot, promote_slot + 16, -1);
         std::fill(promote_done, promote_done + 16, false);
@@ -712,6 +742,15 @@ struct tier {
     // The reference of SSD_SYCL_TIER_VERIFY: the expert's three roles read back from the device slot, dequantized on the host,
     // the activations rounded through Q8_0 (the same 32-wide blocks the SYCL kernels quantize to), all in float / double.
     void verify_call(const decode_call & c) {
+        std::vector<const float *> inputs(c.slots.size(), verify_input.data());
+        std::vector<int32_t> experts;
+        for (size_t row : c.rows) { experts.push_back(table->requests[row].expert); }
+        verify_hits(c.dev, c.engine->host_rows(), c.slots, inputs, experts, table->requests[0].layer, "decode");
+    }
+    // Hit i (expert experts[i] in global slot slots[i] of device dev) against its input row inputs[i]; gpu holds the
+    // device's unweighted down rows, [hits][latent]. VBATCH.md step 5: a decode batch's pass gives each hit its own row.
+    void verify_hits(int dev, const float * gpu, const std::vector<int> & hit_slots, const std::vector<const float *> & inputs,
+            const std::vector<int32_t> & experts, int layer, const char * path) {
         const expert_format & F = now();
         const auto * tw = ggml_get_type_traits(ggml_type(F.weight_type));
         const auto * td = ggml_get_type_traits(ggml_type(F.down_type));
@@ -724,12 +763,11 @@ struct tier {
         const size_t n = size_t(std::max(latent, hidden));
         std::vector<float> xq(static_cast<size_t>(latent)), tmp(n), act(static_cast<size_t>(hidden)), actq(static_cast<size_t>(hidden));
         std::vector<char> q8(ggml_row_size(GGML_TYPE_Q8_0, int64_t(n))), slot(F.bytes);
-        tq->from_float_ref(verify_input.data(), q8.data(), latent);
-        tq->to_float(q8.data(), xq.data(), latent);
         const size_t row_up = ggml_row_size(ggml_type(F.weight_type), latent), row_dn = ggml_row_size(ggml_type(F.down_type), hidden);
-        const float * gpu = c.engine->host_rows();
-        for (size_t i = 0; i < c.slots.size(); ++i) {
-            dv[c.dev].cq->memcpy(slot.data(), slot_base(size_t(c.slots[i])), F.bytes).wait();
+        for (size_t i = 0; i < hit_slots.size(); ++i) {
+            tq->from_float_ref(inputs[i], q8.data(), latent);
+            tq->to_float(q8.data(), xq.data(), latent);
+            dv[dev].cq->memcpy(slot.data(), slot_base(size_t(hit_slots[i])), F.bytes).wait();
             const char * up_b = slot.data(), * gate_b = slot.data() + F.role_bytes[0], * down_b = gate_b + F.role_bytes[1];
             for (int r = 0; r < hidden; ++r) {
                 tw->to_float(up_b + size_t(r) * row_up, tmp.data(), latent);
@@ -737,7 +775,7 @@ struct tier {
                 for (int k = 0; k < latent; ++k) { u += double(tmp[size_t(k)]) * xq[size_t(k)]; }
                 tw->to_float(gate_b + size_t(r) * row_up, tmp.data(), latent);
                 for (int k = 0; k < latent; ++k) { g += double(tmp[size_t(k)]) * xq[size_t(k)]; }
-                act[size_t(r)] = activate_ref(float(u), float(g), activation);
+                act[size_t(r)] = activate_ref(float(u), float(g), path[0] == 'b' ? batch_activation : activation);
             }
             tq->from_float_ref(act.data(), q8.data(), hidden);
             tq->to_float(q8.data(), actq.data(), hidden);
@@ -751,10 +789,10 @@ struct tier {
                 err2 += d * d;
                 ref2 += v * v;
             }
-            std::fprintf(stderr, "[ssd_sycl_tier] verify layer=%d expert=%d fmt=%s/%s dev=%d max_abs=%.6g rel=%.6g ref_norm=%.6g\n",
-                table->requests[0].layer, table->requests[c.rows[i]].expert, ggml_type_name(ggml_type(F.weight_type)),
-                ggml_type_name(ggml_type(F.down_type)), dv[c.dev].index, max_abs, ref2 > 0 ? std::sqrt(err2 / ref2) : std::sqrt(err2),
-                std::sqrt(ref2));
+            std::fprintf(stderr, "[ssd_sycl_tier] verify layer=%d expert=%d fmt=%s/%s dev=%d max_abs=%.6g rel=%.6g ref_norm=%.6g path=%s\n",
+                layer, experts[i], ggml_type_name(ggml_type(F.weight_type)),
+                ggml_type_name(ggml_type(F.down_type)), dv[dev].index, max_abs, ref2 > 0 ? std::sqrt(err2 / ref2) : std::sqrt(err2),
+                std::sqrt(ref2), path);
         }
     }
     // Each hit's request row is served by exactly one device, so the two devices' partial results land in disjoint
@@ -817,6 +855,263 @@ struct tier {
         std::fill(promote_done, promote_done + 16, false);
         work.clear();
         table->finish();
+    }
+    // ---- decode batches (VBATCH.md step 5) ------------------------------------------------------------------------
+    // Ported from vram-tier.cpp's grouped-prefill job (prepare_prefill / lane / launch_prefill / finish_prefill /
+    // cancel_prefill and run_prefill_worker's vector engine, a call of the layer's residents a token): here the
+    // decode phase only, for the CPU sink's decode batches (MTP verify batches, cpu-sink.cpp stream_hybrid with
+    // decode_batch), on the SYCL decode engine's multi-row call; no transients, no seeds, no batched engine.
+    void batch_clear() noexcept {
+        batch_prepared = false; batch_layer = -1; batch_ntokens = 0; batch_row_floats = 0;
+        batch_slots.clear(); batch_pins.clear(); batch_pairs.clear(); batch_passes.clear(); batch_input.clear();
+        batch_rows.clear(); batch_row_of.clear(); batch_post_norm.clear();
+    }
+    void batch_unpin() noexcept {
+        if (table) {
+            for (int s : batch_pins) { if (s >= 0 && size_t(s) < table->slots.size()) { table->slots[size_t(s)].locked = false; } }
+        }
+        batch_pins.clear();
+    }
+    // Whether this layer runs on the lane: the decode phase, inside the sink's decode prepare of the layer (its first
+    // row), a format the engines serve.
+    bool batch_lane_open() const {
+        return active && format_mode && !disabled && table && table->in_flight && !formats.empty() && now().engine[0];
+    }
+    // The union of a decode batch's layer (every request distinct): each resident is pinned read-only and gets its
+    // global slot, the rest -1 (the CPU's). Outside the decode phase every slot is -1: prefill stays on the CPU.
+    void prepare_batch(const kimi_vram_request * r, int count, const kimi_vram_expert_format * f, int * slots) {
+        if (count < 0 || (count && (!r || !slots)) || !f || f->n_experts <= 0 || count > f->n_experts) {
+            throw std::runtime_error("invalid decode-batch request union");
+        }
+        if (count) { std::fill(slots, slots + count, -1); }
+        if (batch_prepared) { throw std::runtime_error("decode-batch prepare with a batch outstanding"); }
+        if (!count) { return; }
+        if (!active) { cpu_requests += size_t(count); return; } // prefill: NONE, the CPU computes every expert
+        if (!batch_lane_open()) {
+            if (table && !table->in_flight && format_mode && !disabled) {
+                throw std::runtime_error("decode-batch prepare outside the decode prepare of its layer");
+            }
+            cpu_requests += size_t(count);
+            return;
+        }
+        if (table->requests.empty() || table->requests[0].layer != r[0].layer) {
+            throw std::runtime_error("decode-batch prepare for another layer than its decode prepare");
+        }
+        adopt(r[0], *f);
+        if (!now().engine[0]) { cpu_requests += size_t(count); return; }
+        for (int j = 0; j < count; ++j) {
+            if (r[j].layer != r[0].layer || r[j].expert < 0 || r[j].expert >= n_experts) { throw std::runtime_error("invalid decode-batch expert key"); }
+            for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().role_bytes[i]) { throw std::runtime_error("decode-batch role bytes changed"); } }
+            for (int k = 0; k < j; ++k) { if (vram_slot_table::same(r[k], r[j])) { throw std::runtime_error("decode-batch union has a duplicate"); } }
+        }
+        batch_slots.assign(size_t(count), -1);
+        for (int j = 0; j < count; ++j) {
+            const int slot = table->find(r[j], [](const vram_slot_table::entry & e) { return e.valid; });
+            if (slot < 0 || !now().engine[device_of(size_t(slot))]) { ++cpu_requests; continue; }
+            auto & e = table->slots[size_t(slot)];
+            // the first row's hits are locked by its decode prepare until the decode finish; pin the others
+            if (!e.locked) {
+                e.locked = true;
+                batch_pins.push_back(slot);
+                ++gpu_hits; ++dv[device_of(size_t(slot))].hits; ++batch_pinned;
+            }
+            batch_slots[size_t(j)] = slot;
+            slots[j] = slot;
+        }
+        // no resident: the sink launches nothing for the layer (and finishes nothing), so nothing stays prepared
+        if (std::none_of(batch_slots.begin(), batch_slots.end(), [](int slot) { return slot >= 0; })) { batch_clear(); return; }
+        batch_prepared = true;
+        batch_layer = r[0].layer;
+    }
+    void batch_lane(kimi_vram_prefill_lane & l) const {
+        l = {};
+        if (!batch_lane_open()) { return; }
+        l.engine = KIMI_VRAM_PREFILL_ENGINE_BATCHED;
+        l.vector_tokens = batch_vector_tokens; // every pass is a vector-engine pass (no batched engine here)
+        l.in_place = 0;
+        l.post_norm = 1;
+    }
+    ssd_sycl::decode_engine & batch_engine(int d) {
+        auto & x = formats.at(cur);
+        if (!x.batch_engine[d]) {
+            x.batch_engine[d] = std::make_unique<ssd_sycl::decode_engine>(dv[d].cq.get(), latent, hidden, batch_max_pairs,
+                x.weight_type, x.down_type, stride, x.role_bytes, true);
+        }
+        return *x.batch_engine[d];
+    }
+    void launch_batch_pass(batch_pass & p) {
+        work.clear(); batch_row_of.clear();
+        for (size_t i : p.pairs) {
+            const auto & q = batch_pairs[i];
+            const size_t local = size_t(q.slot) - (p.dev ? dv[0].slots : 0);
+            work.push_back({ dv[p.dev].blocks[local / dv[p.dev].block_slots], int32_t(local % dv[p.dev].block_slots) });
+            batch_row_of.push_back(q.token);
+        }
+        p.at = clock_type::now();
+        batch_engine(p.dev).launch_rows(work.data(), batch_row_of.data(), int(work.size()), batch_input.data(), batch_row_floats,
+            batch_ntokens, batch_activation, p.start, p.end);
+        p.launched = true;
+        ++dv[p.dev].launches; ++batch_pass_count;
+        work.clear();
+    }
+    // route_request_index [ntokens][nslots] indexes the prepared union; the pairs of resident requests run on the GPU.
+    // At most 4 x 16 routes a batch, no transients. The first pass of each device is queued here; finish runs the rest.
+    void launch_batch(const void * q, size_t input_stride, const int32_t * routes, const float * weights, int nslots, int ntokens,
+            const kimi_vram_prefill_transient * transient, int transient_count, const kimi_vram_prefill_launch * options) {
+        if (transient_count) { throw std::runtime_error("SYCL decode-batch lane takes no transient uploads"); }
+        (void) transient;
+        if (!batch_prepared) { throw std::runtime_error("SYCL VRAM tier has no grouped prefill: decode-batch launch without its prepare"); }
+        if (!q || !routes || !weights || !options || nslots < 1 || nslots > 16 || ntokens < 1 ||
+                ntokens * nslots > batch_vector_tokens * 16 || input_stride < size_t(latent) * sizeof(float) ||
+                input_stride % sizeof(float)) {
+            throw std::runtime_error("invalid decode-batch launch");
+        }
+        for (const auto & p : batch_passes) { if (p.launched) { throw std::runtime_error("GPU job already outstanding"); } }
+        const kimi_vram_activation & a = options->activation;
+        if (a.kind != KIMI_VRAM_ACTIVATION_SITU && a.kind != KIMI_VRAM_ACTIVATION_SWIGLU_CLAMP && a.kind != KIMI_VRAM_ACTIVATION_SWIGLU) {
+            throw std::runtime_error("decode-batch activation");
+        }
+        if (options->post_norm && (!std::isfinite(options->post_norm_eps) || options->post_norm_eps <= 0)) {
+            throw std::runtime_error("invalid decode-batch post norm");
+        }
+        const size_t route_count = size_t(nslots) * size_t(ntokens);
+        batch_pairs.clear();
+        for (size_t i = 0; i < route_count; ++i) {
+            if (routes[i] < -1 || (routes[i] >= 0 && size_t(routes[i]) >= batch_slots.size()) || !std::isfinite(weights[i]) || weights[i] < 0) {
+                throw std::runtime_error("invalid decode-batch route");
+            }
+            if (routes[i] < 0 || batch_slots[size_t(routes[i])] < 0) { continue; }
+            batch_pairs.push_back({ int32_t(i), int32_t(i / size_t(nslots)), batch_slots[size_t(routes[i])], weights[i] });
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            failure.clear();
+        }
+        batch_activation = a;
+        if (options->post_norm) {
+            batch_post_norm.assign(options->post_norm, options->post_norm + latent);
+            batch_post_norm_eps = options->post_norm_eps;
+        } else { batch_post_norm.clear(); }
+        batch_ntokens = ntokens;
+        batch_row_floats = input_stride / sizeof(float);
+        const float * in = static_cast<const float *>(q);
+        batch_input.assign(in, in + (size_t(ntokens) - 1) * batch_row_floats + size_t(latent));
+        batch_passes.clear();
+        if (batch_pairs.empty()) { return; }
+        // passes in route order, per device, at most 32 pairs each
+        for (int d = 0; d < n_dev(); ++d) {
+            batch_pass p; p.dev = d;
+            for (size_t i = 0; i < batch_pairs.size(); ++i) {
+                if (device_of(size_t(batch_pairs[i].slot)) != d) { continue; }
+                p.pairs.push_back(i);
+                if (p.pairs.size() == size_t(batch_max_pairs)) { batch_passes.push_back(std::move(p)); p = batch_pass(); p.dev = d; }
+            }
+            if (!p.pairs.empty()) { batch_passes.push_back(std::move(p)); }
+        }
+        // both devices compute at once: each one's first pass is queued before any wait
+        for (int d = 0; d < 2; ++d) {
+            for (auto & p : batch_passes) { if (p.dev == d) { launch_batch_pass(p); break; } }
+        }
+        ++batch_layers; batch_routes += batch_pairs.size();
+        if (!batch_logged) {
+            batch_logged = true;
+            std::fprintf(stderr, "[ssd_sycl_tier] event=first_batch_launch layer=%d tokens=%d slots=%d pairs=%zu passes=%zu pinned=%zu format=%s/%s\n",
+                batch_layer, ntokens, nslots, batch_pairs.size(), batch_passes.size(), batch_pins.size(),
+                ggml_type_name(ggml_type(now().weight_type)), ggml_type_name(ggml_type(now().down_type)));
+        }
+    }
+    // Same as kimi_cpu_sink_normalize_expert (cpu-sink-internal.h), the decode path's post norm of a tier row.
+    static void normalize_row(float * values, int rows, const float * norm, float eps) {
+        double sum = 0.0;
+        for (int row = 0; row < rows; ++row) {
+            values[row] *= norm[row];
+            sum += double(values[row] * values[row]);
+        }
+        const float scale = 1.0f / std::sqrt(float(sum / rows) + eps);
+        for (int row = 0; row < rows; ++row) { values[row] *= scale; }
+    }
+    // Waits for every pass (a device's later passes run one after another on its engine), then adds each pair's
+    // weighted row into output[token] in route order (the separately rounded weight multiply, as decode's finish) and
+    // unpins. The layer's decode finish follows.
+    void finish_batch(float * output, size_t output_stride, kimi_vram_prefill_stats * stats) {
+        if (stats) { *stats = {}; }
+        if (!batch_prepared) { return; }
+        const auto t0 = clock_type::now();
+        batch_rows.assign(batch_pairs.size() * size_t(latent), 0.0f);
+        double gpu_us = 0;
+        bool verify_batch = verify && verify_done < verify_layers && !batch_pairs.empty();
+        for (int d = 0; d < 2; ++d) {
+            for (auto & p : batch_passes) {
+                if (p.dev != d) { continue; }
+                if (!p.launched) { launch_batch_pass(p); }
+                p.end.wait();
+                p.launched = false;
+                double us = 0;
+                try {
+                    us = double(p.end.get_profiling_info<sycl::info::event_profiling::command_end>() -
+                        p.start.get_profiling_info<sycl::info::event_profiling::command_start>()) / 1e3;
+                } catch (const sycl::exception &) { us = micros(p.at); }
+                gpu_us += us;
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    dv[d].compute_us += us;
+                }
+                const float * rows = batch_engine(d).host_rows();
+                for (size_t k = 0; k < p.pairs.size(); ++k) {
+                    std::copy(rows + k * size_t(latent), rows + (k + 1) * size_t(latent), batch_rows.begin() + long(p.pairs[k] * size_t(latent)));
+                }
+                if (verify_batch) {
+                    std::vector<int> hit_slots; std::vector<const float *> inputs; std::vector<int32_t> experts;
+                    for (size_t i : p.pairs) {
+                        hit_slots.push_back(batch_pairs[i].slot);
+                        inputs.push_back(batch_input.data() + size_t(batch_pairs[i].token) * batch_row_floats);
+                        experts.push_back(table->slots[size_t(batch_pairs[i].slot)].key.expert);
+                    }
+                    verify_hits(d, rows, hit_slots, inputs, experts, batch_layer, "batch");
+                }
+            }
+        }
+        if (verify_batch) { ++verify_done; }
+        for (auto & D : dv) { if (D.cq) { D.cq->throw_asynchronous(); } }
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!failure.empty()) { throw std::runtime_error(failure); }
+        }
+        if (!batch_pairs.empty() && (!output || output_stride < size_t(latent))) { throw std::runtime_error("decode-batch output geometry"); }
+        const auto add_start = clock_type::now();
+        batch_scratch.resize(size_t(latent));
+        for (size_t i = 0; i < batch_pairs.size(); ++i) {
+            const auto & q = batch_pairs[i];
+            const float * row = batch_rows.data() + i * size_t(latent);
+            if (!batch_post_norm.empty()) {
+                std::copy(row, row + latent, batch_scratch.begin());
+                normalize_row(batch_scratch.data(), latent, batch_post_norm.data(), batch_post_norm_eps);
+                row = batch_scratch.data();
+            }
+            float * destination = output + size_t(q.token) * output_stride;
+            for (int col = 0; col < latent; ++col) {
+                volatile float scaled = row[col] * q.weight; // the weight multiply rounds on its own
+                destination[col] += scaled;
+            }
+        }
+        if (stats) {
+            std::vector<int> distinct;
+            for (const auto & q : batch_pairs) { if (std::find(distinct.begin(), distinct.end(), q.slot) == distinct.end()) { distinct.push_back(q.slot); } }
+            stats->resident_experts = distinct.size();
+            stats->resident_routes = batch_pairs.size();
+            stats->gpu_fit_us = gpu_us;
+            stats->output_add_us = micros(add_start);
+            stats->total_worker_us = micros(t0);
+        }
+        batch_us += micros(t0);
+        batch_unpin();
+        batch_clear();
+    }
+    void cancel_batch() {
+        if (!batch_prepared) { return; }
+        for (auto & p : batch_passes) { if (p.launched) { p.end.wait(); p.launched = false; } }
+        batch_unpin();
+        batch_clear();
     }
     // The roles go to the slot reserved for them through a pinned staging slot (a ring source cannot outlive the call,
     // so a synchronous copy completes here; a RAM-cache source may take the deferred path instead).
@@ -1094,31 +1389,38 @@ void residency_held(void * p, int32_t layer, const int32_t * experts, int count,
     std::fill(out, out + count, uint8_t(0));
     if (p && experts) { static_cast<tier *>(p)->held(layer, experts, count, out); }
 }
-// Grouped prefill is not served on SYCL in stage A: lane() reports NONE, so the sink keeps every prefill expert on
-// the CPU (cpu-sink-vram.inc: "prefill_lane.engine == KIMI_VRAM_PREFILL_ENGINE_NONE" returns before any launch).
-// prepare leaves every slot at -1 (CPU work); launch/finish/admit_cold are never reached and fail loudly if they are.
-int prefill_prepare(void * p, const kimi_vram_request *, int count, const kimi_vram_expert_format *, int * slots, char *, size_t) {
-    auto * t = static_cast<tier *>(p);
-    if (count > 0 && slots) { std::fill(slots, slots + count, -1); }
-    if (t) { t->cpu_requests += size_t(std::max(count, 0)); }
-    return 0;
+// Grouped prefill is not served on SYCL (stage A): in the prefill phase lane() reports NONE and prepare leaves every
+// slot at -1, so the sink keeps every prefill expert on the CPU (cpu-sink-vram.inc: "prefill_lane.engine ==
+// KIMI_VRAM_PREFILL_ENGINE_NONE" returns before any launch). autoengine (VBATCH.md step 5): in the decode phase the
+// same entries are the decode-batch lane (prepare_batch .. cancel_batch above), BATCHED with vector_tokens = 4.
+int prefill_prepare(void * p, const kimi_vram_request * r, int count, const kimi_vram_expert_format * f, int * slots, char * e, size_t n) {
+    auto * t = static_cast<tier *>(p); GUARD(t, e, n, t->prepare_batch(r, count, f, slots));
 }
 int prefill_transient_available(void *) { return 0; }
-int prefill_launch(void * p, const void *, size_t, const int32_t *, const float *, int, int, const kimi_vram_prefill_transient *,
-        int, const kimi_vram_prefill_launch *, char * e, size_t n) {
-    return unsupported(p, e, n, "SYCL VRAM tier has no grouped prefill (stage A): prefill stays on the CPU sink");
+int prefill_launch(void * p, const void * q, size_t stride, const int32_t * routes, const float * weights, int nslots, int ntokens,
+        const kimi_vram_prefill_transient * transient, int transient_count, const kimi_vram_prefill_launch * options, char * e, size_t n) {
+    auto * t = static_cast<tier *>(p);
+    GUARD(t, e, n, t->launch_batch(q, stride, routes, weights, nslots, ntokens, transient, transient_count, options));
 }
-int prefill_finish(void * p, float *, size_t, kimi_vram_prefill_stats * stats, char * e, size_t n) {
-    if (stats) { *stats = {}; }
-    return unsupported(p, e, n, "SYCL VRAM tier has no grouped prefill (stage A): prefill stays on the CPU sink");
+int prefill_finish(void * p, float * output, size_t stride, kimi_vram_prefill_stats * stats, char * e, size_t n) {
+    auto * t = static_cast<tier *>(p);
+    GUARD(t, e, n, t->finish_batch(output, stride, stats));
 }
-int prefill_cancel(void *, char *, size_t) { return 0; }
+int prefill_cancel(void * p, char * e, size_t n) {
+    auto * t = static_cast<tier *>(p);
+    if (!t) { return 0; }
+    try { t->cancel_batch(); return 0; } catch (const std::exception & x) { return fail(t, e, n, x); }
+}
 int prefill_cold_admission_active(void *) { return 0; }
 int prefill_admit_cold(void * p, const kimi_vram_request *, const void *, const void *, const void *, int * admitted, char * e, size_t n) {
     if (admitted) { *admitted = 0; }
     return unsupported(p, e, n, "Q2 cold admission retired; use ordinary explicit-format prefill");
 }
-void prefill_lane(void *, kimi_vram_prefill_lane * lane) { if (lane) { *lane = {}; } } // engine NONE
+void prefill_lane(void * p, kimi_vram_prefill_lane * lane) {
+    if (!lane) { return; }
+    *lane = {};
+    if (p) { static_cast<tier *>(p)->batch_lane(*lane); } // NONE outside the decode phase
+}
 int prefill_seed_routes(void *, const int32_t *, int, char *, size_t) { return 0; }
 int prefill_seed_host(void *, int32_t, const void *, const void *, const void *, char *, size_t) { return 0; }
 int prefill_seed_wait(void *, int32_t, char *, size_t) { return 0; }
