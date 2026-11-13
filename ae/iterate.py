@@ -152,7 +152,7 @@ def run_step(step: str) -> dict:
                                               tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
                                               predicted_tg=x.get("predicted_tg"))
             res["model_bytes"] = m.file_bytes
-            if "before becoming healthy" in str(res.get("error")):
+            if any(k in str(res.get("error")) for k in ("before becoming healthy", "foreign server")):
                 store.release_pass(mk, cid, feature=doc["feature"])      # draft: nothing was measured
                 res["draft"] = True
             with open(out, "w") as f:
@@ -173,7 +173,9 @@ def run_step(step: str) -> dict:
             rtg = (res["tg"] or 0) / (base.get("tg") or 1)
             rpp = (res["pp"] or 0) / (base.get("pp") or 1)
             row["ratio"] = {"tg": round(rtg, 3), "pp": round(rpp, 3)}
-            faster = (rtg > 1 + noise and rpp > 1 - noise) or (rpp > 1 + noise and rtg > 1 - noise)
+            # lead 04:45Z / Phase 1 goals count decode: a decode win may cost prefill up to pp_noise (tiered prefill is noisy)
+            pp_noise = rules.fact("pp_noise", 0.05)
+            faster = (rtg > 1 + noise and rpp > 1 - pp_noise) or (rpp > 1 + noise and rtg > 1 - noise)
             same = rtg >= 1 - noise and rpp >= 1 - noise
             bigger = (res.get("model_bytes") or 0) > (base.get("model_bytes") or 0)
             row["verdict"] = ("keep" if q["pass"] and (faster or (same and bigger)) else "revert")
