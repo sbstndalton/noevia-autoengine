@@ -302,3 +302,45 @@ hyper-connection ops `cparams.ssd_hc_fused` selects by default), and the fused `
 (`element_wise.cpp/.hpp`, the shared expert's clamp) with their `supports_op` and dispatch entries in `ggml-sycl.cpp`.
 Checked, no change needed: TOP_K, ARGSORT, SET_ROWS, GET_ROWS, SUM_ROWS, SOFT_MAX, ROPE(_BACK) are in both backends. Not ported:
 GGML_OP_LIGHTNING_INDEXER and TOP_K_MASK (the graph uses the unfused paths). Compile-checked only.
+
+## correctness checks (deepseek4 output broken: find the wrong op)
+Build (done here, compile only): `-DLLAMA_BUILD_TESTS=ON` in `build-ae`, targets `inferssd-server` and `test-backend-ops`
+(`build-ae/bin/test-backend-ops`). The fork's `tests/test-backend-ops.cpp` already had cases for every op in the decode path
+(CONCAT, FILL, DSV4_HC_PRE/COMB/POST, SWIGLU_CLAMP, MUL_MAT, MUL_MAT_ID). Added: one block of the model's shapes and types for
+n_tokens = 1 and 8 (same file, after the `test_dsv4_hc_post` cases):
+- DSV4_HC_COMB (20 iterations), DSV4_HC_PRE and DSV4_HC_POST at n_embd 4096, 4 copies;
+- CONCAT F16 for the K cache (`{512,1,128,1}`+64 and `{512,1,2304,1}`+512 along dim 2) and the masks (`{128,n,1,1}`+512 along
+  dim 0, F16 and F32), each with views of a, b, both (v = 0..3);
+- FILL F16 mask-shaped (finite -1e4 here: the graph's -inf would make the NMSE compare undefined), F16 zeros, F32 scalar;
+- SWIGLU_CLAMP (fused GLU) F32 contiguous / non-contiguous and F16, 2048 wide, limit 10;
+- MUL_MAT_ID and MUL_MAT with IQ3_XXS, IQ2_XS, IQ3_S, MXFP4 weights, `m,k` = 2048x4096 and 4096x2048 (6 of 32 experts, CPU memory),
+  and Q8_0 / Q6_K dense shapes (1024x4096, 4096x2048, 8192x4096).
+Run in the GPU job (default mode `test` compares SYCL0 against the CPU backend; read the "FAIL" lines and the NMSE):
+```
+test-backend-ops test -b SYCL0 -o CONCAT
+test-backend-ops test -b SYCL0 -o FILL
+test-backend-ops test -b SYCL0 -o DSV4_HC_PRE,DSV4_HC_COMB,DSV4_HC_POST
+test-backend-ops test -b SYCL0 -o GLU -p "limit=10"
+test-backend-ops test -b SYCL0 -o MUL_MAT_ID -p "type_a=(iq3_xxs|iq2_xs|iq3_s|mxfp4)"
+test-backend-ops test -b SYCL0 -o MUL_MAT -p "type_a=(iq3_xxs|iq2_xs|iq3_s|mxfp4|q8_0|q6_k).*n=(1|8),"
+# and the rest of the decode path the model uses, whole op lists
+test-backend-ops test -b SYCL0 -o GET_ROWS,SET_ROWS,ROPE,SOFT_MAX,SUM_ROWS,TOP_K,ARGSORT,RMS_NORM,SCALE,ADD,MUL,SIGMOID,CPY,CONT,FLASH_ATTN_EXT
+```
+Where an unsupported op/type is reported "not supported" the scheduler runs it on the CPU (correct, slow); only FAIL lines matter.
+
+Tier verify (`SSD_SYCL_TIER_VERIFY=1`): in the server environment, `SSD_SYCL_TIER_VERIFY_LAYERS=<N>` (default 8) bounds it. For the
+first N decode layers that have GPU hits, every hit expert's slot is read back, dequantized on the host and run through up, gate,
+the activation and down in float (activations rounded through Q8_0, the same 32-wide quantization the SYCL kernels use), and
+compared with the device rows before the routing-weight multiply. It logs
+`[ssd_sycl_tier] verify layer=.. expert=.. fmt=up/down dev=.. max_abs=.. rel=.. ref_norm=..` (rel = relative L2 error); healthy is
+rel about 1e-3 or below. Deviation from the request: the reference is not the sink's own CPU compute (the SYCL backend cannot
+link the CPU backend); for the sink comparison run once with `--ssd-vram-budget 0` and diff the generated tokens.
+Server flags for the verify run (hits need a warm tier, so use a fixed budget and a prompt that repeats experts; N counts only
+layers with hits):
+```
+SSD_SYCL_TIER_VERIFY=1 SSD_SYCL_TIER_VERIFY_LAYERS=64 inferssd-server ... --ssd-vram-budget 4294967296 --ssd-vram-budget-pinned 0 ...
+SSD_SYCL_TIER_VERIFY=1 SSD_SYCL_TIER_VERIFY_LAYERS=64 inferssd-server ... --ssd-vram-budget 4294967296 --ssd-vram-budget-pinned 8589934592 ...
+inferssd-server ... --ssd-vram-budget 0   # CPU sink only: the same prompt, greedy, to diff against
+```
+Reading the result: all `rel` small with broken text means the tier is right and a dense op (test-backend-ops above) is wrong; a large
+`rel` for one `fmt` names the kernel (IQ per-expert path vs fused path); compare `dev=0` (refill) and `dev=1` (pinned) rows.

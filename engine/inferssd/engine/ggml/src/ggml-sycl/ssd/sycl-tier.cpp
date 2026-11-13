@@ -21,7 +21,9 @@
 #include <sycl/sycl.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -128,9 +130,16 @@ struct tier {
         sycl::event start, end;
         int count = 0;
         std::vector<size_t> rows;
+        std::vector<int> slots; // global slot of each row (SSD_SYCL_TIER_VERIFY)
         ssd_sycl::decode_engine * engine = nullptr;
         clock_type::time_point launched;
     } calls[2];
+    // SSD_SYCL_TIER_VERIFY=1: for the first SSD_SYCL_TIER_VERIFY_LAYERS (default 8) decode layers with hits, each hit expert is also
+    // computed on the host from its slot's bytes and the layer's input, and compared with the device rows
+    bool verify = false;
+    uint64_t verify_layers = 8, verify_done = 0;
+    bool verify_this = false;
+    std::vector<float> verify_input;
     std::vector<ssd_sycl::expert_ref> work;
     kimi_vram_activation activation = {};
     // pinned promotions of the layer in flight: per request the reserved pinned slot (-1: none) and whether its copy was queued
@@ -183,6 +192,9 @@ struct tier {
 
     tier(const tier_config & c, int dev, int pinned_dev) : configuration(c), device(dev), pinned_device(pinned_dev) {
         dv[0].index = dev; dv[1].index = pinned_dev;
+        if (const char * e = std::getenv("SSD_SYCL_TIER_VERIFY")) { verify = std::atoi(e) != 0; }
+        if (const char * e = std::getenv("SSD_SYCL_TIER_VERIFY_LAYERS")) { verify_layers = std::strtoull(e, nullptr, 10); }
+        if (verify) { std::fprintf(stderr, "[ssd_sycl_tier] event=verify_enabled layers=%llu reference=host_dequant_q8_0_activations\n", (unsigned long long) verify_layers); }
         std::fill(promote_slot, promote_slot + 16, -1); std::fill(promote_done, promote_done + 16, false);
     }
     ~tier() {
@@ -640,6 +652,8 @@ struct tier {
         std::vector<std::pair<int, size_t>> hits;
         for (size_t j = 0; j < table->hits.size(); ++j) { if (table->hits[j] >= 0) { hits.push_back({ table->hits[j], j }); } }
         activation = *a;
+        verify_this = verify && verify_done < verify_layers && !hits.empty();
+        if (verify_this) { verify_input.assign(static_cast<const float *>(q), static_cast<const float *>(q) + latent); }
         if (hits.empty()) { return; }
         std::sort(hits.begin(), hits.end());
         // Both devices' calls are queued before either is waited on, so the pinned tier computes while the refill cache
@@ -647,12 +661,14 @@ struct tier {
         for (int d = 0; d < 2; ++d) {
             decode_call & c = calls[d];
             c.rows.clear();
+            c.slots.clear();
             work.clear();
             for (const auto & h : hits) {
                 if (device_of(size_t(h.first)) != d) { continue; }
                 const size_t local = size_t(h.first) - (d ? dv[0].slots : 0);
                 work.push_back({ dv[d].blocks[local / dv[d].block_slots], int32_t(local % dv[d].block_slots) });
                 c.rows.push_back(h.second);
+                c.slots.push_back(h.first);
             }
             if (work.empty()) { continue; }
             c.dev = d;
@@ -682,6 +698,65 @@ struct tier {
             return micros(c.launched);
         }
     }
+    // The activation of the engine's kernel, on the host.
+    static float activate_ref(float u, float g, const kimi_vram_activation & a) {
+        if (a.kind == KIMI_VRAM_ACTIVATION_SWIGLU) { return g / (1.0f + std::exp(-g)) * u; }
+        if (a.kind == KIMI_VRAM_ACTIVATION_SWIGLU_CLAMP) {
+            const float gc = std::min(g, a.swiglu_limit), uc = std::max(std::min(u, a.swiglu_limit), -a.swiglu_limit);
+            return gc / (1.0f + std::exp(-gc)) * uc;
+        }
+        const float act = (a.situ_beta * std::tanh(g / a.situ_beta)) / (1.0f + std::exp(-g));
+        const float uu = a.situ_linear_beta > 0.0f ? a.situ_linear_beta * std::tanh(u / a.situ_linear_beta) : u;
+        return act * uu;
+    }
+    // The reference of SSD_SYCL_TIER_VERIFY: the expert's three roles read back from the device slot, dequantized on the host,
+    // the activations rounded through Q8_0 (the same 32-wide blocks the SYCL kernels quantize to), all in float / double.
+    void verify_call(const decode_call & c) {
+        const expert_format & F = now();
+        const auto * tw = ggml_get_type_traits(ggml_type(F.weight_type));
+        const auto * td = ggml_get_type_traits(ggml_type(F.down_type));
+        const auto * tq = ggml_get_type_traits(GGML_TYPE_Q8_0);
+        if (!tw->to_float || !td->to_float || !tq->from_float_ref || !tq->to_float || latent % 32 || hidden % 32) {
+            std::fprintf(stderr, "[ssd_sycl_tier] verify skipped: no host dequantizer for %s/%s\n",
+                ggml_type_name(ggml_type(F.weight_type)), ggml_type_name(ggml_type(F.down_type)));
+            return;
+        }
+        const size_t n = size_t(std::max(latent, hidden));
+        std::vector<float> xq(static_cast<size_t>(latent)), tmp(n), act(static_cast<size_t>(hidden)), actq(static_cast<size_t>(hidden));
+        std::vector<char> q8(ggml_row_size(GGML_TYPE_Q8_0, int64_t(n))), slot(F.bytes);
+        tq->from_float_ref(verify_input.data(), q8.data(), latent);
+        tq->to_float(q8.data(), xq.data(), latent);
+        const size_t row_up = ggml_row_size(ggml_type(F.weight_type), latent), row_dn = ggml_row_size(ggml_type(F.down_type), hidden);
+        const float * gpu = c.engine->host_rows();
+        for (size_t i = 0; i < c.slots.size(); ++i) {
+            dv[c.dev].cq->memcpy(slot.data(), slot_base(size_t(c.slots[i])), F.bytes).wait();
+            const char * up_b = slot.data(), * gate_b = slot.data() + F.role_bytes[0], * down_b = gate_b + F.role_bytes[1];
+            for (int r = 0; r < hidden; ++r) {
+                tw->to_float(up_b + size_t(r) * row_up, tmp.data(), latent);
+                double u = 0, g = 0;
+                for (int k = 0; k < latent; ++k) { u += double(tmp[size_t(k)]) * xq[size_t(k)]; }
+                tw->to_float(gate_b + size_t(r) * row_up, tmp.data(), latent);
+                for (int k = 0; k < latent; ++k) { g += double(tmp[size_t(k)]) * xq[size_t(k)]; }
+                act[size_t(r)] = activate_ref(float(u), float(g), activation);
+            }
+            tq->from_float_ref(act.data(), q8.data(), hidden);
+            tq->to_float(q8.data(), actq.data(), hidden);
+            double max_abs = 0, err2 = 0, ref2 = 0;
+            for (int r = 0; r < latent; ++r) {
+                td->to_float(down_b + size_t(r) * row_dn, tmp.data(), hidden);
+                double v = 0;
+                for (int k = 0; k < hidden; ++k) { v += double(tmp[size_t(k)]) * actq[size_t(k)]; }
+                const double d = double(gpu[i * size_t(latent) + size_t(r)]) - v;
+                max_abs = std::max(max_abs, std::fabs(d));
+                err2 += d * d;
+                ref2 += v * v;
+            }
+            std::fprintf(stderr, "[ssd_sycl_tier] verify layer=%d expert=%d fmt=%s/%s dev=%d max_abs=%.6g rel=%.6g ref_norm=%.6g\n",
+                table->requests[0].layer, table->requests[c.rows[i]].expert, ggml_type_name(ggml_type(F.weight_type)),
+                ggml_type_name(ggml_type(F.down_type)), dv[c.dev].index, max_abs, ref2 > 0 ? std::sqrt(err2 / ref2) : std::sqrt(err2),
+                std::sqrt(ref2));
+        }
+    }
     // Each hit's request row is served by exactly one device, so the two devices' partial results land in disjoint
     // output rows (the sink reduces rows in order): a row is written, never added to.
     void finish(float * output, size_t row_stride) {
@@ -708,6 +783,11 @@ struct tier {
             if (!failure.empty()) { throw std::runtime_error(failure); }
         }
         if (any && (!output || row_stride < size_t(latent))) { throw std::runtime_error("VRAM output geometry"); }
+        if (verify_this) {
+            for (auto & c : calls) { if (c.engine) { verify_call(c); } }
+            verify_this = false;
+            ++verify_done;
+        }
         for (auto & c : calls) {
             const float * rows = c.engine ? c.engine->host_rows() : nullptr;
             for (size_t i = 0; i < c.rows.size(); ++i) {

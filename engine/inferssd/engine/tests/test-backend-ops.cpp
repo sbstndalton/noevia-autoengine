@@ -9123,6 +9123,40 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
     test_cases.emplace_back(new test_dsv4_hc_post(1, 1));
     test_cases.emplace_back(new test_dsv4_hc_post(31, 17));
+    // DeepSeek-V4-Flash (deepseek4) decode path, the shapes and types this model runs on a GPU backend:
+    // n_embd 4096, 4 hyper-connection copies, 20 sinkhorn iterations, 128 sliding-window + compressed K rows of 512,
+    // 6 of 256 experts of 4096 x 2048 (up/gate) and 2048 x 4096 (down), swiglu clamp 10, shared expert 2048.
+    for (int64_t n_tokens : {1, 8}) {
+        test_cases.emplace_back(new test_dsv4_hc_comb(n_tokens, 20));
+        test_cases.emplace_back(new test_dsv4_hc_pre(4096, 4, n_tokens));
+        test_cases.emplace_back(new test_dsv4_hc_post(4096, n_tokens));
+        // the K cache concat (raw window view + compressed rows, F16, along the row axis) and the mask concat
+        for (int v : {0, 1, 2, 3}) {
+            test_cases.emplace_back(new test_concat(GGML_TYPE_F16, {512, 1, 128, 1}, 64, 2, v));
+            test_cases.emplace_back(new test_concat(GGML_TYPE_F16, {512, 1, 2304, 1}, 512, 2, v));
+            test_cases.emplace_back(new test_concat(GGML_TYPE_F16, {128, int(n_tokens), 1, 1}, 512, 0, v));
+            test_cases.emplace_back(new test_concat(GGML_TYPE_F32, {128, int(n_tokens), 1, 1}, 512, 0, v));
+        }
+        test_cases.emplace_back(new test_fill(-1e4f, GGML_TYPE_F16, {640, n_tokens, 1, 1}) /* the mask uses -inf; finite here so the NMSE compare is defined */);
+        test_cases.emplace_back(new test_fill(0.0f, GGML_TYPE_F16, {512, 6, n_tokens, 1}));
+        test_cases.emplace_back(new test_fill(1e-6f, GGML_TYPE_F32, {1, 1, 1, 1}));
+        test_cases.emplace_back(new test_swiglu_clamp(GGML_TYPE_F32, {2048, int(n_tokens), 1, 1}, 0, 10.0f));
+        test_cases.emplace_back(new test_swiglu_clamp(GGML_TYPE_F32, {2048, int(n_tokens), 1, 1}, 1, 10.0f));
+        test_cases.emplace_back(new test_swiglu_clamp(GGML_TYPE_F16, {2048, int(n_tokens), 1, 1}, 0, 10.0f));
+        // routed experts: the file's IQ3_XXS / IQ2_XS / IQ3_S / MXFP4 (up, gate and down), 6 of 32 here (CPU memory)
+        for (ggml_type type_a : {GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ3_S, GGML_TYPE_MXFP4}) {
+            test_cases.emplace_back(new test_mul_mat_id(type_a, GGML_TYPE_F32, 32, 6, false, 2048, n_tokens, 4096));
+            test_cases.emplace_back(new test_mul_mat_id(type_a, GGML_TYPE_F32, 32, 6, false, 4096, n_tokens, 2048));
+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 2048, n_tokens, 4096, {1, 1}, {1, 1}));
+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 4096, n_tokens, 2048, {1, 1}, {1, 1}));
+        }
+        // dense weights: Q8_0 attention / shared experts, Q6_K shared experts and output
+        for (ggml_type type_a : {GGML_TYPE_Q8_0, GGML_TYPE_Q6_K}) {
+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 1024, n_tokens, 4096, {1, 1}, {1, 1}));
+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 4096, n_tokens, 2048, {1, 1}, {1, 1}));
+            test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 8192, n_tokens, 4096, {1, 1}, {1, 1}));
+        }
+    }
     test_cases.emplace_back(new test_dsv4_hc_post(128, 257));
     test_cases.emplace_back(new test_dsv4_hc_post(4096, 1));
     test_cases.emplace_back(new test_dsv4_hc_post(4096, 64));
