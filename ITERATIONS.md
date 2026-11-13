@@ -122,3 +122,9 @@
 > 10:28Z: b50-cache withdrew the nextmix prefetch-hint merge: the confirmation pair showed prefetch hits +56 % but decode ~0 (paired 4K mean -3.6 %), likely from the ~6 extra GPU kernels per layer. Not enabled, not ported. Base references from that pair at low load: Flash-Next tier head off tg 12.45, 4K 9.4-10.8.
 | 2026-11-13T10:33Z | 020a-flashnext-vbatch2-headoff | vbatch image f3e72d7 (decode-token fix) (ssdport + 0-row fix + verify rows), head off: validates the port vs 015r (InferSSD) incl. decode @4K (ae-llama-vbatch) | big MoE (SSD tier, draft head) | 12.4 -> 13.9 (@4K 13.6, load 12) | 56.7 -> 72.9 | 25.58 | [12.5, 12.5] | pass smoke 9 | keep |
 > 020a note: **KEEP. Our combo build with the ported SSD sink + SYCL tier (f3e72d7-vbatch), Flash-Next head off: 13.9 t/s short, 13.6 t/s @4K, prefill 72.9** (vs InferSSD 015r: 12.4 short / ~9.6 @4K, prefill 56.7), gate pass, smoke 9/10, load 12. GPU tier active: 344k GPU0 hits over 1,787 tokens, 6.6 GB/s refill. The sink is in decode mode. So our build is now faster than InferSSD, with the head still off. 020b (MTP n=2, verify via the sink rows path) is released next.
+> 2026-11-13T10:55Z li47 plan (Flash-Next GSQ-RCO IQ3_XXS, 75.8 GB, downloading by b50-sonnet): when it lands:
+> 1. Build the expert alias TSV (ae/ssd_index).
+> 2. Run 023a, head off, on the same image/flags as 020a, **with `SSD_SYCL_TIER_VERIFY=1` on the first run**. IQ3_XXS experts take the tier's IQ per-expert decode path, the path that gave broken DeepSeek output in 006d (not yet ruled out as the cause). Rel error ~1e-3 means clean.
+> 3. Then 023b, head on (the same Q4_K_M MTP head file fits any quant of the model), back to back against 020a/020b with load recorded, plus the reduced P1 checkpoint (same 4 tasks) if speed wins.
+>
+> The UD-Q4_K_XL stays until the owner decides.
