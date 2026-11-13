@@ -188,6 +188,175 @@ class TestPlacement(unittest.TestCase):
         self.assertAlmostEqual(par.decode_tps / one.decode_tps, 2.0, places=2)
 
 
+class TestSsdTier(unittest.TestCase):
+    """ssd-tier layout (ITERATIONS 025d) on a synthetic QA MoE in a throw-away models root."""
+
+    def setUp(self):
+        import ae.planner as P
+        import ae.ssd_index as X
+        self.P, self.X = P, X
+        self.root = tempfile.mkdtemp(prefix="qa-ssd-")
+        os.makedirs(os.path.join(self.root, "models", "qa"))
+        self.g = "models/qa/QA-Tiny-MoE-Q4_0.gguf"
+        tiny_moe(os.path.join(self.root, self.g), n_layers=8, n_expert=64)
+        self.m = profile_from_gguf(read_gguf(os.path.join(self.root, self.g)))
+        self.old = P.MODELS_ROOT, X.MODELS_ROOT
+        P.MODELS_ROOT = X.MODELS_ROOT = self.root
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        self.P.MODELS_ROOT, self.X.MODELS_ROOT = self.old
+
+    def rules(self, small_vram=True):
+        r = Rules(json.loads(json.dumps(RULES.data)))
+        if small_vram:                       # experts (~128 MiB) no longer fit the two cards: the model must tier
+            r.data["facts"]["vram_usable_gib"] = {"value": 0.12}
+            for k in ("vram_margin_gib", "tiered_vram_margin_gib"):
+                r.data["facts"][k] = {"value": 0.0}
+            for k in ("compute_buffer_base_gib", "compute_buffer_gib_per_1024_ubatch"):
+                r.data["facts"][k] = {"value": 0.01}
+        r.data["buffers"] = []
+        return r
+
+    def add_head(self, n=4096):
+        with open(os.path.join(self.root, "models", "qa", "mtp-QA-Tiny-MoE-Q8_0.gguf"), "wb") as f:
+            f.write(b"\0" * n)
+
+    def ssd(self, pr):
+        return [v for v in pr["variants"] if self.P.is_ssd_tier(v)]
+
+    def test_head_off_variant_when_no_attached_head(self):
+        r = self.rules()
+        pr = plan(self.m, hw2(), self.g, r, ctx=4096)
+        (v,) = self.ssd(pr)
+        img = r.images["ae-llama-ssd"]
+        self.assertEqual(v["label"], "ae-llama-ssd/ssd-tier")
+        self.assertIsNone(v["spec"])
+        self.assertEqual((v["n_cpu_moe"], v["split_mode"], v["tensor_split"], v["ubatch"], v["batch"], v["threads"]),
+                         (0, "layer", [83, 15], 1024, 1024, 16))
+        self.assertTrue(v["no_warmup"])
+        self.assertEqual(v["mem_limit_gb"], r.fact("ram_tier_cap_gb"))
+        self.assertEqual(v["extra_args"], ["--ssd-expert-source", "{ssd_alias_tsv}"] + img["ssd_args"])
+        self.assertEqual({k: v["env"][k] for k in img["ssd_env"]}, img["ssd_env"])
+        self.assertEqual(v["predicted"]["cls"], "moe-ssd-tiered")
+        _, fit = placement(self.m, hw2(), v, r)
+        self.assertTrue(fit.ok)
+        self.assertEqual([g["experts"] for g in fit.per_gpu], [0, 0])     # the sink owns every routed expert
+        self.assertEqual(fit.cpu_expert_bytes, sum(self.m.expert_bytes_per_layer.values()))
+
+    def test_attached_head_on_gpu0_and_ranking(self):
+        self.add_head()
+        r = self.rules()
+        # the shipped layout:ssd-tier lever is Flash-Next's (qwen4exp) A/B: another geometry ranks by latency
+        pr0 = plan(self.m, hw2(), self.g, r, ctx=4096)
+        self.assertFalse(any("ranked_below" in x["predicted"] for x in pr0["variants"]))
+        self.assertNotEqual(pr0["candidates"][1]["label"], "ae-llama-ssd/ssd-tier+mtp")
+        lev = next(l for l in r.levers if l.get("lever") == "layout:ssd-tier")
+        r.levers.append(dict(lev, geom=self.m.geometry, src="QA: same lever measured on this geometry"))
+        pr = plan(self.m, hw2(), self.g, r, ctx=4096)
+        (v,) = self.ssd(pr)                  # with an attached head only the head-on variant (owner: heads on by default)
+        self.assertEqual(v["label"], "ae-llama-ssd/ssd-tier+mtp")
+        self.assertEqual((v["spec"]["type"], v["spec"]["model"], v["spec"]["n_max"]),
+                         ("draft-mtp", "models/qa/mtp-QA-Tiny-MoE-Q8_0.gguf", r.fact("ssd_mtp_n")))
+        self.assertEqual(v["extra_args"][-2:], ["--spec-draft-device", "SYCL0"])
+        _, fit = placement(self.m, hw2(), v, r)
+        _, off = placement(self.m, hw2(), dict(v, spec=None, extra_args=[]), r)
+        self.assertEqual(fit.per_gpu[0]["weights"] - off.per_gpu[0]["weights"], 4096)    # head bytes on SYCL0
+        self.assertEqual(fit.per_gpu[1]["weights"], off.per_gpu[1]["weights"])
+        # the measured layout lever ranks every n-cpu-moe variant after the ssd tier, whatever their latency
+        tiered = [x for x in pr["variants"] if x.get("n_cpu_moe")]
+        self.assertTrue(tiered and all(x["predicted"]["ranked_below"]["layout"] == "ssd-tier" for x in tiered))
+        self.assertLess(min(x["predicted"]["latency_s"] for x in tiered), v["predicted"]["latency_s"])   # order is the lever's
+        self.assertLess(pr["variants"].index(v), min(pr["variants"].index(x) for x in tiered))
+        self.assertEqual(pr["candidates"][0]["label"], "prod/tiered")          # reference: baseline image
+        self.assertEqual(pr["candidates"][1]["label"], v["label"])
+        # a lever that slows prefill beyond pp_noise does not reorder
+        for l in r.levers:
+            if l.get("lever") == "layout:ssd-tier":
+                l["ratio_pp"] = 0.9
+        pr2 = plan(self.m, hw2(), self.g, r, ctx=4096)
+        self.assertFalse(any("ranked_below" in x["predicted"] for x in pr2["variants"]))
+
+    def test_models_that_fit_get_no_ssd_variant(self):
+        self.add_head()
+        r = self.rules(small_vram=False)
+        pr = plan(self.m, hw2(), self.g, r, ctx=4096)
+        self.assertEqual(self.ssd(pr), [])
+        self.assertFalse(any(v["image"] == "ae-llama-ssd" for v in pr["variants"]))     # ssd_tier_only image
+        r.images["ae-llama-ssd"]["features"]["ssd_tier"] = False                   # feature off: plain image again
+        self.assertTrue(any(v["image"] == "ae-llama-ssd" for v in plan(self.m, hw2(), self.g, r, ctx=4096)["variants"]))
+
+    def test_budget_args_learned_and_compute_margin(self):
+        r = self.rules()
+        img = r.images["ae-llama-ssd"]
+        key = self.P.tier_key(self.g, img["ref"], {"spec": None})
+        r.data["facts"]["ssd_tier_free_mib"] = {"value": {key: {"dev0": 10000, "dev1": 15000}}}
+        self.assertEqual(self.P.tier_budget_args(r, self.g, img["ref"], {}, self.m.geometry),
+                         ["--ssd-vram-budget", str((10000 - 1536) << 20), "--ssd-vram-budget-pinned", str((15000 - 1536) << 20)])
+        r.data["buffers"] = [{"geom": self.m.geometry, "ubatch": 1024, "compute_mib_max": 2211.0}]   # 025e
+        self.assertEqual(self.P.tier_budget_args(r, self.g, img["ref"], {}, self.m.geometry)[1], str((10000 - 2723) << 20))
+        self.assertEqual(self.P.tier_budget_args(r, self.g, img["ref"], {"spec": {"type": "draft-mtp"}}), [])  # head: not learned
+        r.data["buffers"] = []
+        (v,) = self.ssd(plan(self.m, hw2(), self.g, r, ctx=4096))
+        self.assertEqual(v["extra_args"][-4:], self.P.tier_budget_args(r, self.g, img["ref"], {}, self.m.geometry))
+        r.data["facts"]["ssd_tier_ts_by_model"] = {"value": {model_key(self.g): [70, 28]}}
+        (v,) = self.ssd(plan(self.m, hw2(), self.g, r, ctx=4096))
+        self.assertEqual(v["tensor_split"], [70, 28])
+
+    def test_resolve_builds_index_and_mount(self):
+        self.add_head()
+        (v,) = self.ssd(plan(self.m, hw2(), self.g, self.rules(), ctx=4096))
+        out = tempfile.mkdtemp(prefix="qa-ae-root-")
+        c = self.X.resolve(v, self.g, out)
+        idx = os.path.join(out, "state", "ssd", model_key(self.g))
+        self.assertEqual(c["mounts"], [f"{idx}:/ae/ssd:ro"])
+        i = c["extra_args"].index("--ssd-expert-source")
+        self.assertEqual(json.loads(c["extra_args"][i + 1]), ["/ae/ssd/experts.tsv"])
+        self.assertNotIn("{ssd_alias_tsv}", json.dumps(c))
+        self.assertIn("{ssd_alias_tsv}", v["extra_args"])                 # the planned config is not mutated
+        with open(os.path.join(idx, "experts.tsv")) as f:
+            rows = f.read().splitlines()
+        self.assertEqual(len(rows), 1 + 9 * 2 * 64)                       # 8 + 1 MTP blocks x up/down x 64 experts
+        self.assertTrue(rows[1].split("\t")[3].startswith("/m/models/qa/"))
+        self.assertIs(self.X.resolve(c, self.g, out), c)                  # already resolved
+        plain = dict(v, tiered_by=None)
+        self.assertIs(self.X.resolve(plain, self.g, out), plain)
+        argv = server_argv(c, RULES.images, "qa-ssd", 18999)
+        self.assertIn(f"{idx}:/ae/ssd:ro", argv)
+        self.assertIn("AE_VERIFY_MODE=union", argv)
+
+    def test_resolve_rejects_model_without_experts(self):
+        g = "models/qa/QA-Dense.gguf"
+        write_gguf(os.path.join(self.root, g), {"general.architecture": "llama", "llama.block_count": 1},
+                   [("blk.0.attn_q.weight", (16, 16), 1, 512)])
+        cfg = {"tiered_by": "inferssd-sink", "extra_args": ["--ssd-expert-source", "{ssd_alias_tsv}"]}
+        with self.assertRaises(ValueError):
+            self.X.resolve(cfg, g, tempfile.mkdtemp())
+
+    def test_iterate_budget_rewrite_and_emit(self):
+        from ae import iterate, loop
+        b = ["--ssd-vram-budget", "1", "--ssd-vram-budget-pinned", "2"]
+        self.assertEqual(iterate.with_budget_args(["--a", "--ssd-vram-budget", "9", "--ssd-vram-budget-pinned", "9",
+                                                   "--spec-draft-device", "SYCL0"], b),
+                         ["--a"] + b + ["--spec-draft-device", "SYCL0"])
+        self.assertEqual(iterate.with_budget_args(["--a"], []), ["--a"])
+        self.add_head()
+        r = self.rules()
+        (v,) = self.ssd(plan(self.m, hw2(), self.g, r, ctx=4096))
+        cfg = {k: x for k, x in v.items() if k not in ("label", "predicted")}
+        out = tempfile.mkdtemp(prefix="qa-ae-root-")
+        best = {"id": "qa0", "label": v["label"], "tg": 1.0, "pp": 2.0, "gate": {"pass": True}}
+        em = loop.emit(out, model_key(self.g), {"config": cfg}, best, r)
+        with open(em["config"]) as f:
+            doc = json.load(f)
+        self.assertTrue(doc["config"]["mounts"][0].endswith(":/ae/ssd:ro"))
+        self.assertNotIn("{ssd_alias_tsv}", json.dumps(doc))
+        with open(em["router_entry"]) as f:
+            toml = f.read()
+        self.assertIn("ready_timeout = 1200", toml)
+        self.assertIn("/ae/ssd/experts.tsv", toml)
+
+
 class TestRules(unittest.TestCase):
     def test_efficiency_learns(self):
         r = Rules({"facts": {}, "observations": [], "levers": []})

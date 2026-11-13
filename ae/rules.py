@@ -170,6 +170,14 @@ class Rules:
                     and l.get("cls", "").endswith("tiered") == tiered]
         return (statistics.median(vals), len(vals)) if vals else (1.0, 0)
 
+    def geom_lever_gain(self, lever: str, cls: str, engine: str, metric: str, geom: str) -> tuple[float, int]:
+        """Median ratio of a lever measured on this model geometry only (no borrowing from other models / classes);
+        (1.0, 0) if unknown. For layout levers whose evidence does not transfer across architectures."""
+        key = "ratio_" + metric
+        vals = [l[key] for l in self.levers if l.get("lever") == lever and l.get("cls") == cls
+                and l.get("engine") == engine and l.get("geom") == geom and l.get(key)]
+        return (statistics.median(vals), len(vals)) if vals else (1.0, 0)
+
     def n_obs(self, cls: str, engine: str, image: str) -> int:
         return sum(1 for o in self.observations if o.get("cls") == cls and o.get("engine") == engine
                    and o.get("image") == image)

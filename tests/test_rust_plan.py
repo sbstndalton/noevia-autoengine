@@ -17,6 +17,9 @@ BIN = find_bin("ae-plan")    # shared cargo target dir on the models SSD (host c
 DEVRUN = os.path.expanduser("~/bin/devrun")
 SKIP_NAMES = ("mmproj", "mtp-", "embedding", "nomic", "rerank", "speculator", "dflash", "dspark")
 TOL = 1e-9
+FNIQ3 = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+FN_MTP = "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf"
+Q27V31 = "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf"
 
 
 def jload(p):
@@ -263,7 +266,7 @@ class TestRustPlan(unittest.TestCase):
         self.assertGreater(len(recorded_ok), 10)
         self.assertTrue({"llamacpp", "strata-q36"} <= engines, engines)      # variant-level engine paths
         self.assertEqual({"strata-option", "inferssd-option"}, paths)        # report-only paths
-        self.assertTrue({"one-card", "layer", "tiered"} <= layouts, layouts)
+        self.assertTrue({"one-card", "layer", "tiered", "ssd-tier"} <= layouts, layouts)
         print(f"\nparity: {n} plan comparisons over {len(recorded_ok)} model/ctx inputs; recorded inputs skipped "
               f"(model file absent): {sorted({g for g, _, _ in skipped})}; engines {sorted(engines)}; layouts "
               f"{sorted(layouts)}; roles {sorted(roles)}")
@@ -279,6 +282,151 @@ class TestRustPlan(unittest.TestCase):
             self.assertEqual(diffs(py, rs), [], src)
             n += 1
         self.assertGreater(n, 10)
+
+    # ---- the SSD expert tier (ITERATIONS 025d) on the Phase 1 models
+    def _ssd_rules_file(self, name, edit):
+        data = copy.deepcopy(self.rules.data)
+        edit(data)
+        rf = os.path.join(self.tmp, f"rules-ssd-{name}.json")
+        with open(rf, "w") as fh:
+            json.dump(data, fh)
+        return Rules(data), rf
+
+    def test_ssd_tier_is_best_for_flash_next_iq3(self):
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        n = 0
+        for hname, hwf, hw in self.hws:
+            for ctx in (None, 8192, 131072):
+                for use_ref in (True, False):
+                    py, rs = self.plan_pair(FNIQ3, ctx, use_ref, hwf, hw)
+                    self.assertEqual(diffs(py, rs), [], (hname, ctx, use_ref))
+                    n += 1
+                    best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+                    self.assertEqual(best["label"], "ae-llama-ssd/ssd-tier+mtp", (hname, ctx))
+        hname, hwf, hw = self.hws[0]
+        py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
+        best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+        self.assertEqual(py["candidates"][0]["label"], "prod/tiered")
+        want = {"image": "ae-llama-ssd", "devices": [0, 1], "split_mode": "layer", "tensor_split": [83, 15], "n_cpu_moe": 0,
+                "ctx": 32768, "ubatch": 1024, "batch": 1024, "fa": True, "kv_type": "f16", "kv_offload": True, "threads": 16,
+                "no_warmup": True, "mem_limit_gb": 31, "tiered_by": "inferssd-sink"}
+        self.assertEqual({k: best[k] for k in want}, want)
+        self.assertEqual({k: best["spec"][k] for k in ("type", "model", "n_max")}, {"type": "draft-mtp", "model": FN_MTP, "n_max": 2})
+        self.assertEqual(best["extra_args"], ["--ssd-expert-source", "{ssd_alias_tsv}", "--fit", "off", "--defer-experts",
+                                              "--no-repack", "--cache-ram", "0", "--ssd-host-headroom-mib", "22528",
+                                              "--ssd-host-budget-mib", "20000", "--spec-draft-device", "SYCL0"])
+        self.assertEqual({k: best["env"][k] for k in ("AE_VERIFY_MAX", "AE_MTP_EXPERTS", "AE_VERIFY_MODE")},
+                         {"AE_VERIFY_MAX": "4", "AE_MTP_EXPERTS": "auto", "AE_VERIFY_MODE": "union"})
+        pr = best["predicted"]
+        self.assertEqual(pr["cls"], "moe-ssd-tiered")
+        self.assertEqual(pr["eff"]["tg_basis"], "same model")
+        self.assertAlmostEqual(pr["tg"], 13.96, delta=0.05)              # 025d: 13.96 t/s @4K with the head on
+        self.assertAlmostEqual(pr["pp"], 50.3, delta=0.5)
+        print(f"\nssd-tier parity: {n} plan comparisons; best {best['label']} tg {pr['tg']} pp {pr['pp']}")
+
+    def test_ssd_tier_rule_variants_match(self):
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        from ae.planner import tier_key
+
+        def learned_ref(d):                  # the image tag the tier budgets were learned on (025c/025d)
+            d["images"]["ae-llama-ssd"]["ref"] = "autoengine-llama:877f31c-vbatch"
+
+        def by_model(d):
+            from ae.store import model_key
+            d["facts"]["ssd_tier_ts_by_model"] = {"value": {model_key(FNIQ3): [80, 18]}}
+
+        def no_lever(d):
+            d["levers"] = [l for l in d["levers"] if l.get("lever") != "layout:ssd-tier"]
+
+        def no_feature(d):
+            d["images"]["ae-llama-ssd"]["features"]["ssd_tier"] = False
+
+        hname, hwf, hw = self.hws[0]
+        seen = {}
+        for name, edit in (("learned-ref", learned_ref), ("ts-by-model", by_model), ("no-lever", no_lever),
+                           ("no-feature", no_feature)):
+            rules, rf = self._ssd_rules_file(name, edit)
+            for ctx in (None, 131072):
+                py, rs = self.plan_pair(FNIQ3, ctx, False, hwf, hw, rules, rf)
+                self.assertEqual(diffs(py, rs), [], (name, ctx))
+            seen[name] = py
+        ssd = lambda p: [v for v in p["variants"] if v.get("tiered_by")]
+        v = ssd(seen["learned-ref"])[0]
+        ref = "autoengine-llama:877f31c-vbatch"
+        f = self.rules.fact("ssd_tier_free_mib")[tier_key(FNIQ3, ref, v)]
+        m = load_profile(os.path.join(MODELS_ROOT, FNIQ3))
+        comp = max([b["compute_mib_max"] for b in self.rules.data.get("buffers", []) if b.get("geom") == m.geometry], default=0)
+        b0 = (f["dev0"] - max(1536, int(comp) + 512)) << 20
+        i = v["extra_args"].index("--ssd-vram-budget")
+        self.assertEqual(v["extra_args"][i:i + 4], ["--ssd-vram-budget", str(b0), "--ssd-vram-budget-pinned",
+                                                    str((f["dev1"] - 1536) << 20)])
+        self.assertEqual(v["extra_args"][-2:], ["--spec-draft-device", "SYCL0"])
+        self.assertEqual(ssd(seen["ts-by-model"])[0]["tensor_split"], [80, 18])
+        self.assertFalse(any("ranked_below" in x["predicted"] for x in seen["no-lever"]["variants"]))
+        self.assertEqual(ssd(seen["no-feature"]), [])
+
+    def test_ssd_tier_head_off_without_attached_head(self):
+        """Fake models tree with the IQ3_XXS shards but no MTP head file: the ssd-tier variant runs head-off."""
+        import ae.cli, ae.planner
+        src = os.path.join(MODELS_ROOT, FNIQ3)
+        if not os.path.exists(src):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        root = os.path.join(self.tmp, "models-root-ssd")
+        g = "models/fn/" + os.path.basename(FNIQ3)
+        os.makedirs(os.path.join(root, "models", "fn"))
+        for f in glob.glob(os.path.join(os.path.dirname(src), "*-of-*.gguf")):
+            os.symlink(f, os.path.join(root, "models", "fn", os.path.basename(f)))
+        old = ae.planner.MODELS_ROOT, ae.cli.MODELS_ROOT
+        ae.planner.MODELS_ROOT = ae.cli.MODELS_ROOT = root
+        try:
+            hname, hwf, hw = self.hws[0]
+            py = json.loads(json.dumps(do_plan(g, None, False, self.rules, hw), default=str))
+            rs = json.loads(run_rs("plan", g, "--hw", hwf, "--no-reference", env={"AE_MODELS_ROOT": root}).stdout)
+        finally:
+            ae.planner.MODELS_ROOT, ae.cli.MODELS_ROOT = old
+        self.assertEqual(diffs(py, rs), [])
+        (v,) = [v for v in py["variants"] if v.get("tiered_by")]
+        self.assertEqual(v["label"], "ae-llama-ssd/ssd-tier")
+        self.assertIsNone(v["spec"])
+        self.assertNotIn("--spec-draft-device", v["extra_args"])
+
+    def test_27b_best_stays_tensor_mtp(self):
+        if not os.path.exists(os.path.join(MODELS_ROOT, Q27V31)):
+            self.skipTest("27B v31 not on disk")
+        hname, hwf, hw = self.hws[0]
+        py, rs = self.plan_pair(Q27V31, None, True, hwf, hw)
+        self.assertEqual(diffs(py, rs), [])
+        best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+        self.assertEqual(best["label"], "ae-llama/tensor+mtp")
+        self.assertEqual(best["env"].get("SYCL_ENABLE_DEFAULT_CONTEXTS"), "0")
+        self.assertFalse(any(v.get("tiered_by") or v["image"] == "ae-llama-ssd" for v in py["variants"]))
+
+    def test_iter_model_config_from_planned_ssd_tier(self):
+        """ae iter-plan --layout ssd-tier: the planned 025d config with the step's image, learned budgets, alias TSV."""
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        from ae import iterate
+        from ae.store import model_key
+        eng = {"ae-llama-vbatch5": {"ref": "autoengine-llama:877f31c-vbatch", "tool": "/app/llama-server"}}
+        out = os.path.join(self.tmp, "ae-root")
+        old = iterate.AE
+        iterate.AE = out
+        try:
+            cfg = iterate.model_config(FNIQ3, "ae-llama-vbatch5", eng, self.rules, self.hw, layout="ssd-tier")
+        finally:
+            iterate.AE = old
+        idx = os.path.join(out, "state", "ssd", model_key(FNIQ3))
+        self.assertTrue(os.path.getsize(os.path.join(idx, "experts.tsv")) > 0)
+        self.assertEqual(cfg["mounts"], [f"{idx}:/ae/ssd:ro"])
+        budget = iterate.tier_budget_args(self.rules, FNIQ3, "autoengine-llama:877f31c-vbatch", cfg)
+        self.assertEqual(len(budget), 4)
+        self.assertEqual(cfg["extra_args"], ["--ssd-expert-source", '["/ae/ssd/experts.tsv"]', "--fit", "off", "--defer-experts",
+                                             "--no-repack", "--cache-ram", "0", "--ssd-host-headroom-mib", "22528",
+                                             "--ssd-host-budget-mib", "20000"] + budget + ["--spec-draft-device", "SYCL0"])
+        self.assertEqual((cfg["image"], cfg["tiered_by"], cfg["n_cpu_moe"], cfg["tensor_split"], cfg["spec"]["model"]),
+                         ("ae-llama-vbatch5", "inferssd-sink", 0, [83, 15], FN_MTP))
 
     def test_strata_variants_present(self):
         hname, hwf, hw = self.hws[0]

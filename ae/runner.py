@@ -432,7 +432,10 @@ def run_plan(plan_path: str, root: str) -> dict:
             results[cid] = store.result(mkey, cid)
             continue
         pl, fit = placement(m, hw, cfg, rules)
-        ok, why = _mem_ok(cfg, rules, fit.cpu_expert_bytes / 1e9)
+        host_gb = fit.cpu_expert_bytes / 1e9
+        if cfg.get("tiered_by") and cfg.get("mem_limit_gb"):
+            host_gb = min(host_gb, float(cfg["mem_limit_gb"]))     # the SSD sink streams the rest; the cgroup caps it
+        ok, why = _mem_ok(cfg, rules, host_gb)
         if not ok:
             log(f"{cid} skipped: {why}")
             results[cid] = {"error": "memory guard: " + why, "skipped": True}
@@ -459,7 +462,9 @@ def run_plan(plan_path: str, root: str) -> dict:
             results[cid] = res
             log(f"{cid}: tg {res.get('tg')} pp {res.get('pp')} smoke {res.get('smoke', {}).get('score')} err {res.get('error')}")
             continue
-        res = run_server_candidate(cfg, images, cdir, tiered=bool(cfg.get("n_cpu_moe")),
+        from . import ssd_index
+        res = run_server_candidate(ssd_index.resolve(cfg, gguf, root), images, cdir,
+                                   tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
                                    want_text=(role == "reference"))
         g1_text = res.pop("g1_text", None)
         # G1

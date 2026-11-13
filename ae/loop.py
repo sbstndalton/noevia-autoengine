@@ -11,10 +11,10 @@ import time
 from .ceilings import ceiling
 from .launch import server_argv
 from .model import load_profile
-from .planner import LEVERS, placement, split_label
+from .planner import LEVERS, config_class, placement, split_label
 from .probe import probe
 from .quality import gate
-from .rules import Rules, model_class
+from .rules import Rules
 from .store import Store, model_key
 
 MODELS_ROOT = "/srv/noevia-models"
@@ -114,7 +114,7 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
         pl, _ = placement(m, hw, cfg, rules)
         cl = ceiling(m, hw, pl, ctx_fill=150, ubatch=cfg["ubatch"])
         o = {"source": "sealed", "candidate_id": c["id"], "model": gguf, "geom": m.geometry, "engine": cfg["engine"],
-             "cls": model_class(m.is_moe, len(cfg["devices"]), bool(cfg.get("n_cpu_moe"))),
+             "cls": config_class(m, cfg),
              "image": cfg["image"], "split": split_label(cfg), "spec": cfg.get("spec"),
              "measured": {"tg": c["tg"], "pp": c["pp"]},
              "ceiling": {"tg": round(cl.decode_tps, 3), "pp": round(cl.prefill_tps, 1)},
@@ -142,7 +142,7 @@ def ingest_model(root: str, gguf: str, ref_cid: str | None = None) -> dict:
             name = {"spec": "spec:" + ((con.get("spec") or {}).get("type") or "none"),
                     "kv_type": "kv:" + str(con.get("kv_type"))}.get(lever, f"{lever}:{con.get(lever)}")
             rules.add_lever({"lever": name, "engine": con["engine"],
-                             "cls": model_class(m.is_moe, len(con["devices"]), bool(con.get("n_cpu_moe"))),
+                             "cls": config_class(m, con),
                              "ratio_tg": round(on["tg"] / off["tg"], 3), "ratio_pp": round(on["pp"] / off["pp"], 3),
                              "candidate_ids": [on["id"], off["id"]], "source": "sealed",
                              "verdict": verdict(on, off, rules.fact("noise", 0.03), wl)})
@@ -181,7 +181,8 @@ def router_name(rules: Rules, gguf: str) -> str:
 
 def emit(root: str, mkey: str, cand: dict, best: dict, rules: Rules) -> dict:
     """Write out/configs/<mkey>.json (launch config) and out/router/<mkey>.toml ([[models]] entry)."""
-    cfg = cand["config"]
+    from . import ssd_index
+    cfg = ssd_index.resolve(cand["config"], cand["config"]["gguf"], root)    # planned ssd-tier: alias TSV + mount
     name = router_name(rules, cfg["gguf"]) + "-auto"
     os.makedirs(os.path.join(root, "out", "configs"), exist_ok=True)
     os.makedirs(os.path.join(root, "out", "router"), exist_ok=True)
@@ -191,7 +192,7 @@ def emit(root: str, mkey: str, cand: dict, best: dict, rules: Rules) -> dict:
         json.dump({"config": cfg, "images": images, "alias": name, "candidate_id": best["id"],
                    "measured": {"tg": best["tg"], "pp": best["pp"]}, "gate": best["gate"]}, f, indent=1)
     devs = "+".join({0: "renderD128", 1: "renderD129"}[d] for d in cfg["devices"])
-    tiered = bool(cfg.get("n_cpu_moe"))
+    tiered = bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by"))
     launch = f"{AE}/bin/ae-launch"
     if cfg["engine"].startswith("strata"):
         from . import strata_path
