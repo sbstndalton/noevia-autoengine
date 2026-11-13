@@ -7,7 +7,7 @@
   },
   {
    "slot": "dense",
-   "gguf": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf"
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf"
   }
  ],
  "engines": {

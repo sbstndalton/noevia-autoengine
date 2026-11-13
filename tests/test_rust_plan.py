@@ -331,6 +331,7 @@ class TestRustPlan(unittest.TestCase):
         n = n_ref_default = 0
         for g in ("models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf", "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
                   "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+                  "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
                   "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"):
             if not os.path.exists(os.path.join(MODELS_ROOT, g)):
                 continue
