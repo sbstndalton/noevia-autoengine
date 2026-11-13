@@ -1,0 +1,45 @@
+{
+ "step": "006d-deepseek-sycl-tier-ops",
+ "baseline_step": "006a-deepseek-llamacpp-tiered",
+ "engine": "ae-tier-ds4c",
+ "feature": "flagship-ssd",
+ "note": "DeepSeek-V4-Flash on our engine, last pass: 006c config + ported SYCL ops (F16 concat, fill, DSV4 hyper-connection, swiglu_clamp; image a7b90c0) (vs 006a)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship DeepSeek",
+   "model": "DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "tg": 8.534903562696238,
+   "pp": 16.64520466330212,
+   "ram_peak_gb": 21.1,
+   "vram_gib": [
+    14.53,
+    14.43
+   ],
+   "error": null,
+   "smoke": 0,
+   "quality": {
+    "pass": false,
+    "checks": {
+     "g2": false,
+     "smoke": false
+    },
+    "reasons": [
+     "G2 too few aligned positions (8)",
+     "smoke 0/10 vs reference 7/10"
+    ]
+   },
+   "base": {
+    "tg": 4.240393237950256,
+    "pp": 26.759059502042717
+   },
+   "ratio": {
+    "tg": 2.013,
+    "pp": 0.622
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T02:39Z"
+}
