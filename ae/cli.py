@@ -96,6 +96,19 @@ def save_plan(p: dict) -> str:
     return path
 
 
+def parse_sets(items: list[str]) -> dict:
+    out = {}
+    for it in items or []:
+        k, sep, v = it.partition("=")
+        if not sep or not k:
+            raise SystemExit(f"--set wants KEY=VALUE, got {it!r}")
+        try:
+            out[k] = json.loads(v)
+        except ValueError:
+            out[k] = v
+    return out
+
+
 def shared_counter() -> int:
     """Next free 4-digit number after the highest 0042-NNNN job in evals/{queue,running,done,failed}."""
     hi = 0
@@ -154,6 +167,9 @@ def main(argv=None):
     s.add_argument("--enqueue", action="store_true"); s.add_argument("--force-ssd", action="store_true")
     s.add_argument("--extra", default="", help="extra engine flags, space separated")
     s.add_argument("--layout", help="pick the planner variant whose label contains this (e.g. gpu0w-gpu1kv)")
+    s.add_argument("--set", action="append", default=[], metavar="KEY=JSON",
+                   help="override a config key (n_cpu_moe=34, tensor_split=[41,8], env.NAME=value); repeatable")
+    s.add_argument("--from-best", action="store_true", help="base config = the model's rules measured_best config")
     s = sub.add_parser("sizing", help="S0.5: CPU-expert bytes, bytes per expert and route coverage vs bytes (no GPU)")
     s.add_argument("gguf"); s.add_argument("--hot", help="hot.tsv (default: newest state/hotx/*hot*.tsv)")
     s.add_argument("--ncm", help="comma-separated --n-cpu-moe values (default: the model's measured best plus a ladder)")
@@ -222,7 +238,8 @@ def main(argv=None):
     elif a.cmd == "iter-plan":
         from .iterate import plan_step
         path = plan_step(a.step, a.engine, a.feature, a.note, a.models.split(",") if a.models else None,
-                         a.force_ssd, a.extra.split() if a.extra else None, a.layout)
+                         a.force_ssd, a.extra.split() if a.extra else None, a.layout, parse_sets(a.set),
+                         a.from_best)
         print("plan", path)
         if a.enqueue:
             name = "ae-iter-" + re.sub(r"[^a-z0-9]+", "-", a.step.lower())[:40]

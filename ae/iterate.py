@@ -82,17 +82,51 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw, fo
     return cfg
 
 
+def best_config(rules: Rules, gguf: str, engine_key: str, extra: list[str] | None = None) -> dict:
+    """`ae iter-plan --from-best`: the model's measured_best config as the base of a step (a one-change ablation of
+    the live default), on the step's engine key."""
+    mb = rules.measured_best.get(model_key(gguf))
+    if not mb or not mb.get("config"):
+        raise SystemExit(f"--from-best: no measured_best for {model_key(gguf)}")
+    cfg = copy.deepcopy(mb["config"])
+    cfg["image"] = engine_key
+    cfg["extra_args"] = list(cfg.get("extra_args") or []) + list(extra or [])
+    return cfg
+
+
+def apply_overrides(cfg: dict, overrides: dict | None) -> dict:
+    """`ae iter-plan --set k=v`: replace top-level config keys (v is JSON, e.g. n_cpu_moe=34, tensor_split=[41,8]);
+    env.K=v sets one env var. The config itself changes, so run records (C1 classes, rules) see the real value."""
+    for k, v in (overrides or {}).items():
+        if k.startswith("env."):
+            cfg["env"] = dict(cfg.get("env") or {})
+            cfg["env"][k[4:]] = str(v)
+        else:
+            cfg[k] = v
+    return cfg
+
+
 def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[str] | None,
-              force_ssd: bool = False, extra: list[str] | None = None, layout: str | None = None) -> str:
+              force_ssd: bool = False, extra: list[str] | None = None, layout: str | None = None,
+              overrides: dict | None = None, from_best: bool = False) -> str:
     st = load_set()
     rules = Rules.load(os.path.join(AE, "rules.json"))
     hw = probe(os.path.join(AE, "state"))
     models = [x for x in st["models"] if not slots or any(s and (s == x["slot"] or s in x["gguf"]) for s in slots)]
+    engines = dict(st["engines"])
+    if from_best:
+        # the live image refs (rules.json images) win over the bench set's older ones
+        engines.update({k: {"ref": v["ref"], "tool": v.get("tool", "/app/llama-server")}
+                        for k, v in rules.images.items() if v.get("ref")})
     doc = {"step": step, "engine": engine_key, "feature": feature, "note": note, "created": time.time(),
-           "engines": st["engines"], "models": []}
+           "engines": engines, "models": [], "from_best": bool(from_best), "overrides": overrides or {}}
     for x in models:
+        if from_best:
+            cfg = best_config(rules, x["gguf"], engine_key, extra)
+        else:
+            cfg = model_config(x["gguf"], engine_key, engines, rules, hw, force_ssd, extra, layout)
         doc["models"].append({"slot": x["slot"], "gguf": x["gguf"], "predicted_tg": None,
-                              "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw, force_ssd, extra, layout)})
+                              "config": apply_overrides(cfg, overrides)})
     from .plan_backend import predict
     for x in doc["models"]:
         try:
