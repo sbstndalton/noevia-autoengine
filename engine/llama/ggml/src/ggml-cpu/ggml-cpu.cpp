@@ -1,14 +1,22 @@
 #include "ggml-backend.h"
 #include "ggml-backend-impl.h"
 #include "ggml-cpu.h"
+#include "ssd/cpu-sink.h"
+#include "ssd/cpu-prefill.h"
+#include "ssd/api.h"
 #include "repack.h"
 #include "traits.h"
 #include "ggml-impl.h"
 #include "amx/amx.h"
 
 #include <cctype>
+#include <cinttypes>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
+#include <new>
 
 #ifdef GGML_USE_CPU_HBM
 #    include "hbm.h"
@@ -107,7 +115,36 @@ struct ggml_backend_cpu_context {
     void *              abort_callback_data;
 
     bool                use_ref;  // use reference implementation
+    const ssd::runtime_services * ssd_services;
+    size_t              ssd_plans;
 };
+
+static void ggml_backend_cpu_note_work_free(ggml_backend_cpu_context * context) noexcept {
+    if (context->ssd_services && context->ssd_services->host) {
+        (void) context->ssd_services->host->note_known_memory_change();
+    }
+}
+
+static uint8_t * ggml_backend_cpu_allocate_work(ggml_backend_cpu_context * context, size_t size) noexcept {
+    ssd::host::allocation_ticket ticket;
+    auto * host = context->ssd_services ? context->ssd_services->host : nullptr;
+    if (host) {
+        auto granted = host->take(size);
+        if (!granted) {
+            GGML_LOG_ERROR("%s: %s\n", __func__, granted.error.c_str());
+            return nullptr;
+        }
+        ticket = std::move(granted.value);
+    }
+    auto * data = new (std::nothrow) uint8_t[size];
+    if (!data) { return nullptr; }
+    if (host) {
+        // Account resident pages before returning the process pending budget.
+        std::memset(data, 0, size);
+        ticket.commit();
+    }
+    return data;
+}
 
 static const char * ggml_backend_cpu_get_name(ggml_backend_t backend) {
     return "CPU";
@@ -117,6 +154,7 @@ static const char * ggml_backend_cpu_get_name(ggml_backend_t backend) {
 
 static void ggml_backend_cpu_free(ggml_backend_t backend) {
     struct ggml_backend_cpu_context * cpu_ctx = (struct ggml_backend_cpu_context *)backend->context;
+    if (cpu_ctx->work_data) { ggml_backend_cpu_note_work_free(cpu_ctx); }
     delete[] cpu_ctx->work_data;
     delete cpu_ctx;
     delete backend;
@@ -130,13 +168,14 @@ struct ggml_backend_plan_cpu {
 static ggml_backend_graph_plan_t ggml_backend_cpu_graph_plan_create(ggml_backend_t backend, const struct ggml_cgraph * cgraph) {
     struct ggml_backend_cpu_context * cpu_ctx = (struct ggml_backend_cpu_context *)backend->context;
 
-    struct ggml_backend_plan_cpu * cpu_plan = new ggml_backend_plan_cpu;
+    struct ggml_backend_plan_cpu * cpu_plan = new (std::nothrow) ggml_backend_plan_cpu;
+    if (!cpu_plan) { return nullptr; }
 
     cpu_plan->cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
     cpu_plan->cgraph = *cgraph; // FIXME: deep copy
 
     if (cpu_plan->cplan.work_size > 0) {
-        cpu_plan->cplan.work_data = new uint8_t[cpu_plan->cplan.work_size];
+        cpu_plan->cplan.work_data = ggml_backend_cpu_allocate_work(cpu_ctx, cpu_plan->cplan.work_size);
         if (cpu_plan->cplan.work_data == NULL) {
             delete cpu_plan;
             return NULL;
@@ -146,12 +185,16 @@ static ggml_backend_graph_plan_t ggml_backend_cpu_graph_plan_create(ggml_backend
     cpu_plan->cplan.abort_callback      = cpu_ctx->abort_callback;
     cpu_plan->cplan.abort_callback_data = cpu_ctx->abort_callback_data;
     cpu_plan->cplan.use_ref             = cpu_ctx->use_ref;
+    ++cpu_ctx->ssd_plans;
 
     return cpu_plan;
 }
 
 static void ggml_backend_cpu_graph_plan_free(ggml_backend_t backend, ggml_backend_graph_plan_t plan) {
     struct ggml_backend_plan_cpu * cpu_plan = (struct ggml_backend_plan_cpu *)plan;
+    auto * context = static_cast<ggml_backend_cpu_context *>(backend->context);
+    if (cpu_plan->cplan.work_data) { ggml_backend_cpu_note_work_free(context); }
+    --context->ssd_plans;
 
     delete[] cpu_plan->cplan.work_data;
     delete cpu_plan;
@@ -173,12 +216,17 @@ static enum ggml_status ggml_backend_cpu_graph_compute(ggml_backend_t backend, s
     struct ggml_cplan cplan = ggml_graph_plan(cgraph, cpu_ctx->n_threads, cpu_ctx->threadpool);
 
     if (cpu_ctx->work_size < cplan.work_size) {
-        delete[] cpu_ctx->work_data;
-        cpu_ctx->work_data = new uint8_t[cplan.work_size];
-        if (cpu_ctx->work_data == NULL) {
+        if (!cpu_ctx->ssd_services || !cpu_ctx->ssd_services->host) {
+            // Preserve the ordinary backend's original free-before-grow peak.
+            delete[] cpu_ctx->work_data;
+            cpu_ctx->work_data = nullptr;
             cpu_ctx->work_size = 0;
-            return GGML_STATUS_ALLOC_FAILED;
         }
+        auto * fresh = ggml_backend_cpu_allocate_work(cpu_ctx, cplan.work_size);
+        if (!fresh) { return GGML_STATUS_ALLOC_FAILED; }
+        if (cpu_ctx->work_data) { ggml_backend_cpu_note_work_free(cpu_ctx); }
+        delete[] cpu_ctx->work_data;
+        cpu_ctx->work_data = fresh;
         cpu_ctx->work_size = cplan.work_size;
     }
     cplan.work_data = (uint8_t *)cpu_ctx->work_data;
@@ -230,6 +278,8 @@ ggml_backend_t ggml_backend_cpu_init(void) {
     ctx->abort_callback      = NULL;
     ctx->abort_callback_data = NULL;
     ctx->use_ref             = false;
+    ctx->ssd_services        = nullptr;
+    ctx->ssd_plans           = 0;
 
     ggml_backend_t cpu_backend = new ggml_backend {
         /* .guid    = */ ggml_backend_cpu_guid(),
@@ -248,6 +298,16 @@ ggml_backend_t ggml_backend_cpu_init(void) {
 
 bool ggml_backend_is_cpu(ggml_backend_t backend) {
     return backend != NULL && ggml_guid_matches(backend->guid, ggml_backend_cpu_guid());
+}
+
+static bool ggml_backend_cpu_set_ssd_runtime_services(
+        ggml_backend_t backend, const ssd::runtime_services * services) noexcept {
+    if (!ggml_backend_is_cpu(backend)) { return false; }
+    auto * context = static_cast<ggml_backend_cpu_context *>(backend->context);
+    if (services == context->ssd_services) { return true; }
+    if (context->work_size || context->ssd_plans || (services && context->ssd_services)) { return false; }
+    context->ssd_services = services;
+    return true;
 }
 
 void ggml_backend_cpu_set_n_threads(ggml_backend_t backend_cpu, int n_threads) {
@@ -656,7 +716,83 @@ static ggml_backend_feature * ggml_backend_cpu_get_features(ggml_backend_reg_t r
     GGML_UNUSED(reg);
 }
 
+static const ssd::cpu::api_v2 * ggml_backend_cpu_ssd_api_v2() {
+    static const ssd::cpu::api_v2 api = {
+        7, sizeof(ssd::cpu::api_v2),
+        &kimi_cpu_sink_source_size,
+        &ssd::cpu::create_configured,
+        &kimi_cpu_sink_run,
+        &kimi_cpu_sink_run_activation,
+        &kimi_cpu_sink_destroy,
+        &kimi_cpu_sink_call_open,
+        &kimi_cpu_sink_call_close,
+        &kimi_cpu_sink_call_join,
+        &kimi_cpu_sink_decode_threads,
+        &kimi_cpu_sink_cache_configure,
+        &kimi_cpu_sink_cache_begin,
+        &kimi_cpu_sink_request_begin,
+        &kimi_cpu_sink_vram_phase_complete,
+        &kimi_cpu_sink_cache_get_stats,
+        &ssd::cpu::cache_make_room_configured,
+        &ssd::cpu::cache_prefill_room_configured,
+        &kimi_cpu_sink_prefetch_hint,
+        &kimi_cpu_sink_prefill_hint,
+        &kimi_cpu_sink_vram_reserve,
+        &kimi_cpu_sink_preload,
+        &kimi_cpu_prefill_create,
+        &kimi_cpu_prefill_run,
+        &kimi_cpu_prefill_run_activation,
+        &kimi_cpu_prefill_destroy,
+        &ssd::cpu::take_room_configured,
+        &ggml_backend_cpu_set_ssd_runtime_services,
+        sizeof(ssd::runtime_services),
+    };
+    return &api;
+}
+
 static void * ggml_backend_cpu_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+    if (strcmp(name, "ggml_backend_cpu_set_ssd_runtime_services") == 0) {
+        return (void *) ggml_backend_cpu_set_ssd_runtime_services;
+    }
+    if (strcmp(name, "ggml_backend_cpu_ssd_api_v2") == 0) {
+        return (void *) ggml_backend_cpu_ssd_api_v2;
+    }
+    if (strcmp(name, "kimi_cpu_prefill_create") == 0) {
+        return (void *) kimi_cpu_prefill_create;
+    }
+    if (strcmp(name, "kimi_cpu_prefill_run") == 0) {
+        return (void *) kimi_cpu_prefill_run;
+    }
+    if (strcmp(name, "kimi_cpu_prefill_run_activation") == 0) {
+        return (void *) kimi_cpu_prefill_run_activation;
+    }
+    if (strcmp(name, "kimi_cpu_prefill_destroy") == 0) {
+        return (void *) kimi_cpu_prefill_destroy;
+    }
+    if (strcmp(name, "kimi_cpu_sink_create") == 0) {
+        return (void *) kimi_cpu_sink_create;
+    }
+    if (strcmp(name, "kimi_cpu_sink_run") == 0) {
+        return (void *) kimi_cpu_sink_run;
+    }
+    if (strcmp(name, "kimi_cpu_sink_destroy") == 0) {
+        return (void *) kimi_cpu_sink_destroy;
+    }
+    if (strcmp(name, "kimi_cpu_sink_cache_configure") == 0) {
+        return (void *) kimi_cpu_sink_cache_configure;
+    }
+    if (strcmp(name, "kimi_cpu_sink_cache_begin") == 0) {
+        return (void *) kimi_cpu_sink_cache_begin;
+    }
+    if (strcmp(name, "kimi_cpu_sink_request_begin") == 0) {
+        return (void *) kimi_cpu_sink_request_begin;
+    }
+    if (strcmp(name, "kimi_cpu_sink_vram_phase_complete") == 0) {
+        return (void *) kimi_cpu_sink_vram_phase_complete;
+    }
+    if (strcmp(name, "kimi_cpu_sink_cache_get_stats") == 0) {
+        return (void *) kimi_cpu_sink_cache_get_stats;
+    }
     if (strcmp(name, "ggml_backend_set_n_threads") == 0) {
         ggml_backend_set_n_threads_t fct = ggml_backend_cpu_set_n_threads;
         return (void *)fct;

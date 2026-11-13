@@ -96,6 +96,17 @@
 #define MEM_SIZE_2M	0x00200000
 #define MEM_SIZE_1G	0x40000000
 
+// InferSSD port (SSD-PORT.md): pinned host memory the backend holds, for the SSD store's host budget
+// (ggml-ssd/host/pinned-account.h)
+#ifdef GGML_SYCL_SSD_TIER
+#include "ggml-ssd/host/pinned-account.h"
+#define GGML_SYCL_PINNED_ADD(n) ssd::host::pinned_add(n)
+#define GGML_SYCL_PINNED_SUB(n) ssd::host::pinned_sub(n)
+#else
+#define GGML_SYCL_PINNED_ADD(n) ((void) (n))
+#define GGML_SYCL_PINNED_SUB(n) ((void) (n))
+#endif
+
 static bool g_sycl_loaded = false;
 int g_ggml_sycl_debug = 0;
 int g_ggml_sycl_dev_debug = 0;
@@ -2246,6 +2257,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
                 SYCL_CHECK(CHECK_TRY_ERROR(sycl::free(b.ptr, *qptr)));
                 b.ptr = nullptr;
                 pool_size -= b.size;
+                GGML_SYCL_PINNED_SUB(b.size);
                 b.size = 0;
             }
         }
@@ -2261,6 +2273,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
                 return nullptr;
             }
             pool_size    += size;
+            GGML_SYCL_PINNED_ADD(size);
             *actual_size = size;
             counter      = 0;
             return ptr;
@@ -2280,6 +2293,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
             // the cached buffer is too small, replace it
             SYCL_CHECK(CHECK_TRY_ERROR(sycl::free(b.ptr, *qptr)));
             pool_size -= b.size;
+                GGML_SYCL_PINNED_SUB(b.size);
             b.ptr = nullptr;
             b.size = 0;
         }
@@ -2291,6 +2305,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
             return nullptr;
         }
         pool_size    += size;
+            GGML_SYCL_PINNED_ADD(size);
         *actual_size = size;
         return ptr;
     }
@@ -2308,6 +2323,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
         }
         SYCL_CHECK(CHECK_TRY_ERROR(sycl::free(ptr, *qptr)));
         pool_size -= size;
+        GGML_SYCL_PINNED_SUB(size);
     }
 };
 
@@ -8422,8 +8438,20 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 catch (const sycl::exception &) { return false; }
 catch (...)                     { return false; }
 
+#ifdef GGML_SYCL_SSD_TIER
+namespace ssd { namespace gpu { struct provider_v1; } }
+// ggml-sycl/ssd/provider.cpp: the SSD store's VRAM expert tier provider (InferSSD port, SSD-PORT.md)
+extern "C" const ssd::gpu::provider_v1 * ggml_backend_sycl_ssd_api_v1();
+#endif
+
 static void *ggml_backend_sycl_reg_get_proc_address(ggml_backend_reg_t reg, const char *name) {
     GGML_UNUSED(reg);
+
+#ifdef GGML_SYCL_SSD_TIER
+    if (strcmp(name, "ggml_backend_ssd_provider_v1") == 0) {
+        return (void *)ggml_backend_sycl_ssd_api_v1;
+    }
+#endif
 
     if (strcmp(name, "ggml_backend_split_buffer_type") == 0) {
         return (void *)ggml_backend_sycl_split_buffer_type;

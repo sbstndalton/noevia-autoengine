@@ -484,6 +484,9 @@ function(ggml_add_cpu_backend_variant tag_name)
     ggml_add_cpu_backend_variant_impl(${tag_name})
 endfunction()
 
+# InferSSD port (SSD-PORT.md): core modules of the SSD expert sink (ggml-base only)
+add_subdirectory(ggml-ssd)
+
 ggml_add_backend(CPU)
 
 if (GGML_CPU_ALL_VARIANTS)

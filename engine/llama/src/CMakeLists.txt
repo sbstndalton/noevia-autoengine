@@ -42,10 +42,15 @@ set(LLAMA_CORE_SOURCES
     llama-vocab.cpp
     unicode-data.cpp
     unicode.cpp
+    ssd/options.cpp
+    ssd/model-adapter.cpp
+    ssd/model-source.cpp
+    ssd/model-pages.cpp
 )
 
 add_library(llama
             ../include/llama.h
+            ../include/llama-ssd.h
             ${LLAMA_CORE_SOURCES}
             unicode.h
             ${LLAMA_MODELS_SOURCES}
@@ -71,6 +76,15 @@ target_compile_features   (llama PRIVATE cxx_std_17) # don't bump
 
 find_package(Threads REQUIRED)
 target_link_libraries(llama PUBLIC ggml PRIVATE Threads::Threads)
+
+# InferSSD port (SSD-PORT.md): the SSD runtime headers of the CPU sink and the ggml-ssd core.
+target_include_directories(llama PRIVATE ../ggml/src/ggml-cpu ../ggml/src)
+target_link_libraries(llama PRIVATE ggml-ssd)
+# llama owns each context's source index; the CPU sink borrows its source view.
+if (LLAMA_SSD_STORE)
+    target_link_libraries(llama PRIVATE ggml-ssd-c0-store)
+    target_compile_definitions(llama PRIVATE LLAMA_SSD_STORE=1)
+endif()
 
 if (BUILD_SHARED_LIBS)
     set_target_properties(llama PROPERTIES POSITION_INDEPENDENT_CODE ON)

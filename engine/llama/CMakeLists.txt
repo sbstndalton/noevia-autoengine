@@ -213,6 +213,14 @@ add_compile_options(
 # 3rd-party
 #
 
+# InferSSD port (SSD-PORT.md): the SSD expert store and, with GGML_SYCL, the SYCL VRAM expert tier. The CPU sink and
+# the ggml-ssd core are always compiled (inactive unless an SSD option is given); OFF only leaves out the store index
+# and the SYCL tier. InferSSD's default is ON; this tree keeps OFF so a plain build is unchanged.
+option(LLAMA_SSD_STORE "Link the SSD expert store (InferSSD port)" OFF)
+if (LLAMA_SSD_STORE AND LLAMA_USE_SYSTEM_GGML)
+    message(FATAL_ERROR "LLAMA_SSD_STORE requires the bundled ggml; system-ggml store builds are unsupported")
+endif()
+
 if (LLAMA_USE_SYSTEM_GGML)
     message(STATUS "Using system-provided libggml, skipping ggml build")
     find_package(ggml REQUIRED)
@@ -285,6 +293,7 @@ set(LLAMA_BIN_INSTALL_DIR     ${CMAKE_INSTALL_BINDIR}     CACHE PATH "Location o
 
 set(LLAMA_PUBLIC_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/llama.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/llama-ssd.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/llama-cpp.h)
 
 set_target_properties(llama
