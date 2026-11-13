@@ -153,6 +153,22 @@
     "--ssd-host-headroom-mib",
     "22528"
    ]
+  },
+  "ae-tier-check": {
+   "ref": "autoengine-sycl:49472d7-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
  }
 }

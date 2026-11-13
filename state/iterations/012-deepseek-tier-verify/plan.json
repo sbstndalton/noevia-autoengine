@@ -1,0 +1,200 @@
+{
+ "step": "012-deepseek-tier-verify",
+ "engine": "ae-tier-check",
+ "feature": "deepseek-check",
+ "note": "check (not a speed pass, lead 02:48Z): SSD_SYCL_TIER_VERIFY on 64 decode layers, GPU0 tier 4 GiB, no pinned set; per-expert max_abs/rel vs host reference",
+ "created": 1794531008.0589883,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:44a3cbb-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-0c24": {
+   "ref": "autoengine-llama:0c24adf-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4b": {
+   "ref": "autoengine-sycl:2a69613-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-unsloth": {
+   "ref": "autoengine-unsloth:d1331fad-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4c": {
+   "ref": "autoengine-sycl:a7b90c0-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-check": {
+   "ref": "autoengine-sycl:49472d7-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  }
+ },
+ "models": [
+  {
+   "slot": "flagship DeepSeek",
+   "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "predicted_tg": 0.35,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-tier-check",
+    "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     73,
+     15
+    ],
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 2048,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {
+     "SSD_SYCL_TIER_VERIFY": "1",
+     "SSD_SYCL_TIER_VERIFY_LAYERS": "64"
+    },
+    "mounts": [
+     "/home/sebastian/noevia-work/autoengine/state/ssd/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a:/ae/ssd:ro"
+    ],
+    "extra_args": [
+     "--ssd-expert-source",
+     "[\"/ae/ssd/experts.tsv\"]",
+     "--fit",
+     "off",
+     "--defer-experts",
+     "--no-repack",
+     "--cache-ram",
+     "0",
+     "--ssd-host-headroom-mib",
+     "22528",
+     "--ssd-host-budget-mib",
+     "20000",
+     "--ssd-vram-budget",
+     "4294967296",
+     "--ssd-vram-budget-pinned",
+     "0"
+    ],
+    "tiered_by": "inferssd-sink"
+   }
+  }
+ ],
+ "baseline_step": "006a-deepseek-llamacpp-tiered"
+}
