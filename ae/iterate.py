@@ -57,6 +57,8 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw, fo
         cfg["mounts"] = [f"{idx_dir}:/ae/ssd:ro"]
         src = json.dumps(["/ae/ssd/experts.tsv"])
         cfg["extra_args"] = [x.replace("{gguf_shards_json}", src) for x in eng["extra_tiered"]]
+        if not any(a == "--ssd-vram-budget" for a in (extra or [])):
+            cfg["extra_args"] += tier_budget_args(rules, gguf, eng.get("ref", engine_key), cfg)
         cfg["n_cpu_moe"] = 0                # the SSD sink owns every routed expert
         cfg["tiered_by"] = "inferssd-sink"
         cfg["no_warmup"] = True
@@ -210,6 +212,43 @@ def run_step(step: str) -> dict:
     return dj
 
 
+def _tier_key(gguf: str, image_ref: str, cfg: dict) -> str:
+    return f"{model_key(gguf)}|{image_ref}|{'head' if cfg.get('spec') else 'nohead'}"
+
+
+def _learn_tier_free(rules: Rules, step: str, x: dict, doc: dict) -> int:
+    """b50-cache 11:09Z (cache@2bbc72c, +3.8 % decode): the SSD tier's VRAM budgets should be the free VRAM it sees at its
+    first decode layer minus 1.5 GiB per card. Learn that free VRAM from the tier's `event=allocated ... devN_free_mib_before`
+    line, per model / image / head-on-or-off (the MTP head and compute buffers change it)."""
+    import glob
+    import re as _re
+    logs = glob.glob(os.path.join(step_dir(step), model_key(x["gguf"]), "server.log"))
+    if not logs:
+        return 0
+    with open(logs[0], errors="replace") as f:
+        txt = f.read()
+    m0 = _re.search(r"event=allocated .*?dev0_free_mib_before=(\d+).*?dev1_free_mib_before=(\d+)", txt)
+    if not m0:
+        return 0
+    ref = (doc.get("engines", {}).get(x["config"]["image"]) or {}).get("ref", x["config"]["image"])
+    facts = rules.data.setdefault("facts", {})
+    tbl = facts.setdefault("ssd_tier_free_mib", {"value": {}, "src": "learned from the tier's allocated log line"})
+    tbl["value"][_tier_key(x["gguf"], ref, x["config"])] = {"dev0": int(m0.group(1)), "dev1": int(m0.group(2)), "src": step}
+    return 1
+
+
+def tier_budget_args(rules: Rules, gguf: str, image_ref: str, cfg: dict) -> list[str]:
+    """--ssd-vram-budget / --ssd-vram-budget-pinned = learned free VRAM - margin (default 1.5 GiB per card); empty if not
+    learned yet (the tier's own default budget then applies on the first run, which teaches it)."""
+    tbl = (rules.fact("ssd_tier_free_mib", {}) or {})
+    f = tbl.get(_tier_key(gguf, image_ref, cfg))
+    if not f:
+        return []
+    margin = int(rules.fact("ssd_tier_margin_mib", 1536))
+    b0, b1 = max(0, f["dev0"] - margin), max(0, f["dev1"] - margin)
+    return ["--ssd-vram-budget", str(b0 * 2**20), "--ssd-vram-budget-pinned", str(b1 * 2**20)]
+
+
 def learn(step: str) -> int:
     """Feed a step's successful measurements into rules.json as observations (efficiency priors learn from
     every engine step, not only from sealed tuning candidates). Idempotent per (step, model)."""
@@ -239,6 +278,8 @@ def learn(step: str) -> int:
                 n += 1
         if res.get("error") or not res.get("tg"):
             continue
+        if cfg.get("tiered_by"):
+            n += _learn_tier_free(rules, step, x, doc)
         if cfg.get("tiered_by") or cfg.get("gpu0w_gpu1kv"):
             continue                    # SSD-sink / KV-split paths are their own engines; not llama.cpp priors
         if not os.path.exists(os.path.join(MODELS_ROOT, x["gguf"])):
