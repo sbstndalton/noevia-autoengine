@@ -69,7 +69,7 @@ def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[s
     st = load_set()
     rules = Rules.load(os.path.join(AE, "rules.json"))
     hw = probe(os.path.join(AE, "state"))
-    models = [x for x in st["models"] if not slots or x["slot"] in slots]
+    models = [x for x in st["models"] if not slots or any(s and (s == x["slot"] or s in x["gguf"]) for s in slots)]
     doc = {"step": step, "engine": engine_key, "feature": feature, "note": note, "created": time.time(),
            "engines": st["engines"], "models": []}
     for x in models:
