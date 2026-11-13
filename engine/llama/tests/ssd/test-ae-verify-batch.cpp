@@ -16,6 +16,7 @@
 #include "ggml-cpu.h"
 #include "ssd/cpu-sink.h"
 #include "test-resources.h"
+#include "ssd/decode-token.h" // src/: the context's decode-token rule (llama_context::process_ubatch)
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -169,8 +170,73 @@ static size_t union_size(int li) {
     return u.size();
 }
 
+// The context's rule for which ubatch is a sink decode token, and its token id (src/ssd/decode-token.h). Regression for
+// GPU run 019a: combo's decode graphs are LLM_GRAPH_TYPE_DEFAULT, which the ported check (DECODER only) refused, so
+// the sink never began a decode token: no RAM-cache admission, no tier.
+static int decode_token_rule_tests() {
+    int failures = 0;
+    auto expect = [&](bool ok, const char * what) { if (!ok) { ++failures; std::printf("FAIL: %s\n", what); } };
+    llama_pos pos[4] = { 10, 11, 12, 13 };
+    int32_t n_seq_id[4] = { 1, 1, 1, 1 };
+    llama_seq_id seq0 = 0, seq1 = 1;
+    llama_seq_id * seq_id[4] = { &seq0, &seq0, &seq0, &seq0 };
+    llama_ubatch ub = {};
+    ub.n_tokens = 1; ub.n_seqs_unq = 1; ub.pos = pos; ub.n_seq_id = n_seq_id; ub.seq_id = seq_id;
+    expect(llama_ssd_decode_token(LLM_GRAPH_TYPE_DEFAULT, true, ub, 1), "1-token DEFAULT graph is a decode token");
+    expect(llama_ssd_decode_token(LLM_GRAPH_TYPE_DECODER, true, ub, 1), "1-token DECODER graph is a decode token");
+    expect(!llama_ssd_decode_token(LLM_GRAPH_TYPE_ENCODER, true, ub, 1), "encoder graph is not");
+    expect(!llama_ssd_decode_token(LLM_GRAPH_TYPE_DECODER_MTP, true, ub, 1), "MTP draft graph is not");
+    expect(!llama_ssd_decode_token(LLM_GRAPH_TYPE_DEFAULT, false, ub, 1), "graph without sink nodes is not");
+    ub.n_tokens = 3;
+    expect(!llama_ssd_decode_token(LLM_GRAPH_TYPE_DEFAULT, true, ub, 1), "3 rows without verify batches are not");
+    expect(llama_ssd_decode_token(LLM_GRAPH_TYPE_DEFAULT, true, ub, 4), "3-row verify batch is");
+    seq_id[2] = &seq1;
+    expect(!llama_ssd_decode_token(LLM_GRAPH_TYPE_DEFAULT, true, ub, 4), "rows of two sequences are not");
+    seq_id[2] = &seq0;
+    // token ids: one-token decode keeps the positions; with verify batches a step counter that a non-decode resets
+    bool valid = false; uint64_t step = 0;
+    for (int i = 0; i < 3; ++i) {
+        expect(llama_ssd_decode_token_id(true, 10 + i, 1, valid, step) == uint64_t(10 + i), "max 1: token = position");
+    }
+    valid = false;
+    const uint64_t a = llama_ssd_decode_token_id(true, 10, 4, valid, step);
+    const uint64_t b = llama_ssd_decode_token_id(true, 13, 4, valid, step); // a verify accepted 3 rows
+    const uint64_t c = llama_ssd_decode_token_id(true, 12, 4, valid, step); // a replay moved back
+    expect(a == 10 && b == 11 && c == 12, "max 4: consecutive step tokens across verify and replay");
+    llama_ssd_decode_token_id(false, 0, 4, valid, step);
+    expect(llama_ssd_decode_token_id(true, 40, 4, valid, step) == 40, "max 4: a non-decode batch restarts at the position");
+    std::printf("case=decode_token_rule failures=%d\n", failures);
+    return failures;
+}
+
+// A one-token decode sequence the way the context drives it (decode-token rule -> begin(token, decode) per token):
+// the second token hits what the first admitted.
+static int decode_sequence_tests(fixture & f, int64_t unit, const std::vector<float> & input,
+        const std::vector<float> & weights) {
+    int failures = 0;
+    sink_ptr sink = make_sink(f, unit);
+    llama_pos pos = 100; int32_t n_seq_id = 1; llama_seq_id seq = 0; llama_seq_id * seq_ids[1] = { &seq };
+    llama_ubatch ub = {};
+    ub.n_tokens = 1; ub.n_seqs_unq = 1; ub.pos = &pos; ub.n_seq_id = &n_seq_id; ub.seq_id = seq_ids;
+    bool valid = false; uint64_t step = 0;
+    for (int t = 0; t < 3; ++t, ++pos) {
+        const bool decode = llama_ssd_decode_token(LLM_GRAPH_TYPE_DEFAULT, true, ub, 1);
+        char error[512] = {};
+        require(kimi_cpu_sink_cache_begin(sink.get(), 7, llama_ssd_decode_token_id(decode, pos, 1, valid, step), decode,
+                error, sizeof(error)), std::string("cache begin: ") + error);
+        const auto r = run_row(f, sink.get(), 1, input.data(), &IDS[0][0][0], weights.data());
+        std::printf("case=decode_sequence token=%d decode=%d cache_hits=%llu cache_misses=%llu cache_admitted=%llu\n",
+            t, decode ? 1 : 0, (unsigned long long) r.stats.cache_hits, (unsigned long long) r.stats.cache_misses,
+            (unsigned long long) r.stats.cache_admitted);
+        if (t == 0 && r.stats.cache_admitted != uint64_t(K)) { ++failures; std::printf("FAIL: first decode token admitted %llu of %d\n", (unsigned long long) r.stats.cache_admitted, K); }
+        if (t > 0 && r.stats.cache_hits != uint64_t(K)) { ++failures; std::printf("FAIL: decode token %d hits %llu of %d\n", t, (unsigned long long) r.stats.cache_hits, K); }
+    }
+    return failures;
+}
+
 int main() {
     try {
+        int rule_failures = decode_token_rule_tests();
         test_resources::finite_envelope();
         fixture f; make_synthetic(f);
         const int64_t unit = int64_t(aligned(f.entries.begin()->second.raw_bytes)) * 3;
@@ -192,7 +258,7 @@ int main() {
                     &IDS[li][t][0], weights[li].data() + size_t(t) * K).out;
             }
         }
-        int failures = 0;
+        int failures = rule_failures + decode_sequence_tests(f, unit, input[0], weights[0]);
         for (const bool rows_api : { true, false }) {
             sink_ptr sink = make_sink(f, unit);
             // a warm-up token with experts outside the batch's unions sizes both layers' RAM-cache slots (production

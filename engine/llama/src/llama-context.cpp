@@ -15,6 +15,7 @@
 #include "llama.h"
 // InferSSD port (SSD-PORT.md)
 #include "ssd/cpu-runtime.h"
+#include "ssd/decode-token.h"
 #include "ssd/model-adapter.h"
 #include "ssd/host-gather.h"
 #include "ssd/options.h"
@@ -2375,25 +2376,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
     // decode token, on new and reused graphs. Whole-batch eligibility excludes one-token tails of a larger batch.
     if (cpu_sink_cache_batch_decode && cpu_sink_runtime) {
         ggml_backend_sched_synchronize(sched.get());
-        // autoengine (VBATCH.md): a verify batch (2..cpu_sink_verify_max rows of one sequence) is a decode token too
-        bool rows_one_seq = ubatch.n_tokens >= 1 && ubatch.n_tokens <= cpu_sink_verify_max;
-        for (uint32_t i = 0; rows_one_seq && i < ubatch.n_tokens; ++i) {
-            rows_one_seq = ubatch.n_seq_id[i] == 1 && ubatch.seq_id[i][0] == ubatch.seq_id[0][0] && ubatch.pos[i] >= 0;
-        }
+        // combo port: this tree's decode graphs are LLM_GRAPH_TYPE_DEFAULT (InferSSD's: DECODER), see
+        // ssd/decode-token.h; autoengine (VBATCH.md): a verify batch (2..cpu_sink_verify_max rows) is a decode token too
         const bool cache_decode = cpu_sink_cache_batch_decode &&
-            gtype == LLM_GRAPH_TYPE_DECODER && !res->cpu_sink_nodes.empty() &&
-            rows_one_seq && ubatch.n_seqs_unq == 1 &&
-            ubatch.n_seq_id[0] == 1 && ubatch.pos[0] >= 0;
+            llama_ssd_decode_token(gtype, !res->cpu_sink_nodes.empty(), ubatch, cpu_sink_verify_max);
         auto * registry = backend_cpu ? ggml_backend_dev_backend_reg(ggml_backend_get_device(backend_cpu)) : nullptr;
-        uint64_t token = cache_decode ? static_cast<uint64_t>(ubatch.pos[0]) : 0;
-        if (cpu_sink_verify_max > 1) {
-            // a step counter (see cpu_sink_verify_max); a sequence change still resets in the runtime's begin
-            if (cache_decode) {
-                token = cpu_sink_step_valid ? cpu_sink_step + 1 : static_cast<uint64_t>(ubatch.pos[0]);
-                cpu_sink_step = token;
-            }
-            cpu_sink_step_valid = cache_decode;
-        }
+        const uint64_t token = llama_ssd_decode_token_id(cache_decode, ubatch.pos[0], cpu_sink_verify_max,
+            cpu_sink_step_valid, cpu_sink_step);
         cpu_sink_runtime->begin(registry, token, cache_decode, cache_decode ? ubatch.seq_id[0][0] : 0);
 #ifdef LLAMA_AE_VERIFY_BATCH
         // the verify's rows: their routes are recorded (aeb_plan in the sink nodes) until llama_ssd_verify_commit;
