@@ -152,7 +152,7 @@ def run_step(step: str) -> dict:
                                               tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
                                               predicted_tg=x.get("predicted_tg"))
             res["model_bytes"] = m.file_bytes
-            if "before becoming healthy" in str(res.get("error")):
+            if any(k in str(res.get("error")) for k in ("before becoming healthy", "foreign server")):
                 store.release_pass(mk, cid, feature=doc["feature"])      # draft: nothing was measured
                 res["draft"] = True
             with open(out, "w") as f:

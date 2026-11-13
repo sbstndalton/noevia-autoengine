@@ -1,7 +1,16 @@
 """End-to-end job path with a fake docker (no GPU): plan -> run -> gate -> seal -> rules -> router entry."""
-import json, os, shutil, sys, tempfile, unittest
+import json, os, shutil, socket, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+
+
+def _free_port():
+    # never the live runner port 18295: a fake server there was once measured as a real job (010c)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 Q9 = "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf"
 
 
@@ -9,6 +18,7 @@ Q9 = "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf"
 class TestE2E(unittest.TestCase):
     def test_job_path(self):
         from ae import cli, runner
+        runner.PORT = _free_port()
         from ae.store import Store, model_key
         tmp = tempfile.mkdtemp()
         os.makedirs(os.path.join(tmp, "state"))
@@ -65,6 +75,7 @@ STRATA_PY = os.path.expanduser("~/noevia-work/strata/venv/bin/python")
 class TestE2EStrata(unittest.TestCase):
     def test_mixed_paths(self):
         from ae import cli, runner
+        runner.PORT = _free_port()
         from ae.store import Store, model_key
         tmp = tempfile.mkdtemp()
         os.makedirs(os.path.join(tmp, "state", "packs"))
