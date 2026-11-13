@@ -59,6 +59,15 @@ struct kimi_cpu_sink_prefill_batch {
     uint64_t ssd_experts;
     uint64_t ssd_routes;
     uint64_t ssd_bytes;
+    // autoengine (VBATCH.md step 3): a decode batch (an MTP verify) instead of a prefill pass: no prefill-phase
+    // switches; the RAM cache's decode prepare (lookups, admission, union_rows[u] selections per union member u); the
+    // tier's decode prepare of row 0 (heat, hits, admissions) and its decode-phase batched lane for the union's other
+    // residents. The GPU routes come back one row each: gpu_route[route] = its row in gpu_rows ([ntokens*nslots][latent],
+    // weighted, post-normed), -1 for a CPU route; the caller sums every route in slot order, as decode does.
+    int decode_batch;
+    const uint8_t * union_rows;
+    int32_t * gpu_route;
+    float * gpu_rows;
 };
 
 void kimi_cpu_sink_parallel(struct kimi_cpu_sink * sink,

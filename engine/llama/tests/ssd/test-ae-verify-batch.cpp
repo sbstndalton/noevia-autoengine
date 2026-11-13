@@ -9,12 +9,22 @@
 //   - each distinct expert of a layer misses the RAM cache once (cache misses = |union|, the rest are hits);
 //   - control: without decode_rows the later rows get no RAM-cache hit (the per-token prepare skips them);
 //   - kimi_cpu_sink_heat_correct accepts the rejected rows' selections.
+// Step 3 (union mode, kimi_cpu_prefill_run_decode_batch, the union planned by aeb_plan when libverify_batch.a is
+// linked): the same 3-row batch as one grouped run a layer:
+//   - every row bit-identical to its single-token run;
+//   - the drive reads each union expert once: ssd_experts = |union|, ssd_bytes = |union| x expert bytes (cold layer 1);
+//   - the reads are admitted into the RAM cache: the next verify of the same rows reads nothing, still bit-identical,
+//     and a one-token decode of row 0 then hits all K.
 // Synthetic data only (random Q3_K experts in a temporary GGMLMOEPACKv1 file). Exit 77 = skipped (no finite cgroup
 // v2 memory envelope or no O_DIRECT on TMPDIR).
 #include "explicit-fixture-inputs.h"
 #include "ggml.h"
 #include "ggml-cpu.h"
 #include "ssd/cpu-sink.h"
+#include "ssd/cpu-prefill.h"
+#ifdef AE_TEST_HAVE_AEB
+#include "verify_batch.h"
+#endif
 #include "test-resources.h"
 #include "ssd/decode-token.h" // src/: the context's decode-token rule (llama_context::process_ubatch)
 #include <algorithm>
@@ -234,6 +244,82 @@ static int decode_sequence_tests(fixture & f, int64_t unit, const std::vector<fl
     return failures;
 }
 
+// The layer's union as the runtime plans it (aeb_plan; without the planner the same first-appearance order).
+static int plan_union(int layer, const int32_t * ids, std::vector<int32_t> & uni, std::vector<int32_t> & route_idx,
+        std::vector<uint8_t> & rows) {
+    uni.assign(size_t(NTOK) * K, -1); route_idx.assign(size_t(NTOK) * K, -1); rows.assign(size_t(NTOK) * K, 0);
+#ifdef AE_TEST_HAVE_AEB
+    return aeb_plan(layer, ids, NTOK, K, nullptr, 0, uni.data(), route_idx.data(), rows.data());
+#else
+    (void) layer;
+    int n = 0;
+    for (int t = 0; t < NTOK; ++t) {
+        for (int j = 0; j < K; ++j) {
+            const int32_t e = ids[t * K + j];
+            if (e < 0) { continue; }
+            int u = int(std::find(uni.begin(), uni.begin() + n, e) - uni.begin());
+            if (u == n) { uni[size_t(n++)] = e; }
+            const bool row_seen = std::find(ids + t * K, ids + t * K + j, e) != ids + t * K + j;
+            if (!row_seen) { ++rows[size_t(u)]; }
+            route_idx[size_t(t * K + j)] = u;
+        }
+    }
+    return n;
+#endif
+}
+
+static int union_tests(fixture & f, int64_t unit, std::vector<float> * input, std::vector<float> * weights,
+        std::vector<float> (*expected)[NTOK]) {
+    int failures = 0;
+    auto fail = [&](const std::string & what) { ++failures; std::printf("FAIL: %s\n", what.c_str()); };
+    sink_ptr sink = make_sink(f, unit);
+    char error[512] = {};
+    kimi_cpu_prefill * grouped = kimi_cpu_prefill_create(sink.get(), error, sizeof(error));
+    require(grouped, std::string("prefill create: ") + error);
+    begin(sink.get(), 1);
+    for (int li = 0; li < 2; ++li) { run_row(f, sink.get(), li + 1, input[li].data(), &WARM[li][0], weights[li].data()); }
+    for (int pass = 0; pass < 2; ++pass) {
+        begin(sink.get(), uint64_t(2 + pass)); // one RAM-cache token a verify batch
+        for (int li = 0; li < 2; ++li) {
+            const int layer = li + 1;
+            std::vector<int32_t> uni, route_idx; std::vector<uint8_t> rows;
+            const int n_uni = plan_union(layer, &IDS[li][0][0], uni, route_idx, rows);
+            require(n_uni == int(union_size(li)), "planned union size");
+            tensors meta(f, layer);
+            std::vector<float> out(size_t(NTOK) * f.latent, 0.0f);
+            kimi_cpu_prefill_stats st = {};
+            require(kimi_cpu_prefill_run_decode_batch(grouped, meta.role[0], meta.role[1], meta.role[2], input[li].data(),
+                    &IDS[li][0][0], weights[li].data(), K, NTOK, uni.data(), n_uni, route_idx.data(), rows.data(),
+                    &SWIGLU, out.data(), &st, error, sizeof(error)), std::string("decode batch: ") + error);
+            int identical = 0;
+            for (int t = 0; t < NTOK; ++t) {
+                identical += std::memcmp(out.data() + size_t(t) * f.latent, expected[li][t].data(), sizeof(float) * f.latent) == 0;
+            }
+            std::printf("case=union pass=%d layer=%d union=%d rows_bit_identical=%d/%d ssd_experts=%llu ssd_bytes=%llu"
+                " ram_experts=%llu cache_admitted=%llu expected_union_bytes=%llu\n", pass, layer, n_uni, identical, NTOK,
+                (unsigned long long) st.ssd_experts, (unsigned long long) st.ssd_bytes, (unsigned long long) st.ram_experts,
+                (unsigned long long) st.stream.cache_admitted, (unsigned long long) (uint64_t(n_uni) * uint64_t(unit)));
+            if (identical != NTOK) { fail("union layer " + std::to_string(layer) + " rows differ from single-token runs"); }
+            if (st.ssd_experts + st.ram_experts != uint64_t(n_uni)) { fail("union: ssd + ram experts != union"); }
+            if (st.ssd_bytes != st.ssd_experts * uint64_t(unit)) { fail("union: ssd bytes != ssd experts x expert bytes"); }
+            if (pass == 0 && layer == 1 && (st.ssd_experts != uint64_t(n_uni) || st.ssd_bytes != uint64_t(n_uni) * uint64_t(unit))) {
+                fail("union layer 1 (cold): ssd bytes != union bytes");
+            }
+            if (pass == 0 && st.stream.cache_admitted != st.ssd_experts) { fail("union: reads not admitted to the RAM cache"); }
+            if (pass == 1 && st.ssd_experts != 0) { fail("union: the repeated verify read from the drive"); }
+        }
+    }
+    begin(sink.get(), 4);
+    const auto again = run_row(f, sink.get(), 1, input[0].data(), &IDS[0][0][0], weights[0].data());
+    std::printf("case=union_next_token cache_hits=%llu bit_identical=%d\n", (unsigned long long) again.stats.cache_hits,
+        std::memcmp(again.out.data(), expected[0][0].data(), sizeof(float) * f.latent) == 0);
+    if (again.stats.cache_hits != uint64_t(K) || std::memcmp(again.out.data(), expected[0][0].data(), sizeof(float) * f.latent) != 0) {
+        fail("one-token decode after the union verify");
+    }
+    kimi_cpu_prefill_destroy(grouped);
+    return failures;
+}
+
 int main() {
     try {
         int rule_failures = decode_token_rule_tests();
@@ -332,6 +418,12 @@ int main() {
                 }
             }
         }
+        failures += union_tests(f, unit, input, weights, expected);
+#ifdef AE_TEST_HAVE_AEB
+        std::printf("planner=aeb_plan (libverify_batch.a)\n");
+#else
+        std::printf("planner=test first-appearance (libverify_batch.a not linked)\n");
+#endif
         std::printf("test-ae-verify-batch: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
         return failures ? 1 : 0;
     } catch (const test_resources::unavailable & e) {

@@ -21,6 +21,13 @@
 
 #ifdef LLAMA_AE_VERIFY_BATCH
 #include "verify_batch.h" // autoengine (VBATCH.md): rust/verify-batch planner
+#include <cstdlib>
+// AE_VERIFY_MODE (aeb_verify_mode): rows (default) or union; an unknown value keeps rows (the context logs it).
+inline int llama_ae_verify_mode(bool * invalid = nullptr) {
+    static const int value = aeb_verify_mode(std::getenv("AE_VERIFY_MODE"));
+    if (invalid) { *invalid = value < 0; }
+    return value < 0 ? AEB_MODE_ROWS : value;
+}
 #endif
 
 
@@ -105,6 +112,9 @@ struct llama_kimi_cpu_sink_runtime {
     decltype(&kimi_cpu_sink_decode_rows) decode_rows = nullptr;
     decltype(&kimi_cpu_sink_heat_correct) heat_correct = nullptr;
     uint64_t batch_calls = 0, batch_rows = 0, batch_union = 0, batch_routes = 0; // decode-batch layer calls
+    // union mode (VBATCH.md step 3): the grouped runs' sources, summed
+    uint64_t union_calls = 0, union_ssd_bytes = 0, union_ssd_experts = 0, union_ram_experts = 0, union_gpu_experts = 0,
+        union_gpu_routes = 0;
     bool sequence_known = false;
     llama_seq_id sequence = 0;
     bool cache_decode_active = false;
@@ -515,20 +525,41 @@ inline void llama_kimi_cpu_sink_compute(ggml_tensor * dst, int ith, int nth, voi
 #endif
             if (n_next < 0) { n_next = 0; }
         }
+        bool grouped = false;
 #ifdef LLAMA_AE_VERIFY_BATCH
-        {
-            // the layer's union, recorded into the open verify batch (aeb_begin) for aeb_commit's heat correction
-            std::vector<int32_t> uni(size_t(ntokens) * nslots), route_idx(size_t(ntokens) * nslots);
-            std::vector<uint8_t> mult(size_t(ntokens) * nslots);
-            const int n_uni = aeb_plan(node.layer, route_ids, ntokens, nslots, nullptr, 0,
-                uni.data(), route_idx.data(), mult.data());
-            if (n_uni > 0) { runtime.batch_union += uint64_t(n_uni); }
+        // the layer's union (first appearance, row 0's experts first), recorded into the open verify batch (aeb_begin)
+        // for aeb_commit's heat correction
+        std::vector<int32_t> uni(size_t(ntokens) * nslots), route_idx(size_t(ntokens) * nslots);
+        std::vector<uint8_t> mult(size_t(ntokens) * nslots);
+        const int n_uni = aeb_plan(node.layer, route_ids, ntokens, nslots, nullptr, 0,
+            uni.data(), route_idx.data(), mult.data());
+        if (n_uni > 0) { runtime.batch_union += uint64_t(n_uni); }
+        if (n_uni >= 0 && llama_ae_verify_mode() == AEB_MODE_UNION) {
+            // step 3: one grouped run of the union (each expert read once, admitted to the RAM cache as decode; the
+            // tier's residents on the GPU for every row); bit-identical per row to rows mode
+            GGML_ASSERT(out_rows == latent);
+            runtime.prefill.initialize(node.cpu_reg, runtime.sink);
+            grouped = runtime.prefill.run_decode_batch != nullptr;
+            if (grouped) {
+                for (int64_t r = 0; r < int64_t(ntokens) * nslots; ++r) { runtime.batch_routes += route_ids[r] >= 0; }
+                if (n_next > 0 && runtime.prefetch_hint) { runtime.prefetch_hint(runtime.sink, node.layer + 1, next, n_next); }
+                ok = runtime.prefill.run_decode_batch(runtime.prefill.context, &node.up, &node.gate, &node.down, in,
+                    route_ids, route_weights, nslots, ntokens, uni.data(), n_uni, route_idx.data(), mult.data(),
+                    &activation, out, &grouped_stats, error, sizeof(error));
+                stats = grouped_stats.stream;
+                runtime.union_calls++;
+                runtime.union_ssd_bytes += grouped_stats.ssd_bytes;
+                runtime.union_ssd_experts += grouped_stats.ssd_experts;
+                runtime.union_ram_experts += grouped_stats.ram_experts;
+                runtime.union_gpu_experts += grouped_stats.gpu_experts;
+                runtime.union_gpu_routes += grouped_stats.gpu_routes;
+            }
         }
 #endif
         runtime.batch_calls++;
         runtime.batch_rows += uint64_t(ntokens);
-        ok = true;
-        for (int t = 0; t < ntokens && ok; ++t) {
+        if (!grouped) ok = true;
+        for (int t = 0; t < ntokens && ok && !grouped; ++t) {
             if (runtime.decode_rows) { runtime.decode_rows(runtime.sink, node.layer, t, ntokens); }
             if (t == 0 && n_next > 0 && runtime.prefetch_hint) {
                 runtime.prefetch_hint(runtime.sink, node.layer + 1, next, n_next);
@@ -548,9 +579,21 @@ inline void llama_kimi_cpu_sink_compute(ggml_tensor * dst, int ith, int nth, voi
             llama_kimi_cpu_sink_add_stats(stats, row);
         }
         // the last MoE layer has no next one: the batch's kept reads end with it
-        if (runtime.decode_rows && !hint) { runtime.decode_rows(runtime.sink, -1, 0, 0); }
-        if (runtime.batch_calls == 1 || runtime.batch_calls % 4800 == 0 ||
-                (runtime.services.debug && runtime.services.debug->trace)) {
+        if (runtime.decode_rows && !hint && !grouped) { runtime.decode_rows(runtime.sink, -1, 0, 0); }
+        if (grouped && (runtime.union_calls == 1 || runtime.union_calls % 4800 == 0 ||
+                (runtime.services.debug && runtime.services.debug->trace))) {
+            const double c = double(runtime.union_calls);
+            std::fprintf(stderr,
+                "[ae_verify_batch] layer=%d rows=%d slots=%d mode=union union=%" PRIu64 " ssd_experts=%" PRIu64
+                " ssd_bytes=%" PRIu64 " ram_experts=%" PRIu64 " gpu_experts=%" PRIu64 " gpu_routes=%" PRIu64
+                " union_calls=%" PRIu64 " mean_union=%.2f mean_ssd_experts=%.2f mean_ram_experts=%.2f mean_gpu_experts=%.2f"
+                " mean_gpu_routes=%.2f\n", node.layer, ntokens, nslots, stats.experts, grouped_stats.ssd_experts,
+                grouped_stats.ssd_bytes, grouped_stats.ram_experts, grouped_stats.gpu_experts, grouped_stats.gpu_routes,
+                runtime.union_calls, double(runtime.batch_union) / double(runtime.batch_calls), double(runtime.union_ssd_experts) / c,
+                double(runtime.union_ram_experts) / c, double(runtime.union_gpu_experts) / c, double(runtime.union_gpu_routes) / c);
+        }
+        if (!grouped && (runtime.batch_calls == 1 || runtime.batch_calls % 4800 == 0 ||
+                (runtime.services.debug && runtime.services.debug->trace))) {
             std::fprintf(stderr,
                 "[ae_verify_batch] layer=%d rows=%d slots=%d next_hint=%d batch_calls=%" PRIu64
                 " union_mean=%.2f routes=%" PRIu64 " mode=rows\n", node.layer, ntokens, nslots, n_next,

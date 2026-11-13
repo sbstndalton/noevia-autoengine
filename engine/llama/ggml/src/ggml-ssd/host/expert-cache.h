@@ -867,7 +867,9 @@ struct expert_cache {
                 for (size_t j = 0; j < requests.size(); ++j) {
                     const auto duplicate = std::find_if(requests.begin(), requests.begin() + j,
                         [&](const expert_request & r) { return r.id == requests[j].id; });
-                    if (duplicate == requests.begin() + j) { l.count_frequency[requests[j].id] += 1.0; }
+                    if (duplicate == requests.begin() + j) {
+                        l.count_frequency[requests[j].id] += requests[j].batch_rows ? double(requests[j].batch_rows) : 1.0;
+                    }
                 }
             } catch (const std::bad_alloc &) { pause(requests, current, "count_frequency_allocation_failed"); return; }
             frequency_ticket.value.commit();
@@ -884,7 +886,7 @@ struct expert_cache {
             try {
                 for (const auto & r : requests) {
                     auto & frequency = l.frequency[r.id];
-                    if (frequency != UINT64_MAX) { ++frequency; }
+                    if (frequency != UINT64_MAX) { frequency += r.batch_rows ? r.batch_rows : 1; } // VBATCH.md: a union member's rows
                 }
             } catch (const std::bad_alloc &) { pause(requests, current, "frequency_allocation_failed"); return; }
             frequency_ticket.value.commit();

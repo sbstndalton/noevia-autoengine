@@ -443,8 +443,12 @@ llama_context::llama_context(
             const char * env = std::getenv("AE_VERIFY_MAX");
             long value = env && *env ? std::strtol(env, nullptr, 10) : 4;
             cpu_sink_verify_max = uint32_t(std::clamp<long>(value, 1, std::min<long>(AEB_MAX_NTOK, 16)));
-            LLAMA_LOG_INFO("[ae_verify_batch] max_tokens=%u (AE_VERIFY_MAX%s) mode=rows\n", cpu_sink_verify_max,
-                env && *env ? "" : " unset, default 4");
+            bool invalid = false;
+            const int mode = llama_ae_verify_mode(&invalid);
+            if (invalid) { LLAMA_LOG_WARN("[ae_verify_batch] AE_VERIFY_MODE=%s unknown (rows|union): rows\n", std::getenv("AE_VERIFY_MODE")); }
+            LLAMA_LOG_INFO("[ae_verify_batch] max_tokens=%u (AE_VERIFY_MAX%s) mode=%s\n", cpu_sink_verify_max,
+                env && *env ? "" : " unset, default 4", mode == AEB_MODE_UNION ? "union" : "rows");
+            std::fprintf(stderr, "[ae_verify_batch] max_tokens=%u mode=%s\n", cpu_sink_verify_max, mode == AEB_MODE_UNION ? "union" : "rows");
         }
 #endif
     }

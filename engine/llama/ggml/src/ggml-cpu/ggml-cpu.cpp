@@ -764,6 +764,9 @@ static void * ggml_backend_cpu_get_proc_address(ggml_backend_reg_t reg, const ch
     if (strcmp(name, "kimi_cpu_sink_heat_correct") == 0) {
         return (void *) kimi_cpu_sink_heat_correct;
     }
+    if (strcmp(name, "kimi_cpu_prefill_run_decode_batch") == 0) {
+        return (void *) kimi_cpu_prefill_run_decode_batch;
+    }
     if (strcmp(name, "kimi_cpu_prefill_create") == 0) {
         return (void *) kimi_cpu_prefill_create;
     }

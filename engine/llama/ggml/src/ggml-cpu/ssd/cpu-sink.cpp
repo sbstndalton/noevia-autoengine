@@ -3330,8 +3330,12 @@ struct kimi_cpu_sink {
         return allocated;
     }
 
+    // tiers (autoengine, VBATCH.md step 3; use_cache false): the decode batch's tier and RAM-cache prepare, in place of
+    // the decode one, before the reads are given targets.
+    using tier_prepare = std::function<void(const ggml_tensor * const * tensors, const size_t * max_bytes)>;
     void prepare(const ggml_tensor * up, const ggml_tensor * gate, const ggml_tensor * down,
-                 const int32_t * ids, const float * weights, int nslots, bool use_cache = true) {
+                 const int32_t * ids, const float * weights, int nslots, bool use_cache = true,
+                 const tier_prepare * tiers = nullptr) {
         const ggml_tensor * tensors[] = { up, gate, down };
         for (const auto * tensor : tensors) {
             if (!tensor || !ggml_is_contiguous(tensor) ||
@@ -3464,6 +3468,8 @@ struct kimi_cpu_sink {
                 cache.prepare(requests, tensors, max_bytes, current);
             }
             vram.pin_ram_batch(cache, requests);
+        } else if (tiers) {
+            (*tiers)(tensors, max_bytes);
         }
         io_requests.clear();
         for (size_t i = 0; i < requests.size(); ++i) {
@@ -3825,10 +3831,20 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
     sink_error(error, error_size, "");
     if (stats) { *stats = {}; }
     if (!sink) { sink_error(error, error_size, "null CPU sink"); return false; }
-    std::lock_guard<sink_run_mutex> serial(sink->run_mutex); sink->prefetch_drain();
-    // the previous layer's read-ahead of this one stops, and its reads in flight land: the ring is this call's
+    std::lock_guard<sink_run_mutex> serial(sink->run_mutex);
     const int32_t layer = ssd::host::routed_layer(up);
-    sink->lookahead_handover(layer);
+    // autoengine (VBATCH.md step 3): a decode batch is a decode run of the union, not a prefill pass
+    const bool decode_batch = batch && batch->decode_batch;
+    if (decode_batch) {
+        sink->lookahead_quiesce(); // as decode: no grouped prefill's read-ahead, the ring is the run's alone
+        sink->cache.return_borrowed(-1);
+        // an in-flight next-layer prefetch of a union member becomes a hit the run waits for
+        if (layer >= 0 && ids && nexperts > 0) { sink->prefetch_drain(layer, ids, nexperts); } else { sink->prefetch_drain(); }
+    } else {
+        sink->prefetch_drain();
+        // the previous layer's read-ahead of this one stops, and its reads in flight land: the ring is this call's
+        sink->lookahead_handover(layer);
+    }
     const auto start = sink_clock::now();
     const uint64_t completed_before = sink->ring.completed();
     sink->io_completed_end = completed_before;
@@ -3840,10 +3856,14 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
         sink->begin_participants(false);
         // The default remains ring-only. CACHE_PREFILL_READ may borrow retained
         // decode entries under explicit leases after the phase headroom check.
-        sink->refresh_floor("prefill");
-        sink->vram.begin(0, 0, false, sink->cache);
-        sink->cache.begin(0, 0, false);
-        if (!ids || !consumer || nexperts < 0 || nexperts > 1024 || !batch ||
+        if (!decode_batch) {
+            sink->refresh_floor("prefill");
+            sink->vram.begin(0, 0, false, sink->cache);
+            sink->cache.begin(0, 0, false);
+        }
+        if ((decode_batch && (!batch->union_rows || !batch->gpu_route || !batch->gpu_rows || batch->nslots < 1 ||
+                    batch->nslots > 16 || !batch->route_request_index)) ||
+                !ids || !consumer || nexperts < 0 || nexperts > 1024 || !batch ||
                 !batch->f32_input || !batch->output ||
                 (batch->nslots && (!batch->route_request_index || !batch->weights)) || batch->nslots < 0 || batch->nslots > 16 ||
                 batch->ntokens < 1 || (batch->nslots &&
@@ -3867,14 +3887,61 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
         batch->ram_experts = batch->ram_routes = batch->ram_bytes = 0;
         batch->ssd_experts = batch->ssd_routes = batch->ssd_bytes = 0;
         std::vector<float> weights(static_cast<size_t>(nexperts), 1.0f);
-        sink->prepare(up, gate, down, ids, weights.data(), nexperts, false);
+        // autoengine (VBATCH.md step 3): a decode batch's tiers. Row 0 (the last accepted token, always real) goes
+        // through the tier's decode prepare as rows mode's first row does (its heat, hits and admissions); the tier's
+        // decode-phase batched lane then pins the union's other residents; the RAM cache's decode prepare looks up and
+        // admits the union's CPU members, each counting its rows' selections.
+        const kimi_cpu_sink::tier_prepare decode_tiers = [&](const ggml_tensor * const * tensors, const size_t * max_bytes) {
+            auto & rq = sink->requests;
+            for (size_t i = 0; i < rq.size(); ++i) { rq[i].batch_rows = batch->union_rows[i]; }
+            std::vector<sink_request> row0;
+            for (int j = 0; j < batch->nslots; ++j) {
+                const int u = batch->route_request_index[j];
+                if (u < 0) { continue; }
+                if (size_t(u) >= rq.size()) { throw std::runtime_error("decode batch route outside its union"); }
+                row0.push_back(rq[size_t(u)]);
+                row0.back().weight = batch->weights[j];
+            }
+            const sink_vram::layer_list layers(sink->cache);
+            if (sink->vram.context && !sink->cache.arena) {
+                sink->vram.set_host_demand(sink->cache.pending_bytes(max_bytes[0] + max_bytes[1] + max_bytes[2]));
+            }
+            if (sink->vram.context) {
+                sink->vram.prepare(row0, up, down, sink->latent, sink->hidden, layers, sink->cache,
+                    batch->activation.post_exp_norm != nullptr);
+            }
+            batch->gpu_experts = sink->vram.prepare_prefill(rq, up, down, sink->latent, sink->hidden, layers,
+                batch->activation.post_exp_norm != nullptr);
+            sink->vram.prefill_transient.clear();
+            sink->vram.upload_queued.assign(rq.size(), 0); // admissions are indexed by the union
+            if (sink->cache.active && !sink->cache.paused && !sink->cache.stride &&
+                    sink->cache.stats.budget_bytes == sink_cache::auto_budget &&
+                    std::any_of(rq.begin(), rq.end(), [](const sink_request & r) { return r.vram_slot < 0; })) {
+                const size_t allocated = sink->reserve_ring(max_bytes, true);
+                std::fprintf(stderr, "[kimi_cpu_sink_io] auto_cache_ring_resident=1 bytes=%zu\n", allocated);
+            }
+            std::vector<sink_request> cpu_requests;
+            for (const auto & r : rq) { if (r.vram_slot < 0) { cpu_requests.push_back(r); } }
+            sink->cache.prepare(cpu_requests, tensors, max_bytes, sink->current);
+            size_t k = 0;
+            for (auto & r : rq) { if (r.vram_slot < 0) { r = cpu_requests[k++]; } }
+            sink->vram.pin_ram_batch(sink->cache, rq);
+        };
+        sink->prepare(up, gate, down, ids, weights.data(), nexperts, false, decode_batch ? &decode_tiers : nullptr);
         if (sink->requests.size() != static_cast<size_t>(nexperts)) {
             throw std::runtime_error("CPU expert stream requires nonnegative expert IDs");
         }
-        // The next layer's read-ahead plan and its RAM cache slots, taken here: the read-ahead is stopped, and neither
-        // this layer's reads nor its GPU work has started.
-        sink->lookahead_measure(layer, *batch);
-        sink->lookahead_plan_next(layer, up, batch->ntokens, batch->nslots);
+        if (decode_batch) {
+            sink->prefetch_keep_used_hits();
+            sink->prefetch_count_used();
+            sink->cache.stats.hits += sink->current.cache_hits;
+            sink->cache.stats.misses += sink->io_requests.size();
+        } else {
+            // The next layer's read-ahead plan and its RAM cache slots, taken here: the read-ahead is stopped, and
+            // neither this layer's reads nor its GPU work has started.
+            sink->lookahead_measure(layer, *batch);
+            sink->lookahead_plan_next(layer, up, batch->ntokens, batch->nslots);
+        }
         std::vector<size_t> ssd_transient_requests;
         // A GPU route's activation rows over the link: one row of the engine's input type, its token index and weight
         // (set once prepare_prefill has seen the layer's format).
@@ -3906,7 +3973,7 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             owner->io_cv.notify_all();
             return 1;
         };
-        {
+        if (!decode_batch) {
             // each request's routes in this pass: the tier seeds the layer's empty slots with the experts routed most
             std::vector<int32_t> routes(sink->requests.size(), 0);
             const size_t route_count = size_t(batch->nslots) * size_t(batch->ntokens);
@@ -3915,12 +3982,12 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
                 if (request >= 0 && size_t(request) < routes.size()) { ++routes[size_t(request)]; }
             }
             sink->vram.prefill_seed_routes.swap(routes);
+            batch->gpu_experts = sink->vram.prepare_prefill(sink->requests, up, down, sink->latent, sink->hidden,
+                sink_vram::layer_list(sink->cache), batch->activation.post_exp_norm != nullptr);
+            // the batched lane streams its SSD transients through the ring
+            streaming_ssd = sink->vram.prefill_batched;
+            route_bytes = double(sink->vram.prefill_lane.route_bytes);
         }
-        batch->gpu_experts = sink->vram.prepare_prefill(sink->requests, up, down, sink->latent, sink->hidden,
-            sink_vram::layer_list(sink->cache), batch->activation.post_exp_norm != nullptr);
-        // the batched lane streams its SSD transients through the ring
-        streaming_ssd = sink->vram.prefill_batched;
-        route_bytes = double(sink->vram.prefill_lane.route_bytes);
         // no read of this layer has started and the tier is idle: a quiescent point to page-lock the ring
         if (streaming_ssd) { sink->ring_lock(); }
         if (batch->gpu_experts) {
@@ -3936,9 +4003,11 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
         // Source order is strict: retained VRAM, then a read-only leased
         // RAM entry, then a direct read. This lookup does not train or admit the
         // decode cache and an SSD miss never receives a duplicate RAM slot.
-        sink->cache.prepare_prefill_read(sink->requests, up, gate, down, sink->current);
-        // among the hits, the experts the previous layer's call read ahead
-        sink->lookahead_count_used();
+        if (!decode_batch) {
+            sink->cache.prepare_prefill_read(sink->requests, up, gate, down, sink->current);
+            // among the hits, the experts the previous layer's call read ahead
+            sink->lookahead_count_used();
+        }
         // Streamed transients hold a ring slot and a device slot each (in place, a ring slot alone), whatever their
         // number, so they are not limited.
         const size_t staging_limit = streaming_ssd ? sink->requests.size() : sink->slots.size();
@@ -3947,9 +4016,11 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
                 "[kimi_prefill_staging] selected_cap=%zu ring_buffers=%zu streaming=1\n",
                 staging_limit, sink->slots.size());
         }
-        sink->vram.select_prefill_transient(
-            sink->requests, *batch, sink->cache, staging_limit, sink->slots.size(),
-            sink->place_table(batch->ntokens, route_bytes));
+        if (!decode_batch) { // a decode batch moves no transient: the tier computes its residents only
+            sink->vram.select_prefill_transient(
+                sink->requests, *batch, sink->cache, staging_limit, sink->slots.size(),
+                sink->place_table(batch->ntokens, route_bytes));
+        }
 
         size_t ssd_transient_count = 0;
         for (const auto & request : sink->requests) {
@@ -3985,7 +4056,8 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
         auto append_io_request = [&](size_t i) {
             auto & request = sink->requests[i];
             request.io_slot = sink->io_requests.size() % sink->slots.size();
-            if (!request.vram_ssd_transient || request.vram_ssd_streaming) {
+            // a decode batch's RAM-cache admission reads into its cache slot (prepare gave it that target)
+            if ((!request.vram_ssd_transient || request.vram_ssd_streaming) && request.cache_admit < 0) {
                 for (int role = 0; role < 3; ++role) {
                     request.read_target[role] = sink->slots[request.io_slot].role[role].data;
                 }
@@ -4041,7 +4113,7 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             }
         }
         sink->current.cache_misses = sink->io_requests.size();
-        sink->cache.stats.prefill_misses += sink->current.cache_misses;
+        if (!decode_batch) { sink->cache.stats.prefill_misses += sink->current.cache_misses; }
         batch->ram_experts = sink->current.cache_hits;
         batch->ram_bytes = sink->current.cache_hit_bytes;
         batch->ssd_experts = sink->io_requests.size();
@@ -4054,7 +4126,29 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             if (source.cache_hit >= 0) { ++batch->ram_routes; }
             else { ++batch->ssd_routes; }
         }
-        if (ssd_transient_requests.empty()) {
+        // a decode batch's GPU routes: one row each, so that the caller sums every route in slot order (the tier adds a
+        // row's routes into it): the route's token row, its union member, its weight
+        std::vector<float> gpu_input;
+        std::vector<int32_t> gpu_request;
+        std::vector<float> gpu_weight;
+        if (decode_batch) {
+            const size_t latent = size_t(sink->latent);
+            for (size_t route = 0; route < route_count; ++route) {
+                batch->gpu_route[route] = -1;
+                const int request = batch->route_request_index[route];
+                if (request < 0 || size_t(request) >= sink->requests.size() || sink->requests[size_t(request)].vram_slot < 0) { continue; }
+                batch->gpu_route[route] = int32_t(gpu_request.size());
+                const float * row = reinterpret_cast<const float *>(reinterpret_cast<const char *>(batch->f32_input) +
+                    (route / size_t(batch->nslots)) * batch->f32_stride);
+                gpu_input.insert(gpu_input.end(), row, row + latent);
+                gpu_request.push_back(request);
+                gpu_weight.push_back(batch->weights[route]);
+            }
+            if (!gpu_request.empty()) {
+                sink->vram.launch_prefill(gpu_input.data(), latent * sizeof(float), gpu_request.data(), gpu_weight.data(),
+                    1, int(gpu_request.size()), batch->activation);
+            }
+        } else if (ssd_transient_requests.empty()) {
             sink->vram.launch_prefill(batch->f32_input, batch->f32_stride, batch->route_request_index,
                 batch->weights, batch->nslots, batch->ntokens, batch->activation);
         }
@@ -4065,6 +4159,8 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             if (sink->lookahead_publish(layer, !sink->io_requests.empty())) { sink->io_done = false; sink->io_job = true; }
         }
         sink->io_cv.notify_one();
+        // a decode batch hints the next layer as decode does: its predicted union is read while this layer runs
+        if (decode_batch) { sink->prefetch_schedule(up, !sink->io_requests.empty()); }
         if (streaming_ssd && !ssd_transient_requests.empty()) {
             sink->vram.launch_prefill(batch->f32_input, batch->f32_stride, batch->route_request_index,
                 batch->weights, batch->nslots, batch->ntokens, batch->activation);
@@ -4109,6 +4205,19 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
                     if (!sink->io_error.empty()) { break; }
                 }
             }
+            if (decode_batch && request.cache_hit >= 0) {
+                // a hit the next-layer prefetch is still reading: wait for its reads (as decode's next_ready does)
+                const auto wait_start = sink_clock::now();
+                const auto deadline = wait_start + std::chrono::seconds(120);
+                while (sink->prefetch_hit_state(request.cache_hit) == 0) {
+                    if (sink_clock::now() > deadline) { throw std::runtime_error("CPU sink prefetch read of a used expert timed out"); }
+                    sink_poll(50, [&] { return sink->prefetch_hit_state(request.cache_hit) != 0; });
+                }
+                if (sink->prefetch_hit_state(request.cache_hit) == 2) {
+                    throw std::runtime_error("CPU sink prefetch read of a used expert failed");
+                }
+                sink->current.wait_io_us += elapsed_us(wait_start);
+            }
             const auto compute_start = sink_clock::now();
             const double cpu_start = sink->profile_enabled ? sink_thread_cpu_us() : 0.0;
             const void * data[3];
@@ -4131,6 +4240,12 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             if (request.cache_lease) {
                 sink->cache.release_lease(request.cache_hit);
                 request.cache_lease = false;
+            }
+            if (decode_batch) {
+                // as decode: the tier admits what its row-0 prepare reserved (a ring source is copied before this
+                // returns; a RAM-cache one may be borrowed), and the RAM cache publishes its admission
+                sink->vram.admit(expert, data, request.cache_hit >= 0 || request.cache_admit >= 0);
+                sink->cache.admit(request, sink->current);
             }
             const double compute_us = elapsed_us(compute_start);
             sink->current.compute_us += compute_us;
@@ -4155,10 +4270,16 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             sink->current.read_completions = sink->io_completed_end - completed_before;
             sink->current.pending_reads = sink->io_pending_end;
         }
-        if (batch->gpu_experts || !sink->vram.prefill_transient.empty()) {
+        if (decode_batch) {
+            // -0 + x is x for every x: each GPU route's row is exactly its weighted product, as decode's finish writes it
+            std::fill(batch->gpu_rows, batch->gpu_rows + gpu_request.size() * size_t(sink->latent), -0.0f);
+            if (batch->gpu_experts) { sink->vram.finish_prefill(batch->gpu_rows, size_t(sink->latent), *batch); }
+            // the layer's decode finish: row 0's hits and admissions, deferred uploads, the RAM leases
+            sink->vram.finish(nullptr, size_t(sink->latent), sink->cache, sink->requests);
+        } else if (batch->gpu_experts || !sink->vram.prefill_transient.empty()) {
             sink->vram.finish_prefill(batch->output, size_t(sink->latent), *batch);
         }
-        sink->vram.calibrate_prefill(sink->current.compute_us, *batch, sink->current.read_bytes,
+        if (!decode_batch) sink->vram.calibrate_prefill(sink->current.compute_us, *batch, sink->current.read_bytes,
             sink->current.io_us - sink->current.io_credit_wait_us, elapsed_us(start),
             [&] { return sink->place_table(batch->ntokens, route_bytes); });
         if (!sink->requests.empty()) {
@@ -4169,7 +4290,7 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
         // sources remain leased until finish drained H2D and compute.
         sink->cache.release_prefill_leases(sink->requests);
         batch->ssd_bytes = sink->current.read_bytes;
-        std::fprintf(stderr,
+        if (!decode_batch || sink->trace_enabled) std::fprintf(stderr,
             "[kimi_cpu_prefill_sources] tensor=%s vram_experts=%llu vram_routes=%llu "
             "ram_gpu_experts=%llu ram_gpu_routes=%llu ram_gpu_upload_bytes=%llu ram_gpu_upload_us=%.3f "
             "ssd_gpu_candidates=%llu ssd_gpu_experts=%llu ssd_gpu_routes=%llu "
@@ -4195,7 +4316,7 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
             (unsigned long long) batch->ram_bytes, (unsigned long long) batch->ssd_experts,
             (unsigned long long) batch->ssd_routes,
             (unsigned long long) batch->ssd_bytes, sink->current.io_us - sink->current.io_credit_wait_us);
-        sink->lookahead_print();
+        if (!decode_batch) { sink->lookahead_print(); }
         if (sink->timeline_active) { sink->timeline_call[5] = ggml_time_us(); }
         sink->current.total_us = elapsed_us(start);
         sink->finish_observation();
@@ -4209,6 +4330,7 @@ bool kimi_cpu_sink_stream_hybrid(struct kimi_cpu_sink * sink,
         // unexpected exception in a consumer. No user buffer may outlive I/O.
         sink->cancel_and_wait();
         sink->vram.cancel_prefill();
+        if (decode_batch) { sink->vram.cancel(); sink->prefetch_drain(); } // the layer's decode prepare too
         // the read-ahead stops and the pass ends
         sink->lookahead_quiesce();
         sink->cache.release_prefill_leases(sink->requests);

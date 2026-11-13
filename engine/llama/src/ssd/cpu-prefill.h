@@ -9,6 +9,8 @@ struct llama_kimi_cpu_prefill_runtime {
     decltype(&kimi_cpu_prefill_run) run = nullptr;
     decltype(&kimi_cpu_prefill_run_activation) run_activation = nullptr;
     decltype(&kimi_cpu_prefill_destroy) destroy = nullptr;
+    // autoengine (VBATCH.md step 3): optional CPU-backend proc; null keeps verify batches row by row
+    decltype(&kimi_cpu_prefill_run_decode_batch) run_decode_batch = nullptr;
 
     void reset() {
         if (context) {
@@ -31,6 +33,8 @@ struct llama_kimi_cpu_prefill_runtime {
         run = api->prefill_run;
         run_activation = api->prefill_run_activation;
         destroy = api->prefill_destroy;
+        run_decode_batch = reinterpret_cast<decltype(run_decode_batch)>(
+            ggml_backend_reg_get_proc_address(registry, "kimi_cpu_prefill_run_decode_batch"));
         char error[512] = {};
         context = create(sink, error, sizeof(error));
         if (!context) {

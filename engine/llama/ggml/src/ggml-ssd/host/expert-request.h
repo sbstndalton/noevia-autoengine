@@ -19,6 +19,8 @@ struct expert_request {
     int prefill_routes = 0;     // grouped prefill: the expert's distinct tokens
     bool cache_lease = false;
     bool trace_ram_resident_before = false;
+    // autoengine (VBATCH.md step 3): a decode batch's union member counts as this many rows' selections (0: one)
+    uint16_t batch_rows = 0;
     size_t io_slot = 0;
     uint64_t read_bytes = 0; // positive CQE bytes; only the I/O thread writes
     void * read_target[3] = {}; // fixed before publishing the I/O job

@@ -10,6 +10,7 @@
 //! * [`commit`]: after verify, which routes belonged to rejected rows, so expert heat and the tier's token
 //!   counters advance by accepted tokens only (`aeb_begin`, `aeb_commit`, `aeb_heat_correction`, `aeb_get_counters`).
 //! * [`mtp`]: where the MTP head's expert block lives (`aeb_mtp_policy`).
+//! * [`mode`]: the verify path, row by row or one grouped union run (`aeb_verify_mode`, `AE_VERIFY_MODE`).
 //! * [`trace`]: a reader for the `AECT0001` route trace written by `expert-cache`'s `aec_trace_route` (used by the
 //!   `union-stats` analysis binary).
 //!
@@ -18,6 +19,7 @@
 
 pub mod commit;
 pub mod ffi;
+pub mod mode;
 pub mod mtp;
 pub mod plan;
 pub mod prefetch;

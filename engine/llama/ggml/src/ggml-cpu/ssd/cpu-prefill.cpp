@@ -100,6 +100,10 @@ struct kimi_cpu_prefill {
     std::vector<uint8_t> consumed; // groups the CPU computed; the GPU tier added the others into output
     // activation_up: SWIGLU's u beside g in activation until the chunk is gated
     std::vector<float> activation, activation_up, routed_output, post_exp_output;
+    // autoengine (VBATCH.md step 3), a decode batch: each GPU route's row (gpu_rows) and the route's row index (-1: CPU)
+    std::vector<float> gpu_rows;
+    std::vector<int32_t> gpu_route;
+    bool decode_batch = false;
     std::vector<uint8_t> quant_input, quant_hidden;
     ggml_vec_dot_t dot_up = nullptr, dot_down = nullptr;
     ggml_from_float_t quantize_input = nullptr, quantize_hidden = nullptr;
@@ -135,8 +139,11 @@ struct kimi_cpu_prefill {
         if (!sink) { throw std::runtime_error("CPU prefill needs a sink"); }
     }
 
+    // uni/n_uni/route_idx (a decode batch, VBATCH.md step 3): the union as the caller planned it (aeb_plan): its
+    // groups in union order, each route's group given. Without them the groups are in first-touch order.
     void prepare(const ggml_tensor * up, const ggml_tensor * gate, const ggml_tensor * down,
-            const int32_t * ids, const float * route_weights, int nslots, int ntokens) {
+            const int32_t * ids, const float * route_weights, int nslots, int ntokens,
+            const int32_t * uni = nullptr, int n_uni = 0, const int32_t * route_idx = nullptr) {
         // Check before sizing any workspace. The shared stream validates the
         // exact packed ranges, direct-read descriptors, padding and tensor strides.
         const ggml_tensor * tensors[] = { up, gate, down };
@@ -176,6 +183,16 @@ struct kimi_cpu_prefill {
         groups.clear(); expert_ids.clear();
         group_of_expert.assign(static_cast<size_t>(up->ne[2]), -1);
         route_request_index.assign(static_cast<size_t>(ntokens) * nslots, -1);
+        if (uni) {
+            for (int u = 0; u < n_uni; ++u) {
+                if (uni[u] < 0 || uni[u] >= up->ne[2] || group_of_expert[size_t(uni[u])] >= 0) {
+                    throw std::runtime_error("invalid decode-batch expert union");
+                }
+                group_of_expert[size_t(uni[u])] = u;
+                groups.push_back({ uni[u], {} });
+                expert_ids.push_back(uni[u]);
+            }
+        }
         // Groups in deterministic first-touch order, the order of disk streaming.
         for (int token = 0; token < ntokens; ++token) {
             for (int slot = 0; slot < nslots; ++slot) {
@@ -186,6 +203,9 @@ struct kimi_cpu_prefill {
                     throw std::runtime_error("invalid CPU prefill expert ID or weight");
                 }
                 ++current.routed_slots;
+                if (uni && (route_idx[route] < 0 || route_idx[route] >= n_uni || uni[route_idx[route]] != expert)) {
+                    throw std::runtime_error("decode-batch route outside its union");
+                }
                 int32_t & index = group_of_expert[size_t(expert)];
                 if (index < 0) {
                     index = int32_t(groups.size());
@@ -215,27 +235,28 @@ struct kimi_cpu_prefill {
         const size_t routes = static_cast<size_t>(ntokens) * size_t(nslots) * size_t(latent);
         const size_t sizes[] = {
             columns * size_t(hidden), swiglu ? columns * size_t(hidden) : 0,
-            activation_config.post_exp_norm ? columns * size_t(latent) : 0, routes,
+            activation_config.post_exp_norm ? columns * size_t(latent) : 0, routes, decode_batch ? routes : 0,
             columns * quant_bytes_hidden, static_cast<size_t>(ntokens) * quant_bytes_input,
         };
-        std::vector<float> * floats[] = { &activation, &activation_up, &post_exp_output, &routed_output };
+        std::vector<float> * floats[] = { &activation, &activation_up, &post_exp_output, &routed_output, &gpu_rows };
         std::vector<uint8_t> * bytes[] = { &quant_hidden, &quant_input };
         uint64_t growth = 0;
-        for (size_t i = 0; i < 4; ++i) {
+        for (size_t i = 0; i < 5; ++i) {
             if (sizes[i] > floats[i]->capacity()) { growth += uint64_t(sizes[i]) * sizeof(float); }
         }
         for (size_t i = 0; i < 2; ++i) {
-            if (sizes[4 + i] > bytes[i]->capacity()) { growth += uint64_t(sizes[4 + i]); }
+            if (sizes[5 + i] > bytes[i]->capacity()) { growth += uint64_t(sizes[5 + i]); }
         }
         kimi_cpu_sink_host_grow(sink, growth, [&] {
             // reserve allocates exactly the priced size; resize then writes every new element
-            for (size_t i = 0; i < 4; ++i) { floats[i]->reserve(sizes[i]); floats[i]->resize(sizes[i]); }
-            for (size_t i = 0; i < 2; ++i) { bytes[i]->reserve(sizes[4 + i]); bytes[i]->resize(sizes[4 + i]); }
+            for (size_t i = 0; i < 5; ++i) { floats[i]->reserve(sizes[i]); floats[i]->resize(sizes[i]); }
+            for (size_t i = 0; i < 2; ++i) { bytes[i]->reserve(sizes[5 + i]); bytes[i]->resize(sizes[5 + i]); }
         });
+        gpu_route.assign(decode_batch ? static_cast<size_t>(ntokens) * nslots : 0, -1);
         consumed.assign(groups.size(), 0);
         size_t workspace = (activation.capacity() + activation_up.capacity()) * sizeof(float) +
                 quant_hidden.capacity() + quant_input.capacity() + routed_output.capacity() * sizeof(float) +
-                post_exp_output.capacity() * sizeof(float) +
+                post_exp_output.capacity() * sizeof(float) + gpu_rows.capacity() * sizeof(float) +
                 groups.capacity() * sizeof(prefill_group) + expert_ids.capacity() * sizeof(int32_t);
         workspace += (route_request_index.capacity() + group_of_expert.capacity()) * sizeof(int32_t) +
                 consumed.capacity();
@@ -425,10 +446,19 @@ struct kimi_cpu_prefill {
             float * destination = self.output + static_cast<size_t>(token) * latent;
             const int first = token * nslots, last = first + nslots;
             bool started = false;
-            for (int route = first; route < last; ++route) { started |= group[route] >= 0 && !consumed[group[route]]; }
+            // a decode batch sums its GPU routes in slot order with the CPU ones, from the first (as decode's sum)
+            const int32_t * gpu = self.decode_batch ? self.gpu_route.data() : nullptr;
+            if (!gpu) {
+                for (int route = first; route < last; ++route) { started |= group[route] >= 0 && !consumed[group[route]]; }
+            }
             for (int route = first; route < last; ++route) {
-                if (group[route] < 0 || !consumed[group[route]]) { continue; }
-                const float * value = routed + static_cast<size_t>(route) * latent;
+                const float * value = nullptr;
+                if (gpu && gpu[route] >= 0) {
+                    value = self.gpu_rows.data() + static_cast<size_t>(gpu[route]) * latent;
+                } else {
+                    if (group[route] < 0 || !consumed[group[route]]) { continue; }
+                    value = routed + static_cast<size_t>(route) * latent;
+                }
                 if (started) {
                     for (int row = 0; row < latent; ++row) { destination[row] += value[row]; }
                 } else {
@@ -453,12 +483,15 @@ extern "C" struct kimi_cpu_prefill * kimi_cpu_prefill_create(
 
 extern "C" void kimi_cpu_prefill_destroy(struct kimi_cpu_prefill * prefill) { delete prefill; }
 
-extern "C" bool kimi_cpu_prefill_run_activation(
+// autoengine (VBATCH.md step 3): the decode batch's union, as planned by the caller
+struct prefill_decode_batch { const int32_t * uni; int n_uni; const int32_t * route_idx; const uint8_t * rows; };
+
+static bool prefill_run(
         struct kimi_cpu_prefill * prefill,
         const struct ggml_tensor * up, const struct ggml_tensor * gate, const struct ggml_tensor * down,
         const float * input, const int32_t * ids, const float * weights, int nslots, int ntokens,
         const struct kimi_cpu_sink_activation * activation, float * output,
-        struct kimi_cpu_prefill_stats * stats, char * error, size_t error_size) {
+        struct kimi_cpu_prefill_stats * stats, char * error, size_t error_size, const prefill_decode_batch * db) {
     prefill_error(error, error_size, "");
     if (stats) { *stats = {}; }
     if (!prefill) { prefill_error(error, error_size, "null CPU prefill"); return false; }
@@ -468,7 +501,12 @@ extern "C" bool kimi_cpu_prefill_run_activation(
     try {
         // Disable decode cache use and check optional retention headroom before
         // allocating workspace, including direct calls outside graph hooks.
-        if (!kimi_cpu_sink_cache_begin(prefill->sink, 0, 0, false, error, error_size)) { return false; }
+        // a decode batch runs inside the decode token its context began: no prefill-phase switch
+        if (!db && !kimi_cpu_sink_cache_begin(prefill->sink, 0, 0, false, error, error_size)) { return false; }
+        if (db && (!db->uni || !db->route_idx || !db->rows || nslots < 1 || db->n_uni < 0 ||
+                db->n_uni > nslots * std::max(ntokens, 0))) {
+            throw std::runtime_error("CPU decode batch requires its union, route indices and row counts");
+        }
         if (!input || !output || nslots < 0 || nslots > 16 || (nslots && (!ids || !weights)) ||
                 ntokens < 1 || (nslots && ntokens > std::numeric_limits<int>::max() / nslots) ||
                 !prefill_activation_valid(activation)) {
@@ -477,12 +515,17 @@ extern "C" bool kimi_cpu_prefill_run_activation(
         // The elastic tier must make room for the actual GPU accumulator before
         // the SSD ring is started. A worker allocation failure cannot strand
         // streamed GPU reads holding ring credits.
-        if (!kimi_cpu_sink_vram_reserve_accumulator(prefill->sink, ntokens, error, error_size)) { return false; }
+        if (!db && !kimi_cpu_sink_vram_reserve_accumulator(prefill->sink, ntokens, error, error_size)) { return false; }
         // A lazily-created sink may have missed the context's post-reserve hook;
         // repeated layer calls are harmless. Disarm after the accumulator is ready.
-        if (!kimi_cpu_sink_vram_phase_complete(prefill->sink, false, error, error_size)) { return false; }
+        if (!db && !kimi_cpu_sink_vram_phase_complete(prefill->sink, false, error, error_size)) { return false; }
         prefill->activation_config = *activation;
-        prefill->prepare(up, gate, down, ids, weights, nslots, ntokens);
+        prefill->decode_batch = db != nullptr;
+        if (db) {
+            prefill->prepare(up, gate, down, ids, weights, nslots, ntokens, db->uni, db->n_uni, db->route_idx);
+        } else {
+            prefill->prepare(up, gate, down, ids, weights, nslots, ntokens);
+        }
         if (prefill->active_mxfp4_gemm == 2 && prefill->group_trace) {
             std::string group_list;
             group_list.reserve(prefill->groups.size() * 8);
@@ -535,6 +578,12 @@ extern "C" bool kimi_cpu_prefill_run_activation(
         batch.ntokens = ntokens;
         batch.activation = *activation;
         batch.output = output;
+        if (db) {
+            batch.decode_batch = 1;
+            batch.union_rows = db->rows;
+            batch.gpu_route = prefill->gpu_route.data();
+            batch.gpu_rows = prefill->gpu_rows.data();
+        }
         const bool ok = kimi_cpu_sink_stream_hybrid(prefill->sink, up, gate, down,
                 prefill->expert_ids.empty() ? &empty_id : prefill->expert_ids.data(),
                 static_cast<int>(prefill->expert_ids.size()), &batch, kimi_cpu_prefill::consume, prefill,
@@ -583,6 +632,28 @@ extern "C" bool kimi_cpu_prefill_run_activation(
         prefill_error(error, error_size, e.what());
         return false;
     }
+}
+
+extern "C" bool kimi_cpu_prefill_run_activation(
+        struct kimi_cpu_prefill * prefill,
+        const struct ggml_tensor * up, const struct ggml_tensor * gate, const struct ggml_tensor * down,
+        const float * input, const int32_t * ids, const float * weights, int nslots, int ntokens,
+        const struct kimi_cpu_sink_activation * activation, float * output,
+        struct kimi_cpu_prefill_stats * stats, char * error, size_t error_size) {
+    return prefill_run(prefill, up, gate, down, input, ids, weights, nslots, ntokens, activation, output, stats,
+        error, error_size, nullptr);
+}
+
+extern "C" bool kimi_cpu_prefill_run_decode_batch(
+        struct kimi_cpu_prefill * prefill,
+        const struct ggml_tensor * up, const struct ggml_tensor * gate, const struct ggml_tensor * down,
+        const float * input, const int32_t * ids, const float * weights, int nslots, int ntokens,
+        const int32_t * uni, int n_uni, const int32_t * route_idx, const uint8_t * rows,
+        const struct kimi_cpu_sink_activation * activation, float * output,
+        struct kimi_cpu_prefill_stats * stats, char * error, size_t error_size) {
+    const prefill_decode_batch db = { uni, n_uni, route_idx, rows };
+    return prefill_run(prefill, up, gate, down, input, ids, weights, nslots, ntokens, activation, output, stats,
+        error, error_size, &db);
 }
 
 extern "C" bool kimi_cpu_prefill_run(

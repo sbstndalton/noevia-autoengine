@@ -58,6 +58,22 @@ GGML_BACKEND_API bool kimi_cpu_prefill_run_activation(
         const struct kimi_cpu_sink_activation * activation, float * output,
         struct kimi_cpu_prefill_stats * stats, char * error, size_t error_size);
 
+// autoengine (engine/llama/VBATCH.md step 3): an MTP verify batch of ntokens consecutive decode rows as one grouped
+// run inside the decode token the context began (no prefill-phase switch): every distinct expert of the union is read
+// once, the RAM cache looks up and admits it as decode does (rows[u] = the rows routing to uni[u], its selections);
+// the GPU tier takes row 0 through its decode prepare and computes the union's residents for every row (its
+// decode-phase batched lane). uni[0..n_uni) / route_idx[ntokens*nslots] / rows[n_uni] as aeb_plan writes them. Each
+// token's output is the slot-order sum of its routes from the first live one, bit-identical to that token decoded
+// alone by kimi_cpu_sink_run_activation.
+GGML_BACKEND_API bool kimi_cpu_prefill_run_decode_batch(
+        struct kimi_cpu_prefill * prefill,
+        const struct ggml_tensor * up, const struct ggml_tensor * gate,
+        const struct ggml_tensor * down, const float * input,
+        const int32_t * ids, const float * weights, int nslots, int ntokens,
+        const int32_t * uni, int n_uni, const int32_t * route_idx, const uint8_t * rows,
+        const struct kimi_cpu_sink_activation * activation, float * output,
+        struct kimi_cpu_prefill_stats * stats, char * error, size_t error_size);
+
 // Compatibility wrapper for Kimi-K3 SiTU callers.
 GGML_BACKEND_API bool kimi_cpu_prefill_run(
         struct kimi_cpu_prefill * prefill,
