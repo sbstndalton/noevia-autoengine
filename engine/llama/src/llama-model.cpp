@@ -7,6 +7,8 @@
 #include "llama-mmap.h"
 #include "llama-cparams.h"
 #include "llama-model-loader.h"
+#include "ssd/model-adapter.h"
+#include "ssd/model-pages.h"
 
 #include "llama-kv-cache.h"
 #include "llama-kv-cache-iswa.h"
@@ -1351,6 +1353,8 @@ struct llama_model::impl {
 
     // model memory mapped files
     llama_mmaps mappings;
+    // InferSSD port: the expert ranges of each mapping under --defer-experts (empty otherwise)
+    std::vector<std::vector<llama_file_range>> expert_mmap_ranges;
 
     // objects representing data potentially being locked in memory
     llama_mlocks mlock_bufs;
@@ -1790,6 +1794,36 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     // assign the output layer
     pimpl->dev_output = get_layer_buft_list(n_layer_all);
 
+    // InferSSD port (SSD-PORT.md): --defer-experts
+    bool defer_expert_mmap = ml.should_defer_expert_mmaps();
+    if (ml.defer_experts) {
+        LLAMA_LOG_INFO("%s: defer expert mmap probe: defer_experts=%d use_mmap=%d expert_ranges=%zu dense=%.2f GiB deferred=%.2f GiB active=%d\n",
+                __func__,
+                ml.defer_experts ? 1 : 0,
+                ml.use_mmap ? 1 : 0,
+                ml.expert_tensor_index.file_ranges.size(),
+                ml.expert_tensor_index.dense_bytes / 1024.0 / 1024.0 / 1024.0,
+                ml.expert_tensor_index.deferred_bytes / 1024.0 / 1024.0 / 1024.0,
+                defer_expert_mmap ? 1 : 0);
+    }
+    if (defer_expert_mmap && use_mlock) {
+        LLAMA_LOG_WARN("%s: deferred expert loading disabled because mlock keeps mmap ranges resident\n", __func__);
+        defer_expert_mmap = false;
+    }
+    if (defer_expert_mmap && ml.check_tensors) {
+        LLAMA_LOG_WARN("%s: deferred expert loading disabled because tensor validation would fault expert pages eagerly\n", __func__);
+        defer_expert_mmap = false;
+    }
+    // Deferred routed experts stay in plain mmap-backed CPU buffers, with or without GPU layers: those of every
+    // architecture the SSD expert adapter describes, which the SSD executor reads from the drive. A repacked or
+    // device copy would hold every expert in memory.
+    ml.map_deferred_experts = defer_expert_mmap &&
+        llama_ssd::describe_experts(arch, hparams, -1).activation != llama_ssd::expert_activation::unsupported;
+    if (ml.map_deferred_experts) {
+        LLAMA_LOG_INFO("%s: keeping deferred expert tensors in mapped CPU buffers (arch=%s)\n",
+                __func__, llm_arch_name(arch));
+    }
+
     const auto TENSOR_NOT_REQUIRED = llama_model_loader::TENSOR_NOT_REQUIRED;
 
     // create tensors for the weights
@@ -1997,8 +2031,11 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     // per-tensor activation precision policy
     prec_policy.load(ml, *this);
 
-    ml.init_mappings(true, use_mlock ? &pimpl->mlock_mmaps : nullptr);
+    ml.init_mappings(!defer_expert_mmap, use_mlock ? &pimpl->mlock_mmaps : nullptr);
     pimpl->mappings.reserve(ml.mappings.size());
+    if (defer_expert_mmap) {
+        pimpl->expert_mmap_ranges = ml.expert_tensor_index.file_ranges;
+    }
 
     // create the backend buffers
     // note: the buffers are owned by pimpl->ctxs_bufs, this is a raw-pointer view used to load the data
@@ -2206,6 +2243,14 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         if (!ml.load_all_data(ctx, bufs, use_mlock ? &pimpl->mlock_mmaps : NULL, params.progress_callback, params.progress_callback_user_data)) {
             return false;
         }
+    }
+
+    if (defer_expert_mmap) {
+        ml.drop_mmap_expert_pages();
+        LLAMA_LOG_INFO("%s: dense parameters loaded, expert mmap pages deferred/dropped (dense %.2f GiB, deferred %.2f GiB)\n",
+                __func__,
+                ml.expert_tensor_index.dense_bytes / 1024.0 / 1024.0 / 1024.0,
+                ml.expert_tensor_index.deferred_bytes / 1024.0 / 1024.0 / 1024.0);
     }
 
     if (use_mmap_buffer) {
@@ -2594,6 +2639,27 @@ ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM
     return ml.create_tensor(
         hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
         tn, ne, flags);
+}
+
+// InferSSD port (SSD-PORT.md)
+bool llama_model::file_mapped(const ggml_tensor * t) const {
+    if (!t || !t->data) {
+        return false;
+    }
+    const uintptr_t p = (uintptr_t) t->data;
+    for (const auto & mapping : pimpl->mappings) {
+        if (mapping && mapping->addr()) {
+            const uintptr_t base = (uintptr_t) mapping->addr();
+            if (p >= base && p - base < mapping->size()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void llama_model::drop_expert_mmap_pages_after_prompt() const {
+    if (!pimpl->expert_mmap_ranges.empty()) { ssd::drop_expert_pages(pimpl->mappings, pimpl->expert_mmap_ranges); }
 }
 
 std::string llama_model::arch_name() const {
@@ -3652,6 +3718,7 @@ llama_model_params llama_model_default_params() {
         /*.no_host                     =*/ false,
         /*.no_alloc                    =*/ false,
         /*.load_mtp                    =*/ false,
+        /*.defer_experts               =*/ false,
     };
 
     return result;

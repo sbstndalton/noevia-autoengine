@@ -57,6 +57,9 @@ struct llama_mmap {
     void * addr() const;
 
     void unmap_fragment(size_t first, size_t last);
+    // InferSSD port: advise only whole pages contained in [first, last), preserving the mapping. Success reports
+    // accepted advice, not an amount of physical memory reclaimed.
+    bool dontneed_fragment(size_t first, size_t last, size_t * len_out = nullptr);
 
     static const bool SUPPORTED;
 

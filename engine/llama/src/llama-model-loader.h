@@ -16,6 +16,24 @@
 #include <stdexcept>
 #include <unordered_map>
 
+// InferSSD port (SSD-PORT.md): a byte range [first, last) of a model file
+struct llama_file_range {
+    size_t first = 0;
+    size_t last  = 0;
+};
+
+// The expert tensors' file ranges under --defer-experts (InferSSD port). Their files are mapped without prefetch
+// (MAP_POPULATE, WILLNEED), so only dense tensors are paged in at load; the SSD executor reads experts.
+struct llama_expert_tensor_index {
+    size_t deferred_bytes = 0;
+    size_t dense_bytes = 0;
+    std::vector<std::vector<llama_file_range>> file_ranges;
+
+    bool empty() const {
+        return deferred_bytes == 0;
+    }
+};
+
 // lists of buffer types used for each layer
 using buft_list_t = std::vector<std::pair<ggml_backend_dev_t, ggml_backend_buffer_type_t>>;
 
@@ -81,6 +99,12 @@ struct llama_model_loader {
     bool check_tensors;
     bool no_alloc;
     bool load_mtp;
+    // InferSSD port: --defer-experts. Set by llama_model_load after construction.
+    bool defer_experts = false;
+    // Set by load_tensors while expert loading is deferred for an SSD executor: the routed-expert tensors take the
+    // plain CPU buffer type, an ordinary mmap.
+    bool map_deferred_experts = false;
+    llama_expert_tensor_index expert_tensor_index;
 
     // handle TENSOR_READ_LAZY
     // use case: keep PLE / engrams embd tensors on disk, read them on demand
@@ -237,6 +261,11 @@ struct llama_model_loader {
         const buft_list_t * buft_list_layer, const LLM_TN_IMPL & tn, const std::initializer_list<int64_t> & ne, int flags);
 
     void done_getting_tensors(bool partial = false) const;
+
+    // InferSSD port (src/ssd/model-source.cpp)
+    void build_expert_tensor_index(const llama_hparams & hparams);
+    bool should_defer_expert_mmaps() const;
+    void drop_mmap_expert_pages() const;
 
     void init_mappings(bool prefetch = true, llama_mlocks * mlock_mmaps = nullptr);
 

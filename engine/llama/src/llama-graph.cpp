@@ -16,6 +16,8 @@
 #include "llama-memory-hybrid.h"
 #include "llama-memory-hybrid-iswa.h"
 #include "llama-memory-recurrent.h"
+#include "ssd/cpu-runtime.h"   // InferSSD port (SSD-PORT.md): the SSD CPU sink's graph node
+#include "ssd/model-adapter.h"
 
 #include <cassert>
 #include <cmath>
@@ -1409,6 +1411,9 @@ llm_graph_result::llm_graph_result(int64_t max_nodes) : max_nodes(max_nodes) {
     debug = LLAMA_GRAPH_RESULT_DEBUG ? atoi(LLAMA_GRAPH_RESULT_DEBUG) : 0;
 }
 
+// out of line: the SSD CPU sink node type is complete here
+llm_graph_result::~llm_graph_result() = default;
+
 int64_t llm_graph_result::get_max_nodes() const {
     return max_nodes;
 }
@@ -1435,6 +1440,7 @@ void llm_graph_result::reset() {
     inputs.clear();
     fused_nodes.clear();
     hdmd_inputs.clear();
+    cpu_sink_nodes.clear();
 
     buf_compute_meta.resize(ggml_tensor_overhead()*max_nodes + ggml_graph_overhead_custom(max_nodes, false));
 
@@ -1571,6 +1577,10 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     norm_rms_eps     (hparams.f_norm_rms_eps),
     n_tokens         (ubatch.n_tokens),
     n_outputs        (params.n_outputs),
+    cpu_sink_decode  (params.cpu_sink_decode),
+    cpu_sink_prefill (params.cpu_sink_prefill),
+    cpu_sink_prefill_hint (params.cpu_sink_prefill_hint),
+    cpu_sink_runtime (params.cpu_sink_runtime),
     n_ctx_orig       (cparams.n_ctx_orig_yarn),
     pooling_type     (cparams.pooling_type),
     rope_type        (hparams.rope_type),
@@ -2192,6 +2202,39 @@ ggml_tensor * llm_graph_context::build_ffn(
     return cur;
 }
 
+// InferSSD port (SSD-PORT.md), copied from InferSSD's llama-graph.cpp
+ggml_tensor * llm_graph_context::build_moe_prefetch_hint(
+         ggml_tensor * ffn_inp,
+         ggml_tensor * next_norm,
+         ggml_tensor * next_gate_inp,
+         ggml_tensor * next_exp_probs_b,
+llama_expert_gating_func_type gating_op,
+             int64_t   n_expert,
+                 int   il) {
+    if (!cpu_sink_runtime || !next_gate_inp || !(cpu_sink_prefill ? cpu_sink_prefill_hint : n_tokens == 1)) {
+        return nullptr;
+    }
+    // a router that reads the stream as it is has no norm of its own
+    ggml_tensor * x = next_norm ? build_norm(ffn_inp, next_norm, nullptr, LLM_NORM_RMS, il) : ffn_inp;
+    ggml_tensor * logits = build_lora_mm(next_gate_inp, x);
+    ggml_prec_set_acc(logits, GGML_PREC_F32);
+    ggml_tensor * probs = nullptr;
+    switch (gating_op) {
+        case LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX:       probs = ggml_soft_max(ctx0, logits); break;
+        case LLAMA_EXPERT_GATING_FUNC_TYPE_SIGMOID:       probs = ggml_sigmoid(ctx0, logits); break;
+        case LLAMA_EXPERT_GATING_FUNC_TYPE_SQRT_SOFTPLUS: probs = ggml_sqrt(ctx0, ggml_softplus(ctx0, logits)); break;
+        default: return nullptr; // the selection does not follow the logits alone
+    }
+    if (next_exp_probs_b) {
+        probs = ggml_add(ctx0, probs, next_exp_probs_b);
+    }
+    // every rank the next router selects: the sink reads the first GGML_KIMI_CPU_SINK_PREFETCH of them and keeps
+    // statistics of all (a full sort, so the first k are the same at any width)
+    ggml_tensor * hint = ggml_argsort_top_k(ctx0, probs, int(std::min<int64_t>(hparams.n_expert_used_max(), n_expert)));
+    cb(hint, "ffn_moe_prefetch_hint", il);
+    return hint;
+}
+
 ggml_tensor * llm_graph_context::build_moe_ffn(
          ggml_tensor * cur,
          ggml_tensor * gate_inp,
@@ -2412,6 +2455,79 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
 
     //call early so that topk-moe can be used
     ggml_build_forward_expand(gf, weights);
+
+    // InferSSD port (SSD-PORT.md): the context's SSD runtime selects CPU-sink decode (one token) and grouped prefill.
+    // Copied from InferSSD's build_moe_ffn. Larger decode batches (an MTP draft to verify) fall through to the
+    // MUL_MAT_ID below over the mapped experts.
+    if ((cpu_sink_decode && n_tokens == 1) || cpu_sink_prefill) {
+        GGML_ASSERT(n_tokens >= 1);
+
+        // combo port: the sink reads the experts as stored; a Hadamard-folded expert needs a rotated input it does not apply
+        for (ggml_tensor * w : { up_exps, gate_exps, down_exps, gate_up_exps }) {
+            if (w != nullptr && hdmd != nullptr && hdmd->rot.count(w) > 0) {
+                throw std::runtime_error("layer " + std::to_string(il) +
+                    ": the SSD expert sink does not support Hadamard-rotated experts");
+            }
+        }
+
+        const auto requirements = llama_ssd::describe_experts(arch, hparams, il);
+        const llama_ssd::expert_inputs inputs = {
+            backend_cpu != nullptr, cpu_sink_runtime != nullptr, up_exps, gate_exps, down_exps,
+            gate_up_exps, gate_up_exps_b, gate_inp_b, up_exps_b, gate_exps_b, down_exps_b,
+            up_exps_s, gate_exps_s, down_exps_s, n_embd, n_tokens, type_op == LLM_FFN_SILU,
+            cpu_sink_prefill, weight_before_ffn, loras && !loras->empty(),
+            post_exp_norm, post_exp_norm_eps, w_scale};
+        const auto adapted = llama_ssd::validate_experts(requirements, inputs);
+        if (!adapted.accepted()) {
+            throw std::runtime_error("layer " + std::to_string(il) + ": " +
+                llama_ssd::describe_refusal(inputs, adapted.refusal));
+        }
+        const auto & execution = adapted.execution;
+
+        auto descriptor = std::make_unique<llama_kimi_cpu_sink_node>();
+        descriptor->up = llama_kimi_cpu_sink_metadata(up_exps);
+        descriptor->gate = llama_kimi_cpu_sink_metadata(gate_exps);
+        descriptor->down = llama_kimi_cpu_sink_metadata(down_exps);
+        descriptor->cpu_reg = ggml_backend_dev_backend_reg(ggml_backend_get_device(backend_cpu));
+        descriptor->runtime = cpu_sink_runtime;
+        descriptor->situ_beta = hparams.situ_beta;
+        descriptor->situ_linear_beta = hparams.situ_linear_beta;
+        switch (execution.activation) {
+            case llama_ssd::expert_activation::swiglu_clamp:
+                descriptor->activation =
+                    kimi_cpu_sink_activation { KIMI_CPU_SINK_ACTIVATION_SWIGLU_CLAMP, 0.0f, 0.0f, execution.clamp };
+                break;
+            case llama_ssd::expert_activation::swiglu:
+                descriptor->activation =
+                    kimi_cpu_sink_activation { KIMI_CPU_SINK_ACTIVATION_SWIGLU, 0.0f, 0.0f, 0.0f, nullptr, 0.0f };
+                break;
+            case llama_ssd::expert_activation::unsupported:
+                GGML_ABORT("invalid accepted SSD expert activation");
+        }
+        descriptor->post_exp_norm = execution.post_norm;
+        descriptor->post_exp_norm_eps = execution.post_norm_eps;
+        descriptor->layer = il;
+        descriptor->prefill = cpu_sink_prefill;
+        ggml_tensor * hint = cpu_sink_prefill || n_tokens == 1 ? cpu_sink_prefetch_hint : nullptr;
+        // slots: input, ids, weights, then the post-expert norm, then the hint
+        ggml_tensor * args[] = {
+            ggml_cont(ctx0, cur), ggml_cont(ctx0, selected_experts), ggml_cont(ctx0, weights),
+            post_exp_norm ? ggml_cont(ctx0, post_exp_norm) : nullptr,
+            hint ? ggml_cont(ctx0, hint) : nullptr,
+        };
+        cb(args[0], "ffn_moe_cpu_sink_in", il);
+        cb(args[1], "ffn_moe_cpu_sink_ids", il);
+        cb(args[2], "ffn_moe_cpu_sink_weights", il);
+        // every CPU thread of the graph is a compute participant of the node's call
+        ggml_tensor * result = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_embd, n_tokens, 1, 1,
+            args, hint ? 5 : post_exp_norm ? 4 : 3, llama_kimi_cpu_sink_compute,
+            GGML_N_TASKS_MAX, descriptor.get());
+        res->cpu_sink_nodes.emplace_back(std::move(descriptor));
+        cb(result, "ffn_moe_cpu_sink", il);
+        ggml_backend_sched_set_tensor_backend(sched, result, backend_cpu);
+        ggml_build_forward_expand(gf, result);
+        return result;
+    }
 
     // compute the expert input before the slot lookup, so that the scheduler prefetches it for the CPU part (the router can read a different tensor)
     ggml_build_forward_expand(gf, cur);
