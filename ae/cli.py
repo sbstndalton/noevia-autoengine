@@ -151,6 +151,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="ae", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("probe")
+    s = sub.add_parser("live-test", help="b50live: scripted live-test runner (tools/live_test.py; args pass through)")
+    s.add_argument("rest", nargs=argparse.REMAINDER)
     s = sub.add_parser("profile"); s.add_argument("gguf")
     s = sub.add_parser("plan"); s.add_argument("gguf"); s.add_argument("--ctx", type=int)
     s.add_argument("--no-reference", action="store_true"); s.add_argument("--save", action="store_true")
@@ -253,6 +255,10 @@ def main(argv=None):
             dst = os.path.join(os.path.dirname(src), f"0042-{shared_counter():04d}-autoengine-{name[3:]}.job")
             shutil.move(src, dst)
             print("queued", dst)
+    elif a.cmd == "live-test":
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import live_test
+        sys.exit(live_test.main(a.rest))
     elif a.cmd == "iter-run":
         from .iterate import run_step
         print(json.dumps(run_step(a.step), indent=1, default=str)[:3000])
