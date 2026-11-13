@@ -157,8 +157,12 @@ def main():
 
     def mark(name):
         tb = os.path.join(tdir, "trace.bin")
+        try:  # host CPU load at each phase: other sessions' builds share the sink's cores (run-to-run noise)
+            load = [float(x) for x in open("/proc/loadavg").read().split()[:3]]
+        except OSError:
+            load = None
         marks.append({"name": name, "t": time.time(), "trace_bytes": os.path.getsize(tb) if os.path.exists(tb) else 0,
-                      "profile_rows": filt.rows})
+                      "profile_rows": filt.rows, "loadavg": load})
 
     try:
         c = bench.Client(base)
@@ -167,6 +171,7 @@ def main():
         runner._assert_own_server(c, cfg)
         if spec.get("bench", True):
             mark("bench")
+            res["loadavg_start"] = marks[-1]["loadavg"]
             res["bench"] = bench.measure_openai(base, log=log, tiered=True, slow=False)
         if spec.get("mix", True):
             rnd = random.Random(11)
