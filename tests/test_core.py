@@ -537,18 +537,39 @@ class TestLearnMeasuredBest(unittest.TestCase):
         return step, self.rules().measured_best.get(mk)
 
     def test_first_and_better_runs_update(self):
-        step, e = self.step({})
+        # protocol C1 rule 5: a config is promoted only after TWO confirming runs (two steps, same config)
+        mk = model_key(self.G)
+        s1, e = self.step({})
+        self.assertIsNone(e)                                              # one run: pending, not promoted
+        self.assertEqual(len(self.rules().data["measured_best_pending"][mk]), 1)
+        step, e = self.step({"tg": 10.4, "tg_4k": 8.2})                   # second run of the same config
         self.assertEqual(e["src"], step)
         self.assertEqual(e["label"], "ae-llama/measured-best")
         self.assertEqual(e["config"]["image"], "ae-llama")              # engine key -> rules image of the same ref
         self.assertEqual(e["config"]["gguf"], self.G)
-        self.assertEqual(e["measured"], {"tg": 10.0, "tg_4k": 8.0, "pp": 100.0, "yardstick": "ae-speed-v1"})
-        _, e2 = self.step({"tg": 12.0, "tg_4k": 8.2})                   # +2.5 % @4K: inside noise (3 %)
+        self.assertEqual(e["measured"], {"tg": 10.2, "tg_4k": 8.1, "pp": 100.0, "yardstick": "ae-speed-v1",
+                                         "confirming_runs": 2})          # the mean of the two runs
+        self.assertNotIn(mk, self.rules().data["measured_best_pending"])
+        _, e2 = self.step({"tg": 12.0, "tg_4k": 8.2})                   # +1 % @4K: inside noise (3 %)
         self.assertEqual(e2["src"], step)
-        step3, e3 = self.step({"tg": 9.0, "tg_4k": 8.5, "pp": 90.0}, n_cpu_moe=6)    # +6 % @4K: new best
-        self.assertEqual((e3["src"], e3["config"]["n_cpu_moe"], e3["measured"]["tg_4k"]), (step3, 6, 8.5))
-        self.I.learn(step3)                                               # idempotent
-        self.assertEqual(self.rules().measured_best[model_key(self.G)], e3)
+        s3, e3 = self.step({"tg": 9.0, "tg_4k": 8.5, "pp": 90.0}, n_cpu_moe=6)       # +5 % @4K, first run: pending
+        self.assertEqual(e3["src"], step)
+        step4, e4 = self.step({"tg": 9.2, "tg_4k": 8.7, "pp": 92.0}, n_cpu_moe=6)    # second run: new best
+        self.assertEqual((e4["src"], e4["config"]["n_cpu_moe"], e4["measured"]["tg_4k"]), (step4, 6, 8.6))
+        self.I.learn(step4)                                               # idempotent
+        self.assertEqual(self.rules().measured_best[mk], e4)
+
+    def test_two_runs_must_be_the_same_config(self):
+        _, e = self.step({})
+        _, e = self.step({}, n_cpu_moe=6)                                 # a different config does not confirm
+        self.assertIsNone(e)
+
+    def test_cache_unstable_run_is_not_a_confirming_run(self):
+        self.step({})
+        _, e = self.step({"c1": {"cache_unstable": True, "majflt_window": 12}})
+        self.assertIsNone(e)
+        _, e = self.step({})                                              # the clean second run
+        self.assertIsNotNone(e)
 
     def test_rejected_runs(self):
         cases = {"error": ({"error": "boom"}, {}, {}), "swap": ({"swap_in_mb": 900.0}, {}, {}),
@@ -560,6 +581,7 @@ class TestLearnMeasuredBest(unittest.TestCase):
         for name, (res, kw, cfg) in cases.items():
             _, e = self.step(dict(res, tg_4k=res.get("tg_4k", 50.0)) if "tg_4k" not in res else res, **kw, **cfg)
             self.assertIsNone(e, name)
+            self.assertNotIn(model_key(self.G), self.rules().data.get("measured_best_pending", {}), name)   # not even pending
         # learned facts and observations survive the measured-best update (rules.save of the same document)
         self.assertIn("ssd_tier_free_mib", self.rules().facts)
 
