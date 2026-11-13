@@ -9,8 +9,10 @@ CRATE="$HERE/../rust/b50-link"
 DEST="${1:-$HERE/llama/build-vbatch/bin}"
 ( cd "$CRATE" && ~/bin/devrun cargo build --release --offline ) || { echo "cargo build failed"; exit 1; }
 # locate the built cdylib (the ~/bin/cargo shim may redirect CARGO_TARGET_DIR to /srv/noevia-models/cargo-targets/<root>)
-SO=$(find "${CARGO_TARGET_DIR:-$CRATE/target}" /srv/noevia-models/cargo-targets -name libb50link.so -path '*/release/*' 2>/dev/null \
-     | xargs -r ls -t 2>/dev/null | head -1)
+# only this checkout's own target dirs (another branch's build could carry the opt-in trace/relay features)
+ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || dirname "$HERE")
+SO=$(find "${CARGO_TARGET_DIR:-$CRATE/target}" "/srv/noevia-models/cargo-targets/$(basename "$ROOT")" -name libb50link.so \
+     -path '*/release/*' 2>/dev/null | xargs -r ls -t 2>/dev/null | head -1)
 [ -n "$SO" ] || { echo "libb50link.so not found after build"; exit 1; }
 mkdir -p "$DEST"
 cp -f "$SO" "$DEST/libb50link.so"
