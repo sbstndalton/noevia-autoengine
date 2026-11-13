@@ -55,6 +55,16 @@
 #include "ggml-sycl/ssm_conv.hpp"
 #include "ggml-sycl/sycl_hw.hpp"
 
+// pinned host memory the backend holds, for the SSD store's host budget (ggml-ssd/host/pinned-account.h)
+#ifdef GGML_SYCL_SSD_TIER
+#include "ggml-ssd/host/pinned-account.h"
+#define GGML_SYCL_PINNED_ADD(n) ssd::host::pinned_add(n)
+#define GGML_SYCL_PINNED_SUB(n) ssd::host::pinned_sub(n)
+#else
+#define GGML_SYCL_PINNED_ADD(n) ((void) (n))
+#define GGML_SYCL_PINNED_SUB(n) ((void) (n))
+#endif
+
 
 static bool g_sycl_loaded = false;
 int g_ggml_sycl_debug = 0;
@@ -1392,6 +1402,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
                 SYCL_CHECK(CHECK_TRY_ERROR(sycl::free(b.ptr, *qptr)));
                 b.ptr = nullptr;
                 pool_size -= b.size;
+                GGML_SYCL_PINNED_SUB(b.size);
                 b.size = 0;
             }
         }
@@ -1417,6 +1428,7 @@ struct ggml_sycl_pool_host : public ggml_sycl_pool {
                 return nullptr;
             }
             pool_size += size;
+            GGML_SYCL_PINNED_ADD(size);
             *actual_size = size;
             counter      = counter + 1;
             return ptr;

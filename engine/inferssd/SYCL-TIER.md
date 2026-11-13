@@ -252,3 +252,42 @@ How to verify on the GPU (not run; compile-checked only):
 Risks: the graph was ported, not run; the unfused indexer is memory heavy at long context (it is tiled); hash layer expert ids
 reach the sink as a graph tensor without the `argsort` node (names `ffn_moe_topk`); the CSA mask and the indexer's own mask are
 assumed equal (both come from the same plan builder at ratio 4 with overlap).
+
+## Host memory budget (load + first decode, SSD sink on SYCL)
+Incident: the DeepSeek-V4 load took MemAvailable from about 52 GB to 13.9 GB with `--ssd-host-headroom-mib 22528` and a 31 GiB
+cgroup, and the kernel OOM killed the unguarded run. The logs end in `sched_reserve`, so the load itself finished and the growth
+was during context creation and the graph reserve. They cannot name the allocation; this is the inventory read from the code.
+
+| allocation | sized by | freed after load? |
+|---|---|---|
+| GGUF mappings (`CPU_Mapped` 47.0 + 46.8 + 4.8 GiB; experts deferred, dense ranges dropped) | model file size | file pages: reclaimable page cache, charged to the cgroup, not counted by the budget; the unused ranges are dropped |
+| loader staging: 4 x (64 MiB + 2 x alignment) per `load_all_data` call, i.e. per GPU buffer set (SYCL0, SYCL1) | constants in `llama-model-loader.cpp` | yes, freed at the end of each call. It is already a bounded ring of 4 (not one buffer per tensor). The SYCL "host buffer type" is plain `aligned_alloc` (pageable anonymous memory), not driver-pinned despite the log wording |
+| context output buffer (`SYCL_Host`, 0.49 MiB) | n_outputs | no; admitted by the arbiter (`host_take`) |
+| sink RAM expert cache | arbiter: min(cgroup `memory.max` less reserve less use, MemAvailable less floor); floor = max(512 MiB, `host.headroom_mib`) + file reserve; grows lazily | no; the reclaimer gives slots back under pressure |
+| sink read ring and CPU compute buffers of the graph reserve (host COMPUTE chunks, prefill gathers) | n_ubatch, top-k, expert bytes; admitted by `take_room` (external) | no |
+| SYCL tier staging rings (2 per device, 4 slots, <= 8 MiB), decode engine buffers (< 1 MiB), migration buffers (<= 4 x slot stride) | largest expert role, constants | no (until context end) |
+| ggml SYCL `pool_host` (matrix-info scratch, tiny), reorder host fallback (`GGML_SYCL_HOST_MEM_FALLBACK`, only when a device allocation fails, temporary) | op | pool at context end |
+| driver / JIT / runtime memory of the Level Zero stack | the driver | not controllable here |
+
+What was not governed before: only the cache and the sink's own buffers went through the arbiter, which on Linux limited the
+process by the cgroup's `memory.max` and the system's MemAvailable less the floor. Pinned/USM allocations of the SYCL backend
+and the tier were not counted anywhere, and a pinned page may sit outside both the cgroup and RSS.
+
+Changes:
+- `host.budget_mib` is now enabled on Linux (scope all, `--ssd-host-budget-mib`). The ledger (`ggml-ssd/host/ledger.h`) adds it as
+  one more limit beside `memory.max`: the process's own host memory is `RssAnon + RssShmem` plus the pinned/USM bytes reported
+  through `ggml-ssd/host/pinned-account.h`. It binds the RAM cache's growth and every arbiter admission like a cgroup limit.
+- Default when unset: `min(cgroup memory.max, MemAvailable at start) - host.headroom_mib` (read once, so all clients of the
+  context see one value). 0 (no budget) when neither is readable or nothing is left after the headroom.
+- Pinned/USM allocations are counted: SYCL tier staging rings and migration buffers, the decode engine's host buffers, the ggml
+  SYCL host pool. (Counted twice where the driver does show them in RSS: the budget errs on the safe side.)
+- Start-up line from the sink (stderr), once:
+  `[ssd_host] budget_mib=... (default|host.budget_mib) planned: cache=... MiB (ceiling) pinned=... MiB staging=... MiB (freed after load) reserve=... MiB (cgroup max=... MiB, MemAvailable=... MiB, headroom=... MiB)`.
+  cache is the ceiling left after pinned, staging and the reserve; pinned and staging are planned upper bounds (80 MiB and
+  4 x 66 MiB per GPU); the cache itself stays automatic up to that ceiling.
+- Loader staging was not changed: it is already a bounded, freed ring.
+- Tests updated for the setting's new scope (`tests/ssd/test-settings-telemetry.cpp`).
+
+Limits: nothing here was run. If the growth was driver memory that neither RSS nor our counter sees, the budget cannot see it
+either; the existing system term (MemAvailable less the floor) is then the only guard. First run: compare the `[ssd_host]`
+line with `MemAvailable` during `sched_reserve`; try `--ssd-host-budget-mib 20000` to confirm the cache stops at the ceiling.

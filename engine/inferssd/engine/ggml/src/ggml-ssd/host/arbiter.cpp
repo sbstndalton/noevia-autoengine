@@ -133,11 +133,8 @@ struct process_arbiter::impl {
         budget.unified = unified; budget.reclaimable_file = reclaimable;
         budget.reserve = reserve; budget.margin = std::max(budget.margin, std::max(margin, reserve));
         budget.explicit_reserve = explicit_reserve;
-#if defined(__linux__)
-        (void) envelope; // the cgroup's memory.max is the Linux envelope
-#else
+        // Linux: beside the cgroup's memory.max, a limit on the process's own host memory (ledger.h process_use)
         budget.budget = envelope;
-#endif
     }
     room measure(uint64_t extra, bool full_boost, uint64_t excluding = 0) const {
         // Copies share only the cached descriptor reader. Projection never

@@ -20,8 +20,9 @@ struct client_config {
     uint64_t margin_bytes = 512ull << 20;
     uint64_t explicit_reserve_bytes = 0;
     bool reclaimable_file = true;
-    // host.budget_mib in bytes: the macOS/Windows envelope against process memory; 0 leaves the machine's memory.
-    // Linux ignores it: its envelope is the cgroup's memory.max.
+    // host.budget_mib in bytes: an envelope against the process's own memory (macOS/Windows: the process's use; Linux:
+    // anonymous + shared resident pages and the GPU backends' pinned bytes, beside the cgroup's memory.max); 0 leaves
+    // the machine's memory (the sink fills it with a default derived from the cgroup and MemAvailable on Linux).
     uint64_t budget_bytes = 0;
 };
 

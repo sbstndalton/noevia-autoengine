@@ -110,11 +110,11 @@ int main(int argc, char ** argv) {
         assert(parse("inferssd-settings 1\nvram.max_slots=1\nvram.reserve_mib=64\n", "tier.ssd",
                      {}, platform));
     }
-    assert(!parse("inferssd-settings 1\nhost.budget_mib=1\n", "linux.ssd"));
+    assert(parse("inferssd-settings 1\nhost.budget_mib=1\n", "linux.ssd")); // Linux: the process-memory budget
     assert(!parse("", "", {}, "freebsd"));
     {
         const auto scopes = ssd::json::parse(schema_json().value).value.object.at("properties").object;
-        assert(scopes.at("host.budget_mib").object.at("scope").text == "darwin,windows");
+        assert(scopes.at("host.budget_mib").object.at("scope").text == "all");
         assert(scopes.at("cpu.io_cpus").object.at("scope").text == "all");
         assert(scopes.at("cpu.decode_participants").object.at("scope").text == "all");
         assert(scopes.at("vram.max_slots").object.at("scope").text == "all");

@@ -32,6 +32,7 @@
 // terms hold that room from then until the first decode token, so the RAM cache gives it back at once at the prefill's
 // start and takes it back at the first decode token.
 #include "budget-linux.h"
+#include "pinned-account.h"
 #include "room.h"
 #include <cstdint>
 #include <cstring>
@@ -81,6 +82,9 @@ struct kimi_host_ledger : ssd::host::ledger_terms {
     // Unified memory: device memory the expert caches hold in this DRAM, which the cgroup does not charge. The
     // envelope counts it as used; MemAvailable already leaves it out.
     uint64_t device_held = 0;
+    // host.budget_mib in bytes (0: none): a limit on this process's own host memory, beside the cgroup's memory.max
+    // (see process_use). The arbiter sets it from the tightest client budget.
+    uint64_t budget = 0;
     uint64_t page_size = 4096;
     bool file_measured = false;
 
@@ -154,6 +158,45 @@ struct kimi_host_ledger : ssd::host::ledger_terms {
         std::string text;
         return get("/proc/meminfo", text) && field(text, "MemAvailable", bytes);
     }
+    // This process's own host memory for host.budget_mib: anonymous and shared resident pages (/proc/self/status; the
+    // file pages of the model mappings are reclaimable and not counted) plus the pinned / USM bytes a GPU backend
+    // reports (pinned-account.h), which the driver may hold outside both. Counted twice where the driver does show
+    // them in RSS: the budget errs on the safe side. False when /proc/self/status is unreadable.
+    bool process_use(uint64_t & bytes) const {
+        std::string text;
+        uint64_t anon = 0, shmem = 0;
+        if (!get("/proc/self/status", text) || !field(text, "RssAnon", anon)) { return false; }
+        field(text, "RssShmem", shmem);
+        bytes = ssd::host::add(ssd::host::add(anon, shmem), ssd::host::pinned_bytes());
+        return true;
+    }
+    // The tightest finite memory.max of this process's cgroup and its ancestors (UINT64_MAX when none).
+    uint64_t cgroup_limit() const {
+        uint64_t best = UINT64_MAX;
+        if (cgroup.empty()) { return best; }
+        const size_t root = std::strlen("/sys/fs/cgroup");
+        std::string path = cgroup, text;
+        while (path.size() >= root) {
+            uint64_t limit = 0;
+            if (get(path + "/memory.max", text) && decimal(first_token(text), limit)) { best = std::min(best, limit); }
+            const size_t slash = path.find_last_of('/');
+            if (slash == std::string::npos) { break; }
+            path.resize(slash);
+        }
+        return best;
+    }
+    // The default host.budget_mib on Linux, read once at start-up: what this process may take beyond the headroom,
+    // min(cgroup memory.max, MemAvailable) less `headroom`. 0 (no budget) when neither can be read or nothing is left.
+    uint64_t startup_budget(uint64_t headroom, uint64_t * limit_out = nullptr, uint64_t * available_out = nullptr) const {
+        uint64_t available = 0;
+        const bool have = memory_available(available);
+        const uint64_t limit = cgroup_limit();
+        if (limit_out) { *limit_out = limit; }
+        if (available_out) { *available_out = have ? available : 0; }
+        const uint64_t top = std::min(limit, have ? available : UINT64_MAX);
+        if (top == UINT64_MAX || top <= headroom) { return 0; }
+        return top - headroom;
+    }
     // Unified memory: MemAvailable as it reads at every zone's largest watermark boost, from the same /proc/meminfo,
     // and what that keeps back (headroom); elsewhere MemAvailable. An unreadable /proc/zoneinfo or boost factor keeps
     // nothing back.
@@ -173,11 +216,21 @@ struct kimi_host_ledger : ssd::host::ledger_terms {
     // are the same memory.max ancestors holding `extra` alone, file pages counted as use unless the LRU counts as
     // headroom; with none finite, nothing limits.
     void cgroup_term(uint64_t extra, room & r) const {
-        if (cgroup.empty()) { return; }
         const size_t root = std::strlen("/sys/fs/cgroup");
         std::string path = cgroup, text;
         bool bounded = false;
         uint64_t missing = 0, spare = UINT64_MAX, lacking = 0;
+        // host.budget_mib: the process's own host memory against it, the same shape as one more memory.max
+        uint64_t own = 0;
+        if (budget && process_use(own)) {
+            bounded = true;
+            bound(budget, own, ssd::host::add(ssd::host::add(reserve, prefill_pages), extra), missing, spare);
+            lacking = std::max(lacking, lack(budget, own, extra));
+        }
+        if (cgroup.empty()) {
+            if (bounded) { set_envelope(missing, spare, r); set_limits(lacking, r); }
+            return;
+        }
         while (path.size() >= root) {
             const std::string maximum = get(path + "/memory.max", text) ? first_token(text) : "";
             if (maximum.empty()) {

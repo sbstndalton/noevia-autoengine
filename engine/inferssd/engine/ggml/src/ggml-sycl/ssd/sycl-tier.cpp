@@ -17,6 +17,7 @@
 #include "ggml-ssd/settings/settings.h"
 #include "ggml-ssd/telemetry/telemetry.h"
 #include "ggml-ssd/platform/threads.h"
+#include "ggml-ssd/host/pinned-account.h"
 #include <sycl/sycl.hpp>
 #include <algorithm>
 #include <chrono>
@@ -63,12 +64,13 @@ struct staging_ring {
         for (auto & b : buf) {
             b = sycl::malloc_host<char>(cap, q);
             if (!b) { destroy(q); throw std::runtime_error("SYCL tier: pinned staging allocation failed"); }
+            ssd::host::pinned_add(cap); // counted against host.budget_mib (ledger.h)
         }
     }
     void wait() { for (int k = 0; k < slots; ++k) { if (used[k]) { ev[k].wait(); used[k] = false; } } }
     void destroy(sycl::queue & q) noexcept {
         try { wait(); } catch (...) {}
-        for (auto & b : buf) { if (b) { try { sycl::free(b, q); } catch (...) {} b = nullptr; } }
+        for (auto & b : buf) { if (b) { try { sycl::free(b, q); } catch (...) {} b = nullptr; ssd::host::pinned_sub(cap); } }
     }
     // Queues the copy of n bytes from src into device memory dst; src may be reused on return.
     void upload(sycl::queue & q, char * dst, const char * src, size_t n) {
@@ -486,7 +488,7 @@ struct tier {
             std::lock_guard<std::mutex> lock(lifecycle_mutex);
             if (table) { table->abort(); }
             for (auto & D : dv) { if (D.cq) { D.cq->wait(); } }
-            for (char * b : mig_all) { try { sycl::free(b, *dv[1].mq); } catch (...) {} }
+            for (char * b : mig_all) { try { sycl::free(b, *dv[1].mq); } catch (...) {} ssd::host::pinned_sub(stride); }
             mig_all.clear(); mig_free.clear();
             free_storage();
             table.reset();
@@ -751,6 +753,7 @@ struct tier {
             if (mig_all.size() >= max_inflight) { cancel_reservation(m); return; }
             char * b = sycl::malloc_host<char>(stride, *dv[1].mq);
             if (!b) { cancel_reservation(m); return; }
+            ssd::host::pinned_add(stride);
             mig_all.push_back(b);
             mig_free.push_back(b);
         }

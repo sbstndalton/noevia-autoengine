@@ -7,6 +7,7 @@
 #include "../common.hpp"
 #include "../mmvq.hpp"
 #include "../quantize.hpp"
+#include "ggml-ssd/host/pinned-account.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -33,6 +34,7 @@ template <class T> T * host_alloc(sycl::queue * q, size_t count, size_t & accoun
     T * p = sycl::malloc_host<T>(count, *q);
     if (!p) { throw std::runtime_error("SYCL expert engine: pinned host allocation failed"); }
     accounted += count * sizeof(T);
+    ssd::host::pinned_add(count * sizeof(T)); // the host budget (ledger.h) counts it
     return p;
 }
 
@@ -116,6 +118,8 @@ void decode_engine::free_all() noexcept {
                       (void *) host_ids_ }) {
         if (p) { try { sycl::free(p, *q_); } catch (...) {} }
     }
+    ssd::host::pinned_sub(host_bytes_);
+    host_bytes_ = 0;
     d_input_ = d_up_ = d_gate_ = d_hid_ = d_down_ = nullptr;
     d_q8_in_ = d_q8_hid_ = nullptr;
     d_ids_ = host_ids_ = nullptr;

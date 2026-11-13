@@ -9,6 +9,9 @@
 #include "ggml-ssd/place/runtime-policy.h"
 #include "ggml-ssd/host/page-lock.h"
 #include "ggml-ssd/host/arbiter.h"
+#if defined(__linux__)
+#include "ggml-ssd/host/ledger.h"
+#endif
 #include "ggml-ssd/host/expert-cache.h"
 #include "ggml-ssd/gpu/vram-tier-api.h"
 #include "ggml-ssd/io/read-ring.h"
@@ -318,6 +321,42 @@ static ssd::host::client_config sink_host_configuration(const sink_configuration
     config.explicit_reserve_bytes = config.unified ? uint64_t(reserve ? *reserve : 0) << 20 : 0;
     config.reclaimable_file = value.policy.cache_reclaimable_file;
     if (const auto * budget = value.settings.integer("host.budget_mib")) { config.budget_bytes = uint64_t(*budget) << 20; }
+#if defined(__linux__)
+    // Linux, host.budget_mib unset: the process may take min(cgroup memory.max, MemAvailable at start) less the headroom,
+    // counting its anonymous pages and the GPU backends' pinned / USM buffers (ledger.h process_use). Read once, so every
+    // client of the context configures the same budget.
+    struct linux_budget {
+        uint64_t bytes = 0, limit = UINT64_MAX, available = 0;
+        bool explicit_setting = false;
+    };
+    static const linux_budget planned = [&] {
+        linux_budget out;
+        out.explicit_setting = config.budget_bytes != 0;
+        kimi_host_ledger ledger;
+        ledger.locate();
+        out.bytes = config.budget_bytes ? config.budget_bytes
+                                        : ledger.startup_budget(config.margin_bytes, &out.limit, &out.available);
+        if (config.budget_bytes) { ledger.startup_budget(0, &out.limit, &out.available); }
+        // what is planned to be pinned outside the RAM cache: the loader's 4 x 64 MiB staging ring per GPU while the
+        // model loads (freed after), our SYCL tier's staging rings, engine buffers and migration buffers per GPU
+        const bool two = value.settings.find("vram.budget_pinned") != nullptr && value.has_gpu;
+        const uint64_t gpus = value.has_gpu ? (two ? 2 : 1) : 0;
+        const uint64_t staging = gpus * (4ull * ((64ull << 20) + (2ull << 20)));
+        const uint64_t pinned = gpus * (80ull << 20);
+        const uint64_t reserve = config.reserve_bytes;
+        const uint64_t cache = out.bytes > staging + pinned + reserve ? out.bytes - staging - pinned - reserve : 0;
+        std::fprintf(stderr,
+            "[ssd_host] budget_mib=%llu%s planned: cache=%llu MiB (ceiling) pinned=%llu MiB staging=%llu MiB "
+            "(freed after load) reserve=%llu MiB (cgroup max=%s MiB, MemAvailable=%llu MiB, headroom=%llu MiB)\n",
+            (unsigned long long) (out.bytes >> 20), out.explicit_setting ? " (host.budget_mib)" : " (default)",
+            (unsigned long long) (cache >> 20), (unsigned long long) (pinned >> 20), (unsigned long long) (staging >> 20),
+            (unsigned long long) (reserve >> 20),
+            out.limit == UINT64_MAX ? "none" : std::to_string(out.limit >> 20).c_str(),
+            (unsigned long long) (out.available >> 20), (unsigned long long) (config.margin_bytes >> 20));
+        return out;
+    }();
+    config.budget_bytes = planned.bytes;
+#endif
     return config;
 }
 // Production borrows L3's context registration. Only the explicit legacy/test
