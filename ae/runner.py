@@ -96,6 +96,28 @@ def container_mem_peak_gb(name: str) -> float | None:
         return None
 
 
+def container_swap_mb(name: str) -> dict | None:
+    """Swap traffic of OUR container only (cgroup v2 memory.stat pswpin/pswpout pages, memory.swap.peak bytes).
+    017b lesson: /proc/vmstat pswpin is host-wide, so other agents' builds swapping made a clean run look swapped."""
+    try:
+        cid = docker("inspect", "-f", "{{.Id}}", name, timeout=30).stdout.strip()
+        d = f"/sys/fs/cgroup/system.slice/docker-{cid}.scope"
+        st = {}
+        with open(d + "/memory.stat") as f:
+            for line in f:
+                k, _, v = line.partition(" ")
+                if k in ("pswpin", "pswpout"):
+                    st[k] = int(v)
+        peak = 0
+        if os.path.exists(d + "/memory.swap.peak"):
+            with open(d + "/memory.swap.peak") as f:
+                peak = int(f.read())
+        return {"in_mb": round(st.get("pswpin", 0) * 4096 / 2**20, 1),
+                "out_mb": round(st.get("pswpout", 0) * 4096 / 2**20, 1), "peak_mb": round(peak / 2**20, 1)}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
 def vram_fdinfo_gib(name: str) -> dict | None:
     """Resident VRAM per card of OUR container's main process, from the xe driver's DRM fdinfo
     (drm-pdev + drm-resident-vram0 per open DRM file); the combo image's log prints no buffer sizes."""
@@ -259,7 +281,11 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         res["vram_fdinfo_gib"] = vram_fdinfo_gib(SERVER)
         wd.__exit__()
         res["host_mem_min_gb"] = round(wd.min_gb, 1)
-        res["swap_in_mb"] = round((swap_in_pages() - swap0) * 4096 / 2**20, 1)     # owner 22:20Z: record swapping
+        # owner 22:20Z: a run that swaps is a failed run. Judge OUR container's swap; the host-wide count is context only.
+        res["host_swap_in_mb"] = round((swap_in_pages() - swap0) * 4096 / 2**20, 1)
+        cs = container_swap_mb(SERVER)
+        res["container_swap"] = cs
+        res["swap_in_mb"] = max(cs["in_mb"], cs["peak_mb"]) if cs else res["host_swap_in_mb"]
         if wd.tripped:
             res["error"] = wd.tripped
         try:
