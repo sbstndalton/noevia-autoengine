@@ -226,3 +226,18 @@
 > - GPU1's slow link is not today's bottleneck (~3 ms link vs 75 ms host round trips).
 >
 > First measurement: 042a/042b (27B -ngl 63 / 59, threads 8) after 041a.
+| 2026-11-13T17:14Z | 040b-v1-27b-default | ae-speed v1 re-baseline: 27B V3.1 on the default build deea01d-ring (tensor + MTP n=3) (ae-llama) | final | 21.4 -> 21.4 (@4K 20.6, load 7) | 403.7 -> 412.8 | 20.91 | [10.28, 10.26] | pass smoke 9 | revert |
+| 2026-11-13T17:18Z | 040c-v1-27b-stock | ae-speed v1 re-baseline: 27B V3.1 STOCK reference (combo llama.cpp, default layer split, built-in MTP n=3) (combo) | dense | 21.4 -> 13.0 (@4K 12.4, load 2) | 403.7 -> 366.6 | 9.56 | [11.36, 9.95] | pass smoke 9 | revert |
+| 2026-11-13T17:25Z | 040d-v1-flashnext-stock | ae-speed v1 re-baseline: Flash-Next IQ3_XXS STOCK reference (combo llama.cpp, planner combo/tiered+mtp) with the measured working stock layout -ts 26,22 --n-cpu-moe 42 -ub 1024 (b50-sonnet / HAND_TUNED) (combo) | stock | 14.5 -> 17.1 (@4K 13.2, load 2) | 49.9 -> 183.6 | 33.29 | [3.74, 11.95] | pass smoke 8 | keep |
+> 2026-11-13T17:45Z **ae-speed v1 re-baseline (040a-d), the reference numbers from now on:**
+>
+> | model / config | short t/s | @4K t/s | prefill t/s | smoke | load |
+> |---|---|---|---|---|---|
+> | 27B V3.1, default build (tensor + MTP n=3) 040b | **21.37** | **20.57** | 413 | 9/10 | 7.2 |
+> | 27B V3.1, stock combo (layer + built-in MTP n=3) 040c | 13.00 | 12.42 | 367 | 9/10 | 1.7 |
+> | Flash-Next IQ3_XXS, default build (SSD tier + MTP n=2 + ring) 040a | 13.91 | 13.37 | 50.0 | 8/10 | 2.0 |
+> | Flash-Next IQ3_XXS, stock combo (n-cpu-moe 42, -ts 26,22 + MTP n=2) 040d | **17.14** | 13.18 | **183.6** | 8/10 | 1.6 |
+>
+> - **27B: default build = 1.64x stock (short) / 1.66x (@4K)** on the one yardstick.
+> - **Flash-Next IQ3_XXS: stock n-cpu-moe ties our SSD tier at 4K (13.2 vs 13.4) and beats it on short (+23 %) and prefill (3.7x).** The SSD tier's advantage was measured on the 111 GB UD file, which did not fit in RAM. The 76 GB IQ3_XXS largely sits in the page cache, which favours the CPU-expert path, and stock prefill runs batched on the GPU while our sink prefill is CPU-grouped.
+> - **Next:** 043a = our default build with the same n-cpu-moe tiered layout + MTP (our MoE kernels + the default image, no SSD sink). The planner's ssd-tier ranking for qwen4exp must then follow whichever wins on ae-speed v1 (the lever was calibrated on the UD file).
