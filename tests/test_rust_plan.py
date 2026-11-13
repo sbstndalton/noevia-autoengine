@@ -171,6 +171,10 @@ class TestRustPlan(unittest.TestCase):
         why = ensure_binary()
         if why:
             raise unittest.SkipTest(why)
+        # the oracle is the Python planner, even though ae.cli/ae.iterate now plan through ae-plan (plan_backend)
+        from ae import cli, planner
+        cls._cli_plan, cli.plan = cli.plan, planner.plan
+        cls.addClassCleanup(setattr, cli, "plan", cls._cli_plan)
         cls.rules, cls.hw = ctx_objects()
         cls.tmp = tempfile.mkdtemp(prefix="ae-rs-plan-")
         cls.hws = hardware_variants(cls.hw, cls.tmp)
