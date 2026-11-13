@@ -73,7 +73,13 @@ def main():
     sb, sc = (b.get("smoke") or {}).get("score"), (c.get("smoke") or {}).get("score")
     out["smoke"] = [sb, sc]
     smoke_ok = sb is None or (sc is not None and sc >= sb - 1)
-    swapped = (cand.get("swap_in_mb") or 0) > 256 or "SWAPPED" in (cand.get("swapchk") or [])
+    sw = cand.get("swapchk") or []
+    swap_out_mb = round(int(sw[3]) * 4096 / 2**20, 1) if len(sw) >= 4 and sw[3].lstrip("-").isdigit() else None
+    out["swap_out_mb"] = swap_out_mb
+    # system pswpin also counts other processes faulting old swap back in (lead asked, 06:28Z); pswpout is our pressure
+    swapped_in = (cand.get("swap_in_mb") or 0) > 256 or "SWAPPED" in sw
+    swapped = (swap_out_mb or 0) > 64 if os.environ.get("CACHE_GATE_SWAP") == "pswpout" else swapped_in
+    out["swap_in_flag"] = swapped_in
     out["swap_in_mb"] = cand.get("swap_in_mb")
     out["host_mem_min_gb"] = cand.get("host_mem_min_gb")
     quality = g2_ok and smoke_ok
