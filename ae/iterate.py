@@ -184,7 +184,11 @@ def run_step(step: str) -> dict:
             row["verdict"] = "baseline"
         else:
             row["verdict"] = "revert"
-        if res.get("swap_in_mb", 0) > 256 and row.get("verdict") in ("keep", "baseline"):
+        cs = res.get("container_swap") or {}
+        # team rule (b50-sonnet swapchk.sh, lead 06:31Z): container swap peak > 200 MB or pswpout > 50k pages
+        swapped = (cs.get("peak_mb", 0) > 200 or cs.get("out_mb", 0) > 50000 * 4096 / 2**20) if cs else \
+            res.get("swap_in_mb", 0) > 256
+        if swapped and row.get("verdict") in ("keep", "baseline"):
             # owner 22:20Z: a run that swaps (swap shares the NVMe the SSD tier streams from) is a failed run
             row["verdict"] = "revert"
             row["note"] = f"swapped {res['swap_in_mb']} MB: failed run, lower the memory plan"
