@@ -15,7 +15,8 @@ import os
 import time
 
 from .model import load_profile
-from .planner import plan, config_id
+from .planner import config_id
+from .plan_backend import plan
 from .probe import probe
 from .quality import gate
 from .rules import Rules
@@ -75,7 +76,7 @@ def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[s
     for x in models:
         doc["models"].append({"slot": x["slot"], "gguf": x["gguf"], "predicted_tg": None,
                               "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw, force_ssd, extra, layout)})
-    from .planner import predict
+    from .plan_backend import predict
     for x in doc["models"]:
         try:
             m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
