@@ -111,3 +111,5 @@
 > - **SYCL graph replay** (`GGML_SYCL_ENABLE_GRAPH=1`) is a flag: step 021 on the 27B is held for my next GPU slot.
 > - **Deltas:** not applicable (weights and KV are already resident; logits change every token).
 > - **GPU sampling:** backend sampling exists in our tree, but saves only ~1 MB of logits per token (~80 µs, < 0.1 % of a Flash-Next token).
+| 2026-11-13T08:50Z | d01a-27b-mtp-n2 | b50-dense lever 1: built-in MTP n=2 on the d00 config (V3.1, n=3) (ae-llama-b303) | dense | 21.3 -> 22.0 (@4K 23.9, load 2) | 408.0 -> 408.4 | 10.65 | [10.2, 10.18] | pass smoke 9 | keep |
+> See also research/WICI-TRANSPORT-IDEAS.md (b50-haiku-wici, the more detailed ranking). Its zero-code items D (graph replay) and B (`-bs` backend sampling) are held as 021 and 021b; A/C (cheap allreduce, no full-queue waits on tensor split) follow only if the measured exchange cost is > ~5 ms per round, and need an owner OK for C++.
