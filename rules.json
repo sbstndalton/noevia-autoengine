@@ -172,7 +172,17 @@
     "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:bf05bb7-vbatch|head": {
      "dev0": 9264,
      "dev1": 15031,
-     "src": "025f-flashnext-iq3-mtp2-union-nodrop"
+     "src": "025g-flashnext-iq3-mtp2-nodrop-tier"
+    },
+    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:bf05bb7-ring|nohead": {
+     "dev0": 12317,
+     "dev1": 15052,
+     "src": "025c-flashnext-iq3-headoff-fix (same tier code)"
+    },
+    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:bf05bb7-ring|head": {
+     "dev0": 9264,
+     "dev1": 15031,
+     "src": "025g-flashnext-iq3-mtp2-nodrop-tier (same tier code)"
     }
    },
    "src": "learned from the tier's allocated log line"
@@ -199,7 +209,7 @@
  },
  "images": {
   "ae-llama": {
-   "ref": "autoengine-llama:b303b74-b50",
+   "ref": "autoengine-llama:bf05bb7-ring",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -208,7 +218,7 @@
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008; tensor split works with SYCL_ENABLE_DEFAULT_CONTEXTS=0 (017b/017c: 27B 23.1 t/s)",
+   "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008; tensor split works with SYCL_ENABLE_DEFAULT_CONTEXTS=0 (017b/017c: 27B 23.1 t/s); Phase 1 goal 3 default build = autoengine-llama:bf05bb7-ring (master 6cc0ad0 engine)",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
@@ -246,7 +256,7 @@
    "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"
   },
   "ae-llama-ssd": {
-   "ref": "autoengine-llama:vbatch",
+   "ref": "autoengine-llama:bf05bb7-ring",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -278,7 +288,7 @@
     "AE_MTP_EXPERTS": "auto",
     "AE_VERIFY_MODE": "union"
    },
-   "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set"
+   "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set; Phase 1 goal 3 default build = autoengine-llama:bf05bb7-ring (master 6cc0ad0 engine)"
   }
  },
  "engines": {
@@ -1571,5 +1581,5 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T15:46:28Z"
+ "updated_at": "2026-11-13T15:52:59Z"
 }

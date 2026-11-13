@@ -79,7 +79,7 @@ FACTS = {
 }
 
 IMAGES = {
-    "ae-llama": {"ref": "autoengine-llama:b303b74-b50", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
+    "ae-llama": {"ref": "autoengine-llama:bf05bb7-ring", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
                  "tool": "/app/llama-server", "features": {"mtp_trim": True, "moe_q4_0_reorder": True},
                  # 017b/017c: separate SYCL contexts select the old allreduce exchange (upstream 2c93f0b6e aborts in L0)
                  "tensor_env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0"},
@@ -93,7 +93,7 @@ IMAGES = {
     "upstream": {"ref": "llama-sycl:2cbe0ec4-b50", "engine": "llamacpp", "tensor_split_ok": False,
                  "has_perplexity": True, "tool": "/app/llama-server", "perplexity": ["/app/llama", "perplexity"],
                  "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"},
-    "ae-llama-ssd": {"ref": "autoengine-llama:vbatch", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
+    "ae-llama-ssd": {"ref": "autoengine-llama:bf05bb7-ring", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
                      "tool": "/app/llama-server",
                      "features": {"ssd_tier": True, "verify_batch": True, "mtp_trim": True, "moe_q4_0_reorder": True},
                      "tensor_env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0"},
