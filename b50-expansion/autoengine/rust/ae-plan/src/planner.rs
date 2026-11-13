@@ -571,6 +571,17 @@ fn merge_env(cfg: &Value, k: &str, v: Value) -> Value {
     Value::Object(env)
 }
 
+/// Tensor-split env: GGML_SYCL_DEV2DEV_MEMCPY=2 plus the image's own `tensor_env` (e.g. SYCL_ENABLE_DEFAULT_CONTEXTS=0, 017b).
+fn tensor_env(cfg: &Value, info: &Value) -> Value {
+    let mut env = merge_env(cfg, "GGML_SYCL_DEV2DEV_MEMCPY", json!("2"));
+    if let (Value::Object(e), Value::Object(extra)) = (&mut env, get(info, "tensor_env")) {
+        for (k, v) in extra {
+            e.insert(k.clone(), v.clone());
+        }
+    }
+    env
+}
+
 pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: i64, rules: &Rules, available_images: Option<&[String]>) -> Vec<Value> {
     let base = base_config(m, gguf_rel, ctx, rules);
     let all_images = rules.images();
@@ -610,7 +621,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
             }
             if tensor_ok {
                 if let Some(mut ten) = balanced_split(m, hw, &with(&base, vec![("image", json!(img))]), rules, "tensor") {
-                    let env = merge_env(&ten, "GGML_SYCL_DEV2DEV_MEMCPY", json!("2"));
+                    let env = tensor_env(&ten, info);
                     set(&mut ten, "env", env);
                     layouts.push(("tensor", ten));
                 }
@@ -620,7 +631,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
             && rules.fact_b("try_tensor_for_one_card_dense", true) && !rules.fact_b("one_gpu_weights_rule", true)
         {
             if let Some(mut ten) = balanced_split(m, hw, &with(&base, vec![("image", json!(img))]), rules, "tensor") {
-                let env = merge_env(&ten, "GGML_SYCL_DEV2DEV_MEMCPY", json!("2"));
+                let env = tensor_env(&ten, info);
                 set(&mut ten, "env", env);
                 layouts.push(("tensor", ten));
             }
@@ -655,7 +666,10 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                     continue;
                 }
                 let feats = get(info, "features");
-                if has_sp && get(sp, "type").as_str() == Some("draft-mtp") && !truthy(get(sp, "model")) && truthy(get(feats, "mtp_trim")) {
+                // 017a: the trimmed head cannot be cut from a tensor-split output tensor (meta-backend chunk assert)
+                if has_sp && get(sp, "type").as_str() == Some("draft-mtp") && !truthy(get(sp, "model")) && truthy(get(feats, "mtp_trim"))
+                    && get(&v, "split_mode").as_str() != Some("tensor")
+                {
                     let vocab = crate::pyutil::py_str(&rules.fact("mtp_trim_vocab", json!(98304)));
                     let env = merge_env(&v, "LLAMA_MTP_DRAFT_VOCAB", json!(vocab));
                     set(&mut v, "env", env);

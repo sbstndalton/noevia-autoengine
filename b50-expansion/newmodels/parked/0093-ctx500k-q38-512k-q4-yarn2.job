@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=9000 est=130 idle=1200 lock=yes containers=ctx500k-q38-512k-q4-yarn2
+# enqueued 2026-11-11T08:54:36Z
+cd /home/sebastian/noevia-work/evals
+TEST_TMO=8200 timeout -k 30 8800 ~/noevia-work/ctx500k/run.sh q38-512k-q4-yarn2 "-e ZES_ENABLE_SYSMAN=1" 01 candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf 524288 500000 q4_0 q4_0 -sm layer -fitt 768 --rope-scaling yarn --rope-scale 2 --yarn-orig-ctx 262144

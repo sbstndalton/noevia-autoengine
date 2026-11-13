@@ -12,7 +12,8 @@ from ae.planner import config_id    # noqa: E402
 from ae.probe import Hardware, probe    # noqa: E402
 from ae.rules import Rules    # noqa: E402
 CRATE = os.path.join(ROOT, "rust", "ae-plan")
-BIN = os.path.join(CRATE, "target", "release", "ae-plan")
+from ae.rustbin import find as find_bin   # noqa: E402
+BIN = find_bin("ae-plan")    # shared cargo target dir on the models SSD (host cargo shim) or the in-tree target/
 DEVRUN = os.path.expanduser("~/bin/devrun")
 SKIP_NAMES = ("mmproj", "mtp-", "embedding", "nomic", "rerank", "speculator", "dflash", "dspark")
 TOL = 1e-9
@@ -117,6 +118,7 @@ def stale_sources():
 def ensure_binary():
     """Build the release binary when it is missing or older than its sources (cargo via ~/bin/devrun when present).
     Returns a skip reason only when cargo is not installed; a failed build or a binary that is still stale fails."""
+    global BIN
     if not stale_sources():
         return None
     cargo = shutil.which("cargo") or next((p for p in (os.path.expanduser("~/.cargo/bin/cargo"),) if os.path.exists(p)), None)
@@ -128,6 +130,9 @@ def ensure_binary():
     r = subprocess.run(cmd, cwd=CRATE, capture_output=True, text=True, timeout=1500)
     if r.returncode:
         raise AssertionError(f"cargo build --release failed: {r.stderr[-1500:]}")
+    BIN = find_bin("ae-plan")
+    from ae import rust_plan
+    rust_plan.BIN = BIN
     left = stale_sources()
     if left:
         raise AssertionError(f"ae-plan binary still older than {left[:3]} after cargo build")
@@ -171,6 +176,10 @@ class TestRustPlan(unittest.TestCase):
         why = ensure_binary()
         if why:
             raise unittest.SkipTest(why)
+        # the oracle is the Python planner, even though ae.cli/ae.iterate now plan through ae-plan (plan_backend)
+        from ae import cli, planner
+        cls._cli_plan, cli.plan = cli.plan, planner.plan
+        cls.addClassCleanup(setattr, cli, "plan", cls._cli_plan)
         cls.rules, cls.hw = ctx_objects()
         cls.tmp = tempfile.mkdtemp(prefix="ae-rs-plan-")
         cls.hws = hardware_variants(cls.hw, cls.tmp)

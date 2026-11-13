@@ -19,3 +19,5 @@
 2026-11-12T23:50:43Z	qwen3-coder-next	36G	owner 2026-11-12 23:40Z: superseded by Qwen3.8 (Coder-Next 2026-01-30); results kept in REPORT/DRAFTS as history; checkrefs OK before
 2026-11-12T23:50:43Z	qwen3-0.6b-draft	610M	owner 2026-11-12 23:40Z: superseded by Qwen3.8 (Coder-Next 2026-01-30); results kept in REPORT/DRAFTS as history; checkrefs OK before
 2026-11-13T04:15:49Z	qwen3.8-27b-ud-q6k-xl	24G	li25 'keep the winner, delete the loser': V3.1 Q4 P1 85.7 @13.9 t/s (MTP) vs Q6 85.4; Q6 loses on size and speed; old pre-V3.1 Q4 kept until autoengine switches its 013a/b jobs to qwen3.8-27b-v31 path
+2026-11-13T06:11:18Z	hf-downloads/deepseek-v4-flash	104207848032	owner-approved (B50 manager)
+2026-11-13T06:11:18Z	qwen36-mtp	22853663008	owner-approved (B50 manager)

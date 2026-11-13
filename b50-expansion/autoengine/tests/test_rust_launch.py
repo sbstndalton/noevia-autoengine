@@ -3,7 +3,8 @@ import glob, json, os, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from ae.launch import server_argv   # noqa: E402
-BIN = os.path.join(ROOT, "rust", "ae-launch", "target", "release", "ae-launch")
+from ae.rustbin import find as find_bin   # noqa: E402
+BIN = find_bin("ae-launch")
 
 
 @unittest.skipUnless(os.path.exists(BIN), "rust ae-launch not built")

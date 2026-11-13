@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=300 est=2 idle=300 lock=no containers=
+# enqueued 2026-11-11T08:59:45Z
+cd /home/sebastian/noevia-work/evals
+python3 ~/noevia-work/ctx500k/summarize.py
