@@ -1,0 +1,17 @@
+[package]
+name = "b50-link"
+version = "0.1.0"
+edition = "2021"
+description = "b50-link: low-chatter transport layer for the two Arc Pro B50s (Level Zero). Stage 0: LD_PRELOAD trace of host waits, copies and launches per decode pass; b50-probe: P2P / copy-path probe"
+license = "MIT"
+
+[lib]
+name = "b50link"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+debug = 1
+panic = "abort"
