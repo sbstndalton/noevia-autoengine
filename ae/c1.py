@@ -209,8 +209,9 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
         os.close(fd)
 
 
-def class_ranges(gguf_path: str) -> dict:
-    """shard path -> {tensor class -> [(file offset, bytes)]} from the GGUF tensor tables (header only)."""
+def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
+    """shard path -> {tensor class -> [(file offset, bytes)]} from the GGUF tensor tables (header only). Routed experts
+    of the first n_cpu_moe blocks are `cpu_experts`, the rest `gpu_experts`; without n_cpu_moe all are `cpu_experts`."""
     from .gguf import read_gguf
     from .model import classify
     g = read_gguf(gguf_path)
@@ -219,13 +220,16 @@ def class_ranges(gguf_path: str) -> dict:
     mtp_from = n_blocks - n_mtp if n_mtp else None
     out: dict = {}
     for t in g.tensors:
-        cls, _ = classify(t.name, mtp_from)
-        cls = "cpu_experts" if cls == "experts" else ("dense_other" if cls != "mtp" else "mtp")
+        cls, layer = classify(t.name, mtp_from)
+        if cls == "experts":
+            cls = "cpu_experts" if (not n_cpu_moe or (layer is not None and layer < n_cpu_moe)) else "gpu_experts"
+        else:
+            cls = "dense_other" if cls != "mtp" else "mtp"
         out.setdefault(g.paths[t.shard], {}).setdefault(cls, []).append((t.data_start + t.offset, t.nbytes))
     return out
 
 
-def residency(gguf_path: str, by_class: bool = True) -> dict:
+def residency(gguf_path: str, by_class: bool = True, n_cpu_moe: int | None = None) -> dict:
     """Page-cache residency of the model file(s): whole file (fincore when installed, else mincore) and, with
     by_class, the routed-expert byte ranges versus everything else. Errors are recorded, never raised."""
     from .gguf import shard_paths
@@ -240,7 +244,7 @@ def residency(gguf_path: str, by_class: bool = True) -> dict:
         out["file"] = tot
         if by_class:
             acc: dict = {}
-            for p, classes in class_ranges(gguf_path).items():
+            for p, classes in class_ranges(gguf_path, n_cpu_moe).items():
                 for cls, rg in classes.items():
                     r, t = mincore_ranges(p, rg)
                     a = acc.setdefault(cls, [0, 0])
@@ -254,10 +258,39 @@ def residency(gguf_path: str, by_class: bool = True) -> dict:
 
 
 # ---------- the run record ----------
-def _snap(models_gguf: str | None, container: str, with_residency: bool) -> dict:
+def cachectl_bin() -> str | None:
+    """rust/cachectl's binary (b50-opus-s0) when built: $AE_CACHECTL, else the autoengine tree's release build."""
+    for c in (os.environ.get("AE_CACHECTL"), os.path.join(AE_ROOT, "rust", "cachectl", "target", "release", "cachectl")):
+        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def cachectl_raw(args: list[str]) -> dict | str | None:
+    """Raw cachectl output (parsed JSON, else the text) for a record; None when the binary is absent or fails.
+    Our own numbers stay the primary fields; this is the cross-check once cachectl is merged."""
+    exe = cachectl_bin()
+    if not exe:
+        return None
+    try:
+        r = subprocess.run([exe, *args], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return r.stdout.strip() or None
+
+
+def _snap(models_gguf: str | None, container: str, with_residency: bool, n_cpu_moe: int | None = None) -> dict:
     s = {"t": round(time.time(), 1), **meminfo(), "loadavg": loadavg(), "majflt": server_majflt(container) if container else None}
     if with_residency and models_gguf:
-        s["residency"] = residency(models_gguf)
+        s["residency"] = residency(models_gguf, n_cpu_moe=n_cpu_moe)
+        raw = cachectl_raw(["residency", "--gguf", models_gguf, "--json"] + (["--n-cpu-moe", str(n_cpu_moe)] if n_cpu_moe else []))
+        if raw is not None:
+            s["cachectl_residency"] = raw
     return s
 
 
@@ -265,8 +298,10 @@ class RunRecord:
     """start() before the launch, window_start() once the server is healthy (just before the measured window),
     finish() before the container stops. `scope` = the config reads weights from host RAM during decode (rule 1)."""
 
-    def __init__(self, gguf_abs: str | None, container: str, scope: bool, ae_root: str | None = None):
+    def __init__(self, gguf_abs: str | None, container: str, scope: bool, ae_root: str | None = None,
+                 n_cpu_moe: int | None = None):
         self.gguf, self.container, self.scope = gguf_abs, container, bool(scope)
+        self.ncm = n_cpu_moe or None
         self.rec: dict = {"protocol": "C1", "scope_host_ram": self.scope}
         try:
             self.rec["previous_job"] = previous_job()
@@ -274,13 +309,13 @@ class RunRecord:
                 self.rec["previous_job"]["model"] = job_model(self.rec["previous_job"]["job"], ae_root=ae_root)
         except Exception as e:                                      # noqa: BLE001
             self.rec["previous_job"] = {"error": f"{type(e).__name__}: {e}"}
-        self.rec["before_load"] = _snap(gguf_abs, "", True)         # no container yet: majflt None
+        self.rec["before_load"] = _snap(gguf_abs, "", True, self.ncm)         # no container yet: majflt None
 
     def window_start(self) -> None:
-        self.rec["window_start"] = _snap(self.gguf, self.container, True)
+        self.rec["window_start"] = _snap(self.gguf, self.container, True, self.ncm)
 
     def finish(self) -> dict:
-        end = _snap(self.gguf, self.container, True)
+        end = _snap(self.gguf, self.container, True, self.ncm)
         self.rec["window_end"] = end
         w0 = (self.rec.get("window_start") or {}).get("majflt")
         w1 = end.get("majflt")

@@ -268,7 +268,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     wd = MemWatchdog([SERVER], floor_gb=float(os.environ.get("AE_MEM_FLOOR_GB", 18))).__enter__()
     swap0 = swap_in_pages()
     # protocol C1 run record (cache state next to the result); host-RAM-read weights are in scope
-    c1rec = c1.RunRecord(os.path.join(MODELS_ROOT, cfg["gguf"]), SERVER, bool(tiered or cfg.get("n_cpu_moe")), AE_ROOT)
+    c1rec = c1.RunRecord(os.path.join(MODELS_ROOT, cfg["gguf"]), SERVER, bool(tiered or cfg.get("n_cpu_moe")), AE_ROOT,
+                         cfg.get("n_cpu_moe"))
     try:
         c = bench.Client(f"http://127.0.0.1:{PORT}")
         t0 = time.time()

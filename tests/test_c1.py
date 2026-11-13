@@ -104,6 +104,39 @@ class TestRunRecord(unittest.TestCase):
         self.assertLessEqual(cl["cpu_experts"]["fraction"], 1.0)
         self.assertIn("error", c1.residency(os.path.join(d, "missing.gguf")))      # recorded, never raised
 
+    def test_residency_splits_cpu_and_gpu_experts_by_n_cpu_moe(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "qa-tiny.gguf")
+        tiny_moe(p, n_layers=4, n_expert=8, mtp=0)
+        per_layer = 2 * 256 * 512 * 8 * 2
+        cl = c1.residency(p, n_cpu_moe=3)["classes"]
+        self.assertAlmostEqual(cl["cpu_experts"]["bytes"], 3 * per_layer, delta=3 * 2 * 4096)    # page-rounded
+        self.assertAlmostEqual(cl["gpu_experts"]["bytes"], per_layer, delta=2 * 4096)
+        self.assertNotIn("gpu_experts", c1.residency(p)["classes"])                              # no n_cpu_moe: all host-side
+
+    def test_cachectl_hook_is_optional_and_attached_raw(self):
+        d = tempfile.mkdtemp()
+        with mock.patch.dict(os.environ, {"AE_CACHECTL": os.path.join(d, "none")}), mock.patch.object(c1, "AE_ROOT", d):
+            self.assertIsNone(c1.cachectl_bin())
+            self.assertIsNone(c1.cachectl_raw(["faults", "--pid", "1"]))
+        exe = os.path.join(d, "cachectl")
+        w(exe, '#!/bin/sh\necho \'{"total": {"fraction": 0.5}}\'\n')
+        os.chmod(exe, 0o755)
+        with mock.patch.dict(os.environ, {"AE_CACHECTL": exe}):
+            self.assertEqual(c1.cachectl_raw(["residency"]), {"total": {"fraction": 0.5}})
+            with mock.patch.object(c1, "residency", return_value={"file": {}}):
+                self.assertEqual(c1._snap("/x/m.gguf", "", True)["cachectl_residency"], {"total": {"fraction": 0.5}})
+
+    def test_docker_args_reach_docker_run(self):
+        from ae import launch
+        cfg = {"devices": [0], "env": {"A": "1"}, "docker_args": ["--ulimit", "memlock=-1:-1"], "mem_limit_gb": 31}
+        with mock.patch.object(launch, "render_gid", return_value="44"):
+            argv = launch.docker_prefix(cfg, "ae-run")
+        i = argv.index("--ulimit")
+        self.assertEqual(argv[i + 1], "memlock=-1:-1")
+        with mock.patch.object(launch, "render_gid", return_value="44"):
+            self.assertNotIn("--ulimit", launch.docker_prefix(dict(cfg, docker_args=None), "ae-run"))
+
     def _record(self, scope, w0, w1):
         seq = iter([w0, w1])
         with mock.patch.object(c1, "previous_job", return_value={"job": "j", "model": "m"}), \
