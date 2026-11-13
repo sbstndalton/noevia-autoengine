@@ -139,3 +139,54 @@ common / server:
    wrappers not taken (combo behaviour kept): an SSD refusal at graph build (e.g. unsupported expert layout) throws out
    of `llama_decode`.
 5. Everything is compile-checked only; nothing was run on a GPU or with a model.
+
+## 6. Build result
+
+`engine/build-ssdport.sh llama-server` through evalq job `0042-0171-ae-build-ssdport-2` (2026-11-13, 420 s, rc 0):
+`build-ssd/bin/llama-server` plus `libggml-{base,cpu,sycl}.so`, `libggml.so`, `libllama.so`, `libllama-common.so`,
+`libllama-server-impl.so`, `libmtmd.so`. CMake cache: `LLAMA_SSD_STORE=ON`, `GGML_SYCL_SSD_TIER=ON`,
+`GGML_SYCL_DEVICE_ARCH=bmg_g21`. New warnings only in copied code, as in InferSSD (missing prototypes in
+`sycl-tier.cpp`/`provider.cpp`, a missing field initializer for the sink activation, an unreachable `return`).
+Smoke (container without GPU, no model): `--help` lists every `--ssd-*` option, `--defer-experts`, `--fit`,
+`--no-repack`, `--cache-ram`; `--ssd-schema` prints the schema; a full SSD flag set parses and reaches backend init
+(which aborts there for lack of a GPU, exactly like master's build-ae binary); `--ssd-vram-budget bogus` is refused
+("expected unsigned decimal integer").
+Image: `autoengine-llama:<sha>-ssd` = `engine/images/llama-ae.Dockerfile` (FROM `llama-sycl:459ab1cd-combo-b50`,
+`COPY bin/ /app/`) with build context `build-ssd/` (its `.dockerignore` keeps only `bin/`).
+
+## 7. GPU validation (not run; what to check)
+
+Flags as the InferSSD tier runs (state/iterations/015r): `/app/llama-server -m <shard1> -np 1 --ssd-expert-source
+'["<shard1>", ...]' --fit off --defer-experts --no-repack --cache-ram 0 --ssd-host-headroom-mib 22528` plus
+`--ssd-vram-budget <bytes|auto>` (and `--ssd-vram-budget-pinned 0|<bytes>|auto` for the second card). `-np 1` is
+required here (combo's server defaults to more slots; the context refuses with "SSD CPU experts require --parallel 1").
+Do not combine with `--moe-cache` (refused).
+
+Load (stderr), in order:
+1. `load_tensors: defer expert mmap probe: defer_experts=1 use_mmap=1 expert_ranges=N dense=... GiB deferred=... GiB active=1`
+2. `load_tensors: keeping deferred expert tensors in mapped CPU buffers (arch=qwen4exp)`
+3. `load_tensors: dense parameters loaded, expert mmap pages deferred/dropped (dense ... GiB, deferred ... GiB)` and a
+   CPU_Mapped buffer holding the experts; host RSS stays near the dense size.
+4. `[ssd.settings] {...}` with `expert.source` = the shards and the budgets given; then `[ssd_host] budget_mib=...`.
+5. `[ssd_sycl_tier] event=create device=0 ...` (provider found); with a second card and pinned budget, `stage=C`.
+6. `[kimi_cpu_sink] enabled ring_experts=8 ... epoch=...` (first graph that has sink nodes).
+7. `[ssd_sycl_engine] format=.../... ` and `[ssd_sycl_tier] event=format_path format=iq4_xs/... path=gpu ...` per expert
+   format (IQ formats take `mmvq_iq_per_expert`); `event=unsupported_format` means that layer stays on the CPU sink.
+8. `[kimi_cpu_sink_phase] decode_active=1` and `[kimi_cpu_sink_decode_reserve] tokens=1 configured_ubatch=...`
+   (preload, before any request), then `[kimi_cpu_sink_preload] layers=48 ...`.
+Per request:
+9. `[kimi_cpu_sink_phase] decode_active=0`, `[kimi_cpu_prefill_graph] event=activate requested_tokens=P selected_ubatch=P`
+   (or `event=fallback` with a smaller ubatch if VRAM is short), `[kimi_cpu_prefill_layer] layer=0 n_tokens=...` once.
+10. after the prompt: `[kimi_cpu_prefill_graph] event=release ... decode_graph_restored=1`, `decode_active=1`.
+11. decode: `[ssd_sycl_tier] event=allocated device=0 slots=N ... arena_mib=...`, then `event=first_gpu_launch`;
+    `[kimi_cpu_sink_layer] layer=0 calls=1 ...` (first call); periodic `[ssd_sycl_tier] event=report ... gpu_hits=...`
+    growing, `uploads` flattening.
+12. with `--spec-type draft-mtp`: one `[kimi_cpu_sink] n_tokens=K in decode runs ggml's MUL_MAT_ID over the mapped
+    experts` (expected, the known gap); the draft context logs no `[ssd.settings]` line of its own.
+Failure signals: `event=disabled reason=...`, `layer N: ... not supported` (sink refusal), `host budget refused`,
+`VRAM tier phase completion failed`, `async SYCL error`, `GPU tier:` errors, `CPU sink layer=... failed`.
+Checks: (a) same prompt, greedy, `--ssd-vram-budget 0` (CPU sink only) vs the tier vs InferSSD's
+`autoengine-sycl:49472d7-b50` on the same file: first tokens identical or within MMVQ noise; (b) decode t/s vs InferSSD
+015r (parity is the goal of this port) and vs combo without SSD flags; (c) with no SSD flags the binary behaves as
+`autoengine-llama:44a3cbb-b50` (no `[ssd.*]`/`[kimi_*]` lines at all); (d) `SSD_SYCL_TIER_VERIFY=1` rel errors about
+1e-3; (e) draft-mtp runs complete with correct text (verify via MUL_MAT_ID).
