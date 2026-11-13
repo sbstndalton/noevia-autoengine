@@ -213,7 +213,7 @@ fn main() {
                 let mf = dir.as_ref().and_then(|d| sys::cgroup_stat(d, "pgmajfault").ok());
                 let unev = dir.as_ref().and_then(|d| sys::cgroup_stat(d, "unevictable").ok());
                 if dir.is_some() && mf.is_none() {
-                    break; // the container is gone
+                    dir = None; // the container is gone: a later run reuses the name, look it up again
                 }
                 let r = residency_json(&g, ncm);
                 let line = format!(
