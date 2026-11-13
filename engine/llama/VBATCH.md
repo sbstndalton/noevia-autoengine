@@ -7,7 +7,7 @@ Design: `research/VERIFY-BATCH-PLAN.md` (line numbers there are InferSSD's; the 
 
 | tag | commit | contents | status |
 |---|---|---|---|
-| `autoengine-llama:<sha>-ring` | see b50-link ring | + the optional b50-link upload ring (`GGML_SYCL_B50LINK_RING=1`), `/app/libb50link.so` (c5967da, from `/srv/noevia-models/b50-link/shim/`) | build pending |
+| `autoengine-llama:bf05bb7-ring` | bf05bb7 (ring commit b2e7b91) | + the optional b50-link upload ring (`GGML_SYCL_B50LINK_RING=1`), `/app/libb50link.so` (c5967da, from `/srv/noevia-models/b50-link/shim/`; 7 `b50l_ring_*` symbols) | built 15:42Z (evalq `0042-0436` rc 0, 240 s; image sha256:367225da5658). Only new warning: `missing field 'ring_uploads' initializer` (benign). GPU validation pending |
 | `autoengine-llama:94068b4-vbatch` | 94068b4 | ssdport fd1c917 + master + the 0-row sink fix below; no verify-batch code yet | built 07:05Z (evalq `0042-0180-ae-build-vbatch-0`, 406 s, rc 0; image sha256:362ca09de754) |
 | `autoengine-llama:7143f8b-vbatch` | 7143f8b | + step 3 (union mode, `AE_VERIFY_MODE=union`; default stays rows) + step 5 (SYCL decode-batch lane) | built 11:12Z (evalq `0042-0414` rc 0, 225 s; cpu-sink, cpu-prefill, sycl-tier, llama-context objects recompiled; image sha256:843b15f871dc). Test `0042-0409` PASS (rows + union cases, planner = aeb_plan). GPU validation pending |
 | `autoengine-llama:f3e72d7-vbatch` | f3e72d7 | + the decode-token fix (0b) + step 4 (engine multi-row, no caller yet) | built 08:31Z (evalq `0042-0188` rc 0; llama-context.cpp.o compiled after the fix; image sha256:c9fafe25446d). Test `0042-0187` PASS (decode-token rule, 1-token sequence admits then hits K/K). Smoke: `--help` 17 `ssd-` lines |
