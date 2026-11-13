@@ -4,6 +4,7 @@
 #include "base64.hpp"
 #include "server-chat.h"
 #include "server-common.h"
+#include "inferssd/runtime.h" // InferSSD port (SSD-PORT.md): SSD expert sink phases and preload
 #include "server-decision.h"
 #include "server-http.h"
 #include "server-task.h"
@@ -261,6 +262,10 @@ struct server_slot {
 
     llama_context * ctx_tgt = nullptr;
     llama_context * ctx_dft = nullptr;
+
+    // InferSSD port (SSD-PORT.md): a request phase opened on ctx_tgt's SSD sink, reported closed exactly once
+    bool    ssd_request_open    = false;
+    int64_t ssd_request_task_id = -1;
 
     common_memory mem;
 
@@ -657,6 +662,13 @@ struct server_slot {
     }
 
     void release() {
+        // InferSSD port: report request_end for the request opened at prompt start, whatever ends it. A request left
+        // open keeps the SSD sink in its prefill phase.
+        if (ssd_request_open) {
+            ssd_request_open = false;
+            server_moe_phase_report(ctx_tgt, "request_end", ssd_request_task_id);
+        }
+
         if (is_processing()) {
             GGML_ASSERT(task);
 
@@ -1473,6 +1485,8 @@ private:
         slots.clear();
 
         ctx_tgt_seq_rm_type = common_context_can_seq_rm(ctx_tgt);
+        // InferSSD port: the load's passes are done; the SSD expert caches take their experts before any request
+        server_ssd_preload(ctx_tgt);
         if (ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_NO) {
             SRV_WRN("%s", "speculative decoding not supported by this context\n");
         }
@@ -4349,6 +4363,21 @@ private:
 
                         slot.prompt.tokens.keep_first(n_past);
 
+                        // InferSSD port (SSD-PORT.md): the request's prefill phase on the SSD sink, sized by the tokens
+                        // left after the prompt-cache reuse decided above
+                        if (!slot.task->is_child()) {
+                            const uint32_t prompt_tokens  = static_cast<uint32_t>(slot.task->n_tokens());
+                            const uint32_t prefill_tokens = prompt_tokens - static_cast<uint32_t>(n_past);
+                            slot.ssd_request_open    = true;
+                            slot.ssd_request_task_id = slot.task->id;
+                            if (!server_moe_workspace_transition(
+                                    ctx_tgt, "request_begin", slot.task->id, prompt_tokens, prefill_tokens)) {
+                                send_error(slot, "failed to prepare GPU memory for prompt processing", ERROR_TYPE_SERVER);
+                                slot.release();
+                                return;
+                            }
+                        }
+
                         // this is to signal the client that the request has started processing
                         if (slot.task->params.stream) {
                             if (slot.task->params.return_progress) {
@@ -4875,6 +4904,14 @@ private:
                 }
 
                 GGML_ASSERT(slot.task->need_sampling());
+
+                // InferSSD port: prompt evaluated, the SSD sink's decode phase
+                if (slot.ssd_request_open && !server_moe_phase_report(ctx_tgt, "prefill_done", slot.task->id)) {
+                    send_error(slot, "failed to restore decode memory after prompt processing", ERROR_TYPE_SERVER);
+                    slot.release();
+                    slot.i_batch = -1;
+                    return;
+                }
 
                 // prompt evaluated for next-token prediction
                 slot.state = SLOT_STATE_GENERATING;

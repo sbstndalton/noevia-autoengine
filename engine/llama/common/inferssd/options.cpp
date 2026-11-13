@@ -16,8 +16,9 @@ std::string common_ssd_option_name(const char * key) {
 
 void common_ssd_prepare(common_params & params) {
     char error[1024] = {};
-    if (!llama_ssd_check_environment(error, sizeof(error))) { throw std::invalid_argument(error); }
+    // combo port: InferSSD's retired-environment guard only when an SSD option is given (unchanged default runs)
     if (!params.ssd_enabled) { return; }
+    if (!llama_ssd_check_environment(error, sizeof(error))) { throw std::invalid_argument(error); }
     std::vector<llama_ssd_override> overrides;
     for (const auto & entry : params.ssd_overrides) {
         overrides.push_back({entry.first.c_str(), entry.second.c_str()});
