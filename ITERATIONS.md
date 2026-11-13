@@ -272,3 +272,9 @@
 > | DFlash2, n_max 7 (044c) | 10.55 | 10.20 | 376 | **0.24** | 9 |
 >
 > **REVERT: DFlash2 is −19 %**, its drafts are rarely accepted (0.24 vs 0.57). Likely cause: the drafter (z-lab/Qwen3.8-27B-DFlash2) was trained against the original 27B, while we run the V3.1 weights (unverified). Also tensor-split-incompatible here, so it cannot reach the 22.4 default. **The 27B default stays tensor + MTP n=2.** Layer vs tensor with the same head: 13.0 vs 22.4, so tensor split is worth 1.7x on this model.
+> 2026-11-13T20:20Z li59 (activation sparsity / PowerInfer) verdict, research/ACT-SPARSITY.md (Opus) + the lead's b50-haiku-sparse rows in PORT-CANDIDATES.md:
+> - **Not worth porting now.** TEAL (MIT) ideal 1.6-1.9x of weight bytes at 40-50 %, but our row-major Q4_K layout skips ~0 bytes for unstructured input sparsity (an all-zero 32-block is 2e-10 likely at 50 %). It needs an input-major requant (from BF16: a download decision) plus new SYCL split-K kernels (cost L).
+> - MTP verify (3 rows) cuts union sparsity to ~25-30 %, and the allreduce is 87 % of today's 27B step: realistic ~1.15x with MTP, ~5 % until the comm fix lands. Upstream quality: −1.9 points at 40 % (Llama-3-8B).
+> - Flash-Next: the router is already an exact predictor, so PowerInfer adds nothing over hot-expert placement (branch hotx, in progress).
+> - Tiiny GPT-OSS-120B is a static split across two memory pools (16.9 t/s short, 4.5 at 64K; third-party), no sparsity.
+> - Parked; cheapest later probe: one ~2-min 27B run dumping matmul input magnitudes (union sparsity ≥ 35 % before any kernel work), after b50-link's exchange fix.
