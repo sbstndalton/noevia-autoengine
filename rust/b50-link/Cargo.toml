@@ -9,6 +9,11 @@ license = "MIT"
 name = "b50link"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []          # ring only
+trace = []            # step-0 LD_PRELOAD trace layer + hook
+relay = []            # step-2a allreduce relay
+
 [dependencies]
 serde_json = "1"
 

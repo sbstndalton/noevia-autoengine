@@ -9,6 +9,7 @@ use std::ffi::{c_char, c_int, c_void};
 /// Function table for the L0 calls the relay makes. Every fn is `unsafe extern "C"` so the real one is the
 /// loader symbol as-is and a mock is a plain function.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub struct Ze {
     pub event_pool_create: unsafe extern "C" fn(Handle, *const ze_event_pool_desc_t, u32, *mut Handle, *mut Handle) -> ze_result_t,
     pub event_pool_destroy: unsafe extern "C" fn(Handle) -> ze_result_t,

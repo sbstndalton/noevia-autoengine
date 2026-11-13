@@ -1,16 +1,20 @@
 //! b50-link: low-chatter transport layer for the two Arc Pro B50s (Battlemage, xe, Level Zero).
 //!
-//! - trace (stage 0): `libb50link.so` as an LD_PRELOAD layer counting/timing host waits, copies, launches
-//!   per decode pass. `b50-report` summarises; call sites via B50LINK_SITES.
-//! - link (stage 2a): the event-ordered allreduce relay. C ABI (`b50l_*`, include/b50link.h) driven by thin
-//!   ggml-sycl wiring behind GGML_SYCL_B50LINK=1; a relay thread does the D2H-wait + cross-copy + go-signal
-//!   off the enqueue thread, so the host never blocks on the card-to-card exchange.
-pub mod trace;
+//! Default build = the step-2e SSD->pinned->GPU upload ring only (`b50l_ring_*`), the piece the SSD expert
+//! tier links against. Two optional pieces are behind features and off by default:
+//!   - `trace`: the step-0 LD_PRELOAD Level Zero trace layer (`libb50link.so` + `b50-report`), for measuring
+//!      host waits/copies/launches per decode pass. (Note: breaks oneMKL GEMM JIT under LD_PRELOAD; use on
+//!      non-oneMKL paths only until fixed.)
+//!   - `relay`: the step-2a event-ordered allreduce relay (`b50l_link_*`), parked (correct on HW, but the
+//!      ring-reuse/timeline race needs a device-timeline-reset fix; see git history / STATE notes).
 pub mod ze;
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub mod hook;
-
-pub mod link;
 pub mod zeapi;
 pub mod ring;
+
+#[cfg(feature = "trace")]
+pub mod trace;
+#[cfg(all(feature = "trace", target_os = "linux", target_arch = "x86_64"))]
+pub mod hook;
+
+#[cfg(feature = "relay")]
+pub mod link;

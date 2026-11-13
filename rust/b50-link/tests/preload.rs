@@ -1,3 +1,4 @@
+#![cfg(feature = "trace")]
 //! End to end on the host (no GPU): a fake libze_loader.so.1 reached both ways the engine reaches the real
 //! one (PLT and dlopen+dlsym), a fake libllama whose llama_process makes one "pass", and the shim preloaded.
 use std::path::{Path, PathBuf};
