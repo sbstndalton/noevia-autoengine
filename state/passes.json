@@ -7,9 +7,15 @@
  "GLM-4.7-Flash-UD-Q4_K_XL-116057@baseline": [
   "730b45f83fcc"
  ],
+ "GLM-4.7-Flash-UD-Q4_K_XL-116057@generalise": [
+  "58b7b2dd8ecb"
+ ],
  "GLM-4.7-Flash-UD-Q4_K_XL-116057@sycl-tier": [],
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@baseline": [
   "bbbc22dc7daf"
+ ],
+ "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@generalise": [
+  "fb61395f78b1"
  ],
  "Qwen3.5-9B-UD-Q4_K_XL-d02f3d@mtp-trim": [
   "8f8584ced7fe",
@@ -38,14 +44,38 @@
   "d554d78535dd",
   "476cd05178c7"
  ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@27b-dflash": [
+  "c250e9864287",
+  "3b2e70fa7308"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@27b-gap": [
+  "f1b697a79f7e"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@27b-mtp-n": [
+  "5480ef7a717d"
+ ],
  "Qwen3.8-27B-UD-Q4_K_XL-048b85@dense-base": [
   "7193811485d6"
  ],
  "Qwen3.8-27B-UD-Q4_K_XL-048b85@dense-mtp-n": [
   "b5102ab13da6"
  ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@final-default": [
+  "46d9187a2d9a"
+ ],
  "Qwen3.8-27B-UD-Q4_K_XL-048b85@onebuild": [
   "4c3d6eb9199c"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@spec-pmin": [
+  "4dd1e3981ee0"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@work-split": [
+  "aaac2c6723fe",
+  "8d800949638b"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@yardstick-v1": [
+  "c24952a79b1f",
+  "0729a69c5d58"
  ],
  "Qwen3.8-27B-UD-Q4_K_XL-2384e7@27b-stock": [
   "086dd2c31e2b",
@@ -65,6 +95,28 @@
  "Qwen3.8-27B-UD-Q4_K_XL-2384e7@sycl-graph": [
   "ebc7db349f2a"
  ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@b50link-ring": [
+  "5477dd11d9eb",
+  "d4586004be7f",
+  "1cf1479ddc56"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@b50link-ring-confirm": [
+  "01b43d8f25d7"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@final-default": [
+  "0efee4afb570"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@flashnext-path": [
+  "6553443ad367"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@hotx": [
+  "92c3f1b6ac9e",
+  "3035f73ffcbd"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@hotx-confirm": [
+  "501f32a83084",
+  "b36ceb7d5d7e"
+ ],
  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@iq3-accept": [
   "ff85989b9eed"
  ],
@@ -75,6 +127,10 @@
  ],
  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@tier-budget": [
   "7b41043c47b3"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@yardstick-v1": [
+  "071664123929",
+  "89fc3251bb6d"
  ],
  "Qwen3.8-Flash-Next-UD-IQ1_S-979849@baseline": [
   "3ba43b29fee6"
@@ -97,6 +153,9 @@
  ],
  "gemma-4-26B_q4_0-it-417f6c@baseline": [
   "5051706c86dd"
+ ],
+ "gemma-4-26B_q4_0-it-417f6c@generalise": [
+  "9d52dcc42bd0"
  ],
  "gemma-4-26B_q4_0-it-417f6c@moe-q4_0-reorder": [
   "22e43aa1d167",

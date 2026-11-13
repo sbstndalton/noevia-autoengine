@@ -307,3 +307,4 @@
 > Harness lessons:
 > - (1) CPU-expert / mmap configs must be compared interleaved on a warm cache (or after a fixed warm-up read), never against a run that followed a different model;
 > - (2) measured_best should require a confirmation (2 runs) before replacing a default; that is a follow-up for learn().
+| 2026-11-13T20:30Z | 046a-27b-mtp-pmin | li60 DSpark-style confidence-scheduled draft length: MTP n_max 5 + --spec-draft-p-min 0.6 (draft stops when its token prob < 0.6) on the 27B default (vs 041a n=2) (ae-llama) | final | - -> - | - -> - | 18.03 | [9.01, 7.92] | - smoke None | revert (TimeoutError: not healthy after 600 s) |
