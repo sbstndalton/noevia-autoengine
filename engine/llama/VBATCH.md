@@ -8,6 +8,7 @@ Design: `research/VERIFY-BATCH-PLAN.md` (line numbers there are InferSSD's; the 
 | tag | commit | contents | status |
 |---|---|---|---|
 | `autoengine-llama:94068b4-vbatch` | 94068b4 | ssdport fd1c917 + master + the 0-row sink fix below; no verify-batch code yet | built 07:05Z (evalq `0042-0180-ae-build-vbatch-0`, 406 s, rc 0; image sha256:362ca09de754) |
+| `autoengine-llama:614f424-vbatch` | 614f424 | + step 2 (verify batches, rows mode) + step 6 (MTP experts), `LLAMA_AE_VERIFY_BATCH=ON` | build `0042-0183` rc 0 (375 s); image job `0042-0185-ae-build-vbatch-img` queued 07:27Z, behind the 07:58-08:30Z backup gate |
 
 ## 0. Fix: 0-row MoE layer under the sink (commit 94068b4, cherry-pickable to ssdport)
 
@@ -114,3 +115,52 @@ Each draft step paged them back in from the drive.
   as deferred bytes) and take the normal buffer-type path in `create_tensor` (`ram`: plain CPU buffer).
 - VRAM placement allocates the block (about 1.6 GB on Flash-Next) at load, before the SSD tier sizes itself, so
   `--ssd-vram-budget auto` gets that much less.
+
+## GPU validation (not run here; what to look for)
+
+Same flags as SSD-PORT.md section 7 plus `--spec-type draft-mtp` (draft n = 2 gives 3-row verifies), with image
+`autoengine-llama:614f424-vbatch`. Optional env: `AE_VERIFY_MAX`, `AE_MTP_EXPERTS`, `SSD_SYCL_TIER_VERIFY=1`.
+- Load: `[ae_verify_batch] max_tokens=4 (AE_VERIFY_MAX unset, default 4) mode=rows` (only for the context with the
+  SSD sink; the MTP draft context logs nothing of it). With `--defer-experts`:
+  `[ae_mtp_experts] layers=48.. bytes=... placement=sink (deferred)` (or `placement=vram|ram|override ...
+  vram_free=... ram_free=...`). With a kept placement the `defer expert mmap probe` deferred GiB drops by the MTP
+  block and the block shows in that device's or CPU's model buffer.
+- First verify: `[ae_verify_batch] layer=0 rows=3 slots=10 next_hint=N batch_calls=1 union_mean=U routes=30
+  mode=rows`. N = the next layer's predicted union (<= 64). U should be about 21.7 (UNION-STATS.md). The line
+  repeats every 4800 decode-batch layer calls (100 verifies of 48 layers), or every call with the trace channel.
+- Never for 2..AE_VERIFY_MAX rows: `[kimi_cpu_sink] n_tokens=K in decode runs ggml's MUL_MAT_ID over the mapped
+  experts`. It should appear only above the bound, or with `AE_VERIFY_MAX=1`, as before.
+- No `[kimi_cpu_sink_phase] decode_active=0` between verifies (verify batches are decode tokens now), and no
+  `[kimi_cpu_sink_cache] ... reason=release` churn during generation.
+- Pass criteria:
+  - greedy output identical to the same run with `AE_VERIFY_MAX=1` and to head-off. Each row is bit-identical to a
+    one-token decode on the CPU side; GPU tier hits go through the same per-token engine path;
+  - `SSD_SYCL_TIER_VERIFY=1` reports no mismatch;
+  - the draft acceptance stats in the server's `draft acceptance` line are unchanged vs `AE_VERIFY_MAX=1`;
+  - decode t/s vs `AE_VERIFY_MAX=1`. Rows mode saves the MUL_MAT_ID page-in of the mapped experts and keeps the RAM
+    cache across verifies. It does not yet batch the union's reads, which is step 3.
+- Failure signals: as SSD-PORT.md, plus `CPU sink layer=... failed` from a row and `[ae_verify_batch] heat
+  correction failed`.
+
+## Status of steps 3-5 (not implemented) and known gaps
+
+- **Step 3 (grouped `decode_batch` mode)**: not done. `kimi_cpu_prefill_run_activation` / `stream_hybrid` start
+  with prefill-phase transitions: `kimi_cpu_sink_cache_begin(0,0,false)`, then `vram.begin(0,0,false)` and
+  `cache.begin(0,0,false)` in `stream_hybrid`, then the tier's `prepare_prefill` and the RAM cache's read-only
+  `prepare_prefill_read`. A decode-batch mode must skip all of these and prepare in decode mode (tier lookups that
+  pin hits, RAM admission), keeping the lookahead off. On SYCL the tier's prefill lane is NONE (step 5), so without
+  step 5 a grouped verify would compute the tier's VRAM-held experts on the CPU, reading them from the drive. That
+  is slower than rows mode, which serves them per row through the decode engine. Order: 4 -> 5 -> 3. The test
+  harness and fixture in `tests/ssd/test-ae-verify-batch.cpp` are ready for its check: ntok=3 grouped vs three
+  single runs, ssd bytes = union bytes.
+- **Step 4 (decode_engine multi-row)** and **step 5 (SYCL `prefill_api` vector lane from CUDA `vram-tier.cpp`)**:
+  not done.
+- Tier heat: the SYCL slot table counts a layer's selections once per tier token (`l.observed != step`). In rows
+  mode only row 0 adds tier heat (accepted drafts are under-counted, rejected ones never count), so no tier
+  correction is applied. `aeb_heat_correction` corrects the RAM cache only.
+- The prefetch's per-rank use statistics (`prefetch_check`) see each row's run of a layer, so they count up to n
+  times per verify. This only skews the value rule that declines reads.
+- A verify graph has `batched = true` in `graph_compute`, so it runs on `n_threads_batch` rather than the sink's
+  `decode_threads` choice.
+- `AE_MTP_EXPERTS=vram` follows the nextn layer's device assignment (`-ngl`). It does not force a device; use the
+  override form for that.
