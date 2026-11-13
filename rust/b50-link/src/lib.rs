@@ -12,6 +12,7 @@ pub mod zeapi;
 pub mod ring;
 pub mod devring;
 pub mod prof;
+pub mod xchg;
 
 #[cfg(feature = "trace")]
 pub mod trace;

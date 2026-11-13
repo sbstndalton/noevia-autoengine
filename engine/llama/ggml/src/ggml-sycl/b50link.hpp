@@ -77,3 +77,14 @@ struct ggml_sycl_xchg_prof_scope {
             (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count());
     }
 };
+
+// ---- S2.1: event-ordered exchange for separate SYCL contexts (GGML_SYCL_B50LINK=2; rust/b50-link src/xchg.rs) ------
+// dst0 <- src1 and dst1 <- src0 through pinned host staging with no host wait on the enqueue thread: a Rust relay
+// thread polls the D2H events, cross-copies and host-signals each card's own-context go event that its H2D waits on.
+struct ggml_sycl_b50link_xchg;
+ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::queue * q1);
+// true: both H2D copies enqueued, completion events in out[0], out[1]; false: use the legacy exchange
+bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
+                                     const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]);
+// caller has drained both queues
+void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);

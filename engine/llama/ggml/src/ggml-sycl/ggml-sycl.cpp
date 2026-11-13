@@ -8106,6 +8106,7 @@ struct ggml_backend_sycl_comm_context {
                                        size_t nbytes);
     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
     ggml_sycl_b50link_devring * devring = nullptr; // b50-link device ring (GGML_SYCL_B50LINK=1), else null
+    ggml_sycl_b50link_xchg *    xrelay  = nullptr; // b50-link S2.1 event-ordered exchange (GGML_SYCL_B50LINK=2), else null
     bool null_xchg = false; // GGML_SYCL_B50LINK_NULL=1: skip every allreduce (timing ceiling only, OUTPUT INVALID)
 
     void free_host() {
@@ -8232,6 +8233,18 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
     return { e_h2d_0, e_h2d_1, 0 };
 }
 
+// b50-link S2.1: the separate-context exchange without the two host waits (rust/b50-link src/xchg.rs); falls
+// back to ggml_sycl_comm_exchange when the relay refuses (too big for a slot, relay error).
+static ggml_sycl_comm_xchg ggml_sycl_comm_exchange_b50l(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
+                                             void * dst0, const void * src1, void * dst1, const void * src0,
+                                             size_t nbytes) {
+    sycl::event ev[2];
+    if (ggml_sycl_b50link_xchg_exchange(comm->xrelay, q0, q1, dst0, src1, dst1, src0, nbytes, ev)) {
+        return { { ev[0], ev[1] }, 1 };
+    }
+    return ggml_sycl_comm_exchange(comm, q0, q1, dst0, src1, dst1, src0, nbytes);
+}
+
 void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends) try {
     for (size_t i = 0; i < n_backends; ++i) {
         if (!ggml_backend_is_sycl(backends[i])) {
@@ -8261,6 +8274,12 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
                        : ggml_sycl_comm_exchange;
 #endif
     ctx->devring = ggml_sycl_b50link_devring_init(sctx0->stream(), sctx1->stream());
+    if (ctx->comm_exchange == ggml_sycl_comm_exchange) {
+        ctx->xrelay = ggml_sycl_b50link_xchg_init(sctx0->stream(), sctx1->stream());
+        if (ctx->xrelay) {
+            ctx->comm_exchange = ggml_sycl_comm_exchange_b50l;
+        }
+    }
     if (const char * e = std::getenv("GGML_SYCL_B50LINK_NULL"); e && std::strcmp(e, "1") == 0) {
         ctx->null_xchg = true;
         GGML_LOG_WARN("%s: GGML_SYCL_B50LINK_NULL=1: allreduce skipped, model OUTPUT IS INVALID (timing only)\n", __func__);
@@ -8286,6 +8305,8 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
             sctx1->stream()->wait();
             ggml_sycl_b50link_devring_free(comm_ctx->devring);
             comm_ctx->devring = nullptr;
+            ggml_sycl_b50link_xchg_free(comm_ctx->xrelay);
+            comm_ctx->xrelay = nullptr;
             comm_ctx->free_host();
         } catch (...) { /* best effort during shutdown */ }
     }
