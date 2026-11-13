@@ -8058,6 +8058,8 @@ static ggml_backend_dev_t ggml_backend_sycl_reg_get_device(ggml_backend_reg_t re
 // butterfly all-reduce fallback.
 // ==========================================================================
 
+#include "b50link.hpp"
+
 // Result of an async exchange: per-device event signalling that this device's H2D into its dst has
 // completed. The allreduce submits its add kernels with depends_on() on these.
 // The fast path currently host-waits on D2H completion (Step 2) as a workaround for the Intel event-leak
@@ -8103,6 +8105,8 @@ struct ggml_backend_sycl_comm_context {
                                        void * dst0, const void * src1, void * dst1, const void * src0,
                                        size_t nbytes);
     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
+    ggml_sycl_b50link_devring * devring = nullptr; // b50-link device ring (GGML_SYCL_B50LINK=1), else null
+    bool null_xchg = false; // GGML_SYCL_B50LINK_NULL=1: skip every allreduce (timing ceiling only, OUTPUT INVALID)
 
     void free_host() {
         for (int i = 0; i < 2; ++i) {
@@ -8256,6 +8260,11 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
                        ? ggml_sycl_comm_exchange_fast
                        : ggml_sycl_comm_exchange;
 #endif
+    ctx->devring = ggml_sycl_b50link_devring_init(sctx0->stream(), sctx1->stream());
+    if (const char * e = std::getenv("GGML_SYCL_B50LINK_NULL"); e && std::strcmp(e, "1") == 0) {
+        ctx->null_xchg = true;
+        GGML_LOG_WARN("%s: GGML_SYCL_B50LINK_NULL=1: allreduce skipped, model OUTPUT IS INVALID (timing only)\n", __func__);
+    }
     return ctx;
 }
 catch (const sycl::exception &) { return nullptr; }
@@ -8275,6 +8284,8 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
         try {
             sctx0->stream()->wait();
             sctx1->stream()->wait();
+            ggml_sycl_b50link_devring_free(comm_ctx->devring);
+            comm_ctx->devring = nullptr;
             comm_ctx->free_host();
         } catch (...) { /* best effort during shutdown */ }
     }
@@ -8312,7 +8323,7 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 
     const int64_t nelem  = ggml_nelements(tensors[0]);
     const size_t  nbytes = ggml_nbytes(tensors[0]);
-    if (nelem == 0) {
+    if (nelem == 0 || comm_ctx->null_xchg) {
         return true;
     }
 
@@ -8376,6 +8387,10 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     static constexpr int64_t BF16_THRESHOLD = 32768;
 
     if (nelem < BF16_THRESHOLD) {
+        // b50-link device ring: the same sum, exchanged device-side with no host wait (false = not taken)
+        if (comm_ctx->devring && ggml_sycl_b50link_devring_allreduce(comm_ctx->devring, q0, q1, out0, out1, nelem)) {
+            return true;
+        }
         // FP32 small path: exchange + one add kernel per device.
         float * tmp0 = (float *) buf0;
         float * tmp1 = (float *) buf1;
