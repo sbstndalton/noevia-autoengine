@@ -101,3 +101,13 @@ Each 4K prefill takes ~4.4 GB of host memory (ubatch 1024 workspace) from the RA
 4300 -> ~3100 slots); over 0301 the cache released 22.0 GB and re-read 16.6 GB from NVMe (~14 MB per decode token,
 about a tenth of the NVMe traffic). Likely why the warm 4K request (8.28) is slower than the cold one (9.56).
 Step 0305 measures ubatch 512 (half the prefill workspace).
+
+### Base 0303b (07:24-07:39Z, 1 cold + 3 warm 4K probes) and the prefill/reclaim cycle
+Bench decode 11.75 (11.67 / 12.12 / 11.75), pp 61.4, smoke 9/10, swap OK (pswpout 9.5k pages, container peak 0).
+4K probes alternate 10.28 (cold) / 8.68 / 10.16 / 8.85 t/s (median warm 8.85, mean 9.49). Each new 4K request starts
+with a host_room shrink of the RAM cache (4245 -> ~3125 slots, ~3.7 GB released) for the prefill workspace; decode then
+regrows it from NVMe (~4.8 GB per request = ~1.1 s of a 13 s, 128-token decode, ~8 %). Prefill: every routed expert runs
+on the CPU sink (vram_experts = 0: the SYCL tier has no prefill path, stage B); a 1024-token ubatch reads ~90 distinct
+experts per layer from NVMe and ~65 from RAM (synthetic prompts route narrowly), ~13 GB per ubatch, ~13 s of a 57 s
+4K prefill: prefill is CPU-bound more than NVMe-bound. The largest prefill lever is GPU prefill on the tier (stage B),
+outside the cache.
