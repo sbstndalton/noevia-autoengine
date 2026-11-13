@@ -23,6 +23,10 @@ pub struct Ze {
     pub cl_append_signal_event: unsafe extern "C" fn(Handle, Handle) -> ze_result_t,
     pub cl_append_wait_on_events: unsafe extern "C" fn(Handle, u32, *mut Handle) -> ze_result_t,
     pub cl_append_event_reset: unsafe extern "C" fn(Handle, Handle) -> ze_result_t,
+    // used by the step-2e upload ring
+    pub cl_create_immediate: unsafe extern "C" fn(Handle, Handle, *const ze_command_queue_desc_t, *mut Handle) -> ze_result_t,
+    pub cl_append_memory_copy: unsafe extern "C" fn(Handle, *mut c_void, *const c_void, usize, Handle, u32, *mut Handle) -> ze_result_t,
+    pub cl_destroy: unsafe extern "C" fn(Handle) -> ze_result_t,
 }
 
 extern "C" {
@@ -68,5 +72,8 @@ pub fn real() -> Result<Ze, &'static str> {
         cl_append_signal_event: sym!(h, "zeCommandListAppendSignalEvent"),
         cl_append_wait_on_events: sym!(h, "zeCommandListAppendWaitOnEvents"),
         cl_append_event_reset: sym!(h, "zeCommandListAppendEventReset"),
+        cl_create_immediate: sym!(h, "zeCommandListCreateImmediate"),
+        cl_append_memory_copy: sym!(h, "zeCommandListAppendMemoryCopy"),
+        cl_destroy: sym!(h, "zeCommandListDestroy"),
     })
 }

@@ -13,3 +13,4 @@ pub mod hook;
 
 pub mod link;
 pub mod zeapi;
+pub mod ring;

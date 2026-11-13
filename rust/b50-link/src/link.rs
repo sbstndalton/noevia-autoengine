@@ -473,7 +473,17 @@ mod tests {
             cl_append_signal_event: cl2,
             cl_append_wait_on_events: cl_wait,
             cl_append_event_reset: cl2,
+            cl_create_immediate: cl_create_imm,
+            cl_append_memory_copy: mem_copy_stub,
+            cl_destroy: ok1,
         }
+    }
+    unsafe extern "C" fn cl_create_imm(_c: Handle, _d: Handle, _q: *const ze_command_queue_desc_t, out: *mut Handle) -> ze_result_t {
+        *out = 0x9 as Handle;
+        ZE_RESULT_SUCCESS
+    }
+    unsafe extern "C" fn mem_copy_stub(_cl: Handle, _d: *mut c_void, _s: *const c_void, _n: usize, _e: Handle, _nw: u32, _pw: *mut Handle) -> ze_result_t {
+        ZE_RESULT_SUCCESS
     }
 
     // Drive many exchanges the way the queues + host_tasks would, from two threads per exchange, and check
