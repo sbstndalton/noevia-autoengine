@@ -61,6 +61,9 @@ bool engine_supports(int type) {
         case GGML_TYPE_Q4_0: case GGML_TYPE_Q4_1: case GGML_TYPE_Q5_0: case GGML_TYPE_Q5_1: case GGML_TYPE_Q8_0:
         case GGML_TYPE_Q2_K: case GGML_TYPE_Q3_K: case GGML_TYPE_Q4_K: case GGML_TYPE_Q5_K: case GGML_TYPE_Q6_K:
         case GGML_TYPE_MXFP4: case GGML_TYPE_NVFP4:
+        // AE: Q2_0 (GSQ-RCO Flash-Next down experts, 30 of 48 layers) is in combo's mmvq id path
+        // (ggml_sycl_mul_mat_vec_q_id_supports_type); without it the tier refused those layers.
+        case GGML_TYPE_Q2_0:
             return true;
         default:
             return false;
