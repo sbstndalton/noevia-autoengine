@@ -53,7 +53,7 @@ fn queue_desc(ordinal: u32) -> ze_command_queue_desc_t {
         p_next: std::ptr::null(),
         ordinal,
         index: 0,
-        flags: 0,
+        flags: ZE_COMMAND_QUEUE_FLAG_IN_ORDER, // ordered appends: reset(ev) must precede memcpy(signal ev)
         mode: ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS,
         priority: 0,
     }

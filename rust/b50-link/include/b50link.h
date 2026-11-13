@@ -48,11 +48,6 @@ void    b50l_d2h_done(b50l_link *, int32_t slot, uint32_t side);
 
 void b50l_link_stats(b50l_link *, b50l_stats *out);
 
-#ifdef __cplusplus
-}
-#endif
-#endif /* B50LINK_H */
-
 /* ---- step 2e: SSD -> pinned -> GPU upload ring (same device) --------------------------------------------
  * Replaces the tier's blocking staging_ring::upload. The caller thread never host-waits on completion; the
  * consuming decode/batch kernel depends on the returned event device-side (wrap it with sycl::make_event in
@@ -83,3 +78,8 @@ int32_t b50l_ring_poll(b50l_ring *, int64_t ticket);
 int32_t b50l_ring_wait(b50l_ring *, int64_t ticket, uint64_t deadline_ns);
 
 void b50l_ring_stats(b50l_ring *, b50l_ring_stats_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* B50LINK_H */
