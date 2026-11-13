@@ -1,0 +1,63 @@
+{
+ "image": {
+  "ref": "autoengine-cache:7ecad9f",
+  "tool": "/app/inferssd-server"
+ },
+ "config": {
+  "engine": "llamacpp",
+  "image": "ae-cache",
+  "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "layer",
+  "tensor_split": [
+   83,
+   15
+  ],
+  "n_cpu_moe": 0,
+  "ctx": 32768,
+  "ubatch": 1024,
+  "batch": 1024,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": null,
+  "threads": 16,
+  "no_warmup": true,
+  "mem_limit_gb": 31,
+  "env": {
+   "AE_PREFETCH_HINT": "nextmix"
+  },
+  "mounts": [
+   "/home/sebastian/noevia-work/autoengine/state/ssd/Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed:/ae/ssd:ro"
+  ],
+  "extra_args": [
+   "--ssd-expert-source",
+   "[\"/ae/ssd/experts.tsv\"]",
+   "--fit",
+   "off",
+   "--defer-experts",
+   "--no-repack",
+   "--cache-ram",
+   "0",
+   "--ssd-host-headroom-mib",
+   "22528",
+   "--ssd-host-budget-mib",
+   "18000",
+   "--ssd-vram-budget",
+   "10468982784",
+   "--ssd-vram-budget-pinned",
+   "13690208256"
+  ],
+  "tiered_by": "inferssd-sink"
+ },
+ "profile": false,
+ "bench": true,
+ "mix": false,
+ "note": "tier sizing pass 2: GPU tiers to the 1.5 GiB/card margin (GPU0 9984 MiB, GPU1 13056 MiB) on top of nextmix (vs 0307, back-to-back)",
+ "trace": true,
+ "fill4k": true,
+ "fill4k_n": 4
+}
