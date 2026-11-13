@@ -114,7 +114,11 @@ struct tier {
     // the model's expert formats (the layers' types, fixed by the first call); engine null: the CPU keeps that format
     struct expert_format {
         int weight_type = -1, down_type = -1;
-        size_t role_bytes[3] = {}, bytes = 0;
+        // role_bytes: a role's room in the slot (4 KiB padded); payload: its bytes in the sink's source = the expert
+        // tensor's nb[2] (kimi_vram_request role bytes, expert-cache.h key()), which is unpadded. They differ whenever
+        // nb[2] is no 4 KiB multiple (IQ2_*/IQ3_* up at 2560 x 640, Q2_0 down: 0042-0419/025a); the UD-Q4_K_XL roles
+        // all happened to be multiples.
+        size_t role_bytes[3] = {}, payload[3] = {}, bytes = 0;
         std::unique_ptr<ssd_sycl::decode_engine> engine[2]; // one per device
         std::unique_ptr<ssd_sycl::decode_engine> batch_engine[2]; // VBATCH.md step 5: multi-row, made at first use
         bool unsupported = false;
@@ -300,8 +304,9 @@ struct tier {
             if (k == found.size()) {
                 expert_format x;
                 x.weight_type = w; x.down_type = d;
-                x.role_bytes[0] = x.role_bytes[1] = (ggml_row_size(ggml_type(w), f.latent) * size_t(f.hidden) + 4095) & ~size_t(4095);
-                x.role_bytes[2] = (ggml_row_size(ggml_type(d), f.hidden) * size_t(f.latent) + 4095) & ~size_t(4095);
+                x.payload[0] = x.payload[1] = ggml_row_size(ggml_type(w), f.latent) * size_t(f.hidden);
+                x.payload[2] = ggml_row_size(ggml_type(d), f.hidden) * size_t(f.latent);
+                for (int i = 0; i < 3; ++i) { x.role_bytes[i] = (x.payload[i] + 4095) & ~size_t(4095); }
                 x.bytes = x.role_bytes[0] + x.role_bytes[1] + x.role_bytes[2];
                 x.unsupported = !ssd_sycl::engine_supports(w) || !ssd_sycl::engine_supports(d);
                 found.push_back(std::move(x));
@@ -411,7 +416,7 @@ struct tier {
         }
         if (table || disabled) { return; }
         for (int i = 0; i < 3; ++i) {
-            if (r->role[i].bytes != now().role_bytes[i]) { throw std::runtime_error("VRAM pack padding/shape mismatch"); }
+            if (r->role[i].bytes != now().payload[i]) { throw std::runtime_error("VRAM pack padding/shape mismatch"); }
         }
         allocate_arena(f);
     }
@@ -629,7 +634,7 @@ struct tier {
         poll_migrations();
         for (int j = 0; j < count; ++j) {
             if (!std::isfinite(r[j].weight) || r[j].weight < 0) { throw std::runtime_error("VRAM routing weight"); }
-            for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().role_bytes[i]) { throw std::runtime_error("VRAM role bytes changed"); } }
+            for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().payload[i]) { throw std::runtime_error("VRAM role bytes changed"); } }
         }
         std::fill(promote_slot, promote_slot + 16, -1);
         std::fill(promote_done, promote_done + 16, false);
@@ -901,7 +906,7 @@ struct tier {
         if (!now().engine[0]) { cpu_requests += size_t(count); return; }
         for (int j = 0; j < count; ++j) {
             if (r[j].layer != r[0].layer || r[j].expert < 0 || r[j].expert >= n_experts) { throw std::runtime_error("invalid decode-batch expert key"); }
-            for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().role_bytes[i]) { throw std::runtime_error("decode-batch role bytes changed"); } }
+            for (int i = 0; i < 3; ++i) { if (r[j].role[i].bytes != now().payload[i]) { throw std::runtime_error("decode-batch role bytes changed"); } }
             for (int k = 0; k < j; ++k) { if (vram_slot_table::same(r[k], r[j])) { throw std::runtime_error("decode-batch union has a duplicate"); } }
         }
         batch_slots.assign(size_t(count), -1);
@@ -1115,9 +1120,11 @@ struct tier {
     }
     // The roles go to the slot reserved for them through a pinned staging slot (a ring source cannot outlive the call,
     // so a synchronous copy completes here; a RAM-cache source may take the deferred path instead).
+    // A source holds a role's payload only (its read window ends within 4 KiB of it): copy that, step by the padded
+    // room; the padding's stale bytes are never read (the kernels read rows x row size).
     void upload_roles(sycl::queue & q, staging_ring & ring, char * dst, const void * const * data, const expert_format & F) {
         for (int i = 0; i < 3; ++i) {
-            ring.upload(q, dst, static_cast<const char *>(data[i]), F.role_bytes[i]);
+            ring.upload(q, dst, static_cast<const char *>(data[i]), F.payload[i]);
             dst += F.role_bytes[i];
         }
         ring.wait();
