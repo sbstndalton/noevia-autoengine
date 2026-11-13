@@ -64,6 +64,13 @@ def main():
     out["tg4k"] = [base.get("tg4k"), cand.get("tg4k")]
     out["pp4k"] = [base.get("pp4k"), cand.get("pp4k")]
     rtg, rpp, r4k = r("tg", b, c), r("pp", b, c), r("tg4k", base, cand)
+    # the 4K probes use the same seeded prompts in the same order in every run, and alternate fast/slow request by
+    # request: compare probe i with probe i (paired), reported beside the median of the warm probes
+    pa, pc = base.get("tg4k_all") or [], cand.get("tg4k_all") or []
+    if pa and pc and len(pa) == len(pc):
+        ratios = [y / x for x, y in zip(pa, pc) if x]
+        out["tg4k_paired"] = [round(x, 3) for x in ratios]
+        out["tg4k_paired_mean"] = round(sum(ratios) / len(ratios), 3)
     out["ratio"] = {"tg": round(rtg, 3), "pp": round(rpp, 3), "tg4k": round(r4k, 3)}
     speeds = [rtg] + ([r4k] if base.get("tg4k") and cand.get("tg4k") else [])
     faster = max(speeds) > 1 + NOISE and rpp > 1 - NOISE and min(speeds) > 1 - NOISE
