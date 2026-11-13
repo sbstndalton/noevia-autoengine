@@ -1530,6 +1530,52 @@
     "pp": 154.6
    },
    "src": "state/iterations/043a-flashnext-ours-ncm"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "042a-27b-ngl63:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 17.86369966387172,
+    "pp": 235.11003082898577
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/042a-27b-ngl63"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "042b-27b-ngl59:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 15.100897255589283,
+    "pp": 144.79858026979542
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/042b-27b-ngl59"
   }
  ],
  "levers": [
@@ -1899,6 +1945,30 @@
    ],
    "source": "iteration",
    "src": "state/iterations/043a-flashnext-ours-ncm: measured 17.4 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.183,
+   "candidate_ids": [
+    "042a-27b-ngl63:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/042a-27b-ngl63: measured 17.9 / predicted 15.1"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.0,
+   "candidate_ids": [
+    "042b-27b-ngl59:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/042b-27b-ngl59: measured 15.1 / predicted 15.1"
   }
  ],
  "buffers": [
@@ -1927,5 +1997,5 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T17:36:37Z"
+ "updated_at": "2026-11-13T17:44:28Z"
 }
