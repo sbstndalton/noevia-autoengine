@@ -21,3 +21,96 @@ Other hooks checked: the context hooks see `ubatch.n_tokens`, which is never 0. 
 layer n-2 for the cropped layer n-1 is dropped by the next call's `lookahead_handover` (planned layer mismatch).
 Expected after the fix: prompt chunks run to completion. `[kimi_cpu_prefill_layer]` and `[kimi_cpu_prefill_sources]`
 lines appear for layers with at least one row only, so the last layer is absent for chunks without outputs.
+
+## How to enable (steps 2 and 6)
+
+- Build: `-DLLAMA_AE_VERIFY_BATCH=ON` (default **OFF**: nothing of this is compiled, every hook keeps its InferSSD
+  behaviour; with OFF the graph's decode bound stays 1). It needs `libverify_batch.a` and `verify_batch.h` in
+  `LLAMA_AE_VERIFY_BATCH_DIR` (default `engine/llama/build-ae-rust/`, git-ignored). Make them on the host with
+  `~/bin/devrun engine/build-vbatch-prep.sh`: it runs `cargo build --release --lib` in `rust/verify-batch` with an
+  explicit `CARGO_TARGET_DIR` (the shim's `/srv/noevia-models/cargo-targets/<repo dir>`) and copies both files. Then
+  build with `engine/build-vbatch.sh` inside the oneAPI image (= `build-ssdport.sh` plus the option, output
+  `build-vbatch/`). Image: `engine/images/llama-ae.Dockerfile` with context `build-vbatch/`.
+- Runtime, SSD sink contexts only (any `--ssd-*` source, `-np 1`):
+  - `AE_VERIFY_MAX=<n>`: decode batches of 2..n tokens (MTP verify) go through the sink. Default 4. 0 or 1 turns it
+    off: one-token decode as before, and a larger batch runs MUL_MAT_ID as before. Clamped to 16.
+  - `AE_MTP_EXPERTS=sink|vram|ram|auto` places the MTP (nextn) layers' routed experts (`blk.<n_layer>.ffn_*_exps`)
+    for the draft context. It applies only with `--defer-experts` and mmap. Unset or `sink`: deferred as before.
+    See step 6 for the other modes.
+  - Server: no flag. `llama_ssd_verify_commit` is called after every verify; it is a no-op without verify batches.
+
+## Step 2: verify batches through the sink, row by row (interim correctness path)
+
+What changed:
+- Graph (`llama-graph.{h,cpp}`): `llm_graph_params.cpu_sink_decode_max` (= `AE_VERIFY_MAX`, 1 without the option;
+  part of graph reuse). The sink branch in `build_moe_ffn` takes `cpu_sink_decode && 1 <= n_tokens <= max` (was
+  `n_tokens == 1`). Its node has `decode_batch = n_tokens > 1`. `build_moe_prefetch_hint` builds the next-layer hint
+  for decode batches up to max (one row per token). A hint whose row count differs from the layer's rows (an
+  output-cropped layer) is not passed.
+- Node (`src/ssd/cpu-runtime.h`, `llama_kimi_cpu_sink_compute`): a new `decode_batch` branch runs the layer as
+  `ntokens` one-token sink runs in row order (`run_activation`, or `run` for SiTU). Each row's output is therefore
+  bit-identical to that token decoded alone. Before row 0:
+  - `aeb_plan` records the layer's routes into the open verify batch (for `aeb_commit`).
+  - `aeb_prefetch` ranks the next layer's union over all rows' hints (weight a^t, at most 64). It goes to
+    `kimi_cpu_sink_prefetch_hint`, so the prefetch readers read the next layer's union while this layer's rows run.
+  - Before every row, `kimi_cpu_sink_decode_rows(layer, row, n)` is called.
+  - The per-row stats are summed into the layer's.
+- Sink (ported files, minimal and inert unless `decode_rows` is called):
+  - `ggml-ssd/host/expert-cache.h`, `prepare`: a later row of a decode batch prepares the layer again within the RAM
+    cache's token. It keeps the earlier rows' protection and reservations (no window/eviction pass), counts its own
+    selections, then looks up and admits. Before, a second prepare of a layer within a token returned at once: no
+    lookup, no admission, so later rows would have read everything from the drive. New `correct_heat(layer,
+    expert, count)` subtracts selections (clamped at 0).
+  - `ggml-cpu/ssd/cpu-sink.cpp`, `prefetch_drain`: during a batch the queued prefetch reads of layers
+    `layer..layer+1` survive a row's drain when that row does not select them, because a later row may. Before, a
+    drain dropped every queued read the run did not select. New C API `kimi_cpu_sink_decode_rows` and
+    `kimi_cpu_sink_heat_correct` (`cpu-sink.h`), exported as CPU-backend procs (`ggml-cpu.cpp`) that the runtime
+    resolves optionally. The `api_v2` table is unchanged.
+- Context (`llama-context.{h,cpp}`):
+  - A batch of up to max tokens in the decode phase is a sink decode token: `cpu_sink_cache_batch_decode`, no
+    non-decode phase boundary, one `begin` per batch. Its rows must be one sequence with `pos >= 0`; otherwise
+    `begin(decode=false)` runs as for any other batch.
+  - With max > 1 the sink's token is a step counter (+1 per eligible decode batch, reset by any non-decode batch).
+    The reason: a verify advances the position by its accepted rows and a checkpoint replay moves it back. With
+    positions, the RAM cache's `next_token != token + 1` rule would release the whole cache after every verify, and
+    the tier's consecutive-token state would break.
+  - `aeb_begin(epoch, ntok)` opens each verify batch. A batch never committed is closed (all rows real) by the next
+    decode batch.
+  - The `n_tokens=... runs ggml's MUL_MAT_ID` warning only fires above max.
+  - `llama_ssd_verify_commit(ctx, n_rows_accepted)` (`include/llama-ssd.h`) calls `aeb_commit` and drains
+    `aeb_heat_correction` into `kimi_cpu_sink_heat_correct`. Result: RAM-cache heat keeps only the real rows'
+    selections.
+- Server (`server-context.cpp`): after `accepted` is known, `llama_ssd_verify_commit(ctx_tgt, n)`. The row count n
+  is `accepted.size()` (row 0 plus the accepted drafts), 0 on a checkpoint restore (the replay re-decodes those
+  rows), and all rows for a replayed batch.
+- Test: `tests/ssd/test-ae-verify-batch.cpp` (target `test-ae-verify-batch`, EXCLUDE_FROM_ALL; script
+  `engine/test-vbatch.sh` builds it CPU-only in the oneAPI image and runs it; the container needs `--memory` for a
+  finite cgroup envelope). It uses a synthetic Q3_K pack (2 layers × 20 experts) and the production sink policy.
+  A 3-row verify over 2 layers with overlapping experts must give:
+  - every row bit-identical to its single-token run on a fresh sink;
+  - layer-1 RAM-cache misses = |union| and hits + misses = routes;
+  - a control run without `decode_rows` with 0 later-row hits;
+  - heat correction applied, and the next token still bit-identical with K hits.
+  The test helpers `tests/ssd/explicit-fixture-inputs.h` and `test-resources.h` are copied verbatim from InferSSD
+  (Apache-2.0).
+
+## Step 6: MTP head experts (`AE_MTP_EXPERTS`, tensor override)
+
+The MTP draft context has no SSD sink, so its layer's experts ran MUL_MAT_ID over deferred (dropped) mmap pages.
+Each draft step paged them back in from the drive.
+- `src/ssd/model-source.cpp` (`llama_model_loader::ae_mtp_place`, called by `build_expert_tensor_index`;
+  LLAMA_AE_VERIFY_BATCH builds only) decides for the layers `n_layer() .. n_layer_all-1`:
+  - **override**: any `-ot/--override-tensor` pattern matching one of their expert tensors. They are kept (not
+    deferred) and the override places them. This is the flag form a planner emits:
+    `-ot 'blk\.48\.ffn_(up|gate|down)_exps=SYCL0'` for VRAM, or `=CPU` for RAM. Before, overrides on deferred
+    experts were silently ignored.
+  - `AE_MTP_EXPERTS=vram`: kept, ordinary weights on the layer's device (`-ngl` decides; on one card that is the
+    GPU).
+  - `AE_MTP_EXPERTS=ram`: kept, plain CPU buffer (mmap'ed, never repacked, pages not dropped).
+  - `AE_MTP_EXPERTS=auto`: `aeb_mtp_policy(vram_free of the last GPU device, MemAvailable, bytes per expert,
+    n_expert)` picks vram (block + 1.5 GiB free), ram (block + 18 GiB host reserve) or sink.
+  - `sink` / unset: deferred, unchanged.
+- `llama-model-loader.{h,cpp}`: kept experts leave the expert index (their pages are not dropped, they do not count
+  as deferred bytes) and take the normal buffer-type path in `create_tensor` (`ram`: plain CPU buffer).
+- VRAM placement allocates the block (about 1.6 GB on Flash-Next) at load, before the SSD tier sizes itself, so
+  `--ssd-vram-budget auto` gets that much less.

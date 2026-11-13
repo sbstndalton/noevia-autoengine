@@ -105,6 +105,11 @@ struct llama_model_loader {
     // plain CPU buffer type, an ordinary mmap.
     bool map_deferred_experts = false;
     llama_expert_tensor_index expert_tensor_index;
+    // autoengine (VBATCH.md, step 6): the MTP (nextn) layers' routed experts are not deferred but placed for the draft
+    // context: kept from layer ae_mtp_keep_from on (UINT32_MAX: none, the InferSSD behaviour); ae_mtp_ram: in a plain
+    // CPU buffer (RAM-resident) unless a tensor override places them; otherwise the overrides or the layer's device.
+    uint32_t ae_mtp_keep_from = UINT32_MAX;
+    bool ae_mtp_ram = false;
 
     // handle TENSOR_READ_LAZY
     // use case: keep PLE / engrams embd tensors on disk, read them on demand
@@ -264,6 +269,7 @@ struct llama_model_loader {
 
     // InferSSD port (src/ssd/model-source.cpp)
     void build_expert_tensor_index(const llama_hparams & hparams);
+    void ae_mtp_place(const llama_hparams & hparams); // autoengine (VBATCH.md), LLAMA_AE_VERIFY_BATCH builds only
     bool should_defer_expert_mmaps() const;
     void drop_mmap_expert_pages() const;
 

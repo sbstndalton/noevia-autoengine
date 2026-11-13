@@ -1330,7 +1330,14 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         // InferSSD port (SSD-PORT.md): the deferred routed experts remain ordinary CPU mmaps, also when other weights
         // are overridden: never a repacked, host or device copy.
         uint32_t expert_layer = 0;
-        const bool plain_mmap = map_deferred_experts && llama_is_expert_tensor_name(tn.str(), expert_layer);
+        bool plain_mmap = map_deferred_experts && llama_is_expert_tensor_name(tn.str(), expert_layer);
+        // autoengine (VBATCH.md, step 6): kept MTP experts are placed as ordinary weights (overrides, the layer's
+        // device), or RAM-resident in a plain CPU buffer
+        bool ae_mtp_ram_buft = false;
+        if (plain_mmap && expert_layer >= ae_mtp_keep_from) {
+            plain_mmap = false;
+            ae_mtp_ram_buft = ae_mtp_ram;
+        }
         if (plain_mmap) {
             buft = ggml_backend_cpu_buffer_type();
         }
@@ -1363,6 +1370,9 @@ struct ggml_tensor * llama_model_loader::create_tensor(
             }
         }
 
+        if (!buft && ae_mtp_ram_buft) {
+            buft = ggml_backend_cpu_buffer_type();
+        }
         if (!buft) {
             buft = select_weight_buft(hparams, t_meta, op, buft_list);
             if (!buft) {
