@@ -116,6 +116,22 @@
   "ae-llama-0c24": {
    "ref": "autoengine-llama:0c24adf-b50",
    "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4b": {
+   "ref": "autoengine-sycl:2a69613-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
  }
 }
