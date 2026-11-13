@@ -1,0 +1,22 @@
+[package]
+name = "hot-experts"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: per-layer decode routing frequency -> ranked hot.tsv for the static hot-expert GPU pin (engine/llama/HOTX.md, env AE_HOT_EXPERTS)"
+license = "MIT"
+
+[lib]
+name = "hot_experts"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hot-experts"
+path = "src/bin/hot-experts.rs"
+
+[dependencies]
+# the AECT0001 trace reader (rust/verify-batch/src/trace.rs)
+verify-batch = { path = "../verify-batch" }
+
+[profile.release]
+debug = false
+opt-level = 3
