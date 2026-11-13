@@ -128,3 +128,4 @@
 > 3. Then 023b, head on (the same Q4_K_M MTP head file fits any quant of the model), back to back against 020a/020b with load recorded, plus the reduced P1 checkpoint (same 4 tasks) if speed wins.
 >
 > The UD-Q4_K_XL stays until the owner decides.
+> 2026-11-13T11:00Z li48 (owner): **the Flash-Next target switches to the ISTA GSQ-RCO IQ3_XXS** (75.8 GB), subject to one quick acceptance: smoke + G2 + the reduced P1 (same 4 tasks), mean within ~5 points of the UD run (80 / 37.5 / 96.5 / 93.3). No more UD-Q4_K_XL Flash-Next jobs: 020b/020c cancelled. Goal 1 is judged on the IQ3_XXS with the MTP head on. The UD files (111 GB) are deleted after the IQ3_XXS passes (owner instruction, logged in DELETIONS.tsv). Engine work stays architecture-general (MoE tiering, draft heads, b50-link, planner) for Qwen4.
