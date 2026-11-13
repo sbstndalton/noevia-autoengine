@@ -32,3 +32,33 @@ pinned (PCIe 4.0 x4) / GPU0 refill (PCIe 5.0 x8) / RAM cache / NVMe (Micron P310
 
 ## Measurements
 (filled in per step; every step also has a line in ITERATIONS.md and b50-lead.STATUS.md)
+
+### Step 1: profile (job 0042-0300, 2026-11-13 05:56-06:10Z, image autoengine-cache:aaad206, 015 config, host 18000 MiB)
+Mix: story x1 (bench decode probe), chat x4 / code x3 (384 tokens), long x2 (3.4K-token synthetic doc, 256 tokens),
+4K probe x2 (speed4k protocol, /metrics deltas). Trace 3591 decode tokens, 14 requests. Analysis: `aec-analyze`
+(`state/cache/0300-profile/out/analysis.txt`, `analysis.json`, `ranking.tsv`).
+
+| quantity | value |
+|---|---|
+| experts used (of 24,576) | 93.7 % |
+| selections covered by the hottest 5 / 10 / 20 / 40 % | 25 / 40 / 60 / 84 % |
+| per-layer entropy | 7.7-8.3 bits of 9.0 (flat routing; layer 0 flattest) |
+| same-layer reuse: previous token / last 8 tokens | 36 % / 67 % |
+| next-layer recall@k (co-activation table) k=10/20/40/64 | 31 / 44 / 59 / 68 % (with the previous token's set: 36 / 56 / 70 / 78 %) |
+| real tier shares (counters): GPU0 / GPU1 / RAM (incl. prefetch) / NVMe | 47 / 24 / 22 / ~5 % |
+| GPU0 refills | 13 per token, 423 us each (6.9 GB/s) |
+| prefetch: issued reads used | 46 % (rank 0 71 %, rank 9 18 %); ~52 MB/token of reads unused |
+| sink time per decode token (short/3.4K ctx): total / CPU / I/O wait / other | 45-58 / 11-19 / 11-22 / 17-24 ms |
+| sink time per decode token, warm 4K probe | 97 / 30 / 24 / 43 ms |
+| outside the sink (dense graph + GPU<->CPU handoffs) | ~59 ms short, ~83 ms at 4K |
+| tg (profile channel on): story / mix / 4K cold / 4K warm | 9.6 / 6.4-9.4 / 6.4 / 5.5 |
+
+Simulator check: GPU0 50.4 % / GPU1 23.6 % simulated vs 47.3 % / 24.4 % real (the simulator has no prefetch; real
+RAM+prefetch 22 %, simulated RAM 16.4 % + NVMe 9.5 %).
+
+Policy simulation, held-out (code + long, ranked/learned on bench + chat), NVMe share of accesses:
+current 8.8 %; ranked static GPU1 9.5 %; RAM exclusive 7.8 %(R5-equivalent at base size); GPU tiers at the margin 7.5 %;
+margin + RAM exclusive 6.5 %; RAM half-life 32 per layer 9.2 % (worse); GPU0 half-life 64: refills 13 -> 24/token
+(worse). Conclusion: at 38.5 % of the experts in GPU+RAM, the adaptive tiers already sit within ~1-2 points of NVMe
+share of what any policy gets on unseen prompts; capacity (margin) and prefetch accuracy are the cache levers left, and
+most of the 4K decode time is outside the cache (sink "other", the dense graph and the handoffs).

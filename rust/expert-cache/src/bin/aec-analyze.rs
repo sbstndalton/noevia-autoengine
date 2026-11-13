@@ -534,6 +534,57 @@ fn main() {
                 ram_heat_all: true,
             },
             Policy {
+                name: "R1: current + ram decay32 global guarded, exclusive".into(),
+                ram: TierCfg { slots: rs, score: Score::Decay(32.0), guarded: true, per_layer: false, min_count: 0.0 },
+                exclusive: true,
+                ram_heat_all: true,
+                ..current("")
+            },
+            Policy {
+                name: "R2: current + ram LRU global".into(),
+                ram: TierCfg { slots: rs, score: Score::Lru, guarded: false, per_layer: false, min_count: 0.0 },
+                ..current("")
+            },
+            Policy {
+                name: "R3: current + ram count_decay h=32 per-layer (AE_RAM_HALF_LIFE=32)".into(),
+                ram: TierCfg { slots: rs, score: Score::Decay(32.0), guarded: false, per_layer: true, min_count: 0.0 },
+                ..current("")
+            },
+            Policy {
+                name: "R4: current + ram count_decay h=8 per-layer".into(),
+                ram: TierCfg { slots: rs, score: Score::Decay(8.0), guarded: false, per_layer: true, min_count: 0.0 },
+                ..current("")
+            },
+            Policy { name: "R5: current + ram exclusive only".into(), exclusive: true, ..current("") },
+            Policy { name: "R6: current + ram heat from all accesses".into(), ram_heat_all: true, ..current("") },
+            Policy {
+                name: "R7: current + ram guarded per-layer h=2".into(),
+                ram: TierCfg { slots: rs, score: Score::Decay(2.0), guarded: true, per_layer: true, min_count: 0.0 },
+                ..current("")
+            },
+            Policy {
+                name: "R8: current + ram global h=2 (uniform -> global)".into(),
+                ram: TierCfg { slots: rs, score: Score::Decay(2.0), guarded: false, per_layer: false, min_count: 0.0 },
+                ..current("")
+            },
+            Policy {
+                name: "R9: current + ram exclusive + heat all + h=32 per-layer".into(),
+                ram: TierCfg { slots: rs, score: Score::Decay(32.0), guarded: false, per_layer: true, min_count: 0.0 },
+                exclusive: true,
+                ram_heat_all: true,
+                ..current("")
+            },
+            Policy {
+                name: "G2: current + gpu0 min count 4".into(),
+                gpu0: TierCfg { slots: g0, score: Score::Decay(16.0), guarded: true, per_layer: false, min_count: 4.0 },
+                ..current("")
+            },
+            Policy {
+                name: "G1: current + gpu0 half-life 64".into(),
+                gpu0: TierCfg { slots: g0, score: Score::Decay(64.0), guarded: true, per_layer: false, min_count: 2.5 },
+                ..current("")
+            },
+            Policy {
                 name: "F: all static ranked (gpu1, gpu0, ram = next ranks; no admission)".into(),
                 pinned: PinnedCfg::Static(top(0, g1 + g0)),
                 gpu0: TierCfg { slots: 0, ..static_tier(0) },
@@ -544,7 +595,7 @@ fn main() {
         ];
         // F's RAM: static ranks g1+g0 .. +rs, simulated as pinned too but counted as RAM below
         rep.line(format!("\nsimulation [{label}] tokens cal {} test {}:", cal.len(), test.len()));
-        rep.line(format!("  {:<74} {:>6} {:>6} {:>6} {:>6} {:>9}", "policy", "gpu1%", "gpu0%", "ram%", "nvme%", "nvmeMB/t"));
+        rep.line(format!("  {:<74} {:>6} {:>6} {:>6} {:>6} {:>9} {:>8}", "policy", "gpu1%", "gpu0%", "ram%", "nvme%", "nvmeMB/t", "upl/tok"));
         for p in &policies {
             let mut res = sim::run(p, test, &bytes, nl, ne);
             if p.name.starts_with("F:") {
@@ -584,13 +635,14 @@ fn main() {
                 res.gpu1 -= g0_hits.min(res.gpu1);
             }
             rep.line(format!(
-                "  {:<74} {:>6.1} {:>6.1} {:>6.1} {:>6.1} {:>9.1}",
+                "  {:<74} {:>6.1} {:>6.1} {:>6.1} {:>6.1} {:>9.1} {:>8.1}",
                 p.name,
                 100.0 * res.rate(res.gpu1),
                 100.0 * res.rate(res.gpu0),
                 100.0 * res.rate(res.ram),
                 100.0 * res.rate(res.nvme),
-                res.nvme_mb_per_token()
+                res.nvme_mb_per_token(),
+                res.gpu0_uploads as f64 / res.tokens.max(1) as f64
             ));
             sim_json.push(format!(
                 "{{\"split\":\"{label}\",\"policy\":\"{}\",\"gpu1\":{:.4},\"gpu0\":{:.4},\"ram\":{:.4},\"nvme\":{:.4},\"nvme_mb_tok\":{:.2},\"gpu0_upload_mb_tok\":{:.2}}}",
