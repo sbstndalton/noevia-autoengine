@@ -2,13 +2,15 @@
 // autoengine, 2026: model-free check of the SYCL VRAM expert tier's decode engine (ggml-sycl/ssd/decode-engine.cpp).
 // For every format engine_supports() accepts, random up/gate/down experts are quantized on the host (synthetic data
 // only), placed in device arena slots as the tier places them (roles at 0, role_bytes[0], role_bytes[0]+role_bytes[1],
-// each padded to 4 KiB; slot = block + index * stride; two blocks; unused bytes 0xFF so a misaddressed read shows), and
+// each padded to 4 KiB; slot = block + index * stride; two blocks; padding and unused bytes 0xFF so a read outside
+// the payload shows), and
 // the engine's down rows are compared with the host float reference of SSD_SYCL_TIER_VERIFY (sycl-tier.cpp
 // verify_hits: dequantized weights, activations rounded through Q8_0, double accumulation). That reference is a member
 // of the tier class, so its few lines are replicated here (reference_rows).
-//   test-ae-tier-iq-decode [--shape NAME:LATENT:HIDDEN]... [--type TYPE]... [--threads N] [--max-rel X]
+//   test-ae-tier-iq-decode [--shape NAME:LATENT:HIDDEN]... [--type TYPE]... [--threads N] [--max-rel X] [--max-rel-q81 X]
 // (--type: only formats whose up/gate and down types are both listed)
 // Prints one RESULT line per (shape, format, device, stride, case) and a SUMMARY line per format; exit 1 on any FAIL.
+// Formats with a q8_1 sum term (Q2_0, Q4_0: see sum_coeff) are judged against a q8_1-emulating reference as well.
 #include "ggml.h"
 #include "ggml-sycl/ssd/decode-engine.h"
 #include <sycl/sycl.hpp>
@@ -78,15 +80,39 @@ void q8_0_round(const float * x, float * out, int n) {
     tq->to_float(q8.data(), out, n);
 }
 
-// One expert's slot image (role_bytes padding zeroed, as the pack pads) and its reference down rows per input row.
+// Zero-point formats whose ggml-sycl vec_dot (vecdotq.hpp) takes the activation term from the q8_1 block's ds.y: the
+// fp16 sum of the block's RAW floats (quantize.hpp quantize_q8_1_impl), not of the rounded values. Weight w = d*q - c
+// per 32 activations; the kernel returns exact + c * (sum(xq) - fp16(sum(x))) per 32-block. Q2_0: w = d*(q-1), c = d
+// (one d per 64); Q4_0: w = d*(q-8), c = 8d. The K and IQ kernels use only the q8 integers (no such term).
+float sum_coeff(ggml_type t, const char * row, int b32) {
+    if (t == GGML_TYPE_Q2_0) { return ggml_fp16_to_fp32(*(const ggml_fp16_t *) (row + size_t(b32 / 2) * ggml_type_size(t))); }
+    if (t == GGML_TYPE_Q4_0) { return 8.0f * ggml_fp16_to_fp32(*(const ggml_fp16_t *) (row + size_t(b32) * ggml_type_size(t))); }
+    return 0.0f;
+}
+bool has_sum_term(ggml_type t) { return t == GGML_TYPE_Q2_0 || t == GGML_TYPE_Q4_0; }
+// what the q8_1 path adds to one row's exact product with the rounded activations xq of the raw activations x
+double q81_correction(ggml_type t, const char * row, const float * x, const float * xq, int n) {
+    if (!has_sum_term(t)) { return 0.0; }
+    double corr = 0;
+    for (int b = 0; b < n / 32; ++b) {
+        float sx = 0, sq = 0;
+        for (int k = 0; k < 32; ++k) { sx += x[b * 32 + k]; sq += xq[b * 32 + k]; }
+        corr += double(sum_coeff(t, row, b)) * (double(sq) - double(ggml_fp16_to_fp32(ggml_fp32_to_fp16(sx))));
+    }
+    return corr;
+}
+
+// One expert's slot image (role padding 0xFF, see run_format) and its up/gate products per input row.
 struct expert {
     std::vector<char> slot;
-    std::vector<float> u, g; // [n_rows][hidden]: up and gate products of the Q8_0-rounded rows
+    std::vector<float> u, g;   // [n_rows][hidden]: of the Q8_0-rounded rows (the SSD_SYCL_TIER_VERIFY reference)
+    std::vector<float> u1, g1; // the same with the q8_1 sum term of the kernel (q81_correction; == u, g if none)
 };
 
 // The verify_hits reference (sycl-tier.cpp) for every input row of one expert: [n_rows][latent].
+// q81: the q8_1-emulating variant (up/gate from u1/g1, down with q81_correction).
 std::vector<float> reference_rows(const expert & e, const shape & s, const format & f, const size_t role[3],
-                                  const kimi_vram_activation & a) {
+                                  const kimi_vram_activation & a, bool q81 = false) {
     const auto * td = ggml_get_type_traits(f.down);
     const size_t row_dn = ggml_row_size(f.down, s.hidden);
     const char * down_b = e.slot.data() + role[0] + role[1];
@@ -94,7 +120,7 @@ std::vector<float> reference_rows(const expert & e, const shape & s, const forma
     for (int r = 0; r < n_rows; ++r) {
         for (int j = 0; j < s.hidden; ++j) {
             const size_t k = size_t(r) * s.hidden + j;
-            act[k] = activate_ref(e.u[k], e.g[k], a);
+            act[k] = q81 ? activate_ref(e.u1[k], e.g1[k], a) : activate_ref(e.u[k], e.g[k], a);
         }
         q8_0_round(act.data() + size_t(r) * s.hidden, actq.data() + size_t(r) * s.hidden, s.hidden);
     }
@@ -104,13 +130,14 @@ std::vector<float> reference_rows(const expert & e, const shape & s, const forma
             const float * aq = actq.data() + size_t(r) * s.hidden;
             double v = 0;
             for (int k = 0; k < s.hidden; ++k) { v += double(tmp[size_t(k)]) * aq[k]; }
+            if (q81) { v += q81_correction(f.down, down_b + size_t(i) * row_dn, act.data() + size_t(r) * s.hidden, aq, s.hidden); }
             out[size_t(r) * s.latent + i] = float(v);
         }
     }
     return out;
 }
 
-struct stats { double rel = 0, max_abs = 0; bool finite = true; };
+struct stats { double rel = 0, max_abs = 0, rel_q81 = 0; bool finite = true; };
 stats compare(const float * gpu, const float * ref, int n) {
     stats st;
     double err2 = 0, ref2 = 0;
@@ -121,11 +148,16 @@ stats compare(const float * gpu, const float * ref, int n) {
         err2 += d * d;
         ref2 += double(ref[i]) * ref[i];
     }
-    st.rel = ref2 > 0 ? std::sqrt(err2 / ref2) : std::sqrt(err2);
+    st.rel = ref2 > 1e-30 ? std::sqrt(err2 / ref2) : std::sqrt(err2); // a ~zero reference: absolute L2
     if (!st.finite || std::isnan(st.rel)) { st.rel = INFINITY; }
     return st;
 }
 
+// Tolerances. Plain (rel vs the verify reference): g_max_rel. A format with a q8_1 sum term in a role (has_sum_term)
+// differs from the rounded-activation reference by the kernel's raw-sum approximation itself (0042-0419: Q2_0 2-5e-2
+// with every IQ path at ~1e-7), so it is judged against the q8_1-emulating reference (rel_q81 <= g_max_rel_q81) and
+// only capped on the plain one (rel <= g_sum_cap).
+double g_max_rel_q81 = 1e-3, g_sum_cap = 1e-1;
 int g_fail = 0, g_ok = 0, g_skip = 0;
 std::vector<int> g_tested; // types that were up/gate or down of a format that ran
 
@@ -165,7 +197,9 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
         std::vector<float> tmp(size_t(std::max(s.latent, s.hidden)));
         const size_t row_up = ggml_row_size(f.up, s.latent);
         for (auto & e : ex) {
-            e.slot.assign(bytes, 0);
+            // 0xFF padding: the tier uploads only each role's payload (sycl-tier.cpp upload_roles), so a slot's padding
+            // holds stale bytes; a kernel that reads past rows x row size shows up as a FAIL here.
+            e.slot.assign(bytes, char(0xFF));
             for (int role_i = 0; role_i < 3; ++role_i) {
                 const bool dn = role_i == 2;
                 for (auto & v : w) { v = nd(rng) * (dn ? sd : su); }
@@ -176,9 +210,11 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
             // up/gate products of the rounded rows (sycl-tier.cpp verify_hits, first half)
             e.u.assign(size_t(n_rows) * s.hidden, 0.0f);
             e.g.assign(size_t(n_rows) * s.hidden, 0.0f);
+            e.u1 = e.u; e.g1 = e.g;
             for (int which = 0; which < 2; ++which) {
                 const char * base = e.slot.data() + (which ? role[0] : 0);
                 std::vector<float> & dst = which ? e.g : e.u;
+                std::vector<float> & dst1 = which ? e.g1 : e.u1;
                 for (int j = 0; j < s.hidden; ++j) {
                     tw->to_float(base + size_t(j) * row_up, tmp.data(), s.latent);
                     for (int r = 0; r < n_rows; ++r) {
@@ -186,6 +222,8 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
                         double acc = 0;
                         for (int k = 0; k < s.latent; ++k) { acc += double(tmp[size_t(k)]) * xq[k]; }
                         dst[size_t(r) * s.hidden + j] = float(acc);
+                        dst1[size_t(r) * s.hidden + j] = float(acc + q81_correction(f.up, base + size_t(j) * row_up,
+                            rows.data() + size_t(r) * s.latent, xq, s.latent));
                     }
                 }
             }
@@ -193,16 +231,26 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
     }
     const kimi_vram_activation swiglu{ KIMI_VRAM_ACTIVATION_SWIGLU, 0.0f, 0.0f, 0.0f };
     const kimi_vram_activation clamp{ KIMI_VRAM_ACTIVATION_SWIGLU_CLAMP, 0.0f, 0.0f, 1.5f };
-    std::vector<std::vector<float>> ref_sw(n_experts), ref_cl(n_experts);
+    std::vector<std::vector<float>> ref_sw(n_experts), ref_cl(n_experts), ref1_sw(n_experts), ref1_cl(n_experts);
     for (int e = 0; e < n_experts; ++e) {
         ref_sw[size_t(e)] = reference_rows(ex[size_t(e)], s, f, role, swiglu);
         ref_cl[size_t(e)] = reference_rows(ex[size_t(e)], s, f, role, clamp);
+        ref1_sw[size_t(e)] = reference_rows(ex[size_t(e)], s, f, role, swiglu, true);
+        ref1_cl[size_t(e)] = reference_rows(ex[size_t(e)], s, f, role, clamp, true);
     }
+    const bool sum_term = has_sum_term(f.up) || has_sum_term(f.down);
+    // one hit: worst of plain and q8_1-emulated errors into st
+    auto fold = [&](stats & st, const float * gpu, const float * r0, const float * r1) {
+        const stats a = compare(gpu, r0, s.latent), b = compare(gpu, r1, s.latent);
+        if (a.rel > st.rel || !std::isfinite(a.rel)) { st.rel = a.rel; }
+        if (b.rel > st.rel_q81 || !std::isfinite(b.rel)) { st.rel_q81 = b.rel; }
+        st.max_abs = std::max(st.max_abs, a.max_abs);
+    };
 
     // placement: expert -> (block, index); block 0 has 5 slots, block 1 has 3
     const int blk_slots[2] = { 5, 3 };
     const int place_blk[n_experts] = { 0, 0, 1, 1 }, place_idx[n_experts] = { 3, 1, 2, 0 };
-    double worst = 0;
+    double worst = 0, worst_q81 = 0;
     bool any_fail = false;
     for (size_t di = 0; di < devices.size(); ++di) {
         for (int mixed = 0; mixed < 2; ++mixed) {
@@ -215,12 +263,15 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
             }, sycl::property_list{ sycl::property::queue::in_order(), sycl::property::queue::enable_profiling() });
             char * blk[2] = { nullptr, nullptr };
             auto report = [&](const char * cname, const stats & st, const std::string & err) {
-                const bool ok = err.empty() && st.rel <= g_max_rel;
-                std::printf("RESULT shape=%s latent=%d hidden=%d fmt=%s kernel=%s/%s dev=%zu stride=%s case=%s rel=%.3e max_abs=%.3e status=%s%s%s\n",
+                const bool ok = err.empty() && (sum_term ? st.rel_q81 <= g_max_rel_q81 && st.rel <= g_sum_cap : st.rel <= g_max_rel);
+                std::printf("RESULT shape=%s latent=%d hidden=%d fmt=%s kernel=%s/%s dev=%zu stride=%s case=%s rel=%.3e rel_q81=%.3e max_abs=%.3e tol=%s status=%s%s%s\n",
                     s.name.c_str(), s.latent, s.hidden, fname.c_str(), ssd_sycl::engine_kernel(f.up), ssd_sycl::engine_kernel(f.down),
-                    di, sname, cname, st.rel, st.max_abs, ok ? "OK" : "FAIL", err.empty() ? "" : " error=", err.c_str());
+                    di, sname, cname, st.rel, st.rel_q81, st.max_abs, sum_term ? "q81" : "plain", ok ? "OK" : "FAIL",
+                    err.empty() ? "" : " error=", err.c_str());
                 std::fflush(stdout);
-                if (ok) { ++g_ok; worst = std::max(worst, st.rel); } else { ++g_fail; any_fail = true; worst = INFINITY; }
+                // worst_* are measured errors (an error case has none: it counts as a failure only)
+                if (err.empty()) { worst = std::max(worst, st.rel); worst_q81 = std::max(worst_q81, st.rel_q81); }
+                if (ok) { ++g_ok; } else { ++g_fail; any_fail = true; }
             };
             try {
                 for (int b = 0; b < 2; ++b) {
@@ -255,9 +306,8 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
                         if (!async_error.empty()) { throw std::runtime_error("async: " + async_error); }
                         for (size_t h = 0; h < c.experts.size(); ++h) {
                             const auto & R = c.clamp ? ref_cl : ref_sw;
-                            const stats one = compare(eng.host_rows() + h * s.latent, R[size_t(c.experts[h])].data(), s.latent);
-                            if (one.rel > st.rel || !std::isfinite(one.rel)) { st.rel = one.rel; }
-                            st.max_abs = std::max(st.max_abs, one.max_abs);
+                            const auto & R1 = c.clamp ? ref1_cl : ref1_sw;
+                            fold(st, eng.host_rows() + h * s.latent, R[size_t(c.experts[h])].data(), R1[size_t(c.experts[h])].data());
                         }
                     } catch (const std::exception & x) { err = x.what(); }
                     report(c.name, st, err);
@@ -279,10 +329,8 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
                     q.wait_and_throw();
                     if (!async_error.empty()) { throw std::runtime_error("async: " + async_error); }
                     for (int i = 0; i < count; ++i) {
-                        const stats one = compare(meng.host_rows() + size_t(i) * s.latent,
-                                                  ref_sw[size_t(pe[i])].data() + size_t(pr[i]) * s.latent, s.latent);
-                        if (one.rel > st.rel || !std::isfinite(one.rel)) { st.rel = one.rel; }
-                        st.max_abs = std::max(st.max_abs, one.max_abs);
+                        fold(st, meng.host_rows() + size_t(i) * s.latent, ref_sw[size_t(pe[i])].data() + size_t(pr[i]) * s.latent,
+                             ref1_sw[size_t(pe[i])].data() + size_t(pr[i]) * s.latent);
                     }
                 } catch (const std::exception & x) { err = x.what(); }
                 report("rows6", st, err);
@@ -293,8 +341,9 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
             for (char * b : blk) { if (b) { sycl::free(b, q); } }
         }
     }
-    std::printf("SUMMARY shape=%s fmt=%s up_gate_kernel=%s down_kernel=%s worst_rel=%.3e status=%s\n", s.name.c_str(),
-        fname.c_str(), ssd_sycl::engine_kernel(f.up), ssd_sycl::engine_kernel(f.down), worst, any_fail ? "FAIL" : "OK");
+    std::printf("SUMMARY shape=%s fmt=%s up_gate_kernel=%s down_kernel=%s worst_rel=%.3e worst_rel_q81=%.3e tol=%s status=%s\n",
+        s.name.c_str(), fname.c_str(), ssd_sycl::engine_kernel(f.up), ssd_sycl::engine_kernel(f.down), worst, worst_q81,
+        sum_term ? "q81" : "plain", any_fail ? "FAIL" : "OK");
     std::fflush(stdout);
 }
 
@@ -356,6 +405,7 @@ int main(int argc, char ** argv) {
             } else if (a == "--type") { only.push_back(type_by_name(v)); }
             else if (a == "--threads") { g_threads = std::max(1, std::stoi(v)); }
             else if (a == "--max-rel") { g_max_rel = std::stod(v); }
+            else if (a == "--max-rel-q81") { g_max_rel_q81 = std::stod(v); }
             else { throw std::runtime_error("unknown option " + a); }
         }
     } catch (const std::exception & e) {
@@ -381,6 +431,7 @@ int main(int argc, char ** argv) {
             ++missing;
         }
     }
-    std::printf("TOTAL ok=%d fail=%d skip=%d missing=%d max_rel=%.1e\n", g_ok, g_fail, g_skip, missing, g_max_rel);
+    std::printf("TOTAL ok=%d fail=%d skip=%d missing=%d max_rel=%.1e max_rel_q81=%.1e sum_cap=%.1e\n", g_ok, g_fail, g_skip,
+        missing, g_max_rel, g_max_rel_q81, g_sum_cap);
     return g_fail || missing || (!only.empty() && g_skip) ? 1 : 0;
 }
