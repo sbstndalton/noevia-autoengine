@@ -115,3 +115,5 @@ if os.path.exists(p):
 print("OVERALL", "FAIL" if any_fail else "OK")
 PY
 echo "== done in $(( $(date +%s) - t_start ))s; outputs in $out"
+# the job's exit code is the verdict too (evalq records it): non-zero unless the summary says OVERALL OK
+grep -q "^OVERALL OK" "$out/summary.txt"
