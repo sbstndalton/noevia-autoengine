@@ -166,6 +166,9 @@ struct llama_model_loader {
     size_t size_done = 0;
     size_t size_data = 0;
     std::vector<std::pair<size_t, size_t>> mmaps_used;
+    // AE S0.4 (rust/cachectl ExpertTensor, repr(C)): mmap-backed CPU expert tensors, locked in rank order after load
+    struct ae_expert_tensor { uint32_t layer; uint32_t n_expert; const void * base; uint64_t stride; };
+    std::vector<ae_expert_tensor> ae_ram_experts;
 
     // define a comparator for the buft -> ctx map to ensure that the order is well-defined:
     struct ggml_backend_buft_comparator {
