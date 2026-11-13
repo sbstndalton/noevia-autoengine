@@ -157,3 +157,9 @@
 > - The summary now fails on any non-zero rc or missing case.
 >
 > So 025c/025d count from the engine side, and the 006d IQ-decode suspect is cleared (DeepSeek stays parked).
+> 2026-11-13T15:40Z **PHASE 1 GOAL 1 MET** (lead 15:20Z): the IQ3_XXS reduced P1 mean is 75.2 vs 76.8 for the UD (within the ~5-point bar), and 025d gives 14.0 t/s @4K with the MTP head on. The IQ3_XXS is the Flash-Next target. The UD files were deleted by the lead (DELETIONS.tsv); the MTP head is kept.
+> Goal 3 (one default build): Fable 5.2 independent review of the vbatch hooks (state/review/fable-a1.txt), my verification:
+> - **Default-off is safe.** With no --ssd-*/AE_* every hook is a flag test or no-op; ggml-alloc's prefault is gated on a zero page size; common.cpp only passes the SSD options and clears them for draft/fit contexts. The 27B is unaffected.
+> - One gap: `LLAMA_ARG_DEFER_EXPERTS` alone changes placement (env-only path, noted).
+> - **Real bug, fixed in bf05bb7:** `decode()` dropped every expert mmap page range after ANY multi-token batch, so every 3-row MTP verify step swept madvise/fadvise over the whole 76 GB expert map and evicted the MTP head's experts. That is a likely part of why head-on only matched head-off. Now verify batches in sink decode skip the drop. Validation: 025f vs 025d, built from a clean snapshot worktree, since the ring engineer edits the vbatch tree.
+> - Noted for the SSD path: decode-time sink refusals (DeepSeek/LoRA) throw out of llama_decode; the draft length must stay < AE_VERIFY_MAX (planner n=2 vs 4: OK).
