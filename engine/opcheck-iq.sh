@@ -13,8 +13,12 @@ out=${OUT:-/home/sebastian/noevia-work/autoengine/state/opcheck-iq}
 img=dfd8e9bfdc67
 gguf=/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf
 budget=${BUDGET:-5200}                  # seconds, under the job's evalq timeout
+# ggml type names checked (tier formats whose roles are all listed; test-backend-ops type_a). Default: the expert
+# formats of the A/B target, Flash-Next GSQ-RCO IQ3_XXS (IQ3_XXS/IQ3_S/IQ2_XS/IQ2_S/IQ2_XXS up/gate, IQ4_NL/Q2_0 down).
+types=${OPCHECK_TYPES:-"iq3_xxs iq3_s iq2_xs iq2_s iq2_xxs iq4_nl q2_0"}
 t_start=$(date +%s); deadline=$(( t_start + budget ))
 mkdir -p "$out"
+rm -f "$out"/*.rc "$out"/tbo-*.txt "$out"/tier-decode.txt "$out"/summary.txt   # no stale results of an earlier run
 cleanup() { docker rm -f ae-build-opcheck ae-opcheck >/dev/null 2>&1; }
 trap cleanup EXIT
 cleanup
@@ -49,15 +53,15 @@ timeout -k 30 $(( deadline - $(date +%s) + 30 )) nice -n 10 docker run --rm --na
   --device /dev/dri/renderD128 --device /dev/dri/renderD129 --group-add "$render" -u "$(id -u):$(id -g)" -e HOME=/tmp \
   --cpus 8 -e ONEAPI_DEVICE_SELECTOR=level_zero:gpu -e ZES_ENABLE_SYSMAN=1 -e SYCL_CACHE_PERSISTENT=0 \
   -v "$llama:/src:ro" -v "$here/opcheck-run.sh:/opcheck-run.sh:ro" -v "$out:/out" \
-  --entrypoint bash $img /opcheck-run.sh "$deadline" "$latent" "$hidden" 2>&1 | tee "$out/run.txt"
+  --entrypoint bash $img /opcheck-run.sh "$deadline" "$latent" "$hidden" "$types" 2>&1 | tee "$out/run.txt"
 docker rm -f ae-opcheck >/dev/null 2>&1
 
-python3 -I - "$out" <<'PY' | tee "$out/summary.txt"
+python3 -I - "$out" "$types" <<'PY' | tee "$out/summary.txt"
 import collections, glob, os, re, sys
 out = sys.argv[1]
 ansi = re.compile(r"\x1b\[[0-9;]*m")
 line_re = re.compile(r"^\s+(MUL_MAT(?:_ID)?)\((.*)\):\s*(.*)$")
-care = "iq1_s iq1_m iq2_xxs iq2_xs iq2_s iq3_xxs iq3_s iq4_nl iq4_xs q2_K q3_K q4_K q5_K q6_K".split()
+care = sys.argv[2].split()   # requested types: each must have OK cases and no FAIL in every run
 def rc(name):
     p = os.path.join(out, name + ".rc")
     return open(p).read().strip() if os.path.exists(p) else "missing"
@@ -82,7 +86,10 @@ for path in sorted(glob.glob(os.path.join(out, "tbo-*.txt"))):
         if st in ("FAIL", "INCOMPLETE"):
             fails[t].append(f"{op}({params}): {rest}")
     tail = [l for l in open(path, errors="replace") if "tests passed" in l or "backends passed" in l]
-    print(f"### {name} rc={rc(name)} {ansi.sub('', tail[-1]).strip() if tail else '(no final summary line)'}")
+    r = rc(name)
+    run_bad = r != "0" or not tail
+    any_fail |= run_bad
+    print(f"### {name} rc={r} {ansi.sub('', tail[-1]).strip() if tail else '(no final summary line)'}{'  -> RUN FAIL' if run_bad else ''}")
     for t in sorted(counts, key=lambda x: (x.lower() not in [c.lower() for c in care], x.lower())):
         c = counts[t]
         verdict = "FAIL" if c["FAIL"] or c["INCOMPLETE"] else ("OK" if c["OK"] else "NOT_SUPPORTED")
@@ -91,15 +98,20 @@ for path in sorted(glob.glob(os.path.join(out, "tbo-*.txt"))):
         for f in fails[t][:8]:
             print(f"      {f}")
     missing = [t for t in care if t.lower() not in [x.lower() for x in counts]]
-    if missing:
-        print(f"  (no cases for: {' '.join(missing)})")
+    no_ok = [t for t in care if t.lower() in [x.lower() for x in counts] and not counts[[x for x in counts if x.lower() == t.lower()][0]]["OK"]]
+    if missing or no_ok:
+        any_fail = True
+        print(f"  FAIL no cases for: {' '.join(missing)}; no OK case for: {' '.join(no_ok)}")
 p = os.path.join(out, "tier-decode.txt")
-print(f"### tier-decode rc={rc('tier-decode')}")
+tr = rc("tier-decode")
+tier_total = os.path.exists(p) and any(l.startswith("TOTAL") for l in open(p, errors="replace"))
+any_fail |= tr != "0" or not tier_total
+print(f"### tier-decode rc={tr}{'' if tr == '0' and tier_total else '  -> RUN FAIL'}")
 if os.path.exists(p):
     for l in open(p, errors="replace"):
-        if l.startswith(("SUMMARY", "TOTAL", "SKIP", "DEVICE")) or (l.startswith("RESULT") and "status=FAIL" in l):
+        if l.startswith(("SUMMARY", "TOTAL", "SKIP", "MISSING", "DEVICE")) or (l.startswith("RESULT") and "status=FAIL" in l):
             print("  " + l.rstrip())
-            any_fail |= "status=FAIL" in l
+            any_fail |= "status=FAIL" in l or l.startswith(("SKIP", "MISSING"))
 print("OVERALL", "FAIL" if any_fail else "OK")
 PY
 echo "== done in $(( $(date +%s) - t_start ))s; outputs in $out"

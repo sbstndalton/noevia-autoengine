@@ -7,6 +7,7 @@
 // verify_hits: dequantized weights, activations rounded through Q8_0, double accumulation). That reference is a member
 // of the tier class, so its few lines are replicated here (reference_rows).
 //   test-ae-tier-iq-decode [--shape NAME:LATENT:HIDDEN]... [--type TYPE]... [--threads N] [--max-rel X]
+// (--type: only formats whose up/gate and down types are both listed)
 // Prints one RESULT line per (shape, format, device, stride, case) and a SUMMARY line per format; exit 1 on any FAIL.
 #include "ggml.h"
 #include "ggml-sycl/ssd/decode-engine.h"
@@ -43,7 +44,8 @@ bool is_iq(ggml_type t) {
     }
 }
 
-// rows x cols floats -> `type` at dst, rows split over threads (ggml_quantize_chunk takes whole rows)
+// rows x cols floats -> `type` at dst, rows split over threads (ggml_quantize_chunk takes whole rows; its `start`
+// is an element offset: first row * cols)
 void quantize(ggml_type type, const float * src, char * dst, int64_t rows, int64_t cols, const float * imatrix) {
     ggml_quantize_init(type);
     const int nth = std::max<int>(1, std::min<int64_t>(g_threads, rows));
@@ -52,7 +54,7 @@ void quantize(ggml_type type, const float * src, char * dst, int64_t rows, int64
     for (int t = 0; t < nth; ++t) {
         const int64_t r0 = t * per, n = std::min(per, rows - r0);
         if (n <= 0) { break; }
-        th.emplace_back([=] { ggml_quantize_chunk(type, src, dst, r0, n, cols, imatrix); });
+        th.emplace_back([=] { ggml_quantize_chunk(type, src, dst, r0 * cols, n, cols, imatrix); });
     }
     for (auto & x : th) { x.join(); }
 }
@@ -125,6 +127,7 @@ stats compare(const float * gpu, const float * ref, int n) {
 }
 
 int g_fail = 0, g_ok = 0, g_skip = 0;
+std::vector<int> g_tested; // types that were up/gate or down of a format that ran
 
 // One (shape, format): quantize the experts once, then every device and stride runs every case.
 void run_format(const shape & s, const format & f, const std::vector<sycl::device> & devices) {
@@ -137,6 +140,8 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
         ++g_skip;
         return;
     }
+    g_tested.push_back(f.up);
+    g_tested.push_back(f.down);
     size_t role[3];
     role[0] = role[1] = round4k(ggml_row_size(f.up, s.latent) * size_t(s.hidden));
     role[2] = round4k(ggml_row_size(f.down, s.hidden) * size_t(s.latent));
@@ -299,8 +304,9 @@ void run_format(const shape & s, const format & f, const std::vector<sycl::devic
 std::vector<format> formats_for(const shape & s, const std::vector<ggml_type> & only) {
     std::vector<format> out;
     auto add = [&](ggml_type u, ggml_type d) {
-        if (!only.empty() && std::find(only.begin(), only.end(), u) == only.end() &&
-                std::find(only.begin(), only.end(), d) == only.end()) { return; }
+        // --type: both roles' types must be listed
+        if (!only.empty() && (std::find(only.begin(), only.end(), u) == only.end() ||
+                std::find(only.begin(), only.end(), d) == only.end())) { return; }
         for (const auto & x : out) { if (x.up == u && x.down == d) { return; } }
         out.push_back({ u, d });
     };
@@ -315,6 +321,9 @@ std::vector<format> formats_for(const shape & s, const std::vector<ggml_type> & 
         { GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ4_NL }, { GGML_TYPE_IQ3_S, GGML_TYPE_IQ4_NL }, { GGML_TYPE_IQ2_XS, GGML_TYPE_IQ4_NL },
         { GGML_TYPE_IQ2_S, GGML_TYPE_IQ4_NL }, { GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ4_NL }, { GGML_TYPE_Q4_K, GGML_TYPE_Q5_1 },
         { GGML_TYPE_Q4_K, GGML_TYPE_Q8_0 }, { GGML_TYPE_IQ3_XXS, GGML_TYPE_Q8_0 },
+        // Flash-Next GSQ-RCO IQ3_XXS: Q2_0 down experts in 30 of 48 layers
+        { GGML_TYPE_IQ3_XXS, GGML_TYPE_Q2_0 }, { GGML_TYPE_IQ3_S, GGML_TYPE_Q2_0 }, { GGML_TYPE_IQ2_XS, GGML_TYPE_Q2_0 },
+        { GGML_TYPE_IQ2_S, GGML_TYPE_Q2_0 }, { GGML_TYPE_IQ2_XXS, GGML_TYPE_Q2_0 },
     };
     for (const auto & x : extra) {
         if (s.latent % ggml_blck_size(x.up) == 0 && s.hidden % ggml_blck_size(x.down) == 0) { add(x.up, x.down); }
@@ -364,6 +373,14 @@ int main(int argc, char ** argv) {
     for (const auto & s : shapes) {
         for (const auto & f : formats_for(s, only)) { run_format(s, f, devices); }
     }
-    std::printf("TOTAL ok=%d fail=%d skip=%d max_rel=%.1e\n", g_ok, g_fail, g_skip, g_max_rel);
-    return g_fail ? 1 : 0;
+    // a requested type that no format ran (or a skipped format under --type) is a failure, not a pass
+    int missing = 0;
+    for (ggml_type t : only) {
+        if (std::find(g_tested.begin(), g_tested.end(), int(t)) == g_tested.end()) {
+            std::printf("MISSING type=%s (no format ran)\n", ggml_type_name(t));
+            ++missing;
+        }
+    }
+    std::printf("TOTAL ok=%d fail=%d skip=%d missing=%d max_rel=%.1e\n", g_ok, g_fail, g_skip, missing, g_max_rel);
+    return g_fail || missing || (!only.empty() && g_skip) ? 1 : 0;
 }
