@@ -13,6 +13,9 @@ struct Fake {
     garbage: std::sync::atomic::AtomicBool,
     short_decode: std::sync::atomic::AtomicBool,
     completions: AtomicUsize,
+    chat_500: std::sync::atomic::AtomicBool,
+    delay_ms: AtomicU64,
+    bodies: std::sync::Mutex<Vec<(String, Value)>>,
 }
 
 fn answer(q: &str) -> &'static str {
@@ -48,6 +51,13 @@ fn serve(fake: Arc<Fake>, model_path: &'static str) -> u16 {
             let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
             let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
             let body: Value = serde_json::from_slice(&buf[head_end..head_end + clen]).unwrap_or(Value::Null);
+            fake.bodies.lock().unwrap().push((path.clone(), body.clone()));
+            let d = fake.delay_ms.load(Ordering::SeqCst);
+            if d > 0 { std::thread::sleep(std::time::Duration::from_millis(d)); }
+            if fake.chat_500.load(Ordering::SeqCst) && path == "/v1/chat/completions" {
+                let _ = s.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nboom");
+                continue;
+            }
             let garbage = fake.garbage.load(Ordering::SeqCst);
             let resp = match path.as_str() {
                 "/health" => json!({"status": "ok"}),
@@ -93,14 +103,22 @@ impl Env {
         let fake = Arc::new(Fake::default());
         let port = serve(fake.clone(), props_model);
         let hp = host_port_override.map(String::from).unwrap_or_else(|| port.to_string());
-        let insp = json!([{"State": {"Running": true, "StartedAt": "2026-11-13T00:00:00Z"}, "Config": {"Image": "autoengine-test:1"},
-            "HostConfig": {"PortBindings": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": hp}]}},
+        let insp = json!([{"State": {"Running": true, "StartedAt": "2026-11-13T00:00:00Z"}, "Config": {"Image": "autoengine-test:1", "Env": ["A=1"]}, "Image": "sha256:aaa", "Path": "/app/llama-server",
+            "Mounts": [{"Source": "/srv/noevia-models"}],
+            "HostConfig": {"Memory": 0, "Devices": [], "PortBindings": {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": hp}]}},
             "Args": ["-m", "/m/m.gguf", "-c", "4096", "--port", "8080"]}]);
         std::fs::write(dir.join("inspect.json"), insp.to_string()).unwrap();
         let script = dir.join("docker");
         std::fs::write(&script, format!("#!/bin/sh\n[ \"$1\" = inspect ] || exit 1\n[ \"$2\" = ae-run ] || {{ echo 'No such object' >&2; exit 1; }}\ncat {}/inspect.json\n", dir.display())).unwrap();
         Command::new("chmod").arg("+x").arg(&script).status().unwrap();
         Env { dir, port, fake }
+    }
+
+    fn edit_inspect(&self, f: impl FnOnce(&mut Value)) {
+        let p = self.dir.join("inspect.json");
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        f(&mut v[0]);
+        std::fs::write(p, v.to_string()).unwrap();
     }
 
     fn run(&self, extra: &[&str]) -> Output {
@@ -212,7 +230,7 @@ fn appends_an_iterations_row() {
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     let text = std::fs::read_to_string(&it).unwrap();
     let row = text.lines().last().unwrap();
-    assert!(row.contains("| 014b-n3 | MTP head n=3 (ae-quick) | Flash-Next | - -> 8.3 | - -> 61.8 | - | - | identity - smoke 8/8 | quick pass |"), "{row}");
+    assert!(row.contains("| 014b-n3 | MTP head n=3 (ae-quick, tg_server) | Flash-Next | - -> 8.3 | - -> 61.8 | - | - | identity - smoke 8/8 | quick pass |"), "{row}");
     // The next run (other key) takes the first one as its "before".
     let o = e.run(&["--n-predict", "64", "--append-iterations", "014c head n=4", "--iterations", it_s, "--model-label", "Flash-Next"]);
     assert_eq!(o.status.code(), Some(0));
@@ -224,4 +242,142 @@ fn usage_errors_exit_2() {
     let o = Command::new(env!("CARGO_BIN_EXE_ae-quick")).output().unwrap();
     assert_eq!(o.status.code(), Some(2));
     assert!(stderr(&o).contains("usage"));
+}
+
+#[test]
+fn key_sees_image_id_env_and_draft_file() {
+    let e = Env::new(None, "/m/m.gguf");
+    std::fs::write(e.dir.join("models/d.gguf"), b"draft").unwrap();
+    e.edit_inspect(|v| v["Args"] = json!(["-m", "/m/m.gguf", "-md", "/m/d.gguf", "--port", "8080"]));
+    let key0 = json_line(&e.run(&[]))["key"].as_str().unwrap().to_string();
+    assert_eq!(json_line(&e.run(&[]))["key"], key0.as_str());
+    // same tag, different image ID
+    e.edit_inspect(|v| v["Image"] = json!("sha256:bbb"));
+    let key1 = json_line(&e.run(&[]))["key"].as_str().unwrap().to_string();
+    assert_ne!(key1, key0);
+    // env, mounts, devices
+    e.edit_inspect(|v| v["Config"]["Env"] = json!(["A=2"]));
+    let key2 = json_line(&e.run(&[]))["key"].as_str().unwrap().to_string();
+    assert!(key2 != key1 && key2 != key0);
+    // draft file size/mtime
+    std::fs::write(e.dir.join("models/d.gguf"), b"another draft").unwrap();
+    let key3 = json_line(&e.run(&[]))["key"].as_str().unwrap().to_string();
+    assert!(![&key0, &key1, &key2].contains(&&key3));
+}
+
+#[test]
+fn cache_hit_is_rejudged_with_current_options_and_reference() {
+    let e = Env::new(None, "/m/m.gguf");
+    let o = e.run(&[]);
+    assert_eq!(o.status.code(), Some(0));
+    // Stricter --min-smoke does not change the key but must change the verdict of the cached run.
+    let o = e.run(&["--min-smoke", "9"]);
+    assert_eq!(o.status.code(), Some(1));
+    let r = json_line(&o);
+    assert_eq!(r["cached"], true);
+    assert_eq!(r["pass"], false);
+    assert_eq!(e.fake.completions.load(Ordering::SeqCst), 3);
+    // Save the reference from the cached run, then tamper with it: the cached run now fails identity.
+    assert_eq!(e.run(&["--set-reference"]).status.code(), Some(0));
+    let rp = e.dir.join("state/quick/ref-test-model.json");
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&rp).unwrap()).unwrap();
+    doc["answers"][0] = json!("392");
+    std::fs::write(&rp, doc.to_string()).unwrap();
+    let o = e.run(&[]);
+    assert_eq!(o.status.code(), Some(1));
+    let r = json_line(&o);
+    assert_eq!(r["cached"], true);
+    assert_eq!(r["identity"]["status"], "fail");
+    assert_eq!(r["identity"]["exact"], 7);
+    assert_eq!(e.fake.completions.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn cached_run_with_transport_errors_is_not_trusted() {
+    let e = Env::new(None, "/m/m.gguf");
+    let r = json_line(&e.run(&[]));
+    let key = r["key"].as_str().unwrap();
+    let p = e.dir.join(format!("state/quick/{key}.json"));
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+    doc["smoke"]["answers"][3]["a"] = json!("<error /v1/chat/completions: HTTP 500>");
+    std::fs::write(&p, doc.to_string()).unwrap();
+    let r2 = json_line(&e.run(&[]));
+    assert_eq!(r2["cached"], false);
+    assert_eq!(e.fake.completions.load(Ordering::SeqCst), 6);
+}
+
+#[test]
+fn transport_error_aborts_smoke_and_caches_nothing() {
+    let e = Env::new(None, "/m/m.gguf");
+    e.fake.chat_500.store(true, Ordering::SeqCst);
+    let o = e.run(&[]);
+    assert_eq!(o.status.code(), Some(4), "{}", stderr(&o));
+    assert!(stderr(&o).contains("smoke prompt 0"));
+    let chats = e.fake.bodies.lock().unwrap().iter().filter(|b| b.0 == "/v1/chat/completions").count();
+    assert_eq!(chats, 1);   // aborted on the first error, not 8 attempts
+    let cached = std::fs::read_dir(e.dir.join("state/quick")).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(cached, 0);
+}
+
+#[test]
+fn overall_deadline_aborts_with_exit_4() {
+    let e = Env::new(None, "/m/m.gguf");
+    e.fake.delay_ms.store(700, Ordering::SeqCst);
+    let o = e.run(&["--deadline", "1"]);
+    assert_eq!(o.status.code(), Some(4), "{}", stderr(&o));
+    assert_eq!(e.run(&["--deadline", "0"]).status.code(), Some(2));
+}
+
+#[test]
+fn neutral_sampling_on_both_endpoints() {
+    let e = Env::new(None, "/m/m.gguf");
+    assert_eq!(e.run(&[]).status.code(), Some(0));
+    let bodies = e.fake.bodies.lock().unwrap();
+    let mut seen = (0, 0);
+    for (path, b) in bodies.iter().filter(|b| b.0 == "/completion" || b.0 == "/v1/chat/completions") {
+        for (k, v) in [("temperature", json!(0.0)), ("top_k", json!(1)), ("top_p", json!(1.0)), ("min_p", json!(0.0)),
+                       ("repeat_penalty", json!(1.0)), ("presence_penalty", json!(0.0)), ("frequency_penalty", json!(0.0)), ("seed", json!(42))] {
+            assert_eq!(b[k], v, "{path} {k}");
+        }
+        if path == "/completion" { seen.0 += 1 } else { seen.1 += 1 }
+    }
+    assert_eq!(seen, (3, 8));
+}
+
+#[test]
+fn guard_refuses_missing_ports_and_missing_props() {
+    // no published bindings: refused, unless --allow-host-network
+    let e = Env::new(None, "/m/m.gguf");
+    e.edit_inspect(|v| v["HostConfig"]["PortBindings"] = json!({}));
+    let o = e.run(&[]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(stderr(&o).contains("no binding"), "{}", stderr(&o));
+    assert_eq!(e.fake.completions.load(Ordering::SeqCst), 0);
+    assert_eq!(e.run(&["--allow-host-network"]).status.code(), Some(0));
+    // HostIp not matching the URL host
+    let e = Env::new(None, "/m/m.gguf");
+    e.edit_inspect(|v| { let b = &mut v["HostConfig"]["PortBindings"]["8080/tcp"][0]; b["HostIp"] = json!("10.9.9.9"); });
+    assert_eq!(e.run(&[]).status.code(), Some(3));
+}
+
+#[test]
+fn props_without_model_path_refused_unless_opted_out() {
+    let e = Env::new(None, "");
+    let o = e.run(&[]);
+    assert_eq!(o.status.code(), Some(3));
+    assert!(stderr(&o).contains("/props"), "{}", stderr(&o));
+    assert_eq!(e.fake.completions.load(Ordering::SeqCst), 0);
+    assert_eq!(e.run(&["--no-props-check"]).status.code(), Some(0));
+}
+
+#[test]
+fn iterations_row_escapes_user_text_and_names_the_speed_method() {
+    let e = Env::new(None, "/m/m.gguf");
+    let it = e.dir.join("ITERATIONS.md");
+    let o = e.run(&["--append-iterations", "s1 a | b", "--iterations", it.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let text = std::fs::read_to_string(&it).unwrap();
+    let row = text.lines().last().unwrap();
+    assert!(row.contains("a \\| b (ae-quick, tg_server)"), "{row}");
+    assert_eq!(json_line(&o)["speed"]["tg_method"], "tg_server");
 }

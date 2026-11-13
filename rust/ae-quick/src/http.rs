@@ -82,12 +82,12 @@ fn parse_response(path: &str, raw: &[u8]) -> Result<Value, String> {
 fn dechunk(b: &[u8]) -> Option<Vec<u8>> {
     let (mut out, mut i) = (Vec::new(), 0usize);
     loop {
-        let eol = b[i..].windows(2).position(|w| w == b"\r\n")? + i;
+        let eol = b.get(i..)?.windows(2).position(|w| w == b"\r\n")? + i;
         let size = usize::from_str_radix(std::str::from_utf8(&b[i..eol]).ok()?.split(';').next()?.trim(), 16).ok()?;
         i = eol + 2;
         if size == 0 { return Some(out); }
-        out.extend_from_slice(b.get(i..i + size)?);
-        i += size + 2;
+        out.extend_from_slice(b.get(i..i.checked_add(size)?)?);
+        i = i.checked_add(size)?.checked_add(2)?;
     }
 }
 
@@ -101,6 +101,9 @@ mod tests {
         assert_eq!(parse_response("/x", raw).unwrap()["a"], 1);
         let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n{\"a\":42}trailing";
         assert_eq!(parse_response("/x", raw).unwrap()["a"], 42);
+        // chunk header larger than the data / body ending right after a chunk: clean error, no panic
+        assert!(parse_response("/x", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"a\"").unwrap_err().contains("bad chunked"));
+        assert!(parse_response("/x", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}").unwrap_err().contains("bad chunked"));
         assert!(parse_response("/x", b"HTTP/1.1 503 X\r\nContent-Length: 2\r\n\r\n{}").unwrap_err().contains("503"));
     }
 
