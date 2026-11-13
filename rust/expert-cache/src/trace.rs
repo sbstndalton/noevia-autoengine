@@ -159,6 +159,11 @@ pub enum Record {
 
 /// Parse a whole trace. A truncated last record (a container stopped mid-write) is dropped.
 pub fn parse(bytes: &[u8]) -> Result<Vec<Record>, String> {
+    parse_with_offsets(bytes).map(|v| v.into_iter().map(|(_, r)| r).collect())
+}
+
+/// As `parse`, with each record's byte offset in the file.
+pub fn parse_with_offsets(bytes: &[u8]) -> Result<Vec<(u64, Record)>, String> {
     if bytes.len() < 8 || &bytes[..8] != MAGIC {
         return Err("not an AECT0001 trace".into());
     }
@@ -176,7 +181,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Record>, String> {
                 }
                 let epoch = u64::from_le_bytes(bytes[p..p + 8].try_into().unwrap());
                 let token = u64::from_le_bytes(bytes[p + 8..p + 16].try_into().unwrap());
-                out.push(Record::Begin { epoch, token, decode: bytes[p + 16] != 0 });
+                out.push((at as u64, Record::Begin { epoch, token, decode: bytes[p + 16] != 0 }));
                 at = p + 17;
             }
             0x02 => {
@@ -189,7 +194,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Record>, String> {
                     break;
                 }
                 let ids = (0..n).map(|i| u16_at(bytes, p + 3 + 2 * i)).collect();
-                out.push(Record::Route { layer, ids });
+                out.push((at as u64, Record::Route { layer, ids }));
                 at = p + 3 + 2 * n;
             }
             0x03 => {
@@ -204,7 +209,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Record>, String> {
                     break;
                 }
                 let ids = (0..total).map(|i| u16_at(bytes, p + 7 + 2 * i)).collect();
-                out.push(Record::Prefill { layer, ntokens, k, ids });
+                out.push((at as u64, Record::Prefill { layer, ntokens, k, ids }));
                 at = p + 7 + 2 * total;
             }
             t => return Err(format!("bad record tag {t:#x} at byte {at}")),
@@ -213,36 +218,40 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Record>, String> {
     Ok(out)
 }
 
-pub fn read(path: &str) -> Result<Vec<Record>, String> {
+pub fn read(path: &str) -> Result<Vec<(u64, Record)>, String> {
     let mut f = File::open(path).map_err(|e| format!("{path}: {e}"))?;
     let mut b = Vec::new();
     f.read_to_end(&mut b).map_err(|e| format!("{path}: {e}"))?;
-    parse(&b)
+    parse_with_offsets(&b)
 }
 
 /// The decode tokens of a trace: per token, per layer (index = layer id), the selected experts.
 /// A token starts when a route's layer is not above the previous route's layer; a begin record also ends a token.
-/// `segment` is the decode run (between begin records with decode = false) the token belongs to.
-#[derive(Debug, Clone)]
+/// `segment` counts decode runs: it advances at a prefill begin that follows decode tokens, so one request (prompt +
+/// decode) is one segment. `offset` is the byte offset of the token's first route record.
+#[derive(Debug, Clone, Default)]
 pub struct Token {
     pub segment: u32,
+    pub offset: u64,
     pub layers: Vec<(u16, Vec<u16>)>,
 }
 
-pub fn decode_tokens(records: &[Record]) -> Vec<Token> {
+pub fn decode_tokens(records: &[(u64, Record)]) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::new();
     let mut cur: Option<Token> = None;
     let mut segment = 0u32;
+    let mut decoded = false;
     let mut last_layer: i32 = -1;
-    for r in records {
+    for (off, r) in records {
         match r {
             Record::Begin { decode, .. } => {
                 if let Some(t) = cur.take() {
                     out.push(t);
                 }
                 last_layer = -1;
-                if !decode {
+                if !decode && decoded {
                     segment += 1;
+                    decoded = false;
                 }
             }
             Record::Route { layer, ids } => {
@@ -252,8 +261,9 @@ pub fn decode_tokens(records: &[Record]) -> Vec<Token> {
                     }
                 }
                 last_layer = *layer as i32;
+                decoded = true;
                 let ids: Vec<u16> = ids.iter().copied().filter(|&e| e != u16::MAX).collect();
-                cur.get_or_insert_with(|| Token { segment, layers: Vec::new() }).layers.push((*layer, ids));
+                cur.get_or_insert_with(|| Token { segment, offset: *off, layers: Vec::new() }).layers.push((*layer, ids));
             }
             Record::Prefill { .. } => {}
         }
@@ -293,10 +303,11 @@ mod tests {
         assert_eq!(r.len(), 5);
         assert_eq!(r[0], Record::Begin { epoch: 7, token: 0, decode: false });
         assert_eq!(r[4], Record::Prefill { layer: 3, ntokens: 2, k: 1, ids: vec![1, 2] });
-        let t = decode_tokens(&r);
+        let t = decode_tokens(&parse_with_offsets(&b).unwrap());
         assert_eq!(t.len(), 2);
         assert_eq!(t[0].layers, vec![(0, vec![5]), (1, vec![5])]);
-        assert_eq!(t[1].segment, 1);
+        assert_eq!(t[0].offset, 26);
+        assert_eq!(t[1].segment, 0); // no prefill begin between them
     }
 
     #[test]

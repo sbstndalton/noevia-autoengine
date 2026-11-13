@@ -27,6 +27,8 @@ pub struct TierCfg {
     pub guarded: bool,
     /// slots split evenly per layer (the sink's "uniform" allocation); false = one global pool
     pub per_layer: bool,
+    /// a miss is admitted only once its decayed count reaches this (the slot table's minimum_count before pricing)
+    pub min_count: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -47,6 +49,8 @@ pub struct Policy {
     pub ram: TierCfg,
     /// a RAM copy is dropped when GPU0 admits the expert (exclusive); false keeps the backup (inclusive, today)
     pub exclusive: bool,
+    /// the RAM cache's heat counts every access; false = only GPU misses (today: GPU hits never reach the RAM cache)
+    pub ram_heat_all: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -172,6 +176,9 @@ impl Tier {
             return false;
         }
         let pr = self.heat.prio(k);
+        if self.cfg.min_count > 0.0 && self.heat.count[k] < self.cfg.min_count {
+            return false;
+        }
         if self.order[p].len() >= self.pool_cap[p] {
             let &(F(vp), v) = self.order[p].iter().next().unwrap();
             if self.cfg.guarded && vp >= pr {
@@ -226,7 +233,9 @@ pub fn run(policy: &Policy, tokens: &[Token], bytes: &[u64], n_layers: usize, n_
                 r.accesses += 1;
                 pin_heat.touch(k, now);
                 g0.touch(k, now);
-                ram.touch(k, now);
+                if policy.ram_heat_all {
+                    ram.touch(k, now);
+                }
                 if pinned[k] {
                     r.gpu1 += 1;
                     r.gpu_hit_bytes += b;
@@ -258,6 +267,9 @@ pub fn run(policy: &Policy, tokens: &[Token], bytes: &[u64], n_layers: usize, n_
                     r.gpu1 += 1;
                     r.gpu_hit_bytes += b;
                     continue;
+                }
+                if !policy.ram_heat_all {
+                    ram.touch(k, now);
                 }
                 let in_ram = ram.resident[k];
                 if in_ram {
@@ -305,11 +317,11 @@ mod tests {
     use super::*;
 
     fn toks(seq: &[&[u16]]) -> Vec<Token> {
-        seq.iter().map(|ids| Token { segment: 0, layers: vec![(0, ids.to_vec())] }).collect()
+        seq.iter().map(|ids| Token { segment: 0, offset: 0, layers: vec![(0, ids.to_vec())] }).collect()
     }
 
     fn tier(slots: usize, score: Score) -> TierCfg {
-        TierCfg { slots, score, guarded: false, per_layer: false }
+        TierCfg { slots, score, guarded: false, per_layer: false, min_count: 0.0 }
     }
 
     #[test]
@@ -323,6 +335,7 @@ mod tests {
             gpu0: tier(0, Score::Lru),
             ram: tier(1, score),
             exclusive: false,
+            ram_heat_all: true,
         };
         let lfu = run(&mk(Score::Decay(f64::INFINITY)), &t, &bytes, 1, 8);
         let lru = run(&mk(Score::Lru), &t, &bytes, 1, 8);
@@ -345,6 +358,7 @@ mod tests {
             gpu0: tier(1, Score::Lru),
             ram: tier(0, Score::Lru),
             exclusive: true,
+            ram_heat_all: true,
         };
         let r = run(&p, &t, &bytes, 1, 4);
         assert_eq!(r.gpu1, 3);
@@ -355,14 +369,15 @@ mod tests {
 
     #[test]
     fn per_layer_pools() {
-        let t = vec![Token { segment: 0, layers: vec![(0, vec![0]), (1, vec![0])] }; 3];
+        let t = vec![Token { segment: 0, offset: 0, layers: vec![(0, vec![0]), (1, vec![0])] }; 3];
         let bytes = vec![1u64; 4];
         let p = Policy {
             name: "p".into(),
             pinned: PinnedCfg::None,
-            gpu0: TierCfg { slots: 2, score: Score::Lru, guarded: false, per_layer: true },
+            gpu0: TierCfg { slots: 2, score: Score::Lru, guarded: false, per_layer: true, min_count: 0.0 },
             ram: tier(0, Score::Lru),
             exclusive: false,
+            ram_heat_all: true,
         };
         let r = run(&p, &t, &bytes, 2, 2);
         assert_eq!(r.gpu0, 4);
