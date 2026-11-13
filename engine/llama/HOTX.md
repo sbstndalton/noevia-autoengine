@@ -111,12 +111,23 @@ A trace from the IQ3_XXS itself on QA prompts would be the better source; the 03
 ## Tests
 
 - `tests/test-hot-experts` (ctest label `main behavior backend`, links ggml + the plan file; no model, no GPU).
-- `rust/hot-experts`: `CARGO_TARGET_DIR=$PWD/target ~/bin/devrun cargo test --offline` (6 tests).
+  Two-pass vs single-pass on the CPU backend, 36 plain cases (f32/f32, q8_0/q4_0, iq3_xxs/iq4_nl, iq2_xxs/iq4_nl x
+  T = 1, 3, 37 x 1, 7, 31 hot of 32 experts, n_used 6; checked after `up` and after down x router weight): all
+  **bitwise identical** (max err 0). 6 CPU_REPACK cases (q4_0_8x8, iq4_nl_8x8 host experts, plain hot copy): max abs
+  err <= 6.1e-5 on outputs up to ~630 (the repacked kernel sums in another order); q8_0 has no repack layout on this
+  CPU (skipped). Plus ranking parser / budget plan / device map checks. Result 0042-0466: "all checks passed".
+  The SYCL build's binary aborts in the GPU-less build container at SYCL registration ("can not find preferred GPU
+  platform"), so build-hotx.sh ran the CPU-only build of the test; with GPUs it runs from the image as `/app/test-hot-experts`.
+- `rust/hot-experts`: `CARGO_TARGET_DIR=$PWD/target ~/bin/devrun cargo test --offline` (6 tests, pass).
 
 ## Status
 
-See the table below; GPU validation is done by the lead.
+GPU validation is done by the lead (not run here: no GPU or model runs on this branch yet).
 
 | image | commit | status |
 |---|---|---|
-| (pending) | | |
+| `autoengine-llama:5d5b093-hotx` | 5d5b093 | built 19:00Z (evalq `0042-0466` rc 0, 451 s; image sha256:b58e0b7ca126). Only compiler warning in touched files is the pre-existing `missing field 'post_exp_norm' initializer` (llama-graph.cpp:2512). test-hot-experts PASS (CPU-only build). Contains `/app/test-hot-experts`. GPU validation pending |
+
+How to enable (043a command unchanged): mount the ranking and set the env, e.g.
+`-v /home/sebastian/noevia-work/autoengine-hotx/state/hotx:/hotx:ro -e AE_HOT_EXPERTS=/hotx/flashnext-0300-hot.tsv`
+(optionally `-e AE_HOT_EXPERTS_DEVICE=layer`, `-e AE_HOT_EXPERTS_MIB=...`).
