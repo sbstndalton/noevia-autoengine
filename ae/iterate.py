@@ -6,6 +6,9 @@ loads and runs. One line per step in ITERATIONS.md; kept steps are committed.
   ae iter-run STEP                                                                 (inside the evalq job)
 A step's config per model = the planner's best ggml-path variant for that model, with the step's engine image and
 its extra flags; the baseline step uses the stock combo image. Passes are capped at 3 per (model, feature).
+
+  ae iter-abab A B [--step S] [--metric M] [--enqueue]   (plan: A and B are existing iter steps; queues ONE evalq job)
+  ae iter-abab A B --run [--step S]                       (inside the job: A,B,A,B per model, paired verdict)
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ import json
 import os
 import time
 
+from . import c1 as c1mod
 from .model import load_profile
 from .planner import config_id, is_ssd_tier, tier_key
 from .planner import tier_budget_args as _planner_tier_budget_args
@@ -199,6 +203,13 @@ def run_step(step: str) -> dict:
             row["verdict"] = "baseline"
         else:
             row["verdict"] = "revert"
+        c1rec = res.get("c1")
+        if c1rec:
+            row["c1"] = c1mod.summary_line(c1rec)
+            if c1rec.get("cache_unstable"):
+                row["cache_unstable"] = True
+                row["note"] = (row.get("note", "") + "; " if row.get("note") else "") + \
+                    "cache-unstable (major faults in the measured window): supports no claim, rerun under C1"
         swapped = run_swapped(res)
         if swapped and row.get("verdict") in ("keep", "baseline"):
             # owner 22:20Z: a run that swaps (swap shares the NVMe the SSD tier streams from) is a failed run
@@ -257,10 +268,13 @@ def _rules_image(rules: Rules, doc: dict, img: str) -> str | None:
     return keys[0] if keys else None
 
 
-def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict) -> int:
-    """A clean ae-speed v1 run (no error, no swap, quality passed, decode + @4K + prefill measured) whose @4K decode
-    beats the stored measured best for its model by more than the noise fact becomes the new measured best. SSD-tier
-    runs are not recorded: their config carries per-run mounts / alias TSV paths the planner cannot replay."""
+def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict, run_tag: str = "",
+                        quality_step: str | None = None) -> int:
+    """A clean ae-speed v1 run (no error, no swap, not cache-unstable, quality passed, decode + @4K + prefill measured)
+    whose @4K decode beats the stored measured best for its model by more than the noise fact is a CONFIRMING RUN.
+    Protocol C1 rule 5: a config becomes the new measured best only after two confirming runs (two different steps
+    or ABAB runs of the same config); the first one waits in rules.measured_best_pending. SSD-tier runs are not
+    recorded: their config carries per-run mounts / alias TSV paths the planner cannot replay."""
     cfg = x["config"]
     if res.get("yardstick") != MEASURED_BEST_YARDSTICK or res.get("error") or res.get("draft"):
         return 0
@@ -268,7 +282,9 @@ def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict) 
         return 0                                 # prefill-only / partial measurement
     if run_swapped(res) or cfg.get("tiered_by") or cfg.get("gguf", x["gguf"]) != x["gguf"]:
         return 0
-    if not _quality_passed(step, x, res, rules):
+    if (res.get("c1") or {}).get("cache_unstable"):
+        return 0                                 # major faults in the measured window: no claim either way
+    if not _quality_passed(quality_step or step, x, res, rules):
         return 0
     img = _rules_image(rules, doc, cfg.get("image"))
     if img is None:
@@ -276,17 +292,30 @@ def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict) 
     key = model_key(x["gguf"])
     cur = rules.measured_best.get(key) or {}
     old = (cur.get("measured") or {}).get("tg_4k")
-    if isinstance(old, (int, float)) and not res["tg_4k"] > old * (1 + rules.fact("noise", 0.03)):
+    noise = rules.fact("noise", 0.03)
+    if isinstance(old, (int, float)) and not res["tg_4k"] > old * (1 + noise):
         return 0
     new_cfg = {k: copy.deepcopy(v) for k, v in cfg.items() if k not in MEASURED_BEST_VOLATILE}
     new_cfg.update(image=img, gguf=x["gguf"])
+    src = step + (":" + run_tag if run_tag else "")
+    pend = rules.data.setdefault("measured_best_pending", {}).setdefault(key, {})
+    ent = pend.setdefault(config_id(new_cfg), {"config": new_cfg, "runs": []})
+    if any(r["src"] == src for r in ent["runs"]):
+        return 0                                 # idempotent per (step, run)
+    ent["runs"].append({"src": src, "tg": round(res["tg"], 2), "tg_4k": round(res["tg_4k"], 2), "pp": round(res["pp"], 1)})
+    ok = [r for r in ent["runs"] if not isinstance(old, (int, float)) or r["tg_4k"] > old * (1 + noise)]
+    if len(ok) < 2:
+        return 0                                 # one confirming run so far: wait for the second
+    pair = ok[-2:]
+    mean = lambda k: sum(r[k] for r in pair) / 2     # noqa: E731
     rules.set_measured_best(key, {
         "config": new_cfg,
-        "measured": {"tg": round(res["tg"], 2), "tg_4k": round(res["tg_4k"], 2), "pp": round(res["pp"], 1),
-                     "yardstick": MEASURED_BEST_YARDSTICK},
+        "measured": {"tg": round(mean("tg"), 2), "tg_4k": round(mean("tg_4k"), 2), "pp": round(mean("pp"), 1),
+                     "yardstick": MEASURED_BEST_YARDSTICK, "confirming_runs": 2},
         "src": step, "label": f"{img}/measured-best", "source": "learned",
-        "note": f"state/iterations/{step}: beat {cur.get('src') or 'no entry'} @4K "
-                f"{old if old is not None else '-'} -> {round(res['tg_4k'], 2)}"})
+        "note": f"two confirming runs {pair[0]['src']} + {pair[1]['src']} (@4K {pair[0]['tg_4k']}, {pair[1]['tg_4k']}): "
+                f"beat {cur.get('src') or 'no entry'} @4K {old if old is not None else '-'}"})
+    rules.data["measured_best_pending"].pop(key, None)
     return 1
 
 
@@ -423,3 +452,152 @@ def append_iterations(dj: dict) -> None:
 
 def _n(v):
     return f"{v:.1f}" if isinstance(v, (int, float)) else "-"
+
+
+# ---------- protocol C1 rule 4/5: ABAB interleave and the paired verdict ----------
+ABAB_ORDER = "ABAB"
+ABAB_GATE = 0.03
+ABAB_METRIC = "tg_4k"
+
+
+def _mean(xs):
+    return sum(xs) / len(xs)
+
+
+def abab_verdict(runs: list[dict], metric: str = ABAB_METRIC, gate_frac: float = ABAB_GATE) -> dict:
+    """Paired verdict over runs in the order A1, B1, A2, B2 (plan C1 rule 5). `better` only if both B runs beat both
+    A runs, both pairs (A1,B1) and (A2,B2) agree in sign, and the mean paired difference is above gate_frac on the
+    gate metric; `worse` is the mirror image; everything else is `neutral`. Any errored/missing run is `invalid`,
+    any cache-unstable run `cache-unstable` (no claim in either direction)."""
+    out: dict = {"metric": metric, "gate": gate_frac}
+    if len(runs) != 4:
+        return dict(out, verdict="invalid", reason=f"{len(runs)} runs, need 4")
+    for i, r in enumerate(runs):
+        if r.get("error") or r.get("draft") or not isinstance(r.get(metric), (int, float)) or r[metric] <= 0:
+            return dict(out, verdict="invalid", reason=f"run {ABAB_ORDER[i]}{i // 2 + 1} has no clean {metric}: "
+                                                      f"{str(r.get('error') or 'missing')[:80]}")
+    a, b = [runs[0][metric], runs[2][metric]], [runs[1][metric], runs[3][metric]]
+    diffs = [(b[i] - a[i]) / a[i] for i in range(2)]
+    out.update(a=a, b=b, pair_diffs=[round(d, 4) for d in diffs], mean_diff=round(_mean(diffs), 4),
+               pairs_agree=(diffs[0] > 0) == (diffs[1] > 0))
+    sec = {}
+    for m in ("tg", "pp", "tg_4k"):
+        if m != metric and all(isinstance(r.get(m), (int, float)) and r[m] > 0 for r in runs):
+            sec[m] = round(_mean([(runs[i + 1][m] - runs[i][m]) / runs[i][m] for i in (0, 2)]), 4)
+    out["secondary_mean_diff"] = sec
+    out["regressions"] = [m for m, d in sec.items() if d < -gate_frac]
+    if any((r.get("c1") or {}).get("cache_unstable") for r in runs):
+        return dict(out, verdict="cache-unstable", reason="major faults in a measured window; rerun under C1")
+    if min(b) > max(a) and all(d > 0 for d in diffs) and out["mean_diff"] > gate_frac:
+        return dict(out, verdict="better")
+    if min(a) > max(b) and all(d < 0 for d in diffs) and out["mean_diff"] < -gate_frac:
+        return dict(out, verdict="worse")
+    return dict(out, verdict="neutral")
+
+
+def abab_step_name(a: str, b: str) -> str:
+    return f"abab-{a}-vs-{b}"[:90]
+
+
+def _load_plan(step: str) -> dict:
+    with open(os.path.join(step_dir(step), "plan.json")) as f:
+        return json.load(f)
+
+
+def plan_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC) -> str:
+    """Validate that steps A and B are planned and share at least one model; write the ABAB step's abab-plan.json."""
+    da, db = _load_plan(a), _load_plan(b)
+    common = [x["slot"] for x in da["models"] if any(y["slot"] == x["slot"] and y["gguf"] == x["gguf"] for y in db["models"])]
+    if not common:
+        raise SystemExit(f"steps {a} and {b} share no model slot")
+    step = step or abab_step_name(a, b)
+    path = os.path.join(step_dir(step), "abab-plan.json")
+    with open(path, "w") as f:
+        json.dump({"step": step, "a": a, "b": b, "metric": metric, "slots": common, "created": time.time()}, f, indent=1)
+    return path
+
+
+def run_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC) -> dict:
+    """Inside ONE evalq job: per model run A, B, A, B back to back (same images, flag flips only), with the C1 record of
+    each run, then the paired verdict. Each run's result is saved as <model>.<A|B><n>.json, so a re-queued job resumes.
+    ABAB runs are confirmation runs and are not charged to the 3-pass tuning cap (the two steps were)."""
+    from . import runner
+    step = step or abab_step_name(a, b)
+    d = step_dir(step)
+    da, db = _load_plan(a), _load_plan(b)
+    rules = Rules.load(os.path.join(AE, "rules.json"))
+    images = dict(rules.images)
+    images.update(da["engines"])
+    images.update(db["engines"])
+    report = {"step": step, "a": a, "b": b, "metric": metric, "models": []}
+    for xa in da["models"]:
+        xb = next((y for y in db["models"] if y["slot"] == xa["slot"] and y["gguf"] == xa["gguf"]), None)
+        if xb is None:
+            continue
+        mk = model_key(xa["gguf"])
+        runs = []
+        skipped = None
+        for i, lab in enumerate(ABAB_ORDER):
+            n = i // 2 + 1
+            tag = f"{lab}{n}"
+            out = os.path.join(d, f"{mk}.{tag}.json")
+            if os.path.exists(out):
+                with open(out) as f:
+                    runs.append(json.load(f))
+                continue
+            cfg = (xa if lab == "A" else xb)["config"]
+            m = load_profile(os.path.join(MODELS_ROOT, xa["gguf"]))
+            ok, why = runner.preflight(rules, float(cfg.get("planned_host_gb") or 0.0))
+            if not ok:
+                skipped = f"preflight before {tag}: {why}"
+                runner.log(f"abab {step}: skip {mk}: {skipped}")
+                break
+            runner.log(f"abab {step} {mk} run {tag} ({a if lab == 'A' else b})")
+            os.makedirs(os.path.join(d, mk, tag), exist_ok=True)
+            res = runner.run_server_candidate(cfg, images, os.path.join(d, mk, tag),
+                                              tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
+                                              predicted_tg=(xa if lab == "A" else xb).get("predicted_tg"))
+            res["model_bytes"] = m.file_bytes
+            res["abab_run"] = tag
+            if any(k in str(res.get("error")) for k in ("before becoming healthy", "foreign server")):
+                res["draft"] = True
+            with open(out, "w") as f:
+                json.dump(res, f, indent=1, default=str)
+            runs.append(res)
+        row = {"slot": xa["slot"], "model": mk}
+        if skipped:
+            row.update(verdict="invalid", reason=skipped)
+        else:
+            row.update(abab_verdict(runs, metric))
+            row["runs"] = [{"tag": f"{ABAB_ORDER[i]}{i // 2 + 1}", "tg": r.get("tg"), "tg_4k": r.get("tg_4k"),
+                            "pp": r.get("pp"), "smoke": (r.get("smoke") or {}).get("score"),
+                            "load": (r.get("loadavg_start") or [None])[0], "c1": c1mod.summary_line(r.get("c1"))}
+                           for i, r in enumerate(runs)]
+            row["learned"] = learn_abab(rules, step, xb, db, row, runs)
+        report["models"].append(row)
+    rules.save()
+    report["at"] = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())
+    with open(os.path.join(d, "abab.json"), "w") as f:
+        json.dump(report, f, indent=1, default=str)
+    return report
+
+
+def learn_abab(rules: Rules, step: str, xb: dict, db: dict, row: dict, runs: list[dict]) -> int:
+    """A `better` ABAB verdict supplies the two confirming runs for B (its two interleaved runs); anything else teaches
+    nothing to measured_best. Quality is B's own step verdict (judged against the baseline there)."""
+    if row.get("verdict") != "better":
+        return 0
+    return sum(learn_measured_best(rules, step, xb, db, runs[i], run_tag=f"B{i // 2 + 1}", quality_step=db.get("step"))
+               for i in (1, 3))
+
+
+def format_abab(report: dict) -> str:
+    lines = [f"ABAB {report['a']} (A) vs {report['b']} (B), metric {report['metric']}"]
+    for r in report["models"]:
+        lines.append(f"  {r['model']}: {r['verdict'].upper()}"
+                     + (f" ({r.get('reason')})" if r.get("reason") else "")
+                     + (f" mean paired diff {r['mean_diff'] * 100:+.1f}% pairs {[round(x * 100, 1) for x in r['pair_diffs']]}"
+                        f" A {r['a']} B {r['b']}" if "mean_diff" in r else ""))
+        for u in r.get("runs", []):
+            lines.append(f"    {u['tag']}: tg {_n(u['tg'])} @4K {_n(u['tg_4k'])} pp {_n(u['pp'])} smoke {u['smoke']} | {u['c1']}")
+    return "\n".join(lines)
