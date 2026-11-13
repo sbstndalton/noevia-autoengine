@@ -292,7 +292,9 @@ class TestRustPlan(unittest.TestCase):
             json.dump(data, fh)
         return Rules(data), rf
 
-    def test_ssd_tier_is_best_for_flash_next_iq3(self):
+    def test_measured_best_first_for_flash_next_iq3(self):
+        """043a (ae-speed v1) beats every physics prediction for the IQ3_XXS: rules.measured_best is ranked first at
+        ctx <= its 32K; above it the override is ignored. The ssd-tier variant keeps its 025d shape."""
         if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
             self.skipTest("Flash-Next IQ3_XXS not on disk")
         n = 0
@@ -303,10 +305,33 @@ class TestRustPlan(unittest.TestCase):
                     self.assertEqual(diffs(py, rs), [], (hname, ctx, use_ref))
                     n += 1
                     best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-                    self.assertEqual(best["label"], "ae-llama-ssd/ssd-tier+mtp", (hname, ctx))
+                    if ctx == 131072:
+                        self.assertFalse(any(v["label"].endswith("/measured-best") for v in py["variants"]))
+                    else:
+                        self.assertEqual(best["label"], "ae-llama/measured-best", (hname, ctx))
+                        self.assertEqual(py["variants"][0]["label"], "ae-llama/measured-best")
         hname, hwf, hw = self.hws[0]
         py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+        want = {"image": "ae-llama", "devices": [0, 1], "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42,
+                "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 31,
+                "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800}}
+        self.assertEqual({k: best[k] for k in want}, want)
+        self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"], best["predicted"]["basis"]),
+                         (17.38, 194.6, "measured-best"))
+        self.assertEqual(best["predicted"]["measured"]["tg_4k"], 13.51)
+        # reference and ablation are the ones planned without the override (prod/tiered; the physics best's spec ablation)
+        self.assertEqual([c["label"] for c in py["candidates"]], ["prod/tiered", "ae-llama/measured-best", "upstream/tiered+mtp"])
+        self.assertEqual(py["candidates"][2]["role"], "ablation:spec")
+        print(f"\nflash-next measured-best parity: {n} plan comparisons; best {best['label']} "
+              f"tg {best['predicted']['tg']} pp {best['predicted']['pp']}")
+
+    def test_ssd_tier_variant_shape_for_flash_next_iq3(self):
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        hname, hwf, hw = self.hws[0]
+        py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
+        best = next(v for v in py["variants"] if v["label"] == "ae-llama-ssd/ssd-tier+mtp")
         self.assertEqual(py["candidates"][0]["label"], "prod/tiered")
         want = {"image": "ae-llama-ssd", "devices": [0, 1], "split_mode": "layer", "tensor_split": [83, 15], "n_cpu_moe": 0,
                 "ctx": 32768, "ubatch": 1024, "batch": 1024, "fa": True, "kv_type": "f16", "kv_offload": True, "threads": 16,
@@ -329,7 +354,7 @@ class TestRustPlan(unittest.TestCase):
         self.assertEqual(pr["eff"]["tg_basis"], "same model")
         self.assertAlmostEqual(pr["tg"], 13.96, delta=0.05)              # 025d: 13.96 t/s @4K with the head on
         self.assertAlmostEqual(pr["pp"], 50.3, delta=0.5)
-        print(f"\nssd-tier parity: {n} plan comparisons; best {best['label']} tg {pr['tg']} pp {pr['pp']}")
+        print(f"\nssd-tier variant: {best['label']} tg {pr['tg']} pp {pr['pp']}")
 
     def test_ssd_tier_rule_variants_match(self):
         if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
@@ -399,15 +424,101 @@ class TestRustPlan(unittest.TestCase):
         self.assertNotIn("--spec-draft-device", v["extra_args"])
 
     def test_27b_best_stays_tensor_mtp(self):
+        """041a (tensor + built-in MTP n=2) is both the measured best and the physics best: one candidate, measured."""
         if not os.path.exists(os.path.join(MODELS_ROOT, Q27V31)):
             self.skipTest("27B v31 not on disk")
         hname, hwf, hw = self.hws[0]
         py, rs = self.plan_pair(Q27V31, None, True, hwf, hw)
         self.assertEqual(diffs(py, rs), [])
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        self.assertEqual(best["label"], "ae-llama/tensor+mtp")
+        self.assertEqual(best["label"], "ae-llama/measured-best")
+        self.assertEqual((best["split_mode"], best["spec"]), ("tensor", {"type": "draft-mtp", "n_max": 2}))
         self.assertEqual(best["env"].get("SYCL_ENABLE_DEFAULT_CONTEXTS"), "0")
+        self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"]), (22.38, 413.6))
         self.assertFalse(any(v.get("tiered_by") or v["image"] == "ae-llama-ssd" for v in py["variants"]))
+        bare = self._bare_rules()
+        py0, rs0 = self.plan_pair(Q27V31, None, True, hwf, hw, bare[0], bare[1])
+        self.assertEqual(diffs(py0, rs0), [])
+        best0 = next(c for c in py0["candidates"] if c["role"] == "best-predicted")
+        self.assertEqual(best0["label"], "ae-llama/tensor+mtp")
+        strip = lambda c: {k: v for k, v in c.items() if k not in ("label", "predicted", "role")}   # noqa: E731
+        self.assertEqual(strip(best0), strip(best))              # the same config; the enumerated duplicate is dropped
+        self.assertEqual(len(py["variants"]), len(py0["variants"]))
+        self.assertEqual([c["label"] for c in py["candidates"]][::2], [c["label"] for c in py0["candidates"]][::2])
+
+    # ---- rules.measured_best (measured beats predicted)
+    def _bare_rules(self):
+        data = copy.deepcopy(self.rules.data)
+        data.pop("measured_best", None)
+        rf = os.path.join(self.tmp, "rules-no-measured-best.json")
+        with open(rf, "w") as fh:
+            json.dump(data, fh)
+        return Rules(data), rf
+
+    def test_measured_best_changes_only_its_models(self):
+        """Every model on disk plans exactly as without rules.measured_best, except the two Phase 1 models seeded from
+        043a/041a; and the Rust planner agrees on the plans without the table."""
+        models = disk_models()
+        rules0, rf0 = self._bare_rules()
+        hname, hwf, hw = self.hws[0]
+        changed, n = set(), 0
+        for g in models:
+            for use_ref in (True, False):
+                py, _ = self.plan_pair(g, None, use_ref, hwf, hw, None, None)
+                py0, rs0 = self.plan_pair(g, None, use_ref, hwf, hw, rules0, rf0)
+                self.assertEqual(diffs(py0, rs0), [], (g, use_ref))
+                n += 1
+                if diffs(py, py0):
+                    changed.add(g)
+        on_disk = {g for g in (FNIQ3, Q27V31) if os.path.exists(os.path.join(MODELS_ROOT, g))}
+        self.assertEqual(changed, on_disk)
+        print(f"\nmeasured-best scope: {n} plan pairs over {len(models)} models; changed {sorted(changed)}")
+
+    def test_measured_best_rule_variants_match(self):
+        """Override edge cases, Python vs Rust: image unavailable / disabled, requested ctx above the measured one, a
+        foreign gguf in the entry, a malformed entry, and an entry whose config is the reference's."""
+        from ae import planner, rust_plan
+        from ae.store import model_key
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        hname, hwf, hw = self.hws[0]
+        m = load_profile(os.path.join(MODELS_ROOT, FNIQ3))
+        key = model_key(FNIQ3)
+
+        def edited(edit):
+            data = copy.deepcopy(self.rules.data)
+            edit(data["measured_best"][key], data)
+            return Rules(data)
+
+        def disabled(e, d):
+            d["images"]["ae-llama"]["disabled"] = True
+
+        def foreign(e, d):
+            e["config"]["gguf"] = Q27V31
+
+        def malformed(e, d):
+            e["measured"] = {"tg": "fast"}
+
+        def as_reference(e, d):
+            ref = planner.plan(m, hw, FNIQ3, Rules({k: v for k, v in d.items() if k != "measured_best"}))["candidates"][0]
+            e["config"] = {k: v for k, v in ref.items() if k not in ("label", "predicted", "role")}
+
+        cases = [("as-is", self.rules, {}, True), ("images", self.rules, {"available_images": ["prod", "upstream"]}, False),
+                 ("images-by-ref", self.rules, {"available_images": [self.rules.images["ae-llama"]["ref"]]}, True),
+                 ("ctx-above", self.rules, {"ctx": 65536}, False), ("ctx-below", self.rules, {"ctx": 16384}, True),
+                 ("disabled", edited(disabled), {}, False), ("foreign-gguf", edited(foreign), {}, False),
+                 ("malformed", edited(malformed), {}, False), ("as-reference", edited(as_reference), {}, True),
+                 ("budget-2", self.rules, {"budget": 2}, True)]
+        for name, rules, kw, present in cases:
+            py = json.loads(json.dumps(planner.plan(m, hw, FNIQ3, rules, **kw), default=str))
+            rs = rust_plan.plan(m, hw, FNIQ3, rules, **kw)
+            self.assertEqual(diffs(py, rs), [], name)
+            self.assertEqual(py["variants"][0]["label"].endswith("/measured-best"), present, name)
+            if present:
+                best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+                self.assertEqual(best["label"], py["variants"][0]["label"], name)
+                self.assertFalse(py["candidates"][0]["label"].endswith("/measured-best"), name)
+                self.assertEqual(sum(v["label"].endswith("/measured-best") for v in py["variants"]), 1, name)
 
     def test_iter_model_config_from_planned_ssd_tier(self):
         """ae iter-plan --layout ssd-tier: the planned 025d config with the step's image, learned budgets, alias TSV."""

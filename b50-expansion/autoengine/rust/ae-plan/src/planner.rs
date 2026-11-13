@@ -924,6 +924,71 @@ pub fn inferssd_option(rules: &Rules) -> Value {
         "reason": e.get("reason").cloned().unwrap_or(json!(""))})
 }
 
+// ------------------------------------------------------------------ measured-best override
+
+pub const MEASURED_BEST_VOLATILE: [&str; 5] = ["label", "why", "predicted", "role", "step"];
+
+pub fn image_available(rules: &Rules, img: &str, available_images: Option<&[String]>) -> bool {
+    let images = rules.images();
+    let Some(info) = images.get(img) else { return false };
+    !truthy(get(info, "disabled"))
+        && available_images.map_or(true, |a| info.get("ref").and_then(|x| x.as_str()).map_or(false, |r| a.iter().any(|y| y == r)) || a.iter().any(|y| y == img))
+}
+
+fn pos_num(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64().filter(|x| *x > 0.0),
+        _ => None,
+    }
+}
+
+/// rules.measured_best[model_key]: the best config measured on the ae-speed yardstick (ITERATIONS 041a/043a). It beats
+/// every physics prediction for this model: planned as `<image>/measured-best` with the measured tg/pp (the physics
+/// prediction kept beside it). Ignored when its image is not available, its gguf is another model, its ctx is below
+/// the requested ctx, or the measurement is incomplete.
+pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: i64, rules: &Rules, available_images: Option<&[String]>) -> Option<Value> {
+    let e = rules.data.get("measured_best")?.as_object()?.get(&model_key(gguf_rel))?;
+    let src = e.as_object()?.get("config")?.as_object()?;
+    let meas = get(e, "measured");
+    let tg = pos_num(get(meas, "tg"))?;
+    let pp = pos_num(get(meas, "pp"))?;
+    if src.get("gguf").and_then(|g| g.as_str()) != Some(gguf_rel) {
+        return None;
+    }
+    let c = match src.get("ctx") {
+        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64()?,
+        _ => return None,
+    };
+    if c < ctx {
+        return None;
+    }
+    let img = src.get("image")?.as_str()?;
+    if !image_available(rules, img, available_images) {
+        return None;
+    }
+    let mut cfg = base_config(m, gguf_rel, c, rules);
+    for (k, v) in src {
+        if !MEASURED_BEST_VOLATILE.contains(&k.as_str()) {
+            set(&mut cfg, k, v.clone());
+        }
+    }
+    set(&mut cfg, "label", json!(format!("{}/measured-best", img)));
+    let phys = predict(m, hw, &cfg, rules).value;
+    let wl = rules.fact("workload", json!({"prompt": 4096, "gen": 512}));
+    let latency = as_f64(get(&wl, "prompt")).unwrap() / pp.max(1e-9) + as_f64(get(&wl, "gen")).unwrap() / tg.max(1e-9);
+    let mut pred = phys.clone();
+    let physics = json!({"tg": phys["tg"].clone(), "pp": phys["pp"].clone(), "latency_s": phys["latency_s"].clone()});
+    set(&mut pred, "tg", r(tg, 2));
+    set(&mut pred, "pp", r(pp, 1));
+    set(&mut pred, "latency_s", r(latency, 2));
+    set(&mut pred, "basis", json!("measured-best"));
+    set(&mut pred, "measured", meas.clone());
+    set(&mut pred, "measured_src", get(e, "src").clone());
+    set(&mut pred, "physics", physics);
+    set(&mut cfg, "predicted", pred);
+    Some(cfg)
+}
+
 // ------------------------------------------------------------------ candidate choice
 
 pub const LEVERS: [&str; 8] = ["image", "split_mode", "spec", "kv_type", "ubatch", "n_cpu_moe", "tensor_split", "gpu0w_gpu1kv"];
@@ -954,6 +1019,15 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
         .collect();
     let ranked_below = |v: &Value| truthy(get(get(v, "predicted"), "ranked_below"));
     variants.sort_by(|x, y| ranked_below(x).cmp(&ranked_below(y)).then(pred_latency(x).partial_cmp(&pred_latency(y)).unwrap()));
+    let mb = measured_best_variant(m, hw, gguf_rel, ctx, rules, a.available_images);
+    let has_mb = mb.is_some();
+    if let Some(mb) = mb {
+        // measured beats predicted: ranked first; an enumerated variant with the same config is the same candidate
+        let mid = config_id(&mb);
+        let mut v2 = vec![mb];
+        v2.extend(variants.into_iter().filter(|v| config_id(v) != mid));
+        variants = v2;
+    }
     let mut chosen: Vec<Value> = Vec::new();
     if let Some(reference) = &a.reference {
         let mut rf = reference.clone();
@@ -966,8 +1040,10 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
         chosen.push(rf);
     } else {
         let baseline = rules.fact_s("baseline_image", "prod");
-        let cons: Vec<&Value> = variants.iter().filter(|v| !truthy(get(v, "spec")) && cfg_str(v, "image") == baseline).collect();
-        let pick = cons.first().copied().or(variants.first());
+        // (the measured-best variant is the best-predicted candidate, not the reference, unless it is the only one)
+        let others: &[Value] = if has_mb && variants.len() > 1 { &variants[1..] } else { &variants[..] };
+        let cons: Vec<&Value> = others.iter().filter(|v| !truthy(get(v, "spec")) && cfg_str(v, "image") == baseline).collect();
+        let pick = cons.first().copied().or(others.first());
         if let Some(p) = pick {
             let mut rf = p.clone();
             set(&mut rf, "role", json!("reference"));
@@ -977,38 +1053,49 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
     let mut ids: HashSet<String> = chosen.iter().map(config_id).collect();
     let best = variants.iter().find(|v| !ids.contains(&config_id(v))).cloned();
     if let Some(best) = best.filter(|_| chosen.len() < a.budget) {
+        let best_is_mb = has_mb && config_id(&best) == config_id(&variants[0]);
         let mut best = best;
         set(&mut best, "role", json!("best-predicted"));
         chosen.push(best.clone());
         ids.insert(config_id(&best));
-        let ref_diff: HashSet<&str> = diff(&best, &chosen[0]).into_iter().collect();
-        let rest = ["image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"];
-        let mut order: Vec<&str> = vec!["spec"];
-        order.extend(rest.iter().filter(|l| ref_diff.contains(*l)));
-        order.extend(rest.iter().filter(|l| !ref_diff.contains(*l)));
-        let mut abl: Option<Value> = None;
-        for lever in order {
-            let follow: HashSet<&str> = if lever == "spec" { ["tensor_split", "n_cpu_moe"].into() } else { ["tensor_split"].into() };
-            let mut opts: Vec<&Value> = variants
-                .iter()
-                .filter(|v| {
-                    if ids.contains(&config_id(v)) {
-                        return false;
-                    }
-                    let d = diff(v, &best);
-                    !d.is_empty() && d.contains(&lever) && d.iter().filter(|x| !follow.contains(*x)).count() == 1 && d.iter().filter(|x| !follow.contains(*x)).all(|x| *x == lever)
-                })
-                .collect();
-            // prefer stepping back to the reference's value of the lever (attributes the gain)
-            opts.sort_by(|x, y| {
-                let kx = !py_eq(get(x, lever), get(&chosen[0], lever));
-                let ky = !py_eq(get(y, lever), get(&chosen[0], lever));
-                kx.cmp(&ky).then(pred_latency(x).partial_cmp(&pred_latency(y)).unwrap())
-            });
-            if let Some(o) = opts.first() {
-                abl = Some((*o).clone());
-                break;
+        // ablation: one lever away from the anchor (crit "without:X"); spec first (it touches output)
+        let ablation_of = |anchor: &Value| -> Option<Value> {
+            let ref_diff: HashSet<&str> = diff(anchor, &chosen[0]).into_iter().collect();
+            let rest = ["image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"];
+            let mut order: Vec<&str> = vec!["spec"];
+            order.extend(rest.iter().filter(|l| ref_diff.contains(*l)));
+            order.extend(rest.iter().filter(|l| !ref_diff.contains(*l)));
+            for lever in order {
+                let follow: HashSet<&str> = if lever == "spec" { ["tensor_split", "n_cpu_moe"].into() } else { ["tensor_split"].into() };
+                let mut opts: Vec<&Value> = variants
+                    .iter()
+                    .filter(|v| {
+                        if ids.contains(&config_id(v)) {
+                            return false;
+                        }
+                        let d = diff(v, anchor);
+                        !d.is_empty() && d.contains(&lever) && d.iter().filter(|x| !follow.contains(*x)).count() == 1 && d.iter().filter(|x| !follow.contains(*x)).all(|x| *x == lever)
+                    })
+                    .collect();
+                // prefer stepping back to the reference's value of the lever (attributes the gain)
+                opts.sort_by(|x, y| {
+                    let kx = !py_eq(get(x, lever), get(&chosen[0], lever));
+                    let ky = !py_eq(get(y, lever), get(&chosen[0], lever));
+                    kx.cmp(&ky).then(pred_latency(x).partial_cmp(&pred_latency(y)).unwrap())
+                });
+                if let Some(o) = opts.first() {
+                    return Some((*o).clone());
+                }
             }
+            None
+        };
+        let mut anchor: Option<Value> = Some(best.clone());
+        let mut abl = ablation_of(&best);
+        if abl.is_none() && best_is_mb {
+            // nothing is one lever away from the measured best: the ablation of the best physics prediction, as
+            // without the override
+            anchor = variants[1..].iter().find(|v| !ids.contains(&config_id(v))).cloned();
+            abl = anchor.as_ref().and_then(|a| ablation_of(a));
         }
         // several engine paths: the third pass goes to the best variant of the OTHER path
         let best_engine = cfg_str(&best, "engine").to_string();
@@ -1025,7 +1112,7 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
             abl = None;
         }
         if let Some(mut ab) = abl.filter(|_| chosen.len() < a.budget) {
-            let role = format!("ablation:{}", diff(&ab, &best)[0]);
+            let role = format!("ablation:{}", diff(&ab, anchor.as_ref().unwrap())[0]);
             set(&mut ab, "role", json!(role));
             chosen.push(ab);
         }

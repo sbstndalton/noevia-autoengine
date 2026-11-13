@@ -93,3 +93,30 @@ Cost model (my arithmetic, to check):
 - Search: https://github.com/ml-explore/mlx/discussions/3203 ; https://www.everydev.ai/tools/omlx/llms.txt (summary only).
 - llama.cpp fork `llama-upstream/wt-up` @485af1ff: `common/arg.cpp:1687, 1700, 1706, 2386, 3612, 3644`; `common/common.h:651-658`; `tools/server/server-context.cpp:1412-1428, 4141-4175, 6685, 6721`; `tools/server/server-task.cpp:1838, 1923`.
 - Our notes: `autoengine/research/measured.md:112, 113, 124, 126`; `agents/b50-lead.STATE.md:89`; `agents/b50-lead.STATE.md` (KV owner rule, 128K numbers).
+
+## Measured cheap options (li55)
+
+Run 2026-11-13 by `tools/cache-check.py` (queue job `0042-0461-autoengine-cache-check`, 240 s, rc 0). Qwen3.8-27B-UD-Q4_K_XL, measured-best config (tensor split, MTP n=2, ctx 32768, `-np 1`), image `autoengine-llama:deea01d-ring`. Chat completions, stream, greedy, `cache_prompt: true`; synthetic text. MemAvailable 48.9 GB at start, 48.95 GB at end (46-48 GB while loaded). Raw: `state/cache-check/result.json`, server logs `state/cache-check/server-p{1,2a,2b,3}-*.log`.
+
+1. `--cache-ram 8192` (already the image default; the SSD tier configs set it to 0). P = 3,650 prompt tokens.
+
+| request | TTFT | tokens evaluated / reused |
+|---|---|---|
+| P cold | 8.54 s (433 t/s) | 3650 / 0 |
+| P again (same slot) | 0.24 s | 4 / 3646 |
+| unrelated Q (evicts P from the slot) | 9.34 s | 3596 / 0 |
+| P + suffix after Q (suffix is 28 tokens, not 50: text is built from whole sentences) | 4.55 s | 1057 / 2622 |
+| P again after that | 2.26 s | 999 / 2651 |
+
+Same-slot repeat is nearly free. After another prompt took the slot, the host cache restored only ~72 % of P (2622 of 3650 tokens, matching the context-checkpoint positions of this hybrid model), so TTFT halved (4.5 s vs 8.5 s cold) rather than going to ~0.
+
+2. `--slot-save-path` (32K prefix, 31,252 prompt tokens, `-v host:/slots`, files are written as root).
+   - Cold prefill: 67.7 s TTFT (463 t/s).
+   - Save slot 0: 17.1 s, file 2,526 MB (31,259 tokens, includes 2 context checkpoints and the 123 MiB MTP draft state).
+   - After a server restart (health in 12 s) restore: 1.9 s.
+   - Same prompt after restore: TTFT 0.295 s (4 evaluated / 31,248 reused). Same prompt with a different final question: TTFT 3.4 s (1,020 evaluated / 30,224 reused).
+   - So restore + continue is ~2 s + 0.3..3.4 s against a 67.7 s cold prefill (about 20x to 30x), at 2.5 GB of disk per 31K tokens (~81 KB/token). Save cost 17 s is a one-time write.
+
+3. `--cache-reuse 256`: not usable on this model. Server log line: `W srv    load_model: cache_reuse is not supported by this context, it will be disabled`. Consistently, a prompt differing in the middle (A: head+midA+tail 3,574 tokens, B: head+midB+tail 3,410 tokens) was fully recomputed (B: 3410 evaluated / 0 reused, TTFT 9.08 s vs 8.37 s cold); no shift/reuse log lines. (Hybrid/recurrent memory cannot be KV-shifted.)
+
+Limitations: single run per case (no repeats); P+suffix used a 28-token suffix; one prompt shape; the `-np 1` slot, so "idle-slot reuse" here means the host prompt cache after the slot was taken by another prompt.

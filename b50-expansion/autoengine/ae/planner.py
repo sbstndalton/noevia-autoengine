@@ -618,6 +618,53 @@ def inferssd_option(rules: Rules) -> dict:
     return {"engine": "inferssd", "status": e.get("status", "unproven"), "reason": e.get("reason", "")}
 
 
+# ------------------------------------------------------------------ measured-best override
+
+MEASURED_BEST_VOLATILE = ("label", "why", "predicted", "role", "step")
+
+
+def image_available(rules: Rules, img: str, available_images: list[str] | None) -> bool:
+    info = rules.images.get(img)
+    return bool(info is not None and not info.get("disabled")
+                and (available_images is None or info.get("ref") in available_images or img in available_images))
+
+
+def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules,
+                          available_images: list[str] | None = None) -> dict | None:
+    """rules.measured_best[model_key]: the best config measured on the ae-speed yardstick (ITERATIONS 041a/043a). It
+    beats every physics prediction for this model: planned as `<image>/measured-best` with the measured tg/pp (the
+    physics prediction kept beside it). Ignored when its image is not available, its gguf is another model, its ctx is
+    below the requested ctx, or the measurement is incomplete."""
+    tbl = rules.data.get("measured_best")
+    e = tbl.get(model_key(gguf_rel)) if isinstance(tbl, dict) else None
+    if not isinstance(e, dict) or not isinstance(e.get("config"), dict):
+        return None
+    meas = e.get("measured") or {}
+    tg, pp = meas.get("tg"), meas.get("pp")
+    src = e["config"]
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)      # noqa: E731
+    if not (num(tg) and num(pp) and tg > 0 and pp > 0):
+        return None
+    c = src.get("ctx")
+    if src.get("gguf") != gguf_rel or not (isinstance(c, int) and not isinstance(c, bool)) or c < ctx:
+        return None
+    img = src.get("image")
+    if not isinstance(img, str) or not image_available(rules, img, available_images):
+        return None
+    cfg = base_config(m, gguf_rel, src["ctx"], rules)
+    cfg.update({k: copy.deepcopy(v) for k, v in src.items() if k not in MEASURED_BEST_VOLATILE})
+    cfg["label"] = f"{img}/measured-best"
+    phys = predict(m, hw, cfg, rules)
+    wl = rules.fact("workload", {"prompt": 4096, "gen": 512})
+    pred = dict(phys)
+    pred.update({"tg": round(tg, 2), "pp": round(pp, 1),
+                 "latency_s": round(wl["prompt"] / max(pp, 1e-9) + wl["gen"] / max(tg, 1e-9), 2),
+                 "basis": "measured-best", "measured": copy.deepcopy(meas), "measured_src": e.get("src"),
+                 "physics": {"tg": phys["tg"], "pp": phys["pp"], "latency_s": phys["latency_s"]}})
+    cfg["predicted"] = pred
+    return cfg
+
+
 # ------------------------------------------------------------------ candidate choice
 
 LEVERS = ("image", "split_mode", "spec", "kv_type", "ubatch", "n_cpu_moe", "tensor_split", "gpu0w_gpu1kv")
@@ -633,6 +680,11 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
     variants = [v for v in enumerate_variants(m, hw, gguf_rel, ctx, rules, available_images)
                 if v["predicted"]["fit"] or v["predicted"]["nvme_gb"] > 0]
     variants.sort(key=lambda v: (bool(v["predicted"].get("ranked_below")), v["predicted"]["latency_s"]))
+    mb = measured_best_variant(m, hw, gguf_rel, ctx, rules, available_images)
+    if mb:
+        # measured beats predicted: ranked first; an enumerated variant with the same config is the same candidate
+        mid = config_id(mb)
+        variants = [mb] + [v for v in variants if config_id(v) != mid]
     chosen: list[dict] = []
     if reference:
         ref = copy.deepcopy(reference)
@@ -642,36 +694,46 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
         chosen.append(ref)
     else:
         # most conservative feasible variant = reference: baseline image, no speculation
-        cons = [v for v in variants if not v.get("spec") and v["image"] == rules.fact("baseline_image", "prod")]
-        if cons or variants:
-            r = copy.deepcopy((cons or variants)[0])
+        # (the measured-best variant is the best-predicted candidate, not the reference, unless it is the only one)
+        others = [v for v in variants if v is not mb] or variants
+        cons = [v for v in others if not v.get("spec") and v["image"] == rules.fact("baseline_image", "prod")]
+        if cons or others:
+            r = copy.deepcopy((cons or others)[0])
             r["role"] = "reference"
             chosen.append(r)
     ids = {config_id(c) for c in chosen}
     best = next((v for v in variants if config_id(v) not in ids), None)
     if best and len(chosen) < budget:
+        best_is_mb = best is mb
         best = copy.deepcopy(best)
         best["role"] = "best-predicted"
         chosen.append(best)
         ids.add(config_id(best))
         # ablation: one lever away from best (crit "without:X"); spec first (it touches output), then
         # the lever with the fewest observations behind its prediction
-        order = ["spec", "image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"]
-        ref_diff = set(_diff(best, chosen[0])) if chosen else set()
-        # draft heads (owner 03:20Z): with/without speeds are always reported, so the spec lever is ablated first
-        order = ["spec"] + [l for l in order[1:] if l in ref_diff] + [l for l in order[1:] if l not in ref_diff]
-        abl = None
-        for lever in order:
-            # a lever's forced layout consequences (MTP on a tiered model moves blocks) belong to the lever
-            follow = {"tensor_split", "n_cpu_moe"} if lever == "spec" else {"tensor_split"}
-            opts = [v for v in variants if config_id(v) not in ids
-                    and (d := _diff(v, best)) and lever in d and set(d) - follow == {lever}]
-            # prefer stepping back to the reference's value of the lever (attributes the gain)
-            opts.sort(key=lambda v: (not chosen or v.get(lever) != chosen[0].get(lever),
-                                     v["predicted"]["latency_s"]))
-            if opts:
-                abl = opts[0]
-                break
+        def ablation_of(anchor: dict) -> dict | None:
+            order = ["spec", "image", "split_mode", "kv_type", "n_cpu_moe", "ubatch"]
+            ref_diff = set(_diff(anchor, chosen[0])) if chosen else set()
+            # draft heads (owner 03:20Z): with/without speeds are always reported, so the spec lever is ablated first
+            order = ["spec"] + [l for l in order[1:] if l in ref_diff] + [l for l in order[1:] if l not in ref_diff]
+            for lever in order:
+                # a lever's forced layout consequences (MTP on a tiered model moves blocks) belong to the lever
+                follow = {"tensor_split", "n_cpu_moe"} if lever == "spec" else {"tensor_split"}
+                opts = [v for v in variants if config_id(v) not in ids
+                        and (d := _diff(v, anchor)) and lever in d and set(d) - follow == {lever}]
+                # prefer stepping back to the reference's value of the lever (attributes the gain)
+                opts.sort(key=lambda v: (not chosen or v.get(lever) != chosen[0].get(lever),
+                                         v["predicted"]["latency_s"]))
+                if opts:
+                    return opts[0]
+            return None
+        anchor = best
+        abl = ablation_of(best)
+        if abl is None and best_is_mb:
+            # nothing is one lever away from the measured best: the ablation of the best physics prediction, as
+            # without the override
+            anchor = next((v for v in variants[1:] if config_id(v) not in ids), None)
+            abl = ablation_of(anchor) if anchor is not None else None
         # several engine paths: the third pass goes to the best variant of the OTHER path (the unit's paths
         # trade decode against prefill; the workload decides, so both must be measured)
         other = next((v for v in variants if v["engine"] != best["engine"] and config_id(v) not in ids
@@ -683,7 +745,7 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
             abl = None
         if abl and len(chosen) < budget:
             abl = copy.deepcopy(abl)
-            abl["role"] = "ablation:" + _diff(abl, best)[0]
+            abl["role"] = "ablation:" + _diff(abl, anchor)[0]
             chosen.append(abl)
     return {"model": m.name, "fingerprint": m.fingerprint, "gguf": gguf_rel, "ctx": ctx,
             "hardware": hw.fingerprint(), "candidates": chosen[:budget],
