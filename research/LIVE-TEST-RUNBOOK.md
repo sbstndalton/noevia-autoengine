@@ -13,6 +13,12 @@ state; there is NO valid 128K data for either model; do not quote 26.1 or 17.7.
 - Check headroom before each launch: `grep MemAvailable /proc/meminfo` (>= 18 GB reserve), `df -h ~/noevia-work` (slot files:
   a 128K f16 KV slot is a multi-GB file; free space >= 20 GB), `ss -ltn | grep 18300` (must be empty).
 
+## 0b. 128K only if the fit probe passed (lead, 2026-11-13T23:56Z)
+autoengine queues a 128K fit probe per model and sends the `-c` / KV flags that fit. **Run the 128K check only if that probe
+passed; otherwise use the largest measured context** and say so in the record. Plumb the probe's flags in with
+`live_launch.py --ctx <N> --extra '<flags, e.g. --no-kv-offload -ctk q8_0>'` and run the checks with `--needle-ctx <N-1024 or less>`
+(prompt + reserve must fit in `-c`). The runner reports "skipped (n_ctx X)" instead of failing when the context is too small.
+
 ## 1. Prepare the 128K slot (BEFORE 10:00Z if the GPUs are free, otherwise first thing in the window)
 The 128K prefill is the expensive part (past 27B run: ~6900 s). Pay it once, save the slot, and every later needle check only pays
 the restore + one question.

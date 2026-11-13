@@ -317,6 +317,12 @@ class TestLaunch(unittest.TestCase):
             self.assertIn(frag, s)
         self.assertNotIn("--slot-save-path", s)
 
+    def test_extra_flags_and_ctx_from_fit_probe(self):
+        s = " ".join(ll.build_argv("27b", "ae-demo", 18300, 98304, None, None, None, extra=["--no-kv-offload", "-ctk q8_0"]))
+        self.assertIn("-c 98304", s)
+        self.assertIn("--no-kv-offload", s)
+        self.assertIn("-ctk q8_0", s)
+
     def test_refuses_production_names_and_ports(self):
         with self.assertRaises(SystemExit):
             ll.build_argv("27b", "noevia-inference-llama-1", 18300, 32768, None, None, None)

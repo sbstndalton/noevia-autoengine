@@ -30,7 +30,8 @@ FORBIDDEN_PORTS = {18000, 18295, 11435, 18040, 18080}
 
 
 def build_argv(model: str, name: str, port: int, ctx: int, slot_dir: str | None, memory_gb: int | None,
-               image_ref: str | None, detach: bool = True, root: str = ROOT) -> list[str]:
+               image_ref: str | None, detach: bool = True, root: str = ROOT,
+               extra: list[str] | None = None) -> list[str]:
     if name.startswith("noevia-"):
         raise SystemExit("refusing a container name starting with noevia-")
     if port in FORBIDDEN_PORTS:
@@ -48,6 +49,7 @@ def build_argv(model: str, name: str, port: int, ctx: int, slot_dir: str | None,
     if slot_dir:
         cfg["mounts"] = list(cfg.get("mounts") or []) + [f"{slot_dir}:/slots"]
         cfg["extra_args"] = list(cfg.get("extra_args") or []) + ["--slot-save-path", "/slots"]
+    cfg["extra_args"] = list(cfg.get("extra_args") or []) + [x for e in (extra or []) for x in e.split()]
     return server_argv(cfg, images, name, port, alias="ae-demo", detach=detach)
 
 
@@ -62,6 +64,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-slots", action="store_true")
     ap.add_argument("--memory", type=int, help="container --memory in GB (Flash-Next: the cap from b50-opus-s0)")
     ap.add_argument("--image-ref", help="override the engine image tag (the 08:00Z freeze image)")
+    ap.add_argument("--extra", action="append", default=[], metavar="'FLAGS'",
+                    help="extra llama-server flags from the frozen/fit-probe config, e.g. --extra '--no-kv-offload' (repeatable)")
     a = ap.parse_args(argv)
     if a.cmd == "stop":
         if a.name.startswith("noevia-"):
@@ -72,7 +76,7 @@ def main(argv=None) -> int:
     slot_dir = None if a.no_slots else a.slot_dir
     if slot_dir and a.cmd == "run":
         os.makedirs(slot_dir, exist_ok=True)
-    cmd = build_argv(a.model, a.name, a.port, a.ctx, slot_dir, a.memory, a.image_ref)
+    cmd = build_argv(a.model, a.name, a.port, a.ctx, slot_dir, a.memory, a.image_ref, extra=a.extra)
     if a.cmd == "print":
         print(" ".join(cmd))
         return 0
