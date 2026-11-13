@@ -2267,7 +2267,8 @@
    "src": "045d-flashnext-hotx-off-2",
    "label": "ae-llama/measured-best",
    "source": "learned",
-   "note": "state/iterations/045d-flashnext-hotx-off-2: beat 045c-flashnext-hotx-on-margin (hot-expert GPU pin, AE_HOT_EXPERTS, margin 4200 MiB) @4K 17.672125809471453 -> 19.33"
+   "note": "state/iterations/045d-flashnext-hotx-off-2: beat 045c-flashnext-hotx-on-margin (hot-expert GPU pin, AE_HOT_EXPERTS, margin 4200 MiB) @4K 17.672125809471453 -> 19.33",
+   "unconfirmed": "one warm-cache run (page-cache swing 14.3-19.3 @4K, ITERATIONS 20:40Z); re-baseline under protocol C1 at G0"
   },
   "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
    "config": {

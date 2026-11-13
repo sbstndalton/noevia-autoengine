@@ -6,7 +6,7 @@ One row per model and draft-head state: the best @4K among stored clean runs (no
 
 | model | head | short t/s | @4K t/s | prefill t/s | smoke | config | step | date | load | C1 record | ABAB-confirmed | status | planner pick |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS | on | 18.0 | 19.3 | 245.7 | 8 | ae-llama-hotx, split layer, ts 26,22, ncm 42, draft-mtp n2 | 045d-flashnext-hotx-off-2 | 2026-11-13 | 1.4 | no record | no | UNCONFIRMED: single run, no C1 cache record | yes |
+| Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS | on | 18.0 | 19.3 | 245.7 | 8 | ae-llama-hotx, split layer, ts 26,22, ncm 42, draft-mtp n2 | 045d-flashnext-hotx-off-2 | 2026-11-13 | 1.4 | no record | no | UNCONFIRMED: one warm-cache run (page-cache swing 14.3-19.3 @4K, ITERATIONS 20:40Z); re-baseline under protocol C1 at G0 | yes |
 | Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS | off | - | - | - | - | no stored clean run | - | - | - | - | - | - | - |
 | Qwen3.8-27B-UD-Q4_K_XL | on | 22.4 | 21.6 | 413.6 | 9 | ae-llama, split tensor, draft-mtp n2 | 041a-27b-mtp-n2 | 2026-11-13 | 5.5 | no record | no | UNCONFIRMED: single run, no C1 cache record | yes |
 | Qwen3.8-27B-UD-Q4_K_XL | off | - | - | - | - | no stored clean run | - | - | - | - | - | - | - |
