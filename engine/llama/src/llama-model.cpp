@@ -2221,9 +2221,24 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         const auto &  nextn = layers[hparams.n_layer()].nextn;
         ggml_tensor * head  = nextn.shared_head_head ? nextn.shared_head_head : output;
 
+        // under tensor split the head is split by rows across the devices and the meta buffer only reads it whole,
+        // so read the whole head once and take the prefix; the trim itself is not in the split table (MIRRORED)
+        std::vector<uint8_t> head_full;
+        if (params.split_mode == LLAMA_SPLIT_MODE_TENSOR) {
+            head_full.resize(ggml_nbytes(head));
+            ggml_backend_tensor_get(head, head_full.data(), 0, head_full.size());
+        }
+        auto head_get = [&](void * dst, size_t offset, size_t size) {
+            if (!head_full.empty()) {
+                std::memcpy(dst, head_full.data() + offset, size);
+            } else {
+                ggml_backend_tensor_get(head, dst, offset, size);
+            }
+        };
+
         if (mtp_head_trim->type == head->type) {
             std::vector<uint8_t> rows(ggml_nbytes(mtp_head_trim));
-            ggml_backend_tensor_get(head, rows.data(), 0, rows.size());
+            head_get(rows.data(), 0, rows.size());
             ggml_backend_tensor_set(mtp_head_trim, rows.data(), 0, rows.size());
         } else {
             // dequantize the kept rows and quantize them to the requested type
@@ -2237,7 +2252,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             std::vector<uint8_t> dst_rows(ggml_nbytes(mtp_head_trim));
             std::vector<float>   f32(n_embd_head);
             for (int64_t r = 0; r < mtp_head_trim->ne[1]; ++r) {
-                ggml_backend_tensor_get(head, src_row.data(), r * src_row_size, src_row_size);
+                head_get(src_row.data(), r * src_row_size, src_row_size);
                 src_traits->to_float(src_row.data(), f32.data(), n_embd_head);
                 dst_traits->from_float_ref(f32.data(), dst_rows.data() + r * dst_row_size, n_embd_head);
             }

@@ -36,3 +36,13 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
 - GPU verify: profile kernel `mul_mat_vec_q_moe_reorder<reorder_vec_dot_q_sycl<IQ3_S>>` replaces `launch_mul_mat_vec_q_moe<256,8,block_iq3_s,...>`.
   Prefill falls back to the per-expert loop (no SoA stage for IQ3 in the grouped GEMM); check prefill speed.
 - NOT done: IQ4_XS / IQ4_NL / IQ2_* have no reordered layout or reorder vec_dot anywhere in the tree (new kernels needed).
+
+## Trimmed MTP head under tensor split (AE wiring, b50-dense)
+- 017a: `LLAMA_MTP_DRAFT_VOCAB` + `-sm tensor` aborted at load (`GGML_ASSERT(size % chunk_size_full == 0)`,
+  ggml-backend-meta.cpp): the output head is split by rows (AXIS_1) and the meta buffer only reads it whole, but the
+  trim fill read a row prefix.
+- Fix (src/llama-model.cpp, fill only): under LLAMA_SPLIT_MODE_TENSOR read the whole head once to host and take the
+  prefix from it. The trim and its mask are not in the split table, so they are MIRRORED (a full copy per device; the
+  draft head needs no cross-device gather).
+- GPU verify: load log `MTP draft head trimmed to K of N tokens` with `-sm tensor`; draft acceptance unchanged vs untrimmed
+  within the trim's vocabulary loss.
