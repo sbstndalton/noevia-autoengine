@@ -1,6 +1,6 @@
 {
  "image": {
-  "ref": "autoengine-cache:a2c2c5b",
+  "ref": "autoengine-cache:7ecad9f",
   "tool": "/app/inferssd-server"
  },
  "config": {
@@ -56,8 +56,8 @@
  "profile": false,
  "bench": true,
  "mix": false,
- "note": "confirmation pair B: nextmix hint, back-to-back after 0306",
- "trace": false,
+ "note": "confirmation pair B: nextmix hint, back-to-back after 0306 (both runs of the pair: image 7ecad9f, routing trace with token ids on, for the tier-4 measurement)",
+ "trace": true,
  "fill4k": true,
  "fill4k_n": 4
 }
