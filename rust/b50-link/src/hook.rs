@@ -120,6 +120,9 @@ unsafe extern "C" fn dlsym_impl(handle: *mut c_void, name: *const c_char) -> *mu
             return p;
         }
         let _ = slot.compare_exchange(0, p as usize, Relaxed, Relaxed);
+        if std::env::var_os("B50LINK_DEBUG").is_some() {
+            eprintln!("b50link: dlsym {} -> wrapper", String::from_utf8_lossy(n));
+        }
         return w as *mut c_void;
     }
     p
