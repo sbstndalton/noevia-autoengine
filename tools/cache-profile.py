@@ -124,8 +124,10 @@ def main():
     os.makedirs(tdir)
     os.chmod(tdir, 0o777)
     cfg = dict(spec["config"])
-    cfg["env"] = dict(cfg.get("env") or {}, AE_EXPERT_TRACE="/ae/trace/trace.bin")
+    cfg["env"] = dict(cfg.get("env") or {})
     cfg["mounts"] = list(cfg.get("mounts") or []) + [f"{tdir}:/ae/trace"]
+    if spec.get("trace", True):
+        cfg["env"]["AE_EXPERT_TRACE"] = "/ae/trace/trace.bin"
     if spec.get("profile"):
         cfg["env"]["INFERSSD_DEBUG"] = "profile,mrc"
         cfg["extra_args"] = list(cfg.get("extra_args") or []) + ["--ssd-telemetry", "/ae/trace/telemetry.jsonl"]
@@ -187,6 +189,8 @@ def main():
                 doc = synth(base, 3400, rnd)
                 chat(base, f"long{i}", doc + "\n\nSummarise the text above in five bullet points, then list every "
                      "place name it mentions.", 256, res["runs"])
+        if spec.get("fill4k", True):
+            rnd = random.Random(12)
             # the 4K probe (newmodels/scripts/speed4k.py protocol): /metrics deltas of the second, warm request
             for i in (1, 2):
                 mark(f"fill4k_{i}")
@@ -206,6 +210,7 @@ def main():
                 res["runs"].append(r)
             res["tg4k"] = res["runs"][-1]["metrics_tg_tps"]
             res["pp4k"] = res["runs"][-1]["metrics_pp_tps"]
+            res["tg4k_cold"] = res["runs"][-2]["metrics_tg_tps"]
         mark("end")
     except Exception as e:  # noqa: BLE001 - recorded, run fails
         res["error"] = f"{type(e).__name__}: {e}"
