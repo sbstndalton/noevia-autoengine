@@ -38,7 +38,7 @@ echo "qwen3.8-flash-next latent=$latent hidden=$hidden (from $gguf)" | tee -a "$
 echo "== build"
 timeout -k 30 2400 nice -n 10 docker run --rm --name ae-build-opcheck --network none -e HOME=/tmp --cpus 8 -u 1000:1000 \
   -v "$llama:/src" -v "$here/build-opcheck.sh:/build-opcheck.sh:ro" --entrypoint bash $img /build-opcheck.sh \
-  2>&1 | tee "$out/build.txt" | grep -E "^== |BUILD_FAILED|error:|Error|GGML_SYCL|LLAMA_SSD" | head -100
+  2>&1 | tee "$out/build.txt"   # full build progress in the job log too (evalq idle watchdog)
 docker rm -f ae-build-opcheck >/dev/null 2>&1
 [ -x "$llama/build-opcheck/bin/test-backend-ops" ] || [ -x "$llama/build-opcheck/bin/test-ae-tier-iq-decode" ] || {
   echo "BUILD FAILED: no test binary"; tail -40 "$out/build.txt"; exit 1; }
