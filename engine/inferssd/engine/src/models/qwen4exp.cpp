@@ -6,6 +6,16 @@
 #include "llama-memory-recurrent.h"
 #include <algorithm>
 #include <cinttypes>
+#include <dlfcn.h>
+
+// autoengine expert cache (rust/expert-cache, linked into ggml-cpu): AE_PREFETCH_HINT=nextmix selects the hint input
+static bool ae_prefetch_hint_nextmix() {
+    static const bool on = [] {
+        auto mode = reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "aec_prefetch_hint_mode"));
+        return mode && mode() == 1;
+    }();
+    return on;
+}
 
 // The fused ops run where the layer's device implements them, else the layer builds their plain form. Upstream's
 // fused-op probes decide the same for the hyper connection ops and the top-k mask; its lightning indexer stays fused
@@ -182,6 +192,16 @@ llm_build_qwen4exp::llm_build_qwen4exp(const llama_model & model, const llm_grap
         }
 
         res_hc = build_hc_combine(res_hc, cur, inject, il);
+
+        // the prefetch hint (decode): the next layer's own FFN mix of this stream (its HC norm and gates) feeds its
+        // router, instead of this layer's FFN input (AE_PREFETCH_HINT=nextmix; read only, the layer is unchanged)
+        hint_input = nullptr;
+        if (il + 1 < n_layer && n_tokens == 1 && ae_prefetch_hint_nextmix()) {
+            const auto & next = model.layers[il + 1];
+            ggml_tensor * unused = nullptr;
+            hint_input = build_hc_mix(res_hc, next.hc_ffn_norm, next.hc_ffn_down, next.hc_ffn_up, next.hc_ffn_inject,
+                    &unused, il);
+        }
 
         cur = build_hc_mix(res_hc,
                 model.layers[il].hc_ffn_norm,
@@ -775,7 +795,8 @@ ggml_tensor * llm_build_qwen4exp::build_layer_ffn(ggml_tensor * cur, const int i
     GGML_ASSERT(model.layers[il].ffn_gate_inp != nullptr);
 
     if (il + 1 < n_layer) {
-        cpu_sink_prefetch_hint = build_moe_prefetch_hint(cur, nullptr, model.layers[il + 1].ffn_gate_inp, nullptr,
+        cpu_sink_prefetch_hint = build_moe_prefetch_hint(hint_input ? hint_input : cur, nullptr,
+            model.layers[il + 1].ffn_gate_inp, nullptr,
             LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX, n_expert, il);
     }
 

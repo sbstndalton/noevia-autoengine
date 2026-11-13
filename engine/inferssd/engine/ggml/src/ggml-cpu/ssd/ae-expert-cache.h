@@ -16,6 +16,8 @@ int64_t aec_rank_of(int32_t layer, int32_t expert);
 bool aec_rank_at(uint32_t i, int32_t * layer, int32_t * expert);
 // RAM cache policy override: count_decay2 half-life in tokens (AE_RAM_HALF_LIFE), 0 = unset
 double aec_ram_half_life(void);
+// prefetch hint input (AE_PREFETCH_HINT): 1 = nextmix (qwen4exp resolves it with dlsym), 0 = default
+int aec_prefetch_hint_mode(void);
 }
 #else
 inline void aec_trace_begin(uint64_t, uint64_t, bool) {}
@@ -26,4 +28,5 @@ inline uint32_t aec_rank_size(void) { return 0; }
 inline int64_t aec_rank_of(int32_t, int32_t) { return -1; }
 inline bool aec_rank_at(uint32_t, int32_t *, int32_t *) { return false; }
 inline double aec_ram_half_life(void) { return 0; }
+inline int aec_prefetch_hint_mode(void) { return 0; }
 #endif

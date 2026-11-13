@@ -876,6 +876,9 @@ struct llm_build_qwen4exp : public llm_build_delta_net_base {
                     ggml_tensor * cur,
                             int   il);
 
+        // autoengine (AE_PREFETCH_HINT=nextmix): the next layer's router input for the SSD sink's prefetch hint
+        ggml_tensor * hint_input = nullptr;
+
         ggml_tensor * build_norm_gated(
                     ggml_tensor * input,
                     ggml_tensor * weights,

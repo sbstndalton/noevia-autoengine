@@ -95,7 +95,9 @@ fn profile_report(path: &str, marks: &[(String, u64, u64)], rep: &mut Report) {
     let (Some(ph), Some(tok), Some(tot), Some(cw), Some(wio), Some(oth)) = (ph, tok, tot, cw, wio, oth) else { return };
     // phase name of profile row i
     let phase_of = |i: u64| marks.iter().rev().find(|m| m.2 <= i).map(|m| m.0.as_str()).unwrap_or("load");
+    // the profile's token field restarts per request: a phase's decode tokens = its rows / MoE layers per token
     let mut acc: BTreeMap<String, (BTreeMap<u64, ()>, [f64; 4], u64)> = BTreeMap::new();
+    let mut layer_ids: BTreeMap<u64, ()> = BTreeMap::new();
     for (i, line) in lines.enumerate() {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < head.len() || f[ph] != "decode" {
@@ -105,7 +107,10 @@ fn profile_report(path: &str, marks: &[(String, u64, u64)], rep: &mut Report) {
         let name = phase_of(i as u64);
         let key = if name.starts_with("chat") { "chat" } else if name.starts_with("code") { "code" } else if name.starts_with("long") { "long" } else if name.starts_with("fill4k") { name } else { name };
         let e = acc.entry(key.to_string()).or_default();
-        e.0.insert(f[tok].parse::<u64>().unwrap_or(0), ());
+        let _ = tok;
+        if let Some(lc) = col("layer") {
+            layer_ids.insert(f[lc].parse::<u64>().unwrap_or(0), ());
+        }
         e.1[0] += v(tot);
         e.1[1] += v(cw);
         e.1[2] += v(wio);
@@ -115,14 +120,15 @@ fn profile_report(path: &str, marks: &[(String, u64, u64)], rep: &mut Report) {
     rep.line("\nsink decode time per token (profile; ms; the rest of the token is the GPU graph + tier sync):".into());
     rep.line(format!("  {:<10} {:>7} {:>8} {:>9} {:>9} {:>9} {:>9}", "phase", "tokens", "layers/t", "sink_ms", "cpu_ms", "io_wait", "other"));
     let mut js = Vec::new();
-    for (k, (toks, s, rows)) in &acc {
-        let n = toks.len().max(1) as f64;
+    let per_tok = layer_ids.len().max(1) as f64;
+    for (k, (_, s, rows)) in &acc {
+        let n = (*rows as f64 / per_tok).max(1.0);
         rep.line(format!(
-            "  {:<10} {:>7} {:>8.1} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
-            k, toks.len(), *rows as f64 / n, s[0] / n / 1e3, s[1] / n / 1e3, s[2] / n / 1e3, s[3] / n / 1e3
+            "  {:<10} {:>7.0} {:>8.1} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
+            k, n, per_tok, s[0] / n / 1e3, s[1] / n / 1e3, s[2] / n / 1e3, s[3] / n / 1e3
         ));
-        js.push(format!("{{\"phase\":\"{k}\",\"tokens\":{},\"sink_ms\":{:.3},\"cpu_ms\":{:.3},\"io_wait_ms\":{:.3},\"other_ms\":{:.3}}}",
-            toks.len(), s[0] / n / 1e3, s[1] / n / 1e3, s[2] / n / 1e3, s[3] / n / 1e3));
+        js.push(format!("{{\"phase\":\"{k}\",\"tokens\":{n:.0},\"sink_ms\":{:.3},\"cpu_ms\":{:.3},\"io_wait_ms\":{:.3},\"other_ms\":{:.3}}}",
+            s[0] / n / 1e3, s[1] / n / 1e3, s[2] / n / 1e3, s[3] / n / 1e3));
     }
     rep.put("profile", format!("[{}]", js.join(",")));
 }
