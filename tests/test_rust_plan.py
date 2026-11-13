@@ -313,7 +313,13 @@ class TestRustPlan(unittest.TestCase):
                 "no_warmup": True, "mem_limit_gb": 31, "tiered_by": "inferssd-sink"}
         self.assertEqual({k: best[k] for k in want}, want)
         self.assertEqual({k: best["spec"][k] for k in ("type", "model", "n_max")}, {"type": "draft-mtp", "model": FN_MTP, "n_max": 2})
-        self.assertEqual(best["extra_args"], ["--ssd-expert-source", "{ssd_alias_tsv}", "--fit", "off", "--defer-experts",
+        # learned tier budgets (ssd_tier_free_mib for the image ref) may be present; they are data, not shape
+        ea = list(best["extra_args"])
+        for flag in ("--ssd-vram-budget", "--ssd-vram-budget-pinned"):
+            if flag in ea:
+                i = ea.index(flag)
+                del ea[i:i + 2]
+        self.assertEqual(ea, ["--ssd-expert-source", "{ssd_alias_tsv}", "--fit", "off", "--defer-experts",
                                               "--no-repack", "--cache-ram", "0", "--ssd-host-headroom-mib", "22528",
                                               "--ssd-host-budget-mib", "20000", "--spec-draft-device", "SYCL0"])
         self.assertEqual({k: best["env"][k] for k in ("AE_VERIFY_MAX", "AE_MTP_EXPERTS", "AE_VERIFY_MODE")},

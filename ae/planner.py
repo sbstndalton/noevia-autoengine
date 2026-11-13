@@ -465,6 +465,11 @@ def _rank_after_ssd(m: ModelProfile, out: list[dict], rules: Rules) -> None:
                                               "pp": g_pp, "n": n}
 
 
+def _tensor_arch_ok(m: ModelProfile, rules: Rules) -> bool:
+    """031b: our llama build has no LLAMA_SPLIT_MODE_TENSOR for some architectures (deepseek2 / MLA: GLM-4.7-Flash)."""
+    return m.arch not in (rules.fact("tensor_split_unsupported_arch", ["deepseek2"]) or [])
+
+
 def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules,
                        available_images: list[str] | None = None) -> list[dict]:
     base = base_config(m, gguf_rel, ctx, rules)
@@ -492,12 +497,13 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
             if lay:
                 layouts.append(("layer", lay))
-            if info.get("tensor_split_ok"):
+            if info.get("tensor_split_ok") and _tensor_arch_ok(m, rules):
                 ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
                 if ten:
                     ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2", **(info.get("tensor_env") or {}))
                     layouts.append(("tensor", ten))
-        if layouts and m.is_moe is False and info.get("tensor_split_ok") and layouts[0][0] == "one-card" \
+        if layouts and m.is_moe is False and info.get("tensor_split_ok") and _tensor_arch_ok(m, rules) \
+                and layouts[0][0] == "one-card" \
                 and rules.fact("try_tensor_for_one_card_dense", True) and not rules.fact("one_gpu_weights_rule", True):
             ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
             if ten:

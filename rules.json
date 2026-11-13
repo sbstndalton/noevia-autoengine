@@ -182,7 +182,7 @@
     "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:bf05bb7-ring|head": {
      "dev0": 9264,
      "dev1": 15031,
-     "src": "025g-flashnext-iq3-mtp2-nodrop-tier (same tier code)"
+     "src": "026c-flashnext-ring-off"
     }
    },
    "src": "learned from the tier's allocated log line"
@@ -205,6 +205,12 @@
     15
    ],
    "src": "ITERATIONS 020a/025c/025d: -sm layer -ts 83,15 (dense weights on the fast-link GPU0, free VRAM is the tier's cache); default when ssd_tier_ts_by_model has no entry for the model"
+  },
+  "tensor_split_unsupported_arch": {
+   "value": [
+    "deepseek2"
+   ],
+   "src": "031b: LLAMA_SPLIT_MODE_TENSOR not implemented for deepseek2 (MLA, GLM-4.7-Flash) in our build"
   }
  },
  "images": {
@@ -1280,6 +1286,77 @@
    },
    "fit_ok": true,
    "src": "ITERATIONS 025c (IQ3_XXS head off on 877f31c-vbatch: 13.37 t/s @4K, prefill 51.4, smoke 8/10)"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "030b-final-27b-default:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 21.331223401101383,
+    "pp": 413.1793001519513
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/030b-final-27b-default"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "031a-gen-gemma4-26b-q4_0:gemma-4-26B_q4_0-it-417f6c",
+   "model": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "geom": "gemma4:30:128:252",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "ae-llama",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+    "n_max": 2,
+    "bytes": 251939328
+   },
+   "measured": {
+    "tg": 52.43919529930345,
+    "pp": 1051.1868847726755
+   },
+   "ceiling": {
+    "tg": 92.798,
+    "pp": 11118.3
+   },
+   "src": "state/iterations/031a-gen-gemma4-26b-q4_0"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "031c-gen-qwen35-9b:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:32:0:90",
+   "engine": "llamacpp",
+   "cls": "dense-1gpu",
+   "image": "ae-llama",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 51.26473861657021,
+    "pp": 1245.8127059352819
+   },
+   "ceiling": {
+    "tg": 41.466,
+    "pp": 5354.9
+   },
+   "src": "state/iterations/031c-gen-qwen35-9b"
   }
  ],
  "levers": [
@@ -1553,6 +1630,30 @@
    "ratio_pp": 0.979,
    "src": "ITERATIONS 025d (attached MTP head n=2, union verify: 13.96 @4K, pp 50.3) vs 025c (head off: 13.37 @4K, pp 51.4), Flash-Next IQ3_XXS, image 877f31c-vbatch",
    "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.413,
+   "candidate_ids": [
+    "030b-final-27b-default:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/030b-final-27b-default: measured 21.3 / predicted 15.1"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "ratio_tg": 1.771,
+   "candidate_ids": [
+    "031a-gen-gemma4-26b-q4_0:gemma-4-26B_q4_0-it-417f6c",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/031a-gen-gemma4-26b-q4_0: measured 52.4 / predicted 29.6"
   }
  ],
  "buffers": [
@@ -1581,5 +1682,5 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T15:52:59Z"
+ "updated_at": "2026-11-13T16:20:36Z"
 }

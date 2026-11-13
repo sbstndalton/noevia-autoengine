@@ -68,6 +68,7 @@ FACTS = {
                      "src": "crit-eval protocol.json 'preserve' budgets (research/crit.md) + smoke may lose at most 1 of 10"},
     "noise": {"value": 0.03, "src": "crit ablation noise threshold (3%)"},
     "pp_noise": {"value": 0.05, "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"},
+    "tensor_split_unsupported_arch": {"value": ["deepseek2"], "src": "031b: LLAMA_SPLIT_MODE_TENSOR not implemented for deepseek2 (MLA, GLM-4.7-Flash) in our build"},
     # SSD expert tier (ssd-tier layout, images with features.ssd_tier): the measured best config of ITERATIONS 025d
     "ssd_tier_ubatch": {"value": 1024, "src": "ITERATIONS 020a/025c/025d: -ub 1024 -b 1024 on the SSD tier (010: ub 2048 compute "
                         "buffer 2033 MiB did not fit next to the tier)"},

@@ -760,7 +760,12 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
         if fits_one && (!both || rules.fact_b("one_gpu_weights_rule", true)) {
             layouts.push(("one-card", one.clone()));
         }
-        let tensor_ok = truthy(get(info, "tensor_split_ok"));
+        // 031b: no LLAMA_SPLIT_MODE_TENSOR for some architectures in our build (deepseek2 / MLA: GLM-4.7-Flash)
+        let tensor_arch_ok = match rules.fact("tensor_split_unsupported_arch", json!(["deepseek2"])) {
+            Value::Array(a) => !a.iter().any(|x| x.as_str() == Some(m.arch.as_str())),
+            _ => true,
+        };
+        let tensor_ok = truthy(get(info, "tensor_split_ok")) && tensor_arch_ok;
         if !fits_one {
             if let Some(lay) = balanced_split(m, hw, &with(&base, vec![("image", json!(img))]), rules, "layer") {
                 layouts.push(("layer", lay));
