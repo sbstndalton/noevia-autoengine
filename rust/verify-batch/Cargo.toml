@@ -1,0 +1,21 @@
+[package]
+name = "verify-batch"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: MTP verify-batch planning for the InferSSD sink (expert union, VRAM slot reservation, engine passes, next-layer prefetch, accepted-token heat correction, MTP head placement); C ABI aeb_*"
+license = "MIT"
+
+[lib]
+name = "verify_batch"
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "union-stats"
+path = "src/bin/union-stats.rs"
+
+[dependencies]
+
+[profile.release]
+panic = "abort"
+debug = false
+opt-level = 3
