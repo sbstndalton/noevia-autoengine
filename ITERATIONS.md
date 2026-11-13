@@ -212,3 +212,17 @@
 > - (b) oMLX cheap options, one job each on ae-speed v1 / TTFT: 1. `--cache-ram` with an explicit cap (counts against the 18 GB rule) + idle-slot LCP reuse; 2. `--slot-save-path` save/restore of a 128K warm prefix on the 27B (cold prefill 379 s → restore time); 3. whether `--cache-reuse` can shift on the Qwen3.8 hybrid path (one log line).
 > - (c) Strata #2 (whole-window graph incl. spins) only after b50-link's step 2a (device-side tagged ring for the 27B exchange); 021 graph replay showed no gain.
 > - Option 4 (Rust block-hash SSD KV sidecar) only if (b)2 is not enough. The ring default is done (117fcc5).
+| 2026-11-13T17:10Z | 040a-v1-flashnext-default | ae-speed v1 re-baseline: Flash-Next IQ3_XXS on the default build deea01d-ring, planner default (ssd-tier + MTP n=2, union, b50-link ring on) (ae-llama-ssd) | default | 14.5 -> 13.9 (@4K 13.4, load 2) | 49.9 -> 50.0 | 20.91 | [13.29, 14.43] | pass smoke 8 | revert |
+> 2026-11-13T17:35Z research/WORK-SPLITS.md (li56, Opus, builds on b50-haiku-splits' survey). Measured: host DRAM 60.7 GB/s at 8 threads (a lower bound under load). Corrections:
+> - `-nkvo` does CPU attention (not KV over PCIe); its 0.41 t/s is the ggml-cpu FA kernel re-reading each KV head per query head.
+> - The 27B fits ~200K f16 KV on the two cards.
+> - `--spec-draft-device` does not move the 27B's built-in MTP head; only `-ot blk.64` does.
+> - NEO and InfiniGen are Apache-2.0.
+>
+> Conclusions:
+> - All-KV-on-GPU wins up to ~200K on the 27B.
+> - KV-in-RAM pays on Flash-Next via its sparse attention (QSA): ~51 MB/token gather ≈ 1.9 ms at any length (new code; GGML_SYCL_SPARSE_FA only covers 1-token decode).
+> - The hybrid dense CPU layers cannot overlap (the sched is serial): estimated +2.4-4.3 ms per CPU layer.
+> - GPU1's slow link is not today's bottleneck (~3 ms link vs 75 ms host round trips).
+>
+> First measurement: 042a/042b (27B -ngl 63 / 59, threads 8) after 041a.
