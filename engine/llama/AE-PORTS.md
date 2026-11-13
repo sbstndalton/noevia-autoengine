@@ -46,3 +46,12 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
   draft head needs no cross-device gather).
 - GPU verify: load log `MTP draft head trimmed to K of N tokens` with `-sm tensor`; draft acceptance unchanged vs untrimmed
   within the trim's vocabulary loss.
+
+## Device-side allreduce interlock switch (AE wiring, b50-dense)
+- ggml_sycl_comm_exchange_fast (shared SYCL context only) host-waits on both D2H copies per allreduce (~2 per layer), so the
+  host cannot run ahead of the GPUs. The upstream code kept the device-side form (ext_oneapi_submit_barrier on the peer's
+  D2H event) under `#else` because of the L0 event leak (level-zero#556).
+- Switch: env `GGML_SYCL_COMM_DEVICE_WAIT=1` selects the device-side form; default 0 = unchanged. Needs the shared context
+  (SYCL_ENABLE_DEFAULT_CONTEXTS=1, the fast exchange); DRIVER-RESEARCH: the fast path aborts on the v2 UR adapter, so test
+  with SYCL_UR_USE_LEVEL_ZERO_V2=0. Watch host RSS / L0 event growth on long runs.
+- GPU verify: log line `GGML_SYCL_COMM_DEVICE_WAIT: 1`; same G2/smoke.
