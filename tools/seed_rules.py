@@ -80,7 +80,7 @@ FACTS = {
 }
 
 IMAGES = {
-    "ae-llama": {"ref": "autoengine-llama:bf05bb7-ring", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
+    "ae-llama": {"ref": "autoengine-llama:deea01d-ring", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
                  "tool": "/app/llama-server", "features": {"mtp_trim": True, "moe_q4_0_reorder": True},
                  # 017b/017c: separate SYCL contexts select the old allreduce exchange (upstream 2c93f0b6e aborts in L0)
                  "tensor_env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0"},
@@ -94,7 +94,7 @@ IMAGES = {
     "upstream": {"ref": "llama-sycl:2cbe0ec4-b50", "engine": "llamacpp", "tensor_split_ok": False,
                  "has_perplexity": True, "tool": "/app/llama-server", "perplexity": ["/app/llama", "perplexity"],
                  "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"},
-    "ae-llama-ssd": {"ref": "autoengine-llama:bf05bb7-ring", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
+    "ae-llama-ssd": {"ref": "autoengine-llama:deea01d-ring", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
                      "tool": "/app/llama-server",
                      "features": {"ssd_tier": True, "verify_batch": True, "mtp_trim": True, "moe_q4_0_reorder": True},
                      "tensor_env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0"},
@@ -104,7 +104,7 @@ IMAGES = {
                      # --ssd-vram-budget(-pinned) and, with a head, --spec-draft-device SYCL0
                      "ssd_args": ["--fit", "off", "--defer-experts", "--no-repack", "--cache-ram", "0",
                                   "--ssd-host-headroom-mib", "22528", "--ssd-host-budget-mib", "20000"],
-                     "ssd_env": {"AE_VERIFY_MAX": "4", "AE_MTP_EXPERTS": "auto", "AE_VERIFY_MODE": "union"},
+                     "ssd_env": {"AE_VERIFY_MAX": "4", "AE_MTP_EXPERTS": "auto", "AE_VERIFY_MODE": "union", "GGML_SYCL_B50LINK_RING": "1"},
                      "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); "
                             "ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP "
                             "n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set"},

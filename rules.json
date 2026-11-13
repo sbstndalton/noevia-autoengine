@@ -180,9 +180,19 @@
      "src": "025c-flashnext-iq3-headoff-fix (same tier code)"
     },
     "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:bf05bb7-ring|head": {
-     "dev0": 9264,
-     "dev1": 15031,
-     "src": "026c-flashnext-ring-off"
+     "dev0": 9262,
+     "dev1": 15029,
+     "src": "026f-flashnext-ring-on-2"
+    },
+    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:deea01d-ring|nohead": {
+     "dev0": 12317,
+     "dev1": 15052,
+     "src": "025c-flashnext-iq3-headoff-fix (same tier code)"
+    },
+    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:deea01d-ring|head": {
+     "dev0": 9262,
+     "dev1": 15029,
+     "src": "026f-flashnext-ring-on-2"
     }
    },
    "src": "learned from the tier's allocated log line"
@@ -215,7 +225,7 @@
  },
  "images": {
   "ae-llama": {
-   "ref": "autoengine-llama:bf05bb7-ring",
+   "ref": "autoengine-llama:deea01d-ring",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -262,7 +272,7 @@
    "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"
   },
   "ae-llama-ssd": {
-   "ref": "autoengine-llama:bf05bb7-ring",
+   "ref": "autoengine-llama:deea01d-ring",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -292,9 +302,10 @@
    "ssd_env": {
     "AE_VERIFY_MAX": "4",
     "AE_MTP_EXPERTS": "auto",
-    "AE_VERIFY_MODE": "union"
+    "AE_VERIFY_MODE": "union",
+    "GGML_SYCL_B50LINK_RING": "1"
    },
-   "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set; Phase 1 goal 3 default build = autoengine-llama:bf05bb7-ring (master 6cc0ad0 engine)"
+   "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set; Phase 1 goal 3 default build = autoengine-llama:bf05bb7-ring (master 6cc0ad0 engine); b50-link ring default (026c/d + 026e/f: @4K +10 % / +8 %, short level, quality same)"
   }
  },
  "engines": {
@@ -1357,6 +1368,49 @@
     "pp": 5354.9
    },
    "src": "state/iterations/031c-gen-qwen35-9b"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "031d-gen-glm47-flash-layer:GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "model": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
+   "geom": "deepseek2:47:64:299",
+   "engine": "llamacpp",
+   "cls": "moe-vram",
+   "image": "ae-llama",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 28.441491470963154,
+    "pp": 1207.223476923142
+   },
+   "ceiling": {
+    "tg": 92.195,
+    "pp": 11872.9
+   },
+   "src": "state/iterations/031d-gen-glm47-flash-layer"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "032a-27b-b303-same-config:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-b303",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 21.325144841545065,
+    "pp": 406.1939214270252
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/032a-27b-b303-same-config"
   }
  ],
  "levers": [
@@ -1654,6 +1708,18 @@
    ],
    "source": "iteration",
    "src": "state/iterations/031a-gen-gemma4-26b-q4_0: measured 52.4 / predicted 29.6"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.412,
+   "candidate_ids": [
+    "032a-27b-b303-same-config:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/032a-27b-b303-same-config: measured 21.3 / predicted 15.1"
   }
  ],
  "buffers": [
@@ -1682,5 +1748,5 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T16:20:36Z"
+ "updated_at": "2026-11-13T16:55:48Z"
 }
