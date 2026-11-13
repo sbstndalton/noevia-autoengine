@@ -111,6 +111,11 @@
 > - **SYCL graph replay** (`GGML_SYCL_ENABLE_GRAPH=1`) is a flag: step 021 on the 27B is held for my next GPU slot.
 > - **Deltas:** not applicable (weights and KV are already resident; logits change every token).
 > - **GPU sampling:** backend sampling exists in our tree, but saves only ~1 MB of logits per token (~80 µs, < 0.1 % of a Flash-Next token).
-| 2026-11-13T08:50Z | d01a-27b-mtp-n2 | b50-dense lever 1: built-in MTP n=2 on the d00 config (V3.1, n=3) (ae-llama-b303) | dense | 21.3 -> 22.0 (@4K 23.9, load 2) | 408.0 -> 408.4 | 10.65 | [10.2, 10.18] | pass smoke 9 | keep |
+| 2026-11-13T08:50Z | d01a-27b-mtp-n2 | b50-dense lever 1: built-in MTP n=2 on the d00 config (V3.1, n=3) (ae-llama-b303) | dense | 21.3 -> 22.0 (@4K 23.9, load 2) | 408.0 -> 408.4 | 10.65 | [10.2, 10.18] | pass smoke 9 | revert (judged @4K: 25.2 -> 23.9; lead 09:13Z, bench secondary) |
 > See also research/WICI-TRANSPORT-IDEAS.md (b50-haiku-wici, the more detailed ranking). Its zero-code items D (graph replay) and B (`-bs` backend sampling) are held as 021 and 021b; A/C (cheap allreduce, no full-queue waits on tensor split) follow only if the measured exchange cost is > ~5 ms per round, and need an owner OK for C++.
 > 2026-11-13T09:58Z goal-2 checkpoint (b50-sonnet 0310, their speed4k harness, server /metrics): 27B UD-Q4_K_XL on autoengine-llama:b303b74-b50, tensor split + MTP n=3 (+ SYCL_ENABLE_DEFAULT_CONTEXTS=0): **26.1 t/s decode @4K**, 27.2 short, prefill 488, swap 0 MB. Their numbers are server-side, so they read above my wall-clock 23.1. Reduced P1 is running; the goal 2 claim follows its scores.
+> 2026-11-13T10:16Z **PHASE 1 GOAL 2 MET (Qwen3.8-27B ≥ 1.25x stock, heads on both sides).** Checkpoint 0310 (b50-sonnet) on autoengine-llama:b303b74-b50, tensor split + built-in MTP n=3 + SYCL_ENABLE_DEFAULT_CONTEXTS=0:
+> - **Speed:** 26.1 t/s @4K, 27.2 short, prefill 488 (server-side). My wall-clock A/B: 23.1 vs stock + MTP 14.0 = **1.65x** (no-head stock 9.7).
+> - **Quality (reduced P1):** MMLU-Pro 80.0, GPQA 37.5, IFEval 93.1, HumanEval 86.7 (mean 74.3), vs the layer-split reference 70 / 37.5 / 100 / 86.7 (mean 73.6). Within noise at n=8-15; swap 0 MB.
+>
+> The planner default is already this config (f534125).
