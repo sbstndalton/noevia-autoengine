@@ -242,4 +242,6 @@ the router hint gives one layer (~1-2 ms), and it costs no GPU work. Size: 48 la
 When to build: only if NVMe I/O wait stays a large share after steps 2-3 (today 11-24 ms/token) and the measured
 precision is high, because at ~4.45 GB/s every wasted read delays a demand read. First measurement: add the token id
 to the trace (one call in the context's decode), then score recall@k and precision of the table against the hint
-offline with `aec-analyze`.
+offline with `aec-analyze`. With a draft head (owner li40: heads on everywhere) the table gains value: the draft tokens
+are known one step before their verify pass, so their rows can be read for every layer before the pass starts, where
+the router hint sees one layer ahead.
