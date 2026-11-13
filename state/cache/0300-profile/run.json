@@ -43,7 +43,7 @@
    "--ssd-host-headroom-mib",
    "22528",
    "--ssd-host-budget-mib",
-   "20000",
+   "18000",
    "--ssd-vram-budget",
    "8589934592",
    "--ssd-vram-budget-pinned",

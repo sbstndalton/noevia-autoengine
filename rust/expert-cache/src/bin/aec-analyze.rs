@@ -536,9 +536,9 @@ fn main() {
         std::fs::write(path, format!("{{{}}}\n", body.join(","))).expect("--json");
     }
     if let Some(path) = &a.rank_out {
-        let mut s = String::from("layer\texpert\tcount\n");
+        let mut s = String::from("layer\texpert\tcount\tbytes\n");
         for (k, c) in rank.iter().filter(|r| r.1 > 0) {
-            let _ = writeln!(s, "{}\t{}\t{}", *k as usize / ne, *k as usize % ne, c);
+            let _ = writeln!(s, "{}\t{}\t{}\t{}", *k as usize / ne, *k as usize % ne, c, bytes[*k as usize]);
         }
         std::fs::write(path, s).expect("--rank-out");
     }

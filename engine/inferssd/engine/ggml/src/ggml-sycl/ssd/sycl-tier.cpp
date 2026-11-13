@@ -19,6 +19,7 @@
 #include "ggml-ssd/platform/threads.h"
 #include "ggml-ssd/host/pinned-account.h"
 #include <sycl/sycl.hpp>
+#include <dlfcn.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -222,7 +223,7 @@ struct tier {
             "dev1_upload_gbps=%.2f promotions=%llu promotions_cancelled=%llu migrations=%llu "
             "pin_candidates_seen=%llu rejected_warmup=%llu rejected_count=%llu rejected_quota=%llu rejected_full=%llu "
             "offers_received=%llu warmup_tokens_done=%llu warmup_tokens_needed=%llu rejected_phase=%llu "
-            "migrations_inflight=%zu migrations_inflight_max=%zu migrate_wait_us=%.0f\n",
+            "migrations_inflight=%zu migrations_inflight_max=%zu migrate_wait_us=%.0f ranked=%d rejected_rank=%llu\n",
             reason, (unsigned long long) tokens, n_dev(), (unsigned long long) cpu_requests, stride,
             a.index, a.slots, (unsigned long long) a.hits, (unsigned long long) a.launches, a.compute_us, a.resident_us_per_expert,
             (unsigned long long) a.uploads, (unsigned long long) a.upload_bytes, gbps(a.upload_bytes, a.upload_us),
@@ -234,7 +235,8 @@ struct tier {
             (unsigned long long) pin_seen, (unsigned long long) rej_warmup, (unsigned long long) rej_count,
             (unsigned long long) rej_quota, (unsigned long long) rej_full, (unsigned long long) offers_received,
             (unsigned long long) std::min<uint64_t>(tokens, configuration.warmup_tokens), (unsigned long long) configuration.warmup_tokens,
-            (unsigned long long) rej_phase, inflight.size(), inflight_max, migrate_wait_us);
+            (unsigned long long) rej_phase, inflight.size(), inflight_max, migrate_wait_us, int(ranked.active()),
+            (unsigned long long) rej_rank);
         report_dev0_bytes = a.upload_bytes;
         report_dev1_bytes = b.upload_bytes;
     }
@@ -561,6 +563,20 @@ struct tier {
         }
     }
 
+    // autoengine ranked pinned set (rust/expert-cache, linked into ggml-cpu; AE_EXPERT_RANKING=<tsv>): with a ranking
+    // loaded, the pinned tier holds the global top `pinned slots` experts by profile value instead of each layer's
+    // decode-heat leaders, promoted on their first decode use without the warm-up, count and per-layer quota rules.
+    struct ranked_pins {
+        uint32_t (*size)() = nullptr;
+        int64_t (*of)(int32_t, int32_t) = nullptr;
+        ranked_pins() {
+            size = reinterpret_cast<uint32_t (*)()>(dlsym(RTLD_DEFAULT, "aec_rank_size"));
+            of = reinterpret_cast<int64_t (*)(int32_t, int32_t)>(dlsym(RTLD_DEFAULT, "aec_rank_of"));
+        }
+        bool active() const { return size && of && size() > 0; }
+    } ranked;
+    uint64_t rej_rank = 0;
+
     // ---- decode --------------------------------------------------------------------------------------------------
     // Whether an expert the tier misses should be promoted to the pinned tier instead of admitted to the refill cache:
     // after the warm-up window, a decayed selection count of at least pin_min_count, a rank among its layer's top `quota`
@@ -577,8 +593,13 @@ struct tier {
         if (!hit && table->holds(r.layer, r.expert)) { return false; }
         ++pin_seen;
         if (!migrate_ok) { ++rej_phase; return false; } // promotion and migration only on decode tokens
-        if (tokens < configuration.warmup_tokens) { ++rej_warmup; return false; }
         if (pinned_used >= table->pinned_slots()) { ++rej_full; return false; }
+        if (ranked.active()) {
+            const int64_t k = ranked.of(r.layer, r.expert);
+            if (k < 0 || uint64_t(k) >= uint64_t(table->pinned_slots())) { ++rej_rank; return false; }
+            return true;
+        }
+        if (tokens < configuration.warmup_tokens) { ++rej_warmup; return false; }
         const size_t quota = pinned_quota();
         if (pinned_per_layer[size_t(r.layer)] >= quota) { ++rej_quota; return false; }
         const auto & counts = table->layers[size_t(r.layer)].counts;

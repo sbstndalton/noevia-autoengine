@@ -384,6 +384,11 @@ static ssd::host::expert_cache_options sink_cache_options(const sink_configurati
 
 #include "ssd/cpu-sink-vram.inc"
 #include "ssd/ae-expert-cache.h"
+#ifdef GGML_AE_EXPERT_CACHE
+// Keeps the ranking ABI in this library's dynamic symbol table for the SYCL tier's run-time lookup.
+extern "C" GGML_BACKEND_API const void * const kimi_ae_expert_cache_abi[] = {
+    (const void *) &aec_rank_size, (const void *) &aec_rank_of, (const void *) &aec_rank_at };
+#endif
 
 // The run lock and the thread holding it. The host arbiter runs the sink's reclaimer on the admitting thread: in a
 // run of the sink (its scratch, ring and cache slots) the caches are that thread's already, and any other thread

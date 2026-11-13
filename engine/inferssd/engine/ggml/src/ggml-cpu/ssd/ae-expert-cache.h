@@ -10,10 +10,17 @@ void aec_trace_begin(uint64_t epoch, uint64_t token, bool decode);
 void aec_trace_route(int32_t layer, const int32_t * ids, int32_t n);
 void aec_trace_prefill(int32_t layer, const int32_t * ids, int32_t ntokens, int32_t k);
 void aec_trace_flush(void);
+// hot-expert ranking (AE_EXPERT_RANKING=<tsv>); the SYCL tier resolves these with dlsym
+uint32_t aec_rank_size(void);
+int64_t aec_rank_of(int32_t layer, int32_t expert);
+bool aec_rank_at(uint32_t i, int32_t * layer, int32_t * expert);
 }
 #else
 inline void aec_trace_begin(uint64_t, uint64_t, bool) {}
 inline void aec_trace_route(int32_t, const int32_t *, int32_t) {}
 inline void aec_trace_prefill(int32_t, const int32_t *, int32_t, int32_t) {}
 inline void aec_trace_flush(void) {}
+inline uint32_t aec_rank_size(void) { return 0; }
+inline int64_t aec_rank_of(int32_t, int32_t) { return -1; }
+inline bool aec_rank_at(uint32_t, int32_t *, int32_t *) { return false; }
 #endif
