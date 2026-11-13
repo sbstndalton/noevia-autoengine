@@ -129,3 +129,26 @@ Limits after nextmix (0304 report, 2.1K tokens): every novel expert the hint ran
 ranks 5-9 left ~10k routed experts unread (declined by the read-value model or late), which would cost ~35k extra reads
 at ~23 % use (~50 MB/token on a drive already near its ceiling); reads finish in time (spill 1.0 s over the run), so a
 two-layer lookahead buys little. The remaining ~20 demand misses/token are mostly outside the hint's top 10.
+
+### Confirmation pair 0306/0307 (one evalq job, back-to-back) and the tier-4 measurement
+nextmix vs base: bench 12.45 -> 12.34, pp 61.8 -> 61.6, 4K paired 1.038 / 0.913 / 0.927 / 0.979 (mean 0.964); prefetch
+hits 28.1k -> 43.6k, unused reads 25.9k -> 16.2k. Over both measurements the decode effect is ~0 (likely the hint's
+own ~6 extra GPU kernels per layer); reverted, the source keeps it behind `AE_PREFETCH_HINT`.
+Tier 4 on the same traces (token ids recorded): a token-keyed routing table predicts a layer's experts with recall@10
+22-24 % (keys seen for 55-59 % of test layers by token, 15-18 % by token pair), well below the router hint: not built.
+
+## Conclusions (b50-cache, 2026-11-13)
+1. Flash-Next's routing is flat and context-dependent (93.7 % of the 24,576 experts used in 3.6K tokens, per-layer
+   entropy 7.7-8.3 of 9 bits). The adaptive tiers that exist (GPU1 promotion, GPU0 decayed-count refill, RAM
+   count_decay2 with backup-first eviction) already sit within ~1-2 points of NVMe share of any policy on unseen
+   prompts, in a simulator that reproduces the real GPU0/GPU1 shares within 3 points. A profile knapsack for GPU1 and
+   LFU/ARC/decay RAM policies do not pay (the knapsack loses on unseen prompts).
+2. The NVMe is not the bottleneck at today's hit rates: GPU tiers serve 71-78 % of expert uses, RAM ~22 %, demand NVMe
+   ~4-5 % (~20 misses/token); the next-layer prefetch hides much of the rest.
+3. Prefetch precision can be raised a lot (rank-0 73 -> 94 %) but the gain is eaten by the hint's GPU cost.
+4. What the cache cannot reach: at 4K a decode token spends roughly half its time outside the sink (dense graph,
+   48 GPU<->CPU handoffs per token, GPU0 contention with the tier's calls) and much of the rest in sink overhead; prefill
+   runs every expert on the CPU (the tier has no prefill path). Those are engine items (autoengine's vbatch/ssdport,
+   b50-link's transport), not cache policy.
+5. Run-to-run noise is dominated by host load (identical base: 10.36 t/s at load avg 24, 12.53 at load avg 3) and by the
+   4K probe's request-to-request alternation (~+-10 %): steps were measured as back-to-back pairs with paired probes.
