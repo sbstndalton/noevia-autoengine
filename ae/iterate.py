@@ -161,7 +161,9 @@ def run_step(step: str) -> dict:
         base = baseline_result(x["gguf"], step, doc.get("baseline_step"))
         row = {"slot": x["slot"], "model": mk, "tg": res.get("tg"), "pp": res.get("pp"),
                "ram_peak_gb": res.get("ram_peak_gb"), "vram_gib": res.get("vram_gib"),
-               "error": res.get("error"), "smoke": (res.get("smoke") or {}).get("score")}
+               "error": res.get("error"), "smoke": (res.get("smoke") or {}).get("score"),
+               "tg_4k": res.get("tg_4k"), "load": (res.get("loadavg_start") or [None])[0],
+               "draft_acceptance": res.get("draft_acceptance")}
         if base and base.get("error") and not res.get("error"):
             q = gate(res, None, thr, is_reference=True)
             row["quality"] = q
@@ -280,7 +282,10 @@ def append_iterations(dj: dict) -> None:
             b = r.get("base") or {}
             q = r.get("quality") or {}
             f.write(f"| {dj['at']} | {dj['step']} | {dj['note']} ({dj['engine']}) | {r['slot']} | "
-                    f"{_n(b.get('tg'))} -> {_n(r.get('tg'))} | {_n(b.get('pp'))} -> {_n(r.get('pp'))} | "
+                    f"{_n(b.get('tg'))} -> {_n(r.get('tg'))}"
+                    + (f" (@4K {_n(r['tg_4k'])}" + (f", load {r['load']:.0f}" if r.get('load') is not None else "") + ")"
+                       if r.get('tg_4k') else "")
+                    + f" | {_n(b.get('pp'))} -> {_n(r.get('pp'))} | "
                     f"{r.get('ram_peak_gb')} | {r.get('vram_gib')} | "
                     f"{'pass' if q.get('pass') else ('-' if not q else 'FAIL ' + '; '.join(q.get('reasons', [])))}"
                     f" smoke {r.get('smoke')} | {r['verdict']}{' (' + str(r['error'])[:60] + ')' if r.get('error') else ''} |\n")
