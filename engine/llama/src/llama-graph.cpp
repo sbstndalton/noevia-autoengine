@@ -2459,7 +2459,15 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
     // InferSSD port (SSD-PORT.md): the context's SSD runtime selects CPU-sink decode (one token) and grouped prefill.
     // Copied from InferSSD's build_moe_ffn. Larger decode batches (an MTP draft to verify) fall through to the
     // MUL_MAT_ID below over the mapped experts.
-    if ((cpu_sink_decode && n_tokens == 1) || cpu_sink_prefill) {
+    // combo port: the last layer is cropped to the ubatch's output rows (inp_out_ids), so a prompt ubatch without
+    // outputs reaches it with 0 rows (InferSSD's graphs never built one). Nothing to compute: an empty result of the
+    // FFN's shape, which keeps the deferred expert tensors out of the graph (no MUL_MAT_ID over their dropped pages).
+    if ((cpu_sink_decode || cpu_sink_prefill) && cpu_sink_runtime && n_tokens == 0) {
+        ggml_tensor * empty = ggml_scale(ctx0, cur, 0.0f);
+        cb(empty, "ffn_moe_cpu_sink_empty", il);
+        return empty;
+    }
+    if ((cpu_sink_decode && n_tokens == 1) || (cpu_sink_prefill && n_tokens >= 1)) {
         GGML_ASSERT(n_tokens >= 1);
 
         // combo port: the sink reads the experts as stored; a Hadamard-folded expert needs a rotated input it does not apply
