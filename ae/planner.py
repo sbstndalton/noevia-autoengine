@@ -309,7 +309,7 @@ def _balanced_split(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules, mode
 
 def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
     """Draft heads for speculative decoding (owner 03:20Z / 18:45Z: on by default where available, quality-gated):
-    the model's own MTP/NextN layers, a sibling MTP / EAGLE3 / DSpark drafter GGUF next to the model (or in a
+    the model's own MTP/NextN layers, a sibling MTP / EAGLE3 / DFlash / DSpark drafter GGUF next to the model (or in a
     candidates/<name>-eagle3 style folder), and n-gram lookup for code models."""
     import glob
     import re as _re
@@ -328,17 +328,20 @@ def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
             continue
         same_dir = os.path.dirname(f) == d
         kind = ("draft-mtp" if n.startswith("mtp-") else "draft-eagle3" if "eagle3" in n
-                else "draft-dspark" if "dspark" in n else None)
+                else "draft-dflash" if "dflash" in n else "draft-dspark" if "dspark" in n else None)
         if not kind:
             continue
-        stem = _re.sub(r"^(mtp-)|(\.eagle3.*|-speculator.*|-dspark.*|\.gguf)$", "", n)
+        stem = _re.sub(r"^(mtp-)|(\.eagle3.*|-speculator.*|-dflash.*|-dspark.*|\.gguf)$", "", n)
         norm = lambda t: _re.sub(r"[_.\s]+", "-", t)
         key_b, key_n, key_s = norm(base)[:11], norm(n), norm(stem)[:11]
         if same_dir or (key_b and key_b in key_n) or (key_s and key_s in norm(base)):
             # newmodels/DRAFTS.md (b50-sonnet, measured): an attached MTP head pays most at n=2 (Gemma4-26B +19 %,
             # n=6 only +12 %)
             out.append({"type": kind, "model": os.path.relpath(f, MODELS_ROOT),
-                        "n_max": rules.fact("mtp_attached_draft_n", 2) if kind == "draft-mtp" else 6,
+                        # DFlash emits a whole block per draft pass (docs/speculative.md: n-max 15, clamped to the trained block)
+                        "n_max": (rules.fact("mtp_attached_draft_n", 2) if kind == "draft-mtp"
+                                  else rules.fact("dflash_draft_n", 15) if kind == "draft-dflash"
+                                  else 6),
                         "bytes": os.path.getsize(f)})
     if not out and _re.search(r"coder|code", gguf_rel, _re.I):
         # DRAFTS.md: n-gram lookup on Qwen3-Coder-Next +10-18 % decode, greedy identical, m insensitive (8 best)
