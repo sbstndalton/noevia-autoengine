@@ -12,6 +12,7 @@ Synthetic data only (QA-named, generated from a fixed seed).
 from __future__ import annotations
 
 import json
+import os
 import random
 import statistics
 import time
@@ -253,7 +254,8 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     """Same protocol as measure(), through /v1/chat/completions streaming (wall clock). Server-side timings
     are kept beside the wall-clock numbers when the engine reports them."""
     c = OpenAIClient(base_url)
-    res: dict = {"t_start": time.time(), "protocol": "openai-stream", "g2_protocol": "non-stream"}
+    res: dict = {"t_start": time.time(), "protocol": "openai-stream", "g2_protocol": "non-stream",
+                 "loadavg_start": list(os.getloadavg())}      # host load is the dominant run-to-run noise (b50-cache)
     log("warm-up")
     for i in range(3 if tiered else 2):
         c.chat_stream(synth_text(40, 900 + i), 32, ignore_eos=True)
@@ -284,6 +286,14 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["pp"] = statistics.median(pp)
     res["pp_all"] = pp
     res["pp_tokens"] = pn
+    # Phase 1 goals are "t/s at 4K": decode after a ~4K-token prompt (b50-cache 07:22Z: 9.1-9.3 at 4K vs 12.4 short)
+    r = c.chat_stream(synth_text(n_pre_words, 9100) + "\nContinue this text in the same style.", 64 if slow else 128,
+                      ignore_eos=True)
+    res["tg_4k"] = r.get("tg") or 0.0
+    res["tg_4k_prompt_tokens"] = r.get("prompt_tokens")
+    t = r.get("timings") or {}
+    res["tg_4k_server"] = t.get("predicted_per_second")
+    log(f"decode @4K: {res['tg_4k']:.2f} t/s wall after {r.get('prompt_tokens')} prompt tokens")
     steps, ptoks, texts = [], [], []
     for p in g2_prompts(n_g2):
         try:
@@ -316,4 +326,5 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["smoke"] = {"score": score, "answers": answers}
     log(f"smoke {score}/10")
     res["t_end"] = time.time()
+    res["loadavg_end"] = list(os.getloadavg())
     return res
