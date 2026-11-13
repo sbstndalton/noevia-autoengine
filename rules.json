@@ -147,6 +147,10 @@
   "noise": {
    "value": 0.03,
    "src": "crit ablation noise threshold (3%)"
+  },
+  "pp_noise": {
+   "value": 0.05,
+   "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"
   }
  },
  "images": {
@@ -846,6 +850,73 @@
    },
    "fit_ok": true,
    "src": "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "010b-flashnext-ours:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-b303",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 7.499702542045791,
+    "pp": 42.93664559438331
+   },
+   "ceiling": {
+    "tg": 1.491,
+    "pp": 28.9
+   },
+   "src": "state/iterations/010b-flashnext-ours"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013a-27b-ours-layer-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 14.84199514344869,
+    "pp": 378.70263203236624
+   },
+   "ceiling": {
+    "tg": 13.582,
+    "pp": 1658.6
+   },
+   "src": "state/iterations/013a-27b-ours-layer-mtp"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "014-flashnext-mtp-head:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-b303",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2
+   },
+   "measured": {
+    "tg": 8.297340676853933,
+    "pp": 41.32089891877398
+   },
+   "ceiling": {
+    "tg": 1.491,
+    "pp": 28.9
+   },
+   "src": "state/iterations/014-flashnext-mtp-head"
   }
  ],
  "levers": [
@@ -968,6 +1039,18 @@
    "ratio_pp": 0.957,
    "src": "strata-q36/WRITEUP.md mtp3 vs mtp0",
    "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 1.106,
+   "candidate_ids": [
+    "014-flashnext-mtp-head:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/014-flashnext-mtp-head: measured 8.3 / predicted 7.5"
   }
  ],
  "buffers": [
@@ -988,5 +1071,5 @@
    "src": "006a server log: failed to allocate SYCL0 buffer of size 2379251712"
   }
  ],
- "updated_at": "2026-11-13T02:33:16Z"
+ "updated_at": "2026-11-13T04:37:14Z"
 }
