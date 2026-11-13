@@ -45,7 +45,7 @@ FACTS = {
     "tiered_vram_margin_gib": {"value": 1.5, "src": "010c: a GPU-packed tiered layout (-ts 81,17 ncm 35) spilled VRAM on Flash-Next Q4 (0.03 t/s); the balanced -ts 26,22 ncm 42 gives 6.3"},
     "tiered_ubatch": {"value": 2048, "src": "bigmodel/REPORT.md orn-p2 -ub 2048 -b 2048"},
     "tiered_threads": {"value": 16, "src": "bigmodel/REPORT.md orn-p2 -t 16"},
-    "mtp_draft_n": {"value": 3, "src": "q38-27b MTP n=3 (bigmodel/REPORT.md), Strata MTP 3 (strata-q36/WRITEUP.md)"},
+    "mtp_draft_n": {"value": 2, "src": "041a ae-speed v1: 27B built-in MTP n=2 22.38/21.61 vs n=3 21.37/20.57 (+5 %); earlier n=3 from bigmodel/Strata"},
     "mtp_on_tiered": {"value": True, "src": "owner 2026-11-12 03:20Z: draft heads on by default, gated by quality; prior from "
                       "bigmodel/REPORT.md orn-p2b (tg x0.94, prefill x0.53) so it ranks below no-MTP unless measured otherwise"},
     "tensor_sync_ms_per_layer": {"value": 0.3, "src": "fitted: Q27 tensor 15.34 t/s and Q36 tensor 47.46 t/s leave ~0.3 ms/layer over the bandwidth time"},
