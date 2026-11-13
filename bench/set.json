@@ -206,6 +206,22 @@
     "--ssd-host-headroom-mib",
     "22528"
    ]
+  },
+  "ae-llama-vbatch5": {
+   "ref": "autoengine-llama:877f31c-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
  },
  "models_history": [
