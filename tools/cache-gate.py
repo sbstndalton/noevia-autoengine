@@ -4,8 +4,8 @@
 Speed: keep if decode (bench tg or the 4K probe) is > 3 % faster and prefill is not > 3 % slower (ae/iterate.py rule).
 Quality: G2 with each prompt's steps re-aligned by token offset (the InferSSD server's streamed chunks coalesce tokens
 and carry logprobs for only one of them, so step i is not position i), then ae.quality thresholds (>= 50 positions,
-top-1 >= 0.90, partial KL mean <= 0.05); smoke may lose at most 1 item. A run that swapped (swapchk SWAPPED or
-> 256 MB swap-in) or tripped the memory watchdog fails. Offline analysis script (stdlib).
+top-1 >= 0.90, partial KL mean <= 0.05); smoke may lose at most 1 item. A run that swapped (lead 06:30Z: system pswpout
+> 50k pages during the run; pswpin is a note) or tripped the memory watchdog fails. Offline analysis script (stdlib).
 
 usage: cache-gate.py BASE/result.json CAND/result.json  -> prints one JSON verdict line
 """
@@ -74,13 +74,12 @@ def main():
     out["smoke"] = [sb, sc]
     smoke_ok = sb is None or (sc is not None and sc >= sb - 1)
     sw = cand.get("swapchk") or []
-    swap_out_mb = round(int(sw[3]) * 4096 / 2**20, 1) if len(sw) >= 4 and sw[3].lstrip("-").isdigit() else None
-    out["swap_out_mb"] = swap_out_mb
-    # system pswpin also counts other processes faulting old swap back in (lead asked, 06:28Z); pswpout is our pressure
-    swapped_in = (cand.get("swap_in_mb") or 0) > 256 or "SWAPPED" in sw
-    swapped = (swap_out_mb or 0) > 64 if os.environ.get("CACHE_GATE_SWAP") == "pswpout" else swapped_in
-    out["swap_in_flag"] = swapped_in
-    out["swap_in_mb"] = cand.get("swap_in_mb")
+    pswpout = int(sw[3]) if len(sw) >= 4 and sw[3].lstrip("-").isdigit() else 0
+    out["swap_out_mb"] = round(pswpout * 4096 / 2**20, 1)
+    # lead 06:30Z: SWAPPED = container memory.swap.current > 200 MB (our runs use --memory-swap = --memory: 0) or system
+    # pswpout > 50k pages during the run; system pswpin (other sessions' old swap faulting back) is a note only
+    swapped = pswpout > 50000
+    out["swap_in_note_mb"] = cand.get("swap_in_mb")
     out["host_mem_min_gb"] = cand.get("host_mem_min_gb")
     quality = g2_ok and smoke_ok
     out["quality"] = "pass" if quality else "fail"
