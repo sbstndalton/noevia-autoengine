@@ -93,6 +93,24 @@ class Rules:
             return
         self.levers.append(lev)
 
+    # ---------- measured best (ITERATIONS 041a/043a: measured beats predicted) ----------
+    @property
+    def measured_best(self) -> dict:
+        """model_key -> {config, measured{tg, tg_4k, pp, yardstick}, src, label}; the planners rank it first."""
+        mb = self.data.get("measured_best")
+        return mb if isinstance(mb, dict) else {}
+
+    def set_measured_best(self, key: str, entry: dict) -> None:
+        for k in ("config", "measured", "src", "label"):
+            if k not in entry:
+                raise ValueError(f"measured_best entry for {key} lacks {k!r}")
+        if entry["config"].get("image") not in self.images:
+            raise ValueError(f"measured_best image {entry['config'].get('image')!r} is not a rules image")
+        mb = self.data.get("measured_best")
+        if not isinstance(mb, dict):
+            mb = self.data["measured_best"] = {}
+        mb[key] = entry
+
     # ---------- derived priors ----------
     def _effs(self, metric: str, **match) -> list[float]:
         out = []

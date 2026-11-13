@@ -238,6 +238,43 @@ def seed_observations(rules: Rules, hw, row: tuple, old_seed: list) -> list[dict
     return [o]
 
 
+# Measured best per model on the ae-speed v1 yardstick (YARDSTICK.md): the planners rank it first (measured beats a
+# physics prediction). Learned entries (ae/iterate.learn, source "learned") survive a re-seed.
+FN_MTP = "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf"
+Q27V31 = "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf"
+MEASURED_BEST_SEEDS = [
+    (FNIQ3, {"engine": "llamacpp", "image": "ae-llama", "gguf": FNIQ3, "devices": [0, 1], "split_mode": "layer",
+             "tensor_split": [26, 22], "n_cpu_moe": 42, "ctx": 32768, "ubatch": 1024, "batch": 1024, "fa": True,
+             "kv_type": "f16", "kv_offload": True,
+             "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800},
+             "threads": 16, "no_warmup": True, "mem_limit_gb": 31, "env": {}},
+     {"tg": 17.38, "tg_4k": 13.51, "pp": 194.6, "yardstick": "ae-speed-v1"},
+     "043a-flashnext-ours-ncm",
+     "ITERATIONS 043a: our build deea01d-ring, n-cpu-moe tiered -ts 26,22 ncm 42 + attached MTP head n=2 "
+     "(17.38 short / 13.51 @4K / pp 194.6; physics predicted 104 t/s for the head-off tiered layout)"),
+    (Q27V31, {"engine": "llamacpp", "image": "ae-llama", "gguf": Q27V31, "devices": [0, 1], "split_mode": "tensor",
+              "tensor_split": None, "n_cpu_moe": 0, "ctx": 32768, "ubatch": 1024, "batch": 2048, "fa": True,
+              "kv_type": "f16", "kv_offload": True, "spec": {"type": "draft-mtp", "n_max": 2},
+              "threads": None, "no_warmup": False, "mem_limit_gb": None,
+              "env": {"GGML_SYCL_DEV2DEV_MEMCPY": "2", "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"}},
+     {"tg": 22.38, "tg_4k": 21.61, "pp": 413.6, "yardstick": "ae-speed-v1"},
+     "041a-27b-mtp-n2",
+     "ITERATIONS 041a: ae-llama tensor split + built-in MTP head n=2 (22.38 short / 21.61 @4K / pp 413.6)"),
+]
+
+
+def measured_best_seed(old: dict) -> dict:
+    from ae.store import model_key
+    out = {}
+    for gguf, cfg, meas, step, note in MEASURED_BEST_SEEDS:
+        out[model_key(gguf)] = {"config": cfg, "measured": meas, "src": step, "label": f"{cfg['image']}/measured-best",
+                                "source": "seed", "note": note}
+    for k, v in (old.get("measured_best") or {}).items():
+        if isinstance(v, dict) and v.get("source") == "learned":
+            out[k] = v
+    return out
+
+
 def main():
     state = os.path.join(ROOT, "state")
     save_measured(state, {"gpus": {"renderD128": {"h2d_gbs": 26.6}, "renderD129": {"h2d_gbs": 6.9}},
@@ -250,7 +287,8 @@ def main():
                    "hand_tuned": {k: dict(v, cfg=dict(v["cfg"])) for k, v in HAND_TUNED.items()},
                    "observations": [o for o in old.get("observations", []) if o.get("source") != "seed"],
                    "levers": [l for l in old.get("levers", []) if l.get("source") != "seed"],
-                   "buffers": old.get("buffers", [])}, path)        # learned compute buffers survive a re-seed
+                   "buffers": old.get("buffers", []),        # learned compute buffers survive a re-seed
+                   "measured_best": measured_best_seed(old)}, path)
     old_seed = [o for o in old.get("observations", []) if o.get("source") == "seed"]
     for row in SEEDS + SSD_SEEDS:
         rules.observations.extend(seed_observations(rules, hw, row, old_seed))

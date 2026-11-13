@@ -252,7 +252,9 @@ class TestSsdTier(unittest.TestCase):
         self.assertFalse(any("ranked_below" in x["predicted"] for x in pr0["variants"]))
         self.assertNotEqual(pr0["candidates"][1]["label"], "ae-llama-ssd/ssd-tier+mtp")
         lev = next(l for l in r.levers if l.get("lever") == "layout:ssd-tier")
-        r.levers.append(dict(lev, geom=self.m.geometry, src="QA: same lever measured on this geometry"))
+        # a paying lever on this geometry (the shipped IQ3_XXS one, 040a vs 043a, no longer pays: ratio_tg 0.8)
+        r.levers.append(dict(lev, geom=self.m.geometry, ratio_tg=1.856, ratio_pp=1.0,
+                             src="QA: a paying ssd-tier lever measured on this geometry (020a/010b-sized)"))
         pr = plan(self.m, hw2(), self.g, r, ctx=4096)
         (v,) = self.ssd(pr)                  # with an attached head only the head-on variant (owner: heads on by default)
         self.assertEqual(v["label"], "ae-llama-ssd/ssd-tier+mtp")
@@ -379,6 +381,187 @@ class TestRules(unittest.TestCase):
         r = Rules({"facts": {}, "levers": [{"lever": "spec:draft-mtp", "cls": "moe-tiered", "engine": "llamacpp",
                                             "ratio_pp": 0.5}]})
         self.assertEqual(r.lever_gain("spec:draft-mtp", "moe-vram", "llamacpp", "pp"), (1.0, 0))
+
+
+class TestMeasuredBest(unittest.TestCase):
+    """rules.measured_best (ITERATIONS 041a/043a): a measured config outranks every physics prediction for its model."""
+
+    def setUp(self):
+        import ae.planner as P
+        self.P = P
+        self.root = tempfile.mkdtemp(prefix="qa-mbest-")
+        os.makedirs(os.path.join(self.root, "models", "qa"))
+        self.g = "models/qa/QA-Tiny-MoE-Q4_0.gguf"
+        tiny_moe(os.path.join(self.root, self.g), n_layers=8, n_expert=8)
+        self.m = profile_from_gguf(read_gguf(os.path.join(self.root, self.g)))
+        old = P.MODELS_ROOT
+        P.MODELS_ROOT = self.root
+        self.addCleanup(setattr, P, "MODELS_ROOT", old)
+
+    def rules(self, **over):
+        r = Rules(json.loads(json.dumps(RULES.data)))
+        r.data.pop("measured_best", None)
+        r.data["buffers"] = []
+        cfg = base_config(self.m, self.g, 8192, r)
+        cfg.update(image="ae-llama", devices=[0, 1], split_mode="layer", tensor_split=[5, 3], ubatch=512, batch=512,
+                   threads=8)
+        e = {"config": cfg, "measured": {"tg": 61.234, "tg_4k": 55.5, "pp": 987.65, "yardstick": "ae-speed-v1"},
+             "src": "qa-step", "label": "ae-llama/measured-best"}
+        for k, v in over.items():
+            if k == "measured":
+                e["measured"] = v
+            else:
+                e["config"][k] = v
+        r.set_measured_best(model_key(self.g), e)
+        return r, e
+
+    def bare(self, r):
+        r2 = Rules(json.loads(json.dumps(r.data)))
+        r2.data.pop("measured_best", None)
+        return r2
+
+    def test_ranked_first_with_measured_prediction(self):
+        r, e = self.rules()
+        pr = plan(self.m, hw2(), self.g, r, ctx=4096)
+        v = pr["variants"][0]
+        self.assertEqual(v["label"], "ae-llama/measured-best")
+        self.assertEqual({k: v[k] for k in e["config"]}, e["config"])
+        self.assertEqual(v["ctx"], 8192)                                 # the measured ctx, >= the requested one
+        p = v["predicted"]
+        wl = r.fact("workload")
+        self.assertEqual((p["tg"], p["pp"], p["basis"], p["measured_src"]), (61.23, 987.6, "measured-best", "qa-step"))
+        self.assertEqual(p["latency_s"], round(wl["prompt"] / 987.65 + wl["gen"] / 61.234, 2))
+        phys = predict(self.m, hw2(), {k: x for k, x in v.items() if k not in ("label", "predicted")}, r)
+        self.assertEqual(p["physics"], {"tg": phys["tg"], "pp": phys["pp"], "latency_s": phys["latency_s"]})
+        roles = {c["role"]: c for c in pr["candidates"]}
+        self.assertEqual(roles["best-predicted"]["label"], "ae-llama/measured-best")
+        self.assertNotEqual(roles["reference"]["label"], "ae-llama/measured-best")
+        self.assertEqual(roles["reference"]["image"], r.fact("baseline_image"))
+        # the rest of the plan (reference, other variants) is what the planner enumerates without the override
+        base = plan(self.m, hw2(), self.g, self.bare(r), ctx=4096)
+        self.assertEqual(pr["variants"][1:], base["variants"])
+        self.assertEqual(pr["candidates"][0], base["candidates"][0])
+
+    def test_other_models_and_missing_entries_unchanged(self):
+        r, _ = self.rules()
+        r.data["measured_best"] = {"Other-Model-abcdef": r.data["measured_best"][model_key(self.g)]}
+        self.assertEqual(plan(self.m, hw2(), self.g, r, ctx=4096), plan(self.m, hw2(), self.g, self.bare(r), ctx=4096))
+
+    def test_ignored_entries(self):
+        cases = {"image unavailable": ({}, {"available_images": ["prod", "combo"]}),
+                 "unknown image": ({"image": "no-such-image"}, {}),
+                 "ctx below request": ({"ctx": 2048}, {}),
+                 "other gguf": ({"gguf": "models/qa/other.gguf"}, {}),
+                 "no prefill measured": ({"measured": {"tg": 50.0, "tg_4k": 40.0, "yardstick": "ae-speed-v1"}}, {})}
+        for name, (over, kw) in cases.items():
+            r, e = self.rules()
+            if over.get("image") == "no-such-image":
+                e["config"]["image"] = "no-such-image"     # set_measured_best refuses it; written as data
+            else:
+                r, e = self.rules(**over)
+            got = plan(self.m, hw2(), self.g, r, ctx=4096, **kw)
+            self.assertFalse(any(v["label"].endswith("/measured-best") for v in got["variants"]), name)
+            self.assertEqual(got, plan(self.m, hw2(), self.g, self.bare(r), ctx=4096, **kw), name)
+        r, _ = self.rules()
+        r.images["ae-llama"]["disabled"] = True
+        self.assertFalse(any(v["label"].endswith("/measured-best") for v in plan(self.m, hw2(), self.g, r, ctx=4096)["variants"]))
+        r, _ = self.rules()                                     # available by ref
+        got = plan(self.m, hw2(), self.g, r, ctx=4096, available_images=[r.images["ae-llama"]["ref"]])
+        self.assertEqual(got["variants"][0]["label"], "ae-llama/measured-best")
+
+    def test_same_config_as_enumerated_variant_is_one_candidate(self):
+        r, _ = self.rules()
+        base = plan(self.m, hw2(), self.g, self.bare(r), ctx=4096)
+        top = next(v for v in base["variants"] if v["image"] == "ae-llama")
+        cfg = {k: v for k, v in top.items() if k not in ("label", "predicted")}
+        r.data["measured_best"][model_key(self.g)]["config"] = cfg
+        pr = plan(self.m, hw2(), self.g, r, ctx=4096)
+        ids = [config_id(v) for v in pr["variants"]]
+        self.assertEqual([config_id(v) for v in base["variants"]].count(config_id(cfg)), 1)
+        self.assertEqual(ids.count(config_id(cfg)), 1)
+        self.assertEqual(pr["variants"][0]["label"], "ae-llama/measured-best")
+        self.assertEqual(len(pr["variants"]), len(base["variants"]))
+
+    def test_rules_api_validates(self):
+        r, e = self.rules()
+        with self.assertRaises(ValueError):
+            r.set_measured_best("k", dict(e, config=dict(e["config"], image="no-such-image")))
+        with self.assertRaises(ValueError):
+            r.set_measured_best("k", {"config": e["config"]})
+
+
+class TestLearnMeasuredBest(unittest.TestCase):
+    """ae/iterate.learn: a clean ae-speed v1 run that beats the stored @4K decode by more than noise is the new best."""
+    G = "models/qa/QA-Absent-Q4_0.gguf"            # not on disk: learn() records no efficiency observation for it
+
+    def setUp(self):
+        from ae import iterate
+        self.I = iterate
+        self.ae = tempfile.mkdtemp(prefix="qa-learn-")
+        os.makedirs(os.path.join(self.ae, "state", "iterations"))
+        r = Rules(json.loads(json.dumps(RULES.data)), os.path.join(self.ae, "rules.json"))
+        r.data.pop("measured_best", None)
+        r.save()
+        old = iterate.AE, iterate.probe, iterate.MODELS_ROOT
+        iterate.AE, iterate.probe, iterate.MODELS_ROOT = self.ae, lambda d: hw2(), os.path.join(self.ae, "no-models")
+        self.addCleanup(lambda: setattr(iterate, "AE", old[0]) or setattr(iterate, "probe", old[1])
+                        or setattr(iterate, "MODELS_ROOT", old[2]))
+        self.n = 0
+
+    def rules(self):
+        return Rules.load(os.path.join(self.ae, "rules.json"))
+
+    def step(self, res: dict, engine="ae-llama-qa", ref=None, quality=True, **cfg_over):
+        self.n += 1
+        step = f"9{self.n:02d}-qa"
+        d = os.path.join(self.ae, "state", "iterations", step)
+        os.makedirs(d)
+        ref = ref or RULES.images["ae-llama"]["ref"]
+        cfg = {"engine": "llamacpp", "image": engine, "gguf": self.G, "devices": [0, 1], "split_mode": "layer",
+               "tensor_split": [26, 22], "n_cpu_moe": 4, "ctx": 32768, "ubatch": 1024, "batch": 1024, "fa": True,
+               "kv_type": "f16", "kv_offload": True, "spec": None, "threads": 16, "no_warmup": True,
+               "mem_limit_gb": 31, "env": {}, "extra_args": []}
+        cfg.update(cfg_over)
+        doc = {"step": step, "engine": engine, "engines": {engine: {"ref": ref}},
+               "models": [{"slot": "qa", "gguf": self.G, "config": cfg}]}
+        mk = model_key(self.G)
+        r = dict({"yardstick": "ae-speed-v1", "tg": 10.0, "tg_4k": 8.0, "pp": 100.0, "swap_in_mb": 0.0,
+                  "smoke": {"score": 9}}, **res)
+        with open(os.path.join(d, "plan.json"), "w") as f:
+            json.dump(doc, f)
+        with open(os.path.join(d, mk + ".json"), "w") as f:
+            json.dump(r, f)
+        with open(os.path.join(d, "decision.json"), "w") as f:
+            json.dump({"rows": [{"slot": "qa", "model": mk, "quality": {"pass": quality}}]}, f)
+        self.I.learn(step)
+        return step, self.rules().measured_best.get(mk)
+
+    def test_first_and_better_runs_update(self):
+        step, e = self.step({})
+        self.assertEqual(e["src"], step)
+        self.assertEqual(e["label"], "ae-llama/measured-best")
+        self.assertEqual(e["config"]["image"], "ae-llama")              # engine key -> rules image of the same ref
+        self.assertEqual(e["config"]["gguf"], self.G)
+        self.assertEqual(e["measured"], {"tg": 10.0, "tg_4k": 8.0, "pp": 100.0, "yardstick": "ae-speed-v1"})
+        _, e2 = self.step({"tg": 12.0, "tg_4k": 8.2})                   # +2.5 % @4K: inside noise (3 %)
+        self.assertEqual(e2["src"], step)
+        step3, e3 = self.step({"tg": 9.0, "tg_4k": 8.5, "pp": 90.0}, n_cpu_moe=6)    # +6 % @4K: new best
+        self.assertEqual((e3["src"], e3["config"]["n_cpu_moe"], e3["measured"]["tg_4k"]), (step3, 6, 8.5))
+        self.I.learn(step3)                                               # idempotent
+        self.assertEqual(self.rules().measured_best[model_key(self.G)], e3)
+
+    def test_rejected_runs(self):
+        cases = {"error": ({"error": "boom"}, {}, {}), "swap": ({"swap_in_mb": 900.0}, {}, {}),
+                 "container swap": ({"container_swap": {"peak_mb": 500}}, {}, {}),
+                 "prefill only": ({"tg_4k": None}, {}, {}), "other yardstick": ({"yardstick": "legacy"}, {}, {}),
+                 "quality failed": ({}, {"quality": False}, {}),
+                 "ssd tier": ({}, {}, {"tiered_by": "inferssd-sink", "n_cpu_moe": 0}),
+                 "unknown image ref": ({}, {"ref": "qa-unknown:tag"}, {})}
+        for name, (res, kw, cfg) in cases.items():
+            _, e = self.step(dict(res, tg_4k=res.get("tg_4k", 50.0)) if "tg_4k" not in res else res, **kw, **cfg)
+            self.assertIsNone(e, name)
+        # learned facts and observations survive the measured-best update (rules.save of the same document)
+        self.assertIn("ssd_tier_free_mib", self.rules().facts)
 
 
 class TestQuality(unittest.TestCase):
