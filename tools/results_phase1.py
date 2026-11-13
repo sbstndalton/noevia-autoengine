@@ -99,6 +99,18 @@ def abab_confirmed(state: str, mk: str, step: str) -> str:
     return "no"
 
 
+def status(step: str, c1: str, abab: str, entry: dict | None) -> str:
+    """UNCONFIRMED until the number is backed by an ABAB verdict or two confirming runs under C1; rules.json can also say
+    so explicitly (measured_best[model]["unconfirmed"] = reason)."""
+    if entry and entry.get("src") == step and entry.get("unconfirmed"):
+        return "UNCONFIRMED: " + str(entry["unconfirmed"])
+    if abab.startswith("yes"):
+        return "confirmed (ABAB)"
+    if entry and entry.get("src") == step and (entry.get("measured") or {}).get("confirming_runs", 0) >= 2:
+        return "confirmed (two runs)"
+    return "UNCONFIRMED: single run" + ("" if c1 == "yes" else ", no C1 cache record")
+
+
 def _f(v, nd=1):
     return f"{v:.{nd}f}" if isinstance(v, (int, float)) else "-"
 
@@ -112,9 +124,12 @@ def build(state: str, set_json: dict, rules: dict | None = None) -> str:
          "One row per model and draft-head state: the best @4K among stored clean runs (no error, no swap, not cache-unstable, "
          "quality check passed). `planner pick` marks the entry `rules.json` measured_best currently names. "
          "`C1 record` says the run carries a protocol C1 cache record (older runs do not). "
-         "`ABAB-confirmed` is `yes` only if a stored `ae iter-abab` verdict made that step the faster side with both pairs agreeing.", "",
-         "| model | head | short t/s | @4K t/s | prefill t/s | smoke | config | step | date | load | C1 record | ABAB-confirmed | planner pick |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "`ABAB-confirmed` is `yes` only if a stored `ae iter-abab` verdict made that step the faster side with both pairs agreeing. "
+         "`status` is UNCONFIRMED for any number that is a single run, or has no protocol C1 cache record, until an ABAB verdict "
+         "or two confirming runs back it (the Flash-Next 19.3 @4K of 045d is one warm-cache run and stays UNCONFIRMED until G0 "
+         "re-baselines it under C1).", "",
+         "| model | head | short t/s | @4K t/s | prefill t/s | smoke | config | step | date | load | C1 record | ABAB-confirmed | status | planner pick |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in set_json["models"]:
         mk = model_key(m["gguf"])
         label = mk.rsplit("-", 1)[0]
@@ -123,12 +138,13 @@ def build(state: str, set_json: dict, rules: dict | None = None) -> str:
         for head in ("on", "off"):
             cand = [r for r in runs if r["head"] == head]
             if not cand:
-                L.append(f"| {label} | {head} | - | - | - | - | no stored clean run | - | - | - | - | - | - |")
+                L.append(f"| {label} | {head} | - | - | - | - | no stored clean run | - | - | - | - | - | - | - |")
                 continue
             b = max(cand, key=lambda r: (r["res"]["tg_4k"], r["step"]))
+            ab = abab_confirmed(state, mk, b["step"])
             L.append(f"| {label} | {head} | {_f(b['res']['tg'])} | {_f(b['res']['tg_4k'])} | {_f(b['res']['pp'])} | "
                      f"{b['smoke'] if b['smoke'] is not None else '-'} | {config_summary(b['cfg'])} | {b['step']} | {b['date']} | "
-                     f"{_f(b['load'])} | {b['c1']} | {abab_confirmed(state, mk, b['step'])} | "
+                     f"{_f(b['load'])} | {b['c1']} | {ab} | {status(b['step'], b['c1'], ab, mbest.get(mk))} | "
                      f"{'yes' if pick == b['step'] else 'no'} |")
     L.append("")
     return "\n".join(L)

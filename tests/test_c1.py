@@ -99,6 +99,8 @@ class TestRunRecord(unittest.TestCase):
         self.assertIn(r["file"]["via"], ("fincore", "mincore"))
         cl = r["classes"]
         self.assertIn("cpu_experts", cl)
+        self.assertIn("cpu_lookup", cl)                                            # token_embd rows
+        self.assertIn("dense", cl)
         self.assertGreater(cl["cpu_experts"]["bytes"], 0)
         self.assertGreaterEqual(cl["cpu_experts"]["fraction"], 0.0)
         self.assertLessEqual(cl["cpu_experts"]["fraction"], 1.0)
@@ -395,7 +397,7 @@ class TestResultsTable(unittest.TestCase):
         self.assertIn("| 13.0 | 12.0 | 200.0 | 9 |", on)                              # short / @4K / prefill / smoke
         self.assertIn("s2", on)
         self.assertIn("ncm 42, draft-mtp n2", on)
-        self.assertTrue(on.endswith("| yes | no | yes |"))                          # C1 yes, ABAB no, planner pick yes
+        self.assertTrue(on.endswith("| yes | no | UNCONFIRMED: single run | yes |"))   # C1 yes, ABAB no, pick yes
         self.assertIn("| 8.0 |", off)
         self.assertIn("2026-11-13", on)
 
@@ -407,12 +409,22 @@ class TestResultsTable(unittest.TestCase):
         w(os.path.join(st, "iterations", "abab-s1-vs-s2", "abab.json"),
           json.dumps({"step": "abab-s1-vs-s2", "a": "s1", "b": "s2", "models": [{"model": mk, "verdict": "better"}]}))
         on = next(l for l in self.build(st).splitlines() if "| on |" in l)
-        self.assertIn("yes (abab-s1-vs-s2)", on)
+        self.assertIn("yes (abab-s1-vs-s2) | confirmed (ABAB) |", on)
         w(os.path.join(st, "iterations", "abab-s1-vs-s2", "abab.json"),
           json.dumps({"step": "abab-s1-vs-s2", "a": "s1", "b": "s2", "models": [{"model": mk, "verdict": "neutral"}]}))
         self.assertIn("| no |", next(l for l in self.build(st).splitlines() if "| on |" in l))
         empty = self.build(tempfile.mkdtemp())
         self.assertIn("no stored clean run", empty)
+
+    def test_unconfirmed_markers(self):
+        st = tempfile.mkdtemp()
+        self.mk_step(st, "s1", 12.0)                                                 # no C1 record
+        mk = model_key(self.G)
+        on = lambda rules: next(l for l in self.build(st, rules).splitlines() if "| on |" in l)   # noqa: E731
+        self.assertIn("UNCONFIRMED: single run, no C1 cache record", on(None))
+        self.assertIn("UNCONFIRMED: warm-cache outlier", on({"measured_best": {mk: {"src": "s1", "unconfirmed": "warm-cache outlier"}}}))
+        self.assertIn("confirmed (two runs)", on({"measured_best": {mk: {"src": "s1", "measured": {"confirming_runs": 2}}}}))
+        self.assertIn("UNCONFIRMED", on({"measured_best": {mk: {"src": "other", "unconfirmed": "x"}}}))   # about another step
 
     def test_check_flag_and_determinism(self):
         st = tempfile.mkdtemp()

@@ -21,7 +21,8 @@ import time
 
 EVALS = os.path.expanduser("~/noevia-work/evals")
 AE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CHUNK_PAGES = 1 << 18          # mincore vector size per call (1 GiB of file)
+CHUNK_PAGES = 1 << 18
+_LOWBIT = bytes(i & 1 for i in range(256))          # mincore vector size per call (1 GiB of file)
 
 
 # ---------- host counters ----------
@@ -199,7 +200,7 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
                     npg = (n + page - 1) // page
                     if libc.mincore(base + pos, n, ctypes.addressof(vec)) != 0:
                         raise OSError(ctypes.get_errno(), "mincore failed", path)
-                    res += sum(1 for i in range(npg) if vec[i] & 1) * page
+                    res += bytes(vec)[:npg].translate(_LOWBIT).count(1) * page
                     tot += npg * page
                     pos += n
             return res, tot
@@ -211,7 +212,8 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
 
 def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
     """shard path -> {tensor class -> [(file offset, bytes)]} from the GGUF tensor tables (header only). Routed experts
-    of the first n_cpu_moe blocks are `cpu_experts`, the rest `gpu_experts`; without n_cpu_moe all are `cpu_experts`."""
+    of the first n_cpu_moe blocks are `cpu_experts`, the rest `gpu_experts`; without n_cpu_moe all are `cpu_experts`.
+    Class names follow rust/cachectl: dense, gpu_experts, cpu_experts, cpu_lookup (plus mtp)."""
     from .gguf import read_gguf
     from .model import classify
     g = read_gguf(gguf_path)
@@ -223,8 +225,10 @@ def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
         cls, layer = classify(t.name, mtp_from)
         if cls == "experts":
             cls = "cpu_experts" if (not n_cpu_moe or (layer is not None and layer < n_cpu_moe)) else "gpu_experts"
+        elif cls == "embed":
+            cls = "cpu_lookup"      # token_embd / per_layer_token_embd: host-side row lookups (new token ids fault rows in)
         else:
-            cls = "dense_other" if cls != "mtp" else "mtp"
+            cls = "dense" if cls != "mtp" else "mtp"
         out.setdefault(g.paths[t.shard], {}).setdefault(cls, []).append((t.data_start + t.offset, t.nbytes))
     return out
 
@@ -259,7 +263,9 @@ def residency(gguf_path: str, by_class: bool = True, n_cpu_moe: int | None = Non
 
 # ---------- the run record ----------
 def cachectl_bin() -> str | None:
-    """rust/cachectl's binary (b50-opus-s0) when built: $AE_CACHECTL, else the autoengine tree's release build."""
+    """rust/cachectl's binary (b50-opus-s0) when built: $AE_CACHECTL, else the autoengine tree's release build.
+    Interface (b50-opus-s0 20:50Z): `residency --gguf F [--n-cpu-moe N]` -> JSON classes/total/mem_available/cached/mlocked;
+    `faults --container NAME` -> {"majflt": N}."""
     for c in (os.environ.get("AE_CACHECTL"), os.path.join(AE_ROOT, "rust", "cachectl", "target", "release", "cachectl")):
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
@@ -288,9 +294,13 @@ def _snap(models_gguf: str | None, container: str, with_residency: bool, n_cpu_m
     s = {"t": round(time.time(), 1), **meminfo(), "loadavg": loadavg(), "majflt": server_majflt(container) if container else None}
     if with_residency and models_gguf:
         s["residency"] = residency(models_gguf, n_cpu_moe=n_cpu_moe)
-        raw = cachectl_raw(["residency", "--gguf", models_gguf, "--json"] + (["--n-cpu-moe", str(n_cpu_moe)] if n_cpu_moe else []))
+        raw = cachectl_raw(["residency", "--gguf", models_gguf] + (["--n-cpu-moe", str(n_cpu_moe)] if n_cpu_moe else []))
         if raw is not None:
             s["cachectl_residency"] = raw
+    if container:
+        raw = cachectl_raw(["faults", "--container", container])
+        if raw is not None:
+            s["cachectl_faults"] = raw
     return s
 
 
