@@ -15,7 +15,8 @@ import os
 import time
 
 from .model import load_profile
-from .planner import plan, config_id
+from .planner import config_id
+from .plan_backend import plan
 from .probe import probe
 from .quality import gate
 from .rules import Rules
@@ -69,13 +70,13 @@ def plan_step(step: str, engine_key: str, feature: str, note: str, slots: list[s
     st = load_set()
     rules = Rules.load(os.path.join(AE, "rules.json"))
     hw = probe(os.path.join(AE, "state"))
-    models = [x for x in st["models"] if not slots or x["slot"] in slots]
+    models = [x for x in st["models"] if not slots or any(s and (s == x["slot"] or s in x["gguf"]) for s in slots)]
     doc = {"step": step, "engine": engine_key, "feature": feature, "note": note, "created": time.time(),
            "engines": st["engines"], "models": []}
     for x in models:
         doc["models"].append({"slot": x["slot"], "gguf": x["gguf"], "predicted_tg": None,
                               "config": model_config(x["gguf"], engine_key, st["engines"], rules, hw, force_ssd, extra, layout)})
-    from .planner import predict
+    from .plan_backend import predict
     for x in doc["models"]:
         try:
             m = load_profile(os.path.join(MODELS_ROOT, x["gguf"]))
@@ -152,7 +153,7 @@ def run_step(step: str) -> dict:
                                               tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
                                               predicted_tg=x.get("predicted_tg"))
             res["model_bytes"] = m.file_bytes
-            if "before becoming healthy" in str(res.get("error")):
+            if any(k in str(res.get("error")) for k in ("before becoming healthy", "foreign server")):
                 store.release_pass(mk, cid, feature=doc["feature"])      # draft: nothing was measured
                 res["draft"] = True
             with open(out, "w") as f:
@@ -173,7 +174,9 @@ def run_step(step: str) -> dict:
             rtg = (res["tg"] or 0) / (base.get("tg") or 1)
             rpp = (res["pp"] or 0) / (base.get("pp") or 1)
             row["ratio"] = {"tg": round(rtg, 3), "pp": round(rpp, 3)}
-            faster = (rtg > 1 + noise and rpp > 1 - noise) or (rpp > 1 + noise and rtg > 1 - noise)
+            # lead 04:45Z / Phase 1 goals count decode: a decode win may cost prefill up to pp_noise (tiered prefill is noisy)
+            pp_noise = rules.fact("pp_noise", 0.05)
+            faster = (rtg > 1 + noise and rpp > 1 - pp_noise) or (rpp > 1 + noise and rtg > 1 - noise)
             same = rtg >= 1 - noise and rpp >= 1 - noise
             bigger = (res.get("model_bytes") or 0) > (base.get("model_bytes") or 0)
             row["verdict"] = ("keep" if q["pass"] and (faster or (same and bigger)) else "revert")

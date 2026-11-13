@@ -25,7 +25,7 @@ from .store import SealError, Store, model_key
 SERVER = "ae-run"
 PPL = "ae-ppl"
 STRATA = "ae-strata"
-PORT = 18295
+PORT = int(os.environ.get("AE_PORT", 18295))   # tests use their own port (010c: a test server on 18295 was measured)
 MODELS_ROOT = "/srv/noevia-models"
 
 
@@ -37,17 +37,20 @@ def docker(*args, timeout: int = 60) -> subprocess.CompletedProcess:
     return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
 
 
-def remove_container(name: str) -> None:
-    """Remove OUR container by exact name and verify it is gone."""
-    for _ in range(6):
+def remove_container(name: str, deadline_s: float = 600.0) -> None:
+    """Remove OUR container by exact name and verify it is gone. 013b: a tensor-split server took > 2 min to release
+    the GPUs after rm -f, so wait up to deadline_s (the container is already being torn down; never touch others)."""
+    t0 = time.time()
+    while True:
         try:
             if not docker("ps", "-a", "-q", "--filter", f"name=^{name}$").stdout.strip():
                 return
             docker("rm", "-f", name, timeout=90)
         except subprocess.TimeoutExpired:
             pass
-        time.sleep(2)
-    raise RuntimeError(f"container {name} could not be removed")
+        if time.time() - t0 > deadline_s:
+            raise RuntimeError(f"container {name} could not be removed")
+        time.sleep(5)
 
 
 def image_ids(images: dict) -> dict:
@@ -185,9 +188,43 @@ def preflight(rules: Rules, planned_host_gb: float = 0.0) -> tuple[bool, str]:
     return avail >= need, f"MemAvailable {avail:.1f} GB, need {need:.1f} GB (reserve + 8 GB + planned {planned_host_gb:.1f})"
 
 
+
+def _assert_port_free(port: int, wait_s: float = 30.0) -> None:
+    """010c lesson: a foreign listener on PORT answered /health after our docker run failed to bind, and its
+    numbers were recorded as ours. Refuse to launch onto an occupied port (short grace for a just-removed one)."""
+    import socket
+    t0 = time.time()
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(1)
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                return
+        if time.time() - t0 > wait_s:
+            raise RuntimeError(f"port {port} is already in use by another listener before becoming healthy")
+        time.sleep(2)
+
+
+def _assert_own_server(c, cfg: dict) -> None:
+    """The healthy server must be our container serving our model."""
+    out = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", SERVER], capture_output=True,
+                         text=True, timeout=30)
+    if out.returncode != 0 or out.stdout.strip() != "true":
+        raise RuntimeError(f"container {SERVER} is not running although port {PORT} answered: foreign server")
+    try:
+        props = c._req("/props", timeout=10)
+    except Exception:  # noqa: BLE001  (engines without /props: the container check above stands)
+        return
+    mp = str(props.get("model_path") or "")
+    if mp and os.path.basename(mp) != os.path.basename(cfg["gguf"]):
+        raise RuntimeError(f"server on port {PORT} serves {mp}, not {cfg['gguf']}: foreign server")
+
 def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False,
                          predicted_tg: float | None = None) -> dict:
     remove_container(SERVER)
+    try:
+        _assert_port_free(PORT)
+    except RuntimeError as e:
+        return {"error": f"RuntimeError: {e}"}    # nothing launched: run_step refunds the pass
     argv = server_argv(cfg, images, SERVER, PORT, alias="ae-candidate")
     with open(os.path.join(cdir, "launch.txt"), "w") as f:
         f.write(" ".join(argv) + "\n")
@@ -203,6 +240,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         t0 = time.time()
         res["load_s"] = round(c.wait_healthy(1200 if tiered else 600, alive=lambda: p.poll() is None), 1)
         log(f"healthy after {res['load_s']} s")
+        _assert_own_server(c, cfg)
         slow = (predicted_tg is not None and predicted_tg < 5.0)
         res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered, slow=slow))
         res["wall_s"] = round(time.time() - t0, 1)
@@ -228,7 +266,10 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
             docker("stop", "-t", "20", SERVER, timeout=60)
         except subprocess.TimeoutExpired:
             pass
-        remove_container(SERVER)
+        try:
+            remove_container(SERVER)
+        except RuntimeError as e:      # the measurement stands; the next launch waits for the name again
+            res["cleanup_error"] = str(e)
         try:
             p.wait(timeout=60)
         except subprocess.TimeoutExpired:

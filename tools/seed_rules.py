@@ -66,6 +66,7 @@ FACTS = {
                                "g2_kl_mean": 0.05, "g2_top1_min": 0.90, "smoke_drop_max": 1},
                      "src": "crit-eval protocol.json 'preserve' budgets (research/crit.md) + smoke may lose at most 1 of 10"},
     "noise": {"value": 0.03, "src": "crit ablation noise threshold (3%)"},
+    "pp_noise": {"value": 0.05, "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"},
 }
 
 IMAGES = {

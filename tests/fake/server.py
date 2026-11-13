@@ -34,6 +34,15 @@ class H(http.server.BaseHTTPRequestHandler):
                  "timings": {"predicted_per_second": TG}}
             self.wfile.write(b"data: " + json.dumps(u).encode() + b"\n\ndata: [DONE]\n\n"); self.wfile.flush()
         else:
-            q = body["messages"][0]["content"]; i = [s[0] for s in quality.SMOKE].index(q)
-            self._send({"choices": [{"message": {"content": ANS[i]}}]})
+            q = body["messages"][0]["content"]; smoke = [s[0] for s in quality.SMOKE]
+            if q in smoke:
+                self._send({"choices": [{"message": {"content": ANS[smoke.index(q)]}}]})
+                return
+            n = body.get("max_tokens", 16)
+            toks = [f"w{(sum(map(ord, q[:40])) + i) % 50} " for i in range(n)]
+            ch = {"message": {"content": "".join(toks)}}
+            if body.get("logprobs"):
+                ch["logprobs"] = {"content": [{"token": t, "logprob": -0.1, "top_logprobs": [
+                    {"token": t, "logprob": -0.1}, {"token": "zz", "logprob": -2.5}]} for t in toks]}
+            self._send({"choices": [ch], "usage": {"prompt_tokens": len(q) // 4 + 5, "completion_tokens": n}})
 http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

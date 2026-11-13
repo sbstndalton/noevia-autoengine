@@ -23,7 +23,8 @@ import subprocess
 import sys
 
 from .model import load_profile, GiB
-from .planner import base_config, plan
+from .planner import base_config
+from .plan_backend import plan
 from .probe import probe, save_measured
 from .rules import Rules
 from .store import Store, model_key
