@@ -199,10 +199,7 @@ def run_step(step: str) -> dict:
             row["verdict"] = "baseline"
         else:
             row["verdict"] = "revert"
-        cs = res.get("container_swap") or {}
-        # team rule (b50-sonnet swapchk.sh, lead 06:31Z): container swap peak > 200 MB or pswpout > 50k pages
-        swapped = (cs.get("peak_mb", 0) > 200 or cs.get("out_mb", 0) > 50000 * 4096 / 2**20) if cs else \
-            res.get("swap_in_mb", 0) > 256
+        swapped = run_swapped(res)
         if swapped and row.get("verdict") in ("keep", "baseline"):
             # owner 22:20Z: a run that swaps (swap shares the NVMe the SSD tier streams from) is a failed run
             row["verdict"] = "revert"
@@ -221,6 +218,76 @@ def run_step(step: str) -> dict:
     append_iterations(dj)
     dj["learned"] = learn(step)
     return dj
+
+
+def run_swapped(res: dict) -> bool:
+    """team rule (b50-sonnet swapchk.sh, lead 06:31Z): container swap peak > 200 MB or pswpout > 50k pages."""
+    cs = res.get("container_swap") or {}
+    return (cs.get("peak_mb", 0) > 200 or cs.get("out_mb", 0) > 50000 * 4096 / 2**20) if cs else \
+        (res.get("swap_in_mb") or 0) > 256
+
+
+MEASURED_BEST_YARDSTICK = "ae-speed-v1"
+MEASURED_BEST_VOLATILE = ("label", "why", "predicted", "role", "step")
+
+
+def _quality_passed(step: str, x: dict, res: dict, rules: Rules) -> bool:
+    """The step's quality verdict for this model (decision.json row), else the absolute (reference) gate."""
+    dp = os.path.join(step_dir(step), "decision.json")
+    if os.path.exists(dp):
+        with open(dp) as f:
+            dj = json.load(f)
+        mk = model_key(x["gguf"])
+        for row in dj.get("rows", []):
+            if row.get("model") == mk and row.get("slot") == x.get("slot") and row.get("quality") is not None:
+                return bool(row["quality"].get("pass"))
+    return bool(gate(res, None, rules.fact("quality_gate"), is_reference=True).get("pass"))
+
+
+def _rules_image(rules: Rules, doc: dict, img: str) -> str | None:
+    """The rules.images key for a step's engine key (matched by image ref; the step key itself when it is one)."""
+    from .planner import ssd_only_image
+    ref = (doc.get("engines", {}).get(img) or {}).get("ref") or (rules.images.get(img) or {}).get("ref")
+    if not ref:
+        return None
+    keys = [k for k, v in rules.images.items() if v.get("ref") == ref and not v.get("disabled")]
+    if img in keys:
+        return img
+    keys = [k for k in keys if not ssd_only_image(rules.images[k])]
+    return keys[0] if keys else None
+
+
+def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict) -> int:
+    """A clean ae-speed v1 run (no error, no swap, quality passed, decode + @4K + prefill measured) whose @4K decode
+    beats the stored measured best for its model by more than the noise fact becomes the new measured best. SSD-tier
+    runs are not recorded: their config carries per-run mounts / alias TSV paths the planner cannot replay."""
+    cfg = x["config"]
+    if res.get("yardstick") != MEASURED_BEST_YARDSTICK or res.get("error") or res.get("draft"):
+        return 0
+    if not all(isinstance(res.get(k), (int, float)) and res[k] > 0 for k in ("tg", "tg_4k", "pp")):
+        return 0                                 # prefill-only / partial measurement
+    if run_swapped(res) or cfg.get("tiered_by") or cfg.get("gguf", x["gguf"]) != x["gguf"]:
+        return 0
+    if not _quality_passed(step, x, res, rules):
+        return 0
+    img = _rules_image(rules, doc, cfg.get("image"))
+    if img is None:
+        return 0
+    key = model_key(x["gguf"])
+    cur = rules.measured_best.get(key) or {}
+    old = (cur.get("measured") or {}).get("tg_4k")
+    if isinstance(old, (int, float)) and not res["tg_4k"] > old * (1 + rules.fact("noise", 0.03)):
+        return 0
+    new_cfg = {k: copy.deepcopy(v) for k, v in cfg.items() if k not in MEASURED_BEST_VOLATILE}
+    new_cfg.update(image=img, gguf=x["gguf"])
+    rules.set_measured_best(key, {
+        "config": new_cfg,
+        "measured": {"tg": round(res["tg"], 2), "tg_4k": round(res["tg_4k"], 2), "pp": round(res["pp"], 1),
+                     "yardstick": MEASURED_BEST_YARDSTICK},
+        "src": step, "label": f"{img}/measured-best", "source": "learned",
+        "note": f"state/iterations/{step}: beat {cur.get('src') or 'no entry'} @4K "
+                f"{old if old is not None else '-'} -> {round(res['tg_4k'], 2)}"})
+    return 1
 
 
 def _tier_key(gguf: str, image_ref: str, cfg: dict) -> str:
@@ -299,6 +366,7 @@ def learn(step: str) -> int:
                 n += 1
         if res.get("error") or not res.get("tg"):
             continue
+        n += learn_measured_best(rules, step, x, doc, res)
         if cfg.get("tiered_by"):
             n += _learn_tier_free(rules, step, x, doc)
         if cfg.get("tiered_by") or cfg.get("gpu0w_gpu1kv"):

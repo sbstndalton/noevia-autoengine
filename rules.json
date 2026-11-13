@@ -1927,5 +1927,91 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T17:36:37Z"
+ "updated_at": "2026-11-13T17:41:16Z",
+ "measured_best": {
+  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+     "n_max": 2,
+     "bytes": 2786204800
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {}
+   },
+   "measured": {
+    "tg": 17.38,
+    "tg_4k": 13.51,
+    "pp": 194.6,
+    "yardstick": "ae-speed-v1"
+   },
+   "src": "043a-flashnext-ours-ncm",
+   "label": "ae-llama/measured-best",
+   "source": "seed",
+   "note": "ITERATIONS 043a: our build deea01d-ring, n-cpu-moe tiered -ts 26,22 ncm 42 + attached MTP head n=2 (17.38 short / 13.51 @4K / pp 194.6; physics predicted 104 t/s for the head-off tiered layout)"
+  },
+  "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama",
+    "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 2
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+    }
+   },
+   "measured": {
+    "tg": 22.38,
+    "tg_4k": 21.61,
+    "pp": 413.6,
+    "yardstick": "ae-speed-v1"
+   },
+   "src": "041a-27b-mtp-n2",
+   "label": "ae-llama/measured-best",
+   "source": "seed",
+   "note": "ITERATIONS 041a: ae-llama tensor split + built-in MTP head n=2 (22.38 short / 21.61 @4K / pp 413.6)"
+  }
+ }
 }
