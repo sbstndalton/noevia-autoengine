@@ -7,3 +7,4 @@ engine/strata/build-sycl-aot/
 engine/inferssd/build-ae/
 rust/*/target/
 engine/llama/build-ae/
+engine/llama-unsloth/
