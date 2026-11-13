@@ -1,4 +1,4 @@
-# autoengine: report (2026-11-13 ~19:00Z, Phase 1)
+# autoengine: report (2026-11-13 ~19:40Z, Phase 1)
 
 All speed numbers below use one yardstick, **ae-speed v1** (YARDSTICK.md): wall clock from first to last streamed token,
 draft-head acceptance included, natural prose. "@4K" is the median of 2 probes after a ~3,650-token prompt. Host load
@@ -8,7 +8,7 @@ is recorded with every run. Every step is in ITERATIONS.md.
 | model | config (planner default = measured best) | short t/s | @4K t/s | prefill t/s | stock reference (same yardstick) |
 |---|---|---|---|---|---|
 | **Qwen3.8-27B V3.1** UD-Q4_K_XL | our build, tensor split over both B50s + built-in MTP n=2 | **22.4** | **21.6** | 414 | stock llama.cpp + MTP: 13.0 / 12.4 / 367 (**1.7x**) |
-| **Qwen3.8-Flash-Next** GSQ-RCO IQ3_XXS (76 GB) | our build, MoE experts on CPU (-ts 26,22 --n-cpu-moe 42) + MTP head n=2 | **17.4** | **13.5** | 195 | stock + MTP: 17.1 / 13.2 / 184 |
+| **Qwen3.8-Flash-Next** GSQ-RCO IQ3_XXS (76 GB) | our build, MoE experts on CPU (-ts 26,22 --n-cpu-moe 42) **+ hot-expert GPU pin** (76 % of routes) + MTP head n=2 | **18.3** | **17.7** | 234 | stock + MTP: 17.1 / 13.2 / 184 (**1.34x @4K**) |
 
 - **Goal 1** (Flash-Next ≥ 10 t/s @4K, head on): met. Quality acceptance passed: reduced P1 mean 75.2 vs the UD file's 76.8.
 - **Goal 2** (27B ≥ 1.25x stock, heads on both sides): met at 1.7x. The quality checkpoint holds: reduced P1 mean 74.3 vs 73.6.
@@ -29,7 +29,7 @@ is recorded with every run. Every step is in ITERATIONS.md.
 
 ## What we learned (measured)
 - **27B:** tensor split is the lever: +20 % over layer split once our build runs it. MTP n=2 beats n=3 (+5 %). 87 % of each step is still the tensor-split allreduce host round trip; b50-link's device-side exchange is the next big lever (est. up to 2.6x).
-- **Flash-Next:** on the 111 GB UD file, the SSD tier beat CPU experts (13.9 vs 7.5 t/s). On the 76 GB IQ3_XXS, which mostly fits in RAM, CPU experts win (17.4 vs 13.9 short, prefill 195 vs 50). The draft head is only ~parity on the CPU-expert path: each verify row recomputes the CPU experts.
+- **Flash-Next:** the static hot-expert GPU pin (Rust ranking from the routing trace: top 20 % of experts = 60 % of routes; two MUL_MAT_ID passes, no new kernels) gives +24 % @4K over the same build without it (045c). On the 111 GB UD file, the SSD tier beat CPU experts (13.9 vs 7.5 t/s). On the 76 GB IQ3_XXS, which mostly fits in RAM, CPU experts win (17.4 vs 13.9 short, prefill 195 vs 50). The draft head is only ~parity on the CPU-expert path: each verify row recomputes the CPU experts.
 - **Bugs found and fixed:**
   - a 0-token graph in the sink;
   - the decode-token rule (combo's DEFAULT graph type);
@@ -43,5 +43,5 @@ is recorded with every run. Every step is in ITERATIONS.md.
 
 ## Open / next
 - b50-link device-side 27B exchange (li57), with the peer-access probe first.
-- Expert-hotness placement for Flash-Next (PowerInfer-style), and CPU expert token grouping so that MTP pays on the CPU-expert path (PORT-CANDIDATES li58).
+- Flash-Next: re-rank hot experts from an IQ3_XXS trace on QA prompts and tune the pin budget; an activation-sparsity probe for the 27B is parked until after the exchange fix (research/ACT-SPARSITY.md).
 - Phase 2 (other models / architectures) when the owner says go.
