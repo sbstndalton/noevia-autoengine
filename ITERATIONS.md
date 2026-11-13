@@ -287,3 +287,4 @@
 > - Pin: 7,496 experts (SYCL0 8.4 GiB + SYCL1 3.2 GiB) = 76 % of the 42 CPU layers' ranked routes, on the GPU that runs each layer (AE_HOT_EXPERTS_DEVICE=layer), margin 4.2 GiB so the 2.4 GB MTP draft head fits (045b with 1.5 GiB OOMed on the draft).
 > - **Default now:** master 02de4c5 merges hotx; both images = autoengine-llama:5d5b093-hotx (master + pin + ring lib); measured_best[Flash-Next] = 045c (ranking at state/hotx/flashnext-0300-hot.tsv). Planner parity OK.
 > - The head now pays more too: the pin cuts the CPU expert bytes that every verify row needs.
+> 2026-11-13T20:15Z li60: deepinfer ideas logged in PORT-CANDIDATES (Apache-2.0, ideas only). DSpark-style confidence-scheduled draft length = llama.cpp's existing `--spec-draft-p-min`: tested as 046a (27B) / 046b (Flash-Next), MTP n_max 5 + p-min 0.6. SWA replay is N/A for Qwen3.8; async host scheduling waits for b50-link 2a. hotx confirmation pair 045d (off) / 045e (on) queued first.
