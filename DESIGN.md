@@ -211,3 +211,35 @@ switches.
 6. **R6** family ports by usage: gemma4, nemotron_h_moe, deepseek2 (momoe host logic + machx kernels).
 7. **R7** one binary: Strata server fronts the ggml path through a GEN-protocol engine on libllama (one server, one
    protocol), then link both paths into one executable.
+
+## 10. SSD hot-expert cache (b50-cache, branch `cache`; details in `research/expert-cache.md`)
+
+Scope: Qwen3.8-Flash-Next UD-Q4_K_XL on the InferSSD SYCL tier (015 config): GPU1 pinned hot set (PCIe 4.0 x4),
+GPU0 refill cache (PCIe 5.0 x8), RAM cache, NVMe. All new code is Rust (`rust/expert-cache`: routing trace, ranking,
+tier simulator, policy overrides, C ABI); C++ is wiring only (5 sink call sites, the SYCL tier's ranked-promotion hook,
+the qwen4exp hint input, the RAM half-life), each inert unless its `AE_*` variable is set.
+
+- **Measured first (step 1, 0300):** routing is flat and content-dependent (93.7 % of the 24,576 experts used in 3.6K
+  tokens; the hottest 40 % take 84 % of selections; same-layer reuse 36 % from the previous token). Real tier shares:
+  GPU0 47 %, GPU1 24 %, RAM (incl. prefetch) 22 %, NVMe ~5 %. At 4K context a decode token spends ~97 ms in the sink
+  (CPU 30 / I/O wait 24 / other 43) and ~83 ms outside it (dense graph, 48 GPU<->CPU handoffs, GPU0 contention).
+- **Ranking and pinning (step 2):** decided by replaying the real trace through the Rust tier simulator, which matches
+  the real GPU0/GPU1 shares within 3 points. A PowerInfer-style knapsack pinned set and LFU/ARC/decay RAM policies all
+  stay within ~1 point of NVMe share of today's adaptive policies on unseen prompts (the knapsack loses); the sink's
+  existing backup-first rule already makes the RAM tier nearly exclusive. Capacity is the lever (GPU tiers to the
+  1.5 GiB/card margin: NVMe 8.8 -> 7.5 %, step 0302).
+- **Prefetch (step 3):** the qwen4exp next-layer hint is already wired; 46 % of its reads are used (rank 0 71 %, rank 9
+  18 %). Candidate: the hint reads the next layer's own hyper-connection FFN mix (`AE_PREFETCH_HINT=nextmix`).
+
+### Tier 4 (note, not built in Phase 1): an Engram-style routing lookup table
+DeepSeek's Engram (the fork already implements its V4.1 tables, `dsv41_engram_prefetch_rows`) makes memory addresses a
+function of the token ids alone (hashed n-gram rows), so a lookup is known before the forward pass and can be read
+from host memory or SSD ahead of use. The cache analogue is a **routing memory**: a table keyed by
+(layer, hash of the last n token ids) whose row holds the experts that context selected before (top-k with counts).
+It gives a whole token of lookahead (~80-180 ms: the drive can start on layer 47's experts while layer 0 runs) where
+the router hint gives one layer (~1-2 ms), and it costs no GPU work. Size: 48 layers x 2^16 buckets x 16 ids x 2 B =
+~100 MB of RAM, learned online from the routing trace (no model change, no quality effect: it only moves reads).
+When to build: only if NVMe I/O wait stays a large share after steps 2-3 (today 11-24 ms/token) and the measured
+precision is high, because at ~4.45 GB/s every wasted read delays a demand read. First measurement: add the token id
+to the trace (one call in the context's decode), then score recall@k and precision of the table against the hint
+offline with `aec-analyze`.
