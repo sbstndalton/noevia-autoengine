@@ -291,3 +291,14 @@ Changes:
 Limits: nothing here was run. If the growth was driver memory that neither RSS nor our counter sees, the budget cannot see it
 either; the existing system term (MemAvailable less the floor) is then the only guard. First run: compare the `[ssd_host]`
 line with `MemAvailable` during `sched_reserve`; try `--ssd-host-budget-mib 20000` to confirm the cache stops at the ceiling.
+
+## SYCL op coverage for deepseek4 (first decode)
+Live abort: `ggml_sycl_op_concat: unsupported type`. The deepseek4 graph concatenates the raw and compressed K cache
+(`k_all`, F16) and the raw and compressed attention masks (F16 with flash attention); the fork's SYCL concat handled F32 and I32 only.
+Ported from the combo tree (`~/noevia-work/llama-upstream/wt-combo` @ 59945a57a, ggml-sycl, MIT), same op parameters as the
+fork's ggml core: `concat.cpp` (F16, BF16, I16/I64/I8, Q4_0..Q8_0, async copies), `fill.cpp/.hpp` (GGML_OP_FILL: the graph
+fills sinkhorn eps, top-k mask zeros and -inf masks), `dsv4-hc.cpp/.hpp` (GGML_OP_DSV4_HC_PRE/COMB/POST, the fused
+hyper-connection ops `cparams.ssd_hc_fused` selects by default), and the fused `SWIGLU_CLAMP` GLU kernel
+(`element_wise.cpp/.hpp`, the shared expert's clamp) with their `supports_op` and dispatch entries in `ggml-sycl.cpp`.
+Checked, no change needed: TOP_K, ARGSORT, SET_ROWS, GET_ROWS, SUM_ROWS, SOFT_MAX, ROPE(_BACK) are in both backends. Not ported:
+GGML_OP_LIGHTNING_INDEXER and TOP_K_MASK (the graph uses the unfused paths). Compile-checked only.
