@@ -38,11 +38,63 @@
   "d554d78535dd",
   "476cd05178c7"
  ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@dense-base": [
+  "7193811485d6"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@dense-mtp-n": [
+  "b5102ab13da6"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@onebuild": [
+  "4c3d6eb9199c"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-2384e7@27b-stock": [
+  "086dd2c31e2b",
+  "d1dc39a27640"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-2384e7@27b-tensor-ours": [
+  "51181bda3e2d",
+  "88594c173380"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-2384e7@backend-sampling": [
+  "4d70bf22a693"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-2384e7@dense-27b": [
+  "201b274cc966",
+  "7717d72b11e8"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-2384e7@sycl-graph": [
+  "ebc7db349f2a"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@iq3-accept": [
+  "ff85989b9eed"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@iq3-goal1": [
+  "aea50f93ffd4",
+  "1e800475bda7",
+  "4dbe24827ba6"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@tier-budget": [
+  "7b41043c47b3"
+ ],
  "Qwen3.8-Flash-Next-UD-IQ1_S-979849@baseline": [
   "3ba43b29fee6"
  ],
  "Qwen3.8-Flash-Next-UD-IQ1_S-979849@inferssd": [],
- "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed@unsloth-ab": [],
+ "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed@flagship-ssd": [
+  "bad49cc9323a",
+  "af3dc5eb5dd6"
+ ],
+ "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed@flashnext-mtp": [
+  "2208f130fff7",
+  "bd6d6e7b0244"
+ ],
+ "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed@ssdport": [],
+ "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed@unsloth-ab": [
+  "d0ee5c670db5"
+ ],
+ "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed@vbatch": [
+  "5dca7038adda"
+ ],
  "gemma-4-26B_q4_0-it-417f6c@baseline": [
   "5051706c86dd"
  ],

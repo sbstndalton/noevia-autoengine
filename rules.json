@@ -168,6 +168,11 @@
      "dev0": 9264,
      "dev1": 15031,
      "src": "025d-flashnext-iq3-mtp2-union-fix"
+    },
+    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:bf05bb7-vbatch|head": {
+     "dev0": 9264,
+     "dev1": 15031,
+     "src": "025f-flashnext-iq3-mtp2-union-nodrop"
     }
    },
    "src": "learned from the tier's allocated log line"
@@ -1473,5 +1478,5 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T15:23:04Z"
+ "updated_at": "2026-11-13T15:42:36Z"
 }
