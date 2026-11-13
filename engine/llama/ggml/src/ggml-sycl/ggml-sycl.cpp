@@ -58,6 +58,7 @@
 
 #include "ggml.h"
 #include "ggml-sycl.h"
+#include "b50link.hpp"
 #include "ggml-impl.h"
 #include "ggml-backend-impl.h"
 
@@ -6855,6 +6856,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
             continue;
         }
 
+        ggml_sycl_op_prof_scope prof_scope(sycl_ctx->stream(), node, i, sycl_ctx->device); // GGML_SYCL_OP_PROFILE=1 only
         const int nodes_to_skip = ggml_sycl_fuse(*sycl_ctx, cgraph, i);
         if (nodes_to_skip != 0) {
             i += nodes_to_skip;
@@ -8058,8 +8060,6 @@ static ggml_backend_dev_t ggml_backend_sycl_reg_get_device(ggml_backend_reg_t re
 // butterfly all-reduce fallback.
 // ==========================================================================
 
-#include "b50link.hpp"
-
 // Result of an async exchange: per-device event signalling that this device's H2D into its dst has
 // completed. The allreduce submits its add kernels with depends_on() on these.
 // The fast path currently host-waits on D2H completion (Step 2) as a workaround for the Intel event-leak
@@ -8343,6 +8343,7 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     }
     uint8_t * buf0 = comm_ctx->buf0->get();
     uint8_t * buf1 = comm_ctx->buf1->get();
+    ggml_sycl_xchg_prof_scope xchg_prof(q0, q1, tensors[0]); // GGML_SYCL_OP_PROFILE=1 only
 
     // The exchange returns per-device H2D completion events. The add kernels below depend
     // on them; in-order queues already order same-queue work, so this only matters if the exchange
