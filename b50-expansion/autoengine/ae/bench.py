@@ -287,8 +287,10 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["pp_all"] = pp
     res["pp_tokens"] = pn
     # Phase 1 goals are "t/s at 4K": decode after a ~4K-token prompt (b50-cache 07:22Z: 9.1-9.3 at 4K vs 12.4 short)
-    r = c.chat_stream(synth_text(n_pre_words, 9100) + "\nContinue this text in the same style.", 64 if slow else 128,
-                      ignore_eos=True)
+    # the decode itself is natural prose (022: continuing the random-word filler gave MTP drafts ~no acceptance, so the
+    # probe under-read draft-head models: 14.5 vs b50-sonnet's 26.1 @4K); the ~3.6K filler tokens still fill the KV cache
+    r = c.chat_stream(synth_text(n_pre_words, 9100) + f"\n\nIgnore the text above. Write a long, detailed story about "
+                      f"{_TOPICS[5]}.", 64 if slow else 128, ignore_eos=True)
     res["tg_4k"] = r.get("tg") or 0.0
     res["tg_4k_prompt_tokens"] = r.get("prompt_tokens")
     t = r.get("timings") or {}

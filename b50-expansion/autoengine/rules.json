@@ -151,6 +151,21 @@
   "pp_noise": {
    "value": 0.05,
    "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"
+  },
+  "ssd_tier_free_mib": {
+   "value": {
+    "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed|autoengine-llama:f3e72d7-vbatch|nohead": {
+     "dev0": 11715,
+     "dev1": 14813,
+     "src": "020a-flashnext-vbatch2-headoff"
+    },
+    "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599|autoengine-llama:877f31c-vbatch|nohead": {
+     "dev0": 12317,
+     "dev1": 15052,
+     "src": "025c-flashnext-iq3-headoff-fix"
+    }
+   },
+   "src": "learned from the tier's allocated log line"
   }
  },
  "images": {
@@ -1102,6 +1117,52 @@
     "pp": 3317.1
    },
    "src": "state/iterations/d01a-27b-mtp-n2"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "022-27b-onebuild-vbatch:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-vbatch4",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 21.417980319522844,
+    "pp": 403.74367345242666
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/022-27b-onebuild-vbatch"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "021-27b-sycl-graph:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-b303",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 23.049206177076588,
+    "pp": 406.3393227558324
+   },
+   "ceiling": {
+    "tg": 27.165,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/021-27b-sycl-graph"
   }
  ],
  "levers": [
@@ -1320,6 +1381,30 @@
    ],
    "source": "iteration",
    "src": "state/iterations/d01a-27b-mtp-n2: measured 22.0 / predicted 15.1"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.418,
+   "candidate_ids": [
+    "022-27b-onebuild-vbatch:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/022-27b-onebuild-vbatch: measured 21.4 / predicted 15.1"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.519,
+   "candidate_ids": [
+    "021-27b-sycl-graph:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/021-27b-sycl-graph: measured 23.0 / predicted 15.2"
   }
  ],
  "buffers": [
@@ -1340,5 +1425,5 @@
    "src": "006a server log: failed to allocate SYCL0 buffer of size 2379251712"
   }
  ],
- "updated_at": "2026-11-13T10:33:49Z"
+ "updated_at": "2026-11-13T14:16:59Z"
 }
