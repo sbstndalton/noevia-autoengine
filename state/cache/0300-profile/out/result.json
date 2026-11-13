@@ -1,0 +1,410 @@
+{
+ "spec": {
+  "image": {
+   "ref": "autoengine-cache:aaad206",
+   "tool": "/app/inferssd-server"
+  },
+  "config": {
+   "engine": "llamacpp",
+   "image": "ae-cache",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "devices": [
+    0,
+    1
+   ],
+   "split_mode": "layer",
+   "tensor_split": [
+    83,
+    15
+   ],
+   "n_cpu_moe": 0,
+   "ctx": 32768,
+   "ubatch": 1024,
+   "batch": 1024,
+   "fa": true,
+   "kv_type": "f16",
+   "kv_offload": true,
+   "spec": null,
+   "threads": 16,
+   "no_warmup": true,
+   "mem_limit_gb": 31,
+   "env": {},
+   "mounts": [
+    "/home/sebastian/noevia-work/autoengine/state/ssd/Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed:/ae/ssd:ro"
+   ],
+   "extra_args": [
+    "--ssd-expert-source",
+    "[\"/ae/ssd/experts.tsv\"]",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528",
+    "--ssd-host-budget-mib",
+    "18000",
+    "--ssd-vram-budget",
+    "8589934592",
+    "--ssd-vram-budget-pinned",
+    "11811160064"
+   ],
+   "tiered_by": "inferssd-sink"
+  },
+  "profile": true,
+  "bench": false,
+  "mix": true,
+  "note": "b50-cache step 1: 015 config (GPU0 8 GiB refill + GPU1 11 GiB pinned, host budget 20000 MiB) + routing trace + profile,mrc"
+ },
+ "config": {
+  "engine": "llamacpp",
+  "image": "ae-cache",
+  "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "layer",
+  "tensor_split": [
+   83,
+   15
+  ],
+  "n_cpu_moe": 0,
+  "ctx": 32768,
+  "ubatch": 1024,
+  "batch": 1024,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": null,
+  "threads": 16,
+  "no_warmup": true,
+  "mem_limit_gb": 31,
+  "env": {
+   "AE_EXPERT_TRACE": "/ae/trace/trace.bin",
+   "INFERSSD_DEBUG": "profile,mrc"
+  },
+  "mounts": [
+   "/home/sebastian/noevia-work/autoengine/state/ssd/Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed:/ae/ssd:ro",
+   "/home/sebastian/noevia-work/autoengine-cache/state/cache/0300-profile/out/trace:/ae/trace"
+  ],
+  "extra_args": [
+   "--ssd-expert-source",
+   "[\"/ae/ssd/experts.tsv\"]",
+   "--fit",
+   "off",
+   "--defer-experts",
+   "--no-repack",
+   "--cache-ram",
+   "0",
+   "--ssd-host-headroom-mib",
+   "22528",
+   "--ssd-host-budget-mib",
+   "18000",
+   "--ssd-vram-budget",
+   "8589934592",
+   "--ssd-vram-budget-pinned",
+   "11811160064",
+   "--ssd-telemetry",
+   "/ae/trace/telemetry.jsonl"
+  ],
+  "tiered_by": "inferssd-sink"
+ },
+ "preflight": "MemAvailable 48.9 GB, need 26.0 GB (reserve + 8 GB + planned 0.0)",
+ "runs": [
+  {
+   "name": "chat0",
+   "wall_s": 50.1,
+   "prompt_n": 85,
+   "tg_n": 384,
+   "tg_tps": 9.4,
+   "pp_tps": 9.2,
+   "content": ""
+  },
+  {
+   "name": "chat1",
+   "wall_s": 57.6,
+   "prompt_n": 56,
+   "tg_n": 384,
+   "tg_tps": 7.34,
+   "pp_tps": 10.6,
+   "content": "Imagine Europe before 1450: most books were copied by hand, often by monks, and a single book could cost as much as a house. Then Johannes Gutenberg improved a "
+  },
+  {
+   "name": "chat2",
+   "wall_s": 38.6,
+   "prompt_n": 53,
+   "tg_n": 213,
+   "tg_tps": 6.38,
+   "pp_tps": 10.1,
+   "content": "Subject: Request for Heater Repair This Week\n\nDear [Landlord's Name],\n\nI hope you\u2019re doing well. I\u2019m writing to let you know that the heater in my unit is no lo"
+  },
+  {
+   "name": "chat3",
+   "wall_s": 57.8,
+   "prompt_n": 45,
+   "tg_n": 384,
+   "tg_tps": 7.31,
+   "pp_tps": 8.5,
+   "content": "Here are three common ways to keep bread fresh at home:\n\n| Method | How it works | Pros | Cons | Best for |\n|---|---|---|---|---|\n| **Bread box / countertop sto"
+  },
+  {
+   "name": "code0",
+   "wall_s": 48.1,
+   "prompt_n": 50,
+   "tg_n": 384,
+   "tg_tps": 9.03,
+   "pp_tps": 9.0,
+   "content": ""
+  },
+  {
+   "name": "code1",
+   "wall_s": 54.2,
+   "prompt_n": 51,
+   "tg_n": 384,
+   "tg_tps": 7.76,
+   "pp_tps": 10.8,
+   "content": "Below is a simple SQL schema for a small library system with **books**, **members**, and **loans**, followed by three example queries with explanations.\n\n## SQL"
+  },
+  {
+   "name": "code2",
+   "wall_s": 49.2,
+   "prompt_n": 49,
+   "tg_n": 384,
+   "tg_tps": 8.62,
+   "pp_tps": 10.5,
+   "content": ""
+  },
+  {
+   "name": "long0",
+   "wall_s": 89.9,
+   "prompt_n": 3435,
+   "tg_n": 256,
+   "tg_tps": 8.24,
+   "pp_tps": 58.4,
+   "content": ""
+  },
+  {
+   "name": "long1",
+   "wall_s": 86.1,
+   "prompt_n": 3434,
+   "tg_n": 256,
+   "tg_tps": 9.21,
+   "pp_tps": 58.9,
+   "content": ""
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 85.6,
+   "prompt_n": 3954,
+   "tg_n": 128,
+   "metrics_pp_tps": 60.3,
+   "metrics_tg_tps": 6.4,
+   "timings_tg_tps": 6.4
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 84.0,
+   "prompt_n": 3932,
+   "tg_n": 128,
+   "metrics_pp_tps": 64.6,
+   "metrics_tg_tps": 5.54,
+   "timings_tg_tps": 5.54
+  }
+ ],
+ "argv": [
+  "docker",
+  "run",
+  "--rm",
+  "--name",
+  "ae-run",
+  "-e",
+  "AE_EXPERT_TRACE=/ae/trace/trace.bin",
+  "-e",
+  "INFERSSD_DEBUG=profile,mrc",
+  "--device",
+  "/dev/dri/renderD128",
+  "--device",
+  "/dev/dri/renderD129",
+  "--group-add",
+  "993",
+  "-p",
+  "127.0.0.1:18295:8080",
+  "-v",
+  "/srv/noevia-models:/m:ro",
+  "-v",
+  "/home/sebastian/noevia-work/autoengine/state/ssd/Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed:/ae/ssd:ro",
+  "-v",
+  "/home/sebastian/noevia-work/autoengine-cache/state/cache/0300-profile/out/trace:/ae/trace",
+  "--memory=31g",
+  "--memory-swap=31g",
+  "--entrypoint",
+  "/app/inferssd-server",
+  "autoengine-cache:aaad206",
+  "-m",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+  "-ngl",
+  "99",
+  "-ub",
+  "1024",
+  "-b",
+  "1024",
+  "-fa",
+  "on",
+  "-sm",
+  "layer",
+  "-ts",
+  "83,15",
+  "-ctk",
+  "f16",
+  "-ctv",
+  "f16",
+  "-t",
+  "16",
+  "--no-warmup",
+  "-c",
+  "32768",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--no-webui",
+  "--host",
+  "0.0.0.0",
+  "--port",
+  "8080",
+  "--ssd-expert-source",
+  "[\"/ae/ssd/experts.tsv\"]",
+  "--fit",
+  "off",
+  "--defer-experts",
+  "--no-repack",
+  "--cache-ram",
+  "0",
+  "--ssd-host-headroom-mib",
+  "22528",
+  "--ssd-host-budget-mib",
+  "18000",
+  "--ssd-vram-budget",
+  "8589934592",
+  "--ssd-vram-budget-pinned",
+  "11811160064",
+  "--ssd-telemetry",
+  "/ae/trace/telemetry.jsonl",
+  "--alias",
+  "ae-candidate"
+ ],
+ "load_s": 51.0,
+ "story_tg": 9.627466803863,
+ "tg4k": 5.54,
+ "pp4k": 64.6,
+ "tg4k_cold": 6.4,
+ "marks": [
+  {
+   "name": "story",
+   "t": 1794549480.7790484,
+   "trace_bytes": 180194,
+   "profile_rows": 3214
+  },
+  {
+   "name": "chat0",
+   "t": 1794549512.0570538,
+   "trace_bytes": 503630,
+   "profile_rows": 15549
+  },
+  {
+   "name": "chat1",
+   "t": 1794549562.15157,
+   "trace_bytes": 1035406,
+   "profile_rows": 34075
+  },
+  {
+   "name": "chat2",
+   "t": 1794549619.7916944,
+   "trace_bytes": 1538682,
+   "profile_rows": 52554
+  },
+  {
+   "name": "chat3",
+   "t": 1794549658.4265816,
+   "trace_bytes": 1839068,
+   "profile_rows": 62825
+  },
+  {
+   "name": "code0",
+   "t": 1794549716.222102,
+   "trace_bytes": 2332004,
+   "profile_rows": 81304
+  },
+  {
+   "name": "code1",
+   "t": 1794549764.36338,
+   "trace_bytes": 2829640,
+   "profile_rows": 99783
+  },
+  {
+   "name": "code2",
+   "t": 1794549818.5549932,
+   "trace_bytes": 3328216,
+   "profile_rows": 118262
+  },
+  {
+   "name": "long0",
+   "t": 1794549867.8952832,
+   "trace_bytes": 3824912,
+   "profile_rows": 136741
+  },
+  {
+   "name": "long1",
+   "t": 1794549957.8210151,
+   "trace_bytes": 7359648,
+   "profile_rows": 149264
+  },
+  {
+   "name": "fill4k_1",
+   "t": 1794550043.9513054,
+   "trace_bytes": 10893444,
+   "profile_rows": 161787
+  },
+  {
+   "name": "fill4k_2",
+   "t": 1794550129.596618,
+   "trace_bytes": 14766280,
+   "profile_rows": 168166
+  },
+  {
+   "name": "end",
+   "t": 1794550213.6233885,
+   "trace_bytes": 18618436,
+   "profile_rows": 174545
+  }
+ ],
+ "ram_peak_gb": 19.24,
+ "vram_fdinfo_gib": {
+  "0000:04:00.0": 12.65,
+  "0000:08:00.0": 12.76
+ },
+ "host_mem_min_gb": 23.9,
+ "swap_in_mb": 606.4,
+ "swapchk": [
+  "11304338",
+  "11459643",
+  "155305",
+  "10051",
+  "SWAPPED"
+ ],
+ "log": {
+  "buffers_mib": {
+   "CPU_Mapped.model": 105490.6,
+   "SYCL0.model": 3468.3,
+   "SYCL1.model": 1138.1,
+   "SYCL0.KV": 800.0,
+   "SYCL1.KV": 160.0,
+   "SYCL0.compute": 19972.9,
+   "SYCL1.compute": 7198.6,
+   "SYCL_Host.compute": 26006.0
+  },
+  "errors": []
+ }
+}

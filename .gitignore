@@ -8,3 +8,7 @@ engine/inferssd/build-ae/
 rust/*/target/
 engine/llama/build-ae/
 engine/llama-unsloth/
+state/cache/*/out/trace/
+state/cache/*/out/server.log
+state/cache/*/out/profile.tsv
+state/cache/*/out/swap.txt.start
