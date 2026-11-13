@@ -146,7 +146,7 @@ def main():
     open(os.path.join(outdir, "launch.txt"), "w").write(" ".join(argv) + "\n")
     res["argv"] = argv
     runner._install_signal_cleanup()
-    subprocess.run([SWAPCHK, "start", os.path.join(outdir, "swap.txt")], check=False)
+    subprocess.run([SWAPCHK, "start", os.path.join(outdir, "swap.txt"), runner.SERVER], check=False)
     p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     filt = LogFilter(p.stdout, os.path.join(outdir, "server.log"), os.path.join(outdir, "profile.tsv"))
     filt.start()

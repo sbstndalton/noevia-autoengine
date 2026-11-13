@@ -78,7 +78,9 @@ def main():
     out["swap_out_mb"] = round(pswpout * 4096 / 2**20, 1)
     # lead 06:30Z: SWAPPED = container memory.swap.current > 200 MB (our runs use --memory-swap = --memory: 0) or system
     # pswpout > 50k pages during the run; system pswpin (other sessions' old swap faulting back) is a note only
-    swapped = pswpout > 50000
+    peak_mb = int(sw[4]) if len(sw) >= 6 and sw[4].isdigit() else 0  # new swapchk format: container swap peak
+    out["container_swap_peak_mb"] = peak_mb
+    swapped = pswpout > 50000 or peak_mb > 200
     out["swap_in_note_mb"] = cand.get("swap_in_mb")
     out["host_mem_min_gb"] = cand.get("host_mem_min_gb")
     quality = g2_ok and smoke_ok
