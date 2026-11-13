@@ -1168,6 +1168,29 @@
     "pp": 3317.1
    },
    "src": "state/iterations/021-27b-sycl-graph"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "021b-27b-backend-sampling:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-b303",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 23.326646367679093,
+    "pp": 418.2917342726032
+   },
+   "ceiling": {
+    "tg": 27.165,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/021b-27b-backend-sampling"
   }
  ],
  "levers": [
@@ -1410,6 +1433,18 @@
    ],
    "source": "iteration",
    "src": "state/iterations/021-27b-sycl-graph: measured 23.0 / predicted 15.2"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.538,
+   "candidate_ids": [
+    "021b-27b-backend-sampling:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/021b-27b-backend-sampling: measured 23.3 / predicted 15.2"
   }
  ],
  "buffers": [
@@ -1428,7 +1463,15 @@
    "compute_mib_max": 2269.0,
    "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
    "src": "006a server log: failed to allocate SYCL0 buffer of size 2379251712"
+  },
+  {
+   "candidate_id": "025e-flashnext-iq3-mtp2-union-bigtier:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "geom": "qwen4exp:48:512:1769",
+   "ubatch": 1024,
+   "compute_mib_max": 2211.0,
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T14:27:00Z"
+ "updated_at": "2026-11-13T15:23:04Z"
 }

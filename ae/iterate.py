@@ -245,7 +245,13 @@ def tier_budget_args(rules: Rules, gguf: str, image_ref: str, cfg: dict) -> list
     if not f:
         return []
     margin = int(rules.fact("ssd_tier_margin_mib", 1536))
-    b0, b1 = max(0, f["dev0"] - margin), max(0, f["dev1"] - margin)
+    # 025e: with the MTP head on GPU0, a 2211 MiB compute buffer failed to allocate next to a free-1.5 GiB tier, so
+    # GPU0 keeps at least the largest compute buffer learned for this model + 512 MiB
+    m0 = load_profile(os.path.join(MODELS_ROOT, gguf)) if os.path.exists(os.path.join(MODELS_ROOT, gguf)) else None
+    learned = [b.get("compute_mib_max", 0) for b in rules.data.get("buffers", [])
+               if m0 is not None and b.get("geom") == m0.geometry]
+    margin0 = max(margin, int(max(learned, default=0)) + 512)
+    b0, b1 = max(0, f["dev0"] - margin0), max(0, f["dev1"] - margin)
     return ["--ssd-vram-budget", str(b0 * 2**20), "--ssd-vram-budget-pinned", str(b1 * 2**20)]
 
 
