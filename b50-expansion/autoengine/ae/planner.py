@@ -19,6 +19,58 @@ from .rules import Rules, model_class
 
 MODELS_ROOT = "/srv/noevia-models"
 KV_BYTES = {"f16": 2.0, "bf16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32, "f32": 4.0}
+# SSD expert tier (our llama.cpp build with the ported InferSSD sink, ITERATIONS 020a/025c/025d): every routed expert
+# lives on the host (RAM page cache + NVMe) and the tier caches hot experts in the VRAM left after the dense weights.
+SSD_SINK = "inferssd-sink"
+SSD_ALIAS_TSV = "{ssd_alias_tsv}"         # resolved by ae/ssd_index.resolve (builds the alias TSV, mounts it)
+SSD_CLASS = "moe-ssd-tiered"
+
+
+def is_ssd_tier(cfg: dict) -> bool:
+    return cfg.get("tiered_by") == SSD_SINK
+
+
+def config_class(m: ModelProfile, cfg: dict, kv_ram: bool = False) -> str:
+    """Observation / lever class of a config: the SSD tier is its own memory regime (moe-ssd-tiered)."""
+    if is_ssd_tier(cfg):
+        return SSD_CLASS
+    return model_class(m.is_moe, len(cfg["devices"]), bool(cfg.get("n_cpu_moe")) or kv_ram)
+
+
+def draft_device(cfg: dict, n: int) -> int:
+    """Index of the card holding the draft head: `--spec-draft-device SYCLk` in extra_args, else the last card."""
+    args = [str(x) for x in cfg.get("extra_args") or []]
+    for i, a in enumerate(args[:-1]):
+        d = args[i + 1]
+        if a == "--spec-draft-device" and d.startswith("SYCL") and d[4:].isdigit() and int(d[4:]) < n:
+            return int(d[4:])
+    return n - 1
+
+
+def model_key(gguf_rel: str) -> str:
+    from .store import model_key as mk     # ae.store imports this module
+    return mk(gguf_rel)
+
+
+def tier_key(gguf: str, image_ref: str, cfg: dict) -> str:
+    return f"{model_key(gguf)}|{image_ref}|{'head' if cfg.get('spec') else 'nohead'}"
+
+
+def tier_budget_args(rules: Rules, gguf: str, image_ref: str, cfg: dict, geom: str | None = None) -> list[str]:
+    """--ssd-vram-budget / --ssd-vram-budget-pinned = learned free VRAM - margin (default 1.5 GiB per card); empty if not
+    learned yet (the tier's own default budget then applies on the first run, which teaches it). b50-cache 11:09Z."""
+    tbl = (rules.fact("ssd_tier_free_mib", {}) or {})
+    f = tbl.get(tier_key(gguf, image_ref, cfg))
+    if not f:
+        return []
+    margin = int(rules.fact("ssd_tier_margin_mib", 1536))
+    # 025e: with the MTP head on GPU0, a 2211 MiB compute buffer failed to allocate next to a free-1.5 GiB tier, so
+    # GPU0 keeps at least the largest compute buffer learned for this model + 512 MiB
+    learned = [b.get("compute_mib_max", 0) for b in rules.data.get("buffers", [])
+               if geom is not None and b.get("geom") == geom]
+    margin0 = max(margin, int(max(learned, default=0)) + 512)
+    b0, b1 = max(0, f["dev0"] - margin0), max(0, f["dev1"] - margin)
+    return ["--ssd-vram-budget", str(b0 * 2**20), "--ssd-vram-budget-pinned", str(b1 * 2**20)]
 
 
 # ------------------------------------------------------------------ config
@@ -113,10 +165,11 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     ew = [0] * n
     kv = [0] * n
     cpu_exp = 0
+    ssd = is_ssd_tier(cfg)
     for i in range(L):
         lb = m.layer_bytes.get(i, 0)
         eb = m.expert_bytes_per_layer.get(i, 0)
-        on_cpu = i < cfg.get("n_cpu_moe", 0)
+        on_cpu = ssd or i < cfg.get("n_cpu_moe", 0)      # the SSD sink owns every routed expert
         if on_cpu:
             cpu_exp += eb
             lb -= eb
@@ -141,14 +194,15 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     else:
         w[n - 1] += out
     sp = cfg.get("spec") or {}
+    dd = draft_device(cfg, n)
     if sp.get("type") == "draft-mtp" and not sp.get("model"):
         # the MTP block lives with the head; its per-token cost is inside the measured lever ratio
         mtp = m.bytes_by_class.get("mtp", 0)
-        w[n - 1] += mtp
-        unread[n - 1] += mtp
+        w[dd] += mtp
+        unread[dd] += mtp
     elif sp.get("bytes"):
-        w[n - 1] += int(sp["bytes"])          # external drafter (MTP / EAGLE3 / DSpark file) resident with the head
-        unread[n - 1] += int(sp["bytes"])
+        w[dd] += int(sp["bytes"])             # external drafter (MTP / EAGLE3 / DSpark file) resident with the head
+        unread[dd] += int(sp["bytes"])
     if cfg.get("gpu0w_gpu1kv") and n == 2:
         # owner 17:05Z: every weight on GPU0 (fast link), KV and buffers on GPU1 (-sm layer -ts 0,1 -ot ...=SYCL0)
         w, ew, kv = [sum(w), 0], [sum(ew), 0], [0, sum(kv)]
@@ -162,7 +216,7 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     for d in range(n):
         gi = devs[d]
         tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
-        u = usable_vram(rules, hw, gi, tiered=bool(cfg.get("n_cpu_moe")))
+        u = usable_vram(rules, hw, gi, tiered=bool(cfg.get("n_cpu_moe")) or ssd)
         fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
                             "total": tot, "usable": u})
         if tot > u:
@@ -195,8 +249,7 @@ def predict(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
         fit.reasons = [] if sf["ok"] else [f"strata footprint {sf['gpu_gib']} GiB > {sf['limit_gib']}"]
         for g, gib in zip(fit.per_gpu, sf["gpu_gib"]):
             g["total"] = int(gib * GiB)
-    tiered = bool(cfg.get("n_cpu_moe")) or pl.kv_tier == "ram"
-    cls = model_class(m.is_moe, len(cfg["devices"]), tiered)
+    cls = config_class(m, cfg, pl.kv_tier == "ram")
     ctx_fill = rules.fact("workload_ctx_fill", 4096)
     c = ceiling(m, hw, pl, ctx_fill=ctx_fill, ubatch=cfg["ubatch"],
                 kv_bytes_per_elem=KV_BYTES.get(cfg["kv_type"], 2.0))
@@ -355,6 +408,68 @@ def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
     return uniq
 
 
+def ssd_only_image(info: dict) -> bool:
+    """An SSD-tier image that only serves the ssd-tier layout (it is not the default build yet: goal 3)."""
+    return bool((info.get("features") or {}).get("ssd_tier") and info.get("ssd_tier_only"))
+
+
+def _ssd_tier_variants(m: ModelProfile, hw: Hardware, base: dict, img: str, info: dict, specs: list,
+                       gguf_rel: str, rules: Rules) -> list[dict]:
+    """The measured best config for a MoE that does not fit VRAM (ITERATIONS 025d, 13.96 t/s @4K on Flash-Next IQ3_XXS):
+    every routed expert on the SSD sink (alias TSV, RAM page cache + NVMe, hot experts cached in free VRAM), dense
+    weights -sm layer biased to GPU0, the attached MTP head on GPU0 with verify batches through the sink (union)."""
+    feats = info.get("features") or {}
+    ub = rules.fact("ssd_tier_ubatch", 1024)
+    ts = (rules.fact("ssd_tier_ts_by_model", {}) or {}).get(model_key(gguf_rel)) or rules.fact("ssd_tier_ts", [83, 15])
+    lay = dict(copy.deepcopy(base), image=img, devices=[0, 1], split_mode="layer", tensor_split=list(ts), n_cpu_moe=0,
+               ubatch=ub, batch=ub, threads=rules.fact("ssd_tier_threads", 16), no_warmup=True,
+               mem_limit_gb=rules.fact("ram_tier_cap_gb", 31), env=dict(info.get("ssd_env") or {}),
+               tiered_by=SSD_SINK)
+    # an attached MTP head (a separate GGUF) drafts through the sink; without one the tier runs head-off
+    heads = [sp for sp in specs if sp and sp["type"] == "draft-mtp" and sp.get("model")]
+    out = []
+    for sp in heads[:1] or [None]:
+        v = copy.deepcopy(lay)
+        if sp:
+            v["spec"] = dict(sp, n_max=rules.fact("ssd_mtp_n", 2))
+        args = ["--ssd-expert-source", SSD_ALIAS_TSV] + [str(x) for x in info.get("ssd_args") or []]
+        args += tier_budget_args(rules, gguf_rel, info.get("ref", img), v, m.geometry)
+        if sp:
+            args += ["--spec-draft-device", "SYCL0"]
+        v["extra_args"] = args
+        if not placement(m, hw, v, rules)[1].ok:
+            continue
+        if feats.get("moe_q4_0_reorder") and m.is_moe:
+            v["env"] = dict(v.get("env") or {}, GGML_SYCL_MOE_Q4_0_REORDER="1")
+        v["label"] = f"{img}/ssd-tier" + ("+mtp" if sp else "")
+        out.append(v)
+    return out
+
+
+def _rank_after_ssd(m: ModelProfile, out: list[dict], rules: Rules) -> None:
+    """Measured layout lever (020a vs 010b, same model): where the planner emits an ssd-tier variant and the
+    `layout:ssd-tier` lever measured on THIS geometry pays on decode without costing prefill beyond pp_noise, the
+    n-cpu-moe tiered variants rank after it. Their own ceilings/efficiencies stay as computed (the reference is still the
+    baseline-image tiered one). Other geometries rank by latency: the sink's gain does not transfer across architectures
+    unmeasured (and their n-cpu-moe priors may well be right)."""
+    if not any(is_ssd_tier(v) for v in out):
+        return
+    for v in out:
+        if not v.get("n_cpu_moe") or is_ssd_tier(v):
+            continue
+        cls = v["predicted"]["cls"]
+        g_tg, n = rules.geom_lever_gain("layout:ssd-tier", cls, v["engine"], "tg", m.geometry)
+        g_pp, _ = rules.geom_lever_gain("layout:ssd-tier", cls, v["engine"], "pp", m.geometry)
+        if n and g_tg > 1 + rules.fact("noise", 0.03) and g_pp > 1 - rules.fact("pp_noise", 0.05):
+            v["predicted"]["ranked_below"] = {"layout": "ssd-tier", "lever": "layout:ssd-tier", "tg": g_tg,
+                                              "pp": g_pp, "n": n}
+
+
+def _tensor_arch_ok(m: ModelProfile, rules: Rules) -> bool:
+    """031b: our llama build has no LLAMA_SPLIT_MODE_TENSOR for some architectures (deepseek2 / MLA: GLM-4.7-Flash)."""
+    return m.arch not in (rules.fact("tensor_split_unsupported_arch", ["deepseek2"]) or [])
+
+
 def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, rules: Rules,
                        available_images: list[str] | None = None) -> list[dict]:
     base = base_config(m, gguf_rel, ctx, rules)
@@ -382,18 +497,23 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
             if lay:
                 layouts.append(("layer", lay))
-            if info.get("tensor_split_ok"):
+            if info.get("tensor_split_ok") and _tensor_arch_ok(m, rules):
                 ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
                 if ten:
                     ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2", **(info.get("tensor_env") or {}))
                     layouts.append(("tensor", ten))
-        if layouts and m.is_moe is False and info.get("tensor_split_ok") and layouts[0][0] == "one-card" \
+        if layouts and m.is_moe is False and info.get("tensor_split_ok") and _tensor_arch_ok(m, rules) \
+                and layouts[0][0] == "one-card" \
                 and rules.fact("try_tensor_for_one_card_dense", True) and not rules.fact("one_gpu_weights_rule", True):
             ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
             if ten:
                 ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2", **(info.get("tensor_env") or {}))
                 layouts.append(("tensor", ten))
-        if not layouts and m.is_moe:
+        ssd_only = ssd_only_image(info)
+        needs_tier = not layouts and m.is_moe       # does not fit one card or a balanced two-card split
+        if ssd_only:
+            layouts = []
+        if needs_tier and not ssd_only:
             tb = dict(copy.deepcopy(base), image=img, ubatch=rules.fact("tiered_ubatch", 2048),
                       batch=rules.fact("tiered_ubatch", 2048), no_warmup=True,
                       threads=rules.fact("tiered_threads", 16))
@@ -435,9 +555,13 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     v["env"] = dict(v.get("env") or {}, GGML_SYCL_MOE_Q4_0_REORDER="1")
                 v["label"] = f"{img}/{name}" + (f"+{sp['type'].replace('draft-', '')}" if sp else "")
                 out.append(v)
+        if needs_tier and (info.get("features") or {}).get("ssd_tier"):
+            out += _ssd_tier_variants(m, hw, base, img, info, specs, gguf_rel, rules)
     # KV policy (owner rule): f16 on GPU first; KV to RAM before quantising; quantise only as last resort
     if not out:
         for img in imgs:
+            if ssd_only_image(rules.images[img]):
+                continue
             for kvt, off in (("f16", False), ("q8_0", True)):
                 v = dict(copy.deepcopy(base), image=img, kv_type=kvt, kv_offload=off)
                 if placement(m, hw, v, rules)[1].ok:
@@ -447,6 +571,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
     out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
         v["predicted"] = predict(m, hw, v, rules)
+    _rank_after_ssd(m, out, rules)
     return out
 
 
@@ -507,7 +632,7 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
     ctx = ctx or rules.fact("ctx_default", 32768)
     variants = [v for v in enumerate_variants(m, hw, gguf_rel, ctx, rules, available_images)
                 if v["predicted"]["fit"] or v["predicted"]["nvme_gb"] > 0]
-    variants.sort(key=lambda v: v["predicted"]["latency_s"])
+    variants.sort(key=lambda v: (bool(v["predicted"].get("ranked_below")), v["predicted"]["latency_s"]))
     chosen: list[dict] = []
     if reference:
         ref = copy.deepcopy(reference)

@@ -84,6 +84,78 @@ fn n_cpu_moe(c: &Value) -> i64 {
     as_int(get(c, "n_cpu_moe")).unwrap_or(0)
 }
 
+// SSD expert tier (our llama.cpp build with the ported InferSSD sink, ITERATIONS 020a/025c/025d): every routed expert
+// lives on the host (RAM page cache + NVMe) and the tier caches hot experts in the VRAM left after the dense weights.
+pub const SSD_SINK: &str = "inferssd-sink";
+pub const SSD_ALIAS_TSV: &str = "{ssd_alias_tsv}";
+pub const SSD_CLASS: &str = "moe-ssd-tiered";
+
+pub fn is_ssd_tier(cfg: &Value) -> bool {
+    get(cfg, "tiered_by").as_str() == Some(SSD_SINK)
+}
+
+/// Observation / lever class of a config: the SSD tier is its own memory regime (moe-ssd-tiered).
+pub fn config_class(m: &ModelProfile, cfg: &Value, kv_ram: bool) -> &'static str {
+    if is_ssd_tier(cfg) {
+        return SSD_CLASS;
+    }
+    model_class(m.is_moe(), devices(cfg).len(), n_cpu_moe(cfg) != 0 || kv_ram)
+}
+
+/// Index of the card holding the draft head: `--spec-draft-device SYCLk` in extra_args, else the last card.
+fn draft_device(cfg: &Value, n: usize) -> usize {
+    let args: Vec<String> = get(cfg, "extra_args").as_array().map(|a| a.iter().map(crate::pyutil::py_str).collect()).unwrap_or_default();
+    for i in 0..args.len().saturating_sub(1) {
+        let d = &args[i + 1];
+        if args[i] == "--spec-draft-device" && d.starts_with("SYCL") && d.len() > 4 && d[4..].chars().all(|c| c.is_ascii_digit()) {
+            if let Ok(k) = d[4..].parse::<usize>() {
+                if k < n {
+                    return k;
+                }
+            }
+        }
+    }
+    n - 1
+}
+
+/// ae/store.py model_key: shard-less basename + 6 hex of sha256(gguf_rel).
+pub fn model_key(gguf_rel: &str) -> String {
+    use std::sync::OnceLock;
+    static SHARD: OnceLock<Regex> = OnceLock::new();
+    static BAD: OnceLock<Regex> = OnceLock::new();
+    let base = Path::new(gguf_rel).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let base = SHARD.get_or_init(|| Regex::new(r"-0000\d-of-0000\d").unwrap()).replace_all(&base, "").into_owned();
+    let base = base.strip_suffix(".gguf").unwrap_or(&base).to_string();
+    let h = Sha256::digest(gguf_rel.as_bytes());
+    let hex: String = h.iter().map(|b| format!("{:02x}", b)).collect();
+    let clean = BAD.get_or_init(|| Regex::new(r"[^A-Za-z0-9_.-]").unwrap()).replace_all(&base, "_").into_owned();
+    format!("{}-{}", clean, &hex[..6])
+}
+
+pub fn tier_key(gguf: &str, image_ref: &str, cfg: &Value) -> String {
+    format!("{}|{}|{}", model_key(gguf), image_ref, if truthy(get(cfg, "spec")) { "head" } else { "nohead" })
+}
+
+/// --ssd-vram-budget / --ssd-vram-budget-pinned = learned free VRAM - margin (default 1.5 GiB per card; GPU0 keeps at
+/// least the largest learned compute buffer of the model + 512 MiB, 025e); empty if not learned yet.
+pub fn tier_budget_args(rules: &Rules, gguf: &str, image_ref: &str, cfg: &Value, geom: Option<&str>) -> Vec<String> {
+    let tbl = rules.fact("ssd_tier_free_mib", json!({}));
+    let f = get(&tbl, &tier_key(gguf, image_ref, cfg));
+    if !truthy(f) {
+        return vec![];
+    }
+    let margin = rules.fact_f("ssd_tier_margin_mib", 1536.0) as i64;
+    let learned: Vec<f64> = rules.buffers().iter()
+        .filter(|b| geom.is_some() && get(b, "geom").as_str() == geom)
+        .map(|b| as_f64(get(b, "compute_mib_max")).unwrap_or(0.0))
+        .collect();
+    let lmax = learned.iter().cloned().fold(0.0f64, f64::max);
+    let margin0 = margin.max(lmax as i64 + 512);
+    let b0 = (as_int(get(f, "dev0")).unwrap_or(0) - margin0).max(0);
+    let b1 = (as_int(get(f, "dev1")).unwrap_or(0) - margin).max(0);
+    vec!["--ssd-vram-budget".into(), (b0 * (1 << 20)).to_string(), "--ssd-vram-budget-pinned".into(), (b1 * (1 << 20)).to_string()]
+}
+
 // ------------------------------------------------------------------ placement / fit
 
 #[derive(Clone, Debug)]
@@ -184,10 +256,11 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
     let mut ew = vec![0i64; n];
     let mut kv = vec![0i64; n];
     let mut cpu_exp = 0i64;
+    let ssd = is_ssd_tier(cfg);
     for i in 0..l {
         let mut lb = m.layer_bytes.get(&i).copied().unwrap_or(0);
         let mut eb = m.expert_bytes_per_layer.get(&i).copied().unwrap_or(0);
-        if i < ncm {
+        if ssd || i < ncm {
             cpu_exp += eb;
             lb -= eb;
             eb = 0;
@@ -225,14 +298,15 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
     }
     let sp = get(cfg, "spec");
     let sp_type = get(sp, "type").as_str().unwrap_or("");
+    let dd = draft_device(cfg, n);
     if sp_type == "draft-mtp" && !truthy(get(sp, "model")) {
         let mtp = m.bc("mtp");
-        w[n - 1] += mtp;
-        unread[n - 1] += mtp;
+        w[dd] += mtp;
+        unread[dd] += mtp;
     } else if truthy(get(sp, "bytes")) {
         let b = as_int(get(sp, "bytes")).unwrap_or(0);
-        w[n - 1] += b;
-        unread[n - 1] += b;
+        w[dd] += b;
+        unread[dd] += b;
     }
     let gpu0w = truthy(get(cfg, "gpu0w_gpu1kv"));
     if gpu0w && n == 2 {
@@ -262,7 +336,7 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
     for d in 0..n {
         let gi = devs[d];
         let tot = w[d] + kv[d] + if !(gpu0w && d == 0) { cb } else { 0 };
-        let u = usable_vram(rules, hw, gi, ncm != 0);
+        let u = usable_vram(rules, hw, gi, ncm != 0 || ssd);
         fit.per_gpu.push(PerGpu { gpu: gi, weights: w[d], experts: ew[d], kv: kv[d], compute: cb, total: tot, usable: u });
         if tot > u {
             fit.ok = false;
@@ -314,9 +388,7 @@ pub fn predict(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) -> P
             g.total = (gib * GIB) as i64;
         }
     }
-    let tiered = n_cpu_moe(cfg) != 0 || pl.kv_tier_ram;
-    let n_dev = devices(cfg).len();
-    let cls = model_class(m.is_moe(), n_dev, tiered);
+    let cls = config_class(m, cfg, pl.kv_tier_ram);
     let ctx_fill = rules.fact_i("workload_ctx_fill", 4096);
     let ubatch = as_int(get(cfg, "ubatch")).unwrap_or(0);
     let c = ceiling(m, hw, &pl, ctx_fill, ubatch, kv_bytes_per_elem(cfg_str(cfg, "kv_type")));
@@ -582,6 +654,80 @@ fn tensor_env(cfg: &Value, info: &Value) -> Value {
     env
 }
 
+/// An SSD-tier image that only serves the ssd-tier layout (it is not the default build yet: goal 3).
+pub fn ssd_only_image(info: &Value) -> bool {
+    truthy(get(get(info, "features"), "ssd_tier")) && truthy(get(info, "ssd_tier_only"))
+}
+
+/// The measured best config for a MoE that does not fit VRAM (ITERATIONS 025d, 13.96 t/s @4K on Flash-Next IQ3_XXS):
+/// every routed expert on the SSD sink, dense weights -sm layer biased to GPU0, the attached MTP head on GPU0 with
+/// verify batches through the sink (union).
+fn ssd_tier_variants(m: &ModelProfile, hw: &Hardware, base: &Value, img: &str, info: &Value, specs: &[Value], gguf_rel: &str, rules: &Rules) -> Vec<Value> {
+    let feats = get(info, "features");
+    let ub = rules.fact("ssd_tier_ubatch", json!(1024));
+    let by_model = rules.fact("ssd_tier_ts_by_model", json!({}));
+    let mk = model_key(gguf_rel);
+    let own = get(&by_model, &mk);
+    let ts = if truthy(own) { own.clone() } else { rules.fact("ssd_tier_ts", json!([83, 15])) };
+    let env = match get(info, "ssd_env") { Value::Object(o) => Value::Object(o.clone()), _ => json!({}) };
+    let lay = with(base, vec![("image", json!(img)), ("devices", json!([0, 1])), ("split_mode", json!("layer")), ("tensor_split", ts),
+        ("n_cpu_moe", json!(0)), ("ubatch", ub.clone()), ("batch", ub), ("threads", rules.fact("ssd_tier_threads", json!(16))),
+        ("no_warmup", json!(true)), ("mem_limit_gb", rules.fact("ram_tier_cap_gb", json!(31))), ("env", env), ("tiered_by", json!(SSD_SINK))]);
+    // an attached MTP head (a separate GGUF) drafts through the sink; without one the tier runs head-off
+    let heads: Vec<&Value> = specs.iter().filter(|sp| truthy(sp) && get(sp, "type").as_str() == Some("draft-mtp") && truthy(get(sp, "model"))).collect();
+    let picks: Vec<Option<&Value>> = if heads.is_empty() { vec![None] } else { vec![Some(heads[0])] };
+    let image_ref = match get(info, "ref") { Value::String(r) => r.clone(), _ => img.to_string() };
+    let geom = m.geometry();
+    let mut out = Vec::new();
+    for sp in picks {
+        let mut v = lay.clone();
+        if let Some(sp) = sp {
+            set(&mut v, "spec", with(sp, vec![("n_max", rules.fact("ssd_mtp_n", json!(2)))]));
+        }
+        let mut args: Vec<String> = vec!["--ssd-expert-source".into(), SSD_ALIAS_TSV.into()];
+        args.extend(get(info, "ssd_args").as_array().map(|a| a.iter().map(crate::pyutil::py_str).collect::<Vec<_>>()).unwrap_or_default());
+        args.extend(tier_budget_args(rules, gguf_rel, &image_ref, &v, Some(&geom)));
+        if sp.is_some() {
+            args.extend(["--spec-draft-device".to_string(), "SYCL0".to_string()]);
+        }
+        set(&mut v, "extra_args", json!(args));
+        if !placement(m, hw, &v, rules).1.ok {
+            continue;
+        }
+        if truthy(get(feats, "moe_q4_0_reorder")) && m.is_moe() {
+            let env = merge_env(&v, "GGML_SYCL_MOE_Q4_0_REORDER", json!("1"));
+            set(&mut v, "env", env);
+        }
+        set(&mut v, "label", json!(format!("{}/ssd-tier{}", img, if sp.is_some() { "+mtp" } else { "" })));
+        out.push(v);
+    }
+    out
+}
+
+/// Measured layout lever (020a vs 010b, same model): where an ssd-tier variant exists and `layout:ssd-tier` measured on
+/// THIS geometry pays on decode without costing prefill beyond pp_noise, the n-cpu-moe tiered variants rank after it.
+fn rank_after_ssd(m: &ModelProfile, out: &mut [Value], rules: &Rules) {
+    if !out.iter().any(is_ssd_tier) {
+        return;
+    }
+    let noise = rules.fact_f("noise", 0.03);
+    let pp_noise = rules.fact_f("pp_noise", 0.05);
+    let geom = m.geometry();
+    for v in out.iter_mut() {
+        if n_cpu_moe(v) == 0 || is_ssd_tier(v) {
+            continue;
+        }
+        let cls = cfg_str(get(v, "predicted"), "cls").to_string();
+        let engine = cfg_str(v, "engine").to_string();
+        let (g_tg, n) = rules.geom_lever_gain("layout:ssd-tier", &cls, &engine, "tg", &geom);
+        let (g_pp, _) = rules.geom_lever_gain("layout:ssd-tier", &cls, &engine, "pp", &geom);
+        if n != 0 && g_tg > 1.0 + noise && g_pp > 1.0 - pp_noise {
+            let rb = json!({"layout": "ssd-tier", "lever": "layout:ssd-tier", "tg": g_tg, "pp": g_pp, "n": n});
+            v.as_object_mut().unwrap().get_mut("predicted").unwrap().as_object_mut().unwrap().insert("ranked_below".into(), rb);
+        }
+    }
+}
+
 pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: i64, rules: &Rules, available_images: Option<&[String]>) -> Vec<Value> {
     let base = base_config(m, gguf_rel, ctx, rules);
     let all_images = rules.images();
@@ -614,7 +760,12 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
         if fits_one && (!both || rules.fact_b("one_gpu_weights_rule", true)) {
             layouts.push(("one-card", one.clone()));
         }
-        let tensor_ok = truthy(get(info, "tensor_split_ok"));
+        // 031b: no LLAMA_SPLIT_MODE_TENSOR for some architectures in our build (deepseek2 / MLA: GLM-4.7-Flash)
+        let tensor_arch_ok = match rules.fact("tensor_split_unsupported_arch", json!(["deepseek2"])) {
+            Value::Array(a) => !a.iter().any(|x| x.as_str() == Some(m.arch.as_str())),
+            _ => true,
+        };
+        let tensor_ok = truthy(get(info, "tensor_split_ok")) && tensor_arch_ok;
         if !fits_one {
             if let Some(lay) = balanced_split(m, hw, &with(&base, vec![("image", json!(img))]), rules, "layer") {
                 layouts.push(("layer", lay));
@@ -636,7 +787,12 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                 layouts.push(("tensor", ten));
             }
         }
-        if layouts.is_empty() && is_moe {
+        let ssd_only = ssd_only_image(info);
+        let needs_tier = layouts.is_empty() && is_moe;       // does not fit one card or a balanced two-card split
+        if ssd_only {
+            layouts.clear();
+        }
+        if needs_tier && !ssd_only {
             let tu = rules.fact("tiered_ubatch", json!(2048));
             let tb = with(&base, vec![("image", json!(img)), ("ubatch", tu.clone()), ("batch", tu), ("no_warmup", json!(true)),
                 ("threads", rules.fact("tiered_threads", json!(16)))]);
@@ -683,10 +839,16 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                 out.push(v);
             }
         }
+        if needs_tier && truthy(get(get(info, "features"), "ssd_tier")) {
+            out.extend(ssd_tier_variants(m, hw, &base, img, info, &specs, gguf_rel, rules));
+        }
     }
     // KV policy: f16 on GPU first; KV to RAM before quantising; quantise only as last resort
     if out.is_empty() {
         for img in &imgs {
+            if ssd_only_image(&all_images[img]) {
+                continue;
+            }
             for (kvt, off) in [("f16", false), ("q8_0", true)] {
                 let mut v = with(&base, vec![("image", json!(img)), ("kv_type", json!(kvt)), ("kv_offload", json!(off))]);
                 if placement(m, hw, &v, rules).1.ok {
@@ -702,6 +864,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
         let p = predict(m, hw, v, rules);
         set(v, "predicted", p.value);
     }
+    rank_after_ssd(m, &mut out, rules);
     out
 }
 
@@ -789,7 +952,8 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
             truthy(get(p, "fit")) || as_f64(get(p, "nvme_gb")).unwrap_or(0.0) > 0.0
         })
         .collect();
-    variants.sort_by(|x, y| pred_latency(x).partial_cmp(&pred_latency(y)).unwrap());
+    let ranked_below = |v: &Value| truthy(get(get(v, "predicted"), "ranked_below"));
+    variants.sort_by(|x, y| ranked_below(x).cmp(&ranked_below(y)).then(pred_latency(x).partial_cmp(&pred_latency(y)).unwrap()));
     let mut chosen: Vec<Value> = Vec::new();
     if let Some(reference) = &a.reference {
         let mut rf = reference.clone();

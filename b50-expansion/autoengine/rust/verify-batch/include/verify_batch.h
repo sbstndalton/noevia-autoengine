@@ -105,6 +105,13 @@ void aeb_reset(void);                /* drop open batch, corrections and counter
 int aeb_mtp_policy(uint64_t vram_free, uint64_t ram_free, uint64_t expert_bytes, int n_experts);
 int aeb_mtp_policy_ex(uint64_t vram_free, uint64_t ram_free, uint64_t expert_bytes, int n_experts, uint64_t ram_reserve);
 
+/* Verify path (AE_VERIFY_MODE, engine/llama/VBATCH.md): value NULL (unset), "" or "rows" gives AEB_MODE_ROWS (step 2,
+ * the layer as ntok one-token sink runs); "union" gives AEB_MODE_UNION (step 3, one grouped run of the rows' union,
+ * VRAM-held experts on the GPU for every row); case and blanks ignored; anything else AEB_EINVAL (keep rows). */
+#define AEB_MODE_ROWS 0
+#define AEB_MODE_UNION 1
+int aeb_verify_mode(const char *value);
+
 #ifdef __cplusplus
 }
 #endif

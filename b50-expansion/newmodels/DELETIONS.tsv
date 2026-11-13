@@ -22,3 +22,4 @@
 2026-11-13T06:11:18Z	hf-downloads/deepseek-v4-flash	104207848032	owner-approved (B50 manager)
 2026-11-13T06:11:18Z	qwen36-mtp	22853663008	owner-approved (B50 manager)
 2026-11-13T08:52Z	dflash2-convert-workdir	~0.5G(uv cache+venv, torch cpu)	throwaway: work dir removed, container --rm; output kept at hf-downloads/qwen3.8-27b-dflash2/Qwen3.8-27B-DFlash2-BF16.gguf (3.86 GB)
+2026-11-13T15:14:29Z	hf-downloads/qwen3.8-flash-next-q4 (UD-Q4_K_XL, 4 shards)	111334654778	owner li48 #3: IQ3_XXS passed acceptance (reduced P1 75.2 vs 76.8; 0431); MTP head in qwen3.8-flash-next/ kept

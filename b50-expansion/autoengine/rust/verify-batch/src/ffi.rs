@@ -2,7 +2,9 @@
 //! results out. Negative returns are `AEB_EINVAL` (-1), `AEB_ERANGE` (-2), `AEB_ESTATE` (-3).
 
 use crate::commit::{self, Counters};
-use crate::{mtp, plan, prefetch, EINVAL, MAX_K, MAX_NTOK};
+use crate::{mode, mtp, plan, prefetch, EINVAL, MAX_K, MAX_NTOK};
+use std::ffi::CStr;
+use std::os::raw::c_char;
 use std::slice;
 
 fn dims(ntok: i32, k: i32) -> Option<(usize, usize)> {
@@ -227,10 +229,32 @@ pub extern "C" fn aeb_mtp_policy_ex(vram_free: u64, ram_free: u64, expert_bytes:
     mtp::mtp_policy(vram_free, ram_free, expert_bytes, n_experts as i64, ram_reserve)
 }
 
+/// The verify path of an `AE_VERIFY_MODE` value: `AEB_MODE_ROWS` (0; also for null = unset, or empty),
+/// `AEB_MODE_UNION` (1), or `AEB_EINVAL` for an unknown value (the caller reports it and keeps rows).
+///
+/// # Safety
+/// `value` is null or a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn aeb_verify_mode(value: *const c_char) -> i32 {
+    let v = if value.is_null() { None } else { Some(CStr::from_ptr(value).to_string_lossy().into_owned()) };
+    mode::verify_mode(v.as_deref()).unwrap_or(EINVAL)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::ptr;
+
+    #[test]
+    fn verify_mode_abi() {
+        unsafe {
+            assert_eq!(aeb_verify_mode(ptr::null()), mode::MODE_ROWS);
+            assert_eq!(aeb_verify_mode(c"".as_ptr()), mode::MODE_ROWS);
+            assert_eq!(aeb_verify_mode(c"rows".as_ptr()), mode::MODE_ROWS);
+            assert_eq!(aeb_verify_mode(c"union".as_ptr()), mode::MODE_UNION);
+            assert_eq!(aeb_verify_mode(c"batched".as_ptr()), EINVAL);
+        }
+    }
 
     /// The only test touching the global commit state and acceptance prior (tests run in parallel).
     #[test]

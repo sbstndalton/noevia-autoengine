@@ -1,0 +1,1 @@
+2026-11-13T14:28:59Z img=llama-sycl:2cbe0ec4-b50 gguf=candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf dev=01 split=layer ctx=32768 denv=[--memory=31g --memory-swap=31g] extra=[-ts 26,22 -ub 1024 -b 1024 --n-cpu-moe 42 -t 16 --no-warmup --min-p 0 --repeat-penalty 1 ]

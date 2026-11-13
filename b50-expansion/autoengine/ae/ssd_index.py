@@ -4,6 +4,8 @@ own framework/src/inferssd/source/experts.py gguf_entries (Apache-2.0; re-implem
 Paths are written as the container sees them (/m/...)."""
 from __future__ import annotations
 
+import copy
+import json
 import os
 import re
 
@@ -33,3 +35,21 @@ def build(gguf_rel: str, out_dir: str) -> str:
         f.writelines(f"{a}\t{b}\t{c}\t{d}\t{e}\n" for a, b, c, d, e in rows)
     os.replace(p + ".tmp", p)
     return p
+
+
+def resolve(cfg: dict, gguf_rel: str, root: str) -> dict:
+    """A planned ssd-tier config (tiered_by inferssd-sink, `{ssd_alias_tsv}` in extra_args) -> runnable: build the alias
+    TSV under <root>/state/ssd/<model_key>, mount that directory at /ae/ssd and put the container path where the planner
+    left the placeholder. Any other config (or an already resolved one) is returned unchanged."""
+    from .planner import SSD_ALIAS_TSV, is_ssd_tier
+    from .store import model_key
+    args = [str(a) for a in cfg.get("extra_args") or []]
+    if not is_ssd_tier(cfg) or not any(SSD_ALIAS_TSV in a for a in args):
+        return cfg
+    idx = os.path.join(root, "state", "ssd", model_key(gguf_rel))
+    build(gguf_rel, idx)                                    # raises when the model has no routed experts
+    c = copy.deepcopy(cfg)
+    src = json.dumps(["/ae/ssd/experts.tsv"])
+    c["extra_args"] = [a.replace(SSD_ALIAS_TSV, src) for a in args]
+    c["mounts"] = [x for x in c.get("mounts") or [] if not str(x).endswith(":/ae/ssd:ro")] + [f"{idx}:/ae/ssd:ro"]
+    return c
