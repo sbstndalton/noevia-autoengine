@@ -173,6 +173,9 @@ def run_rs(*args, check=True, env=None):
     return r
 
 
+IQ3_KEY = "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599"
+
+
 class TestRustPlan(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -317,9 +320,10 @@ class TestRustPlan(unittest.TestCase):
                 "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 31,
                 "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800}}
         self.assertEqual({k: best[k] for k in want}, want)
+        mb = self.rules.data["measured_best"][IQ3_KEY]["measured"]     # live data: learn() may improve it (045c)
         self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"], best["predicted"]["basis"]),
-                         (17.38, 194.6, "measured-best"))
-        self.assertEqual(best["predicted"]["measured"]["tg_4k"], 13.51)
+                         (round(mb["tg"], 2), round(mb["pp"], 1), "measured-best"))
+        self.assertEqual(best["predicted"]["measured"]["tg_4k"], mb["tg_4k"])
         # reference and ablation are the ones planned without the override (prod/tiered; the physics best's spec ablation)
         self.assertEqual([c["label"] for c in py["candidates"]], ["prod/tiered", "ae-llama/measured-best", "upstream/tiered+mtp"])
         self.assertEqual(py["candidates"][2]["role"], "ablation:spec")
