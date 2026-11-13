@@ -295,13 +295,19 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     # Phase 1 goals are "t/s at 4K": decode after a ~4K-token prompt (b50-cache 07:22Z: 9.1-9.3 at 4K vs 12.4 short)
     # the decode itself is natural prose (022: continuing the random-word filler gave MTP drafts ~no acceptance, so the
     # probe under-read draft-head models: 14.5 vs b50-sonnet's 26.1 @4K); the ~3.6K filler tokens still fill the KV cache
-    r = c.chat_stream(synth_text(n_pre_words, 9100) + f"\n\nIgnore the text above. Write a long, detailed story about "
-                      f"{_TOPICS[5]}.", 64 if slow else 128, ignore_eos=True)
-    res["tg_4k"] = r.get("tg") or 0.0
+    # ae-speed v1 (li54, the one yardstick): decode @4K = median of 2 probes (one 128-token probe was too noisy:
+    # 026c/026e read 12.8 / 13.7 for the same config)
+    t4 = []
+    for k in range(1 if slow else 2):
+        r = c.chat_stream(synth_text(n_pre_words, 9100 + k) + f"\n\nIgnore the text above. Write a long, detailed story "
+                          f"about {_TOPICS[5 + k]}.", 64 if slow else 128, ignore_eos=True)
+        t4.append(r.get("tg") or 0.0)
+        log(f"decode @4K {k}: {t4[-1]:.2f} t/s wall after {r.get('prompt_tokens')} prompt tokens")
+    res["tg_4k"] = statistics.median(t4)
+    res["tg_4k_all"] = t4
     res["tg_4k_prompt_tokens"] = r.get("prompt_tokens")
-    t = r.get("timings") or {}
-    res["tg_4k_server"] = t.get("predicted_per_second")
-    log(f"decode @4K: {res['tg_4k']:.2f} t/s wall after {r.get('prompt_tokens')} prompt tokens")
+    res["tg_4k_server"] = (r.get("timings") or {}).get("predicted_per_second")
+    res["yardstick"] = "ae-speed-v1"
     steps, ptoks, texts = [], [], []
     for p in g2_prompts(n_g2):
         try:
