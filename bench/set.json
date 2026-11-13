@@ -137,6 +137,22 @@
   "ae-unsloth": {
    "ref": "autoengine-unsloth:d1331fad-b50",
    "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4c": {
+   "ref": "autoengine-sycl:a7b90c0-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
  }
 }
