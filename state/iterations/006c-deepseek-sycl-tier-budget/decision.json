@@ -1,0 +1,26 @@
+{
+ "step": "006c-deepseek-sycl-tier-budget",
+ "baseline_step": "006a-deepseek-llamacpp-tiered",
+ "engine": "ae-tier-ds4b",
+ "feature": "flagship-ssd",
+ "note": "DeepSeek-V4-Flash on our engine, single guarded retry (lead 23:35Z): host budget 20 GB (--ssd-host-budget-mib, now enforced on Linux), dual-GPU tier, watchdog (vs 006a)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship DeepSeek",
+   "model": "DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [
+    6.16,
+    1.99
+   ],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T01:45Z"
+}
