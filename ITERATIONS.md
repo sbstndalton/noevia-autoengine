@@ -119,3 +119,4 @@
 > - **Quality (reduced P1):** MMLU-Pro 80.0, GPQA 37.5, IFEval 93.1, HumanEval 86.7 (mean 74.3), vs the layer-split reference 70 / 37.5 / 100 / 86.7 (mean 73.6). Within noise at n=8-15; swap 0 MB.
 >
 > The planner default is already this config (f534125).
+> 10:28Z: b50-cache withdrew the nextmix prefetch-hint merge: the confirmation pair showed prefetch hits +56 % but decode ~0 (paired 4K mean -3.6 %), likely from the ~6 extra GPU kernels per layer. Not enabled, not ported. Base references from that pair at low load: Flash-Next tier head off tg 12.45, 4K 9.4-10.8.
