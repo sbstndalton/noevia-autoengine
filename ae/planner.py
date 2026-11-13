@@ -385,13 +385,13 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             if info.get("tensor_split_ok"):
                 ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
                 if ten:
-                    ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2")
+                    ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2", **(info.get("tensor_env") or {}))
                     layouts.append(("tensor", ten))
         if layouts and m.is_moe is False and info.get("tensor_split_ok") and layouts[0][0] == "one-card" \
                 and rules.fact("try_tensor_for_one_card_dense", True) and not rules.fact("one_gpu_weights_rule", True):
             ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
             if ten:
-                ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2")
+                ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2", **(info.get("tensor_env") or {}))
                 layouts.append(("tensor", ten))
         if not layouts and m.is_moe:
             tb = dict(copy.deepcopy(base), image=img, ubatch=rules.fact("tiered_ubatch", 2048),
@@ -426,7 +426,9 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     if not fit.ok:
                         continue
                 feats = rules.images.get(img, {}).get("features", {})
-                if sp and sp["type"] == "draft-mtp" and not sp.get("model") and feats.get("mtp_trim"):
+                # 017a: the trimmed head cannot be cut from a tensor-split output tensor (meta-backend chunk assert)
+                if sp and sp["type"] == "draft-mtp" and not sp.get("model") and feats.get("mtp_trim") \
+                        and v.get("split_mode") != "tensor":
                     # ITERATIONS 005b: trimmed MTP draft head +16 % on qwen35 (output unchanged: target head intact)
                     v["env"] = dict(v.get("env") or {}, LLAMA_MTP_DRAFT_VOCAB=str(rules.fact("mtp_trim_vocab", 98304)))
                 if feats.get("moe_q4_0_reorder") and m.is_moe:
