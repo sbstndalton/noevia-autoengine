@@ -6,6 +6,7 @@
 #include "llama-impl.h"
 #include "llama-mmap.h"
 #include "llama-cparams.h"
+#include "llama-hot-experts.h"
 #include "llama-model-loader.h"
 #include "ssd/model-adapter.h"
 #include "ssd/model-pages.h"
@@ -28,6 +29,9 @@
 #include "ggml-cpp.h"
 
 #include <algorithm>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <cassert>
 #include <cfloat>
 #include <cstdint>
@@ -2244,6 +2248,40 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             return false;
         }
     }
+
+    // autoengine (HOTX.md): the file ranges of the routed expert tensors, for the hot-expert pin to copy from when
+    // a host tensor is repacked (only while AE_HOT_EXPERTS is set)
+#ifndef _WIN32
+    if (llama_hot_experts_enabled() && !ml.files.empty()) {
+        auto src = std::make_shared<llama_hot_experts_source>();
+        std::vector<int> fd_of(ml.files.size(), -2); // -2 = not duplicated yet
+        for (const auto & layer : layers) {
+            for (const ggml_tensor * t : { layer.ffn_up_exps, layer.ffn_gate_exps, layer.ffn_down_exps, layer.ffn_gate_up_exps }) {
+                if (t == nullptr) {
+                    continue;
+                }
+                const auto it = ml.weights_map.find(ggml_get_name(t));
+                if (it == ml.weights_map.end() || it->second.tensor->type != t->type ||
+                        ggml_nbytes(it->second.tensor) != ggml_nbytes(t) || it->second.idx >= ml.files.size()) {
+                    continue;
+                }
+                int & fd = fd_of[it->second.idx];
+                if (fd == -2) {
+                    fd = dup(ml.files[it->second.idx]->file_id());
+                    if (fd >= 0) {
+                        src->fds.push_back(fd);
+                    }
+                }
+                if (fd < 0) {
+                    continue;
+                }
+                const int fd_index = (int) (std::find(src->fds.begin(), src->fds.end(), fd) - src->fds.begin());
+                src->where[t] = { fd_index, it->second.offs };
+            }
+        }
+        hot_experts_src = std::move(src);
+    }
+#endif
 
     if (defer_expert_mmap) {
         ml.drop_mmap_expert_pages();

@@ -10,6 +10,7 @@
 #include "llama-mmap.h"
 #include "llama-model.h"
 #include "llama-moe-cache.h"
+#include "llama-hot-experts.h"
 #include "llama-ext.h"
 #include "llama-sampler.h"
 #include "llama.h"
@@ -721,6 +722,19 @@ llama_context::llama_context(
         }
 
         sched_reserve();
+
+        // autoengine (HOTX.md): the static hot-expert pin, sized by what the reserved graphs leave free; the graphs
+        // are then reserved again with the hot/cold passes
+        if (llama_hot_experts_enabled() && !moe_cache && !cpu_sink_runtime && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
+            std::map<ggml_backend_buffer_type_t, size_t> used;
+            for (const auto & [buft, data] : memory_breakdown()) {
+                used[buft] += data.total();
+            }
+            if (llama_hot_experts_init(model, backend_ptrs, used)) {
+                sched_need_reserve = true;
+                sched_reserve();
+            }
+        }
 
         // InferSSD port: the expert caches' storage once the worst-case graph is reserved (the GPU tier decides)
         if (cpu_sink_runtime && (cpu_sink_runtime->vram_budget || cpu_sink_runtime->cache_budget) && backend_cpu) {
@@ -3515,6 +3529,11 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
         res += llama_sampler_backend_n_nodes(sampler) * cparams.n_outputs_max_per_seq;
     }
 
+    // autoengine (HOTX.md): the hot pass and the merge of each pinned layer
+    if (model.hot_experts) {
+        res += 64u*model.hot_experts->n_layers();
+    }
+
     if (cparams.training) {
         res *= 4;
     }
@@ -3813,6 +3832,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
         for (int64_t i1 = 0; i1 < ids->ne[1]; i1++) {
             for (int64_t i0 = 0; i0 < ids->ne[0]; i0++) {
                 const int32_t id = st.ids_data[i1*ids->nb[1]/sizeof(int32_t) + i0*ids->nb[0]/sizeof(int32_t)];
+                // autoengine (HOTX.md): -1 is a skipped slot (an expert computed by the other pass), nothing to copy
+                if (id == -1) {
+                    continue;
+                }
                 GGML_ASSERT(id >= 0 && id < n_expert);
                 st.used[id] = true;
             }
@@ -4775,6 +4798,12 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
     if (moe_cache) {
         for (const auto & [buft, size] : moe_cache->memory_breakdown()) {
             ret[buft].context += size;
+        }
+    }
+    // autoengine (HOTX.md): the hot-expert copies are model weights shared by the model's contexts
+    if (model.hot_experts) {
+        for (const auto & [buft, size] : model.hot_experts->memory_breakdown()) {
+            ret[buft].model += size;
         }
     }
     if (model.no_alloc()) {
