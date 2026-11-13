@@ -47,7 +47,7 @@ if (GGML_SYCL_SSD_TIER)
         ssd/decode-engine.cpp
         ssd/decode-engine.h
         ssd/vram-slot-table.h)
-    target_link_libraries(ggml-sycl PRIVATE ggml-ssd)
+    target_link_libraries(ggml-sycl PRIVATE ggml-ssd ${CMAKE_DL_LIBS}) # dlopen of the optional libb50link.so ring
     target_compile_definitions(ggml-sycl PRIVATE GGML_SYCL_SSD_TIER)
     # the tier mirrors the CUDA tier's numerics rules: no contraction across the weight multiply
     set_source_files_properties(ssd/sycl-tier.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")

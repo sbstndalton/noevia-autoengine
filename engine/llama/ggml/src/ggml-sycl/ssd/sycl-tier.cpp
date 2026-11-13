@@ -22,6 +22,11 @@
 #include "ggml-ssd/platform/threads.h"
 #include "ggml-ssd/host/pinned-account.h"
 #include <sycl/sycl.hpp>
+#if defined(GGML_SYCL_SUPPORT_LEVEL_ZERO_API)
+#include <level_zero/ze_api.h>
+#include <sycl/ext/oneapi/backend/level_zero.hpp>
+#endif
+#include <dlfcn.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -92,6 +97,60 @@ struct staging_ring {
     }
 };
 
+// ---- b50-link upload ring (VBATCH.md "b50-link ring"; optional, GGML_SYCL_B50LINK_RING=1) ----------------------------
+// libb50link.so (Rust, rust/b50-link, not ours) is dlopen'ed RTLD_LOCAL: only its b50l_ring_* entry points are used, its
+// LD_PRELOAD interposers never enter the global scope. Its header declares the ring outside extern "C", so the
+// signatures are restated here as C function pointers.
+struct b50l_ring_stats_c { uint64_t uploads, reuse_wait_spins, fd_reads; };
+struct b50link_api {
+    void * (*ring_new)(void *, void *, uint32_t, size_t, uint32_t) = nullptr;
+    void (*ring_free)(void *) = nullptr;
+    int64_t (*upload)(void *, void *, const void *, size_t, void **) = nullptr;
+    int32_t (*poll)(void *, int64_t) = nullptr;
+    int32_t (*wait)(void *, int64_t, uint64_t) = nullptr;
+    void (*stats)(void *, b50l_ring_stats_c *) = nullptr;
+    bool ok = false;
+    std::string reason, path;
+};
+const b50link_api & b50link() {
+    static const b50link_api api = [] {
+        b50link_api a;
+        const char * on = std::getenv("GGML_SYCL_B50LINK_RING");
+        if (!on || std::strcmp(on, "1") != 0) { a.reason = "env_unset"; return a; }
+#if !defined(GGML_SYCL_SUPPORT_LEVEL_ZERO_API)
+        a.reason = "no_level_zero_api_in_build";
+        return a;
+#else
+        const char * env = std::getenv("B50LINK_LIB");
+        a.path = env && *env ? env : "/app/libb50link.so";
+        void * h = dlopen(a.path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!h && !(env && *env)) { a.path = "libb50link.so"; h = dlopen(a.path.c_str(), RTLD_NOW | RTLD_LOCAL); } // LD_LIBRARY_PATH
+        if (!h) { const char * e = dlerror(); a.reason = std::string("dlopen_failed:") + (e ? e : "?"); return a; }
+        const auto sym = [&](const char * name) { return dlsym(h, name); };
+        a.ring_new = reinterpret_cast<decltype(a.ring_new)>(sym("b50l_ring_new"));
+        a.ring_free = reinterpret_cast<decltype(a.ring_free)>(sym("b50l_ring_free"));
+        a.upload = reinterpret_cast<decltype(a.upload)>(sym("b50l_ring_upload"));
+        a.poll = reinterpret_cast<decltype(a.poll)>(sym("b50l_ring_poll"));
+        a.wait = reinterpret_cast<decltype(a.wait)>(sym("b50l_ring_wait"));
+        a.stats = reinterpret_cast<decltype(a.stats)>(sym("b50l_ring_stats"));
+        if (!a.ring_new || !a.ring_free || !a.upload || !a.poll || !a.wait || !a.stats) { a.reason = "missing_symbols"; return a; }
+        a.ok = true;
+        a.reason = "loaded";
+        return a;
+#endif
+    }();
+    return api;
+}
+// One upload of a ring: its ticket and the ring slot's ze_event_handle_t (valid for this ticket while poll says 0).
+struct ring_upload { int64_t ticket; void * event; };
+// A device's ring. Only ever a dependency of that device's own queues (an event of device N's ring never gates device M).
+struct upload_ring {
+    void * ring = nullptr;
+    uint32_t n_slots = 0;
+    size_t slot_bytes = 0;
+    std::vector<int64_t> outstanding; // issued tickets not yet seen complete; guarded by tier::mutex
+};
+
 struct tier {
     const tier_config configuration;
     int device;         // the attached device: the refill cache (dv[0])
@@ -104,6 +163,8 @@ struct tier {
         std::vector<char *> blocks;
         size_t block_slots = 0, slots = 0;
         staging_ring sync_ring, deferred_ring;
+        upload_ring ring; // b50-link ring (ring.ring null: the staging rings above carry every upload)
+        uint64_t ring_barriers = 0, ring_deps = 0;
         // counters
         uint64_t hits = 0, uploads = 0, upload_bytes = 0, launches = 0;
         double upload_us = 0, compute_us = 0, resident_us_per_expert = 0;
@@ -200,8 +261,12 @@ struct tier {
     struct deferred_job {
         uint64_t id; int slot; kimi_vram_request key; const void * data[3]; bool started, completed, aborted;
         const expert_format * format;
+        std::vector<ring_upload> ring_uploads; // b50-link ring: the DMAs queued for it (moved to slot_ring at collect)
     };
     std::deque<deferred_job> deferred;
+    // b50-link ring: per global slot, the ring DMAs a consumer of the slot must depend on (until polled complete). Sink
+    // thread only (the upload thread hands its DMAs over through deferred_job::ring_uploads).
+    std::vector<std::vector<ring_upload>> slot_ring;
     std::thread upload_thread;
     std::condition_variable cv, upload_cv;
     std::mutex mutex, lifecycle_mutex;
@@ -237,7 +302,7 @@ struct tier {
         if (upload_thread.joinable()) { upload_thread.join(); }
         report("destroy");
         for (auto & x : formats) { for (auto & e : x.engine) { e.reset(); } for (auto & e : x.batch_engine) { e.reset(); } } // engines free through their queue, which outlives them
-        for (auto & d : dv) { if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); } }
+        for (auto & d : dv) { free_ring(d); if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); } }
     }
     void report(const char * reason) {
         const auto gbps = [](uint64_t bytes, double us) { return us > 0 ? double(bytes) / us / 1e3 : 0.0; };
@@ -269,6 +334,7 @@ struct tier {
             (unsigned long long) batch_pinned, batch_us);
         report_dev0_bytes = a.upload_bytes;
         report_dev1_bytes = b.upload_bytes;
+        ring_report(reason);
     }
 
     // ---- formats -------------------------------------------------------------------------------------------------
@@ -375,9 +441,151 @@ struct tier {
         std::fprintf(stderr, "[ssd_sycl_tier] event=pinned_disabled device=%d reason=%s\n", pinned_device, why);
         for (auto & x : formats) { x.engine[1].reset(); x.batch_engine[1].reset(); }
         device_state & d = dv[1];
+        free_ring(d);
         if (d.cq) { d.sync_ring.destroy(*d.uq); d.deferred_ring.destroy(*d.dq); }
         d = device_state();
         pinned_device = -1;
+    }
+    // ---- b50-link upload ring ------------------------------------------------------------------------------------
+    // One ring per device on that device's own L0 context (the tier queues' context), slot_bytes = the staging chunk.
+    // Sizing (the ring device-resets a slot's event on reuse): at least every upload that can be queued before its
+    // consumer runs, i.e. a layer's 16 synchronous admissions plus the deferred-upload depth, times an expert's chunks.
+    // Any failure leaves that device on the staging rings (today's path).
+    void create_rings(size_t chunk) {
+        const b50link_api & api = b50link();
+        if (!api.ok) {
+            std::fprintf(stderr, "[ssd_sycl_tier] event=b50link_ring enabled=0 reason=%s\n", api.reason.c_str());
+            return;
+        }
+#if defined(GGML_SYCL_SUPPORT_LEVEL_ZERO_API)
+        size_t per_expert = 1;
+        for (const auto & x : formats) {
+            if (x.unsupported) { continue; }
+            size_t n = 0;
+            for (size_t b : x.payload) { n += (b + chunk - 1) / chunk; }
+            per_expert = std::max(per_expert, n);
+        }
+        size_t n_slots = (16 + deferred_capacity) * per_expert;
+        if (const char * e = std::getenv("GGML_SYCL_B50LINK_RING_SLOTS")) {
+            n_slots = std::max<size_t>(std::strtoull(e, nullptr, 10), 16 * per_expert);
+        }
+        n_slots = std::min<size_t>(n_slots, 4096);
+        for (int d = 0; d < 2; ++d) {
+            device_state & D = dv[d];
+            if (D.index < 0 || !D.cq) { continue; }
+            const char * why = nullptr;
+            uint32_t ordinal = 0;
+            try {
+                if (D.cq->get_backend() != sycl::backend::ext_oneapi_level_zero) { why = "not_level_zero"; }
+                else {
+                    auto ze_ctx = sycl::get_native<sycl::backend::ext_oneapi_level_zero>(D.cq->get_context());
+                    auto ze_dev = sycl::get_native<sycl::backend::ext_oneapi_level_zero>(D.cq->get_device());
+                    ordinal = copy_ordinal(ze_dev);
+                    D.ring.ring = api.ring_new(ze_ctx, ze_dev, uint32_t(n_slots), chunk, ordinal);
+                    if (!D.ring.ring) { why = "ring_new_failed"; }
+                }
+            } catch (const std::exception &) { why = "native_handles_unavailable"; }
+            if (why) {
+                std::fprintf(stderr, "[ssd_sycl_tier] event=b50link_ring enabled=0 device=%d reason=%s\n", D.index, why);
+                continue;
+            }
+            D.ring.n_slots = uint32_t(n_slots);
+            D.ring.slot_bytes = chunk;
+            ssd::host::pinned_add(n_slots * chunk); // the ring's zeMemAllocHost slots, counted against host.budget_mib
+            std::fprintf(stderr, "[ssd_sycl_tier] event=b50link_ring enabled=1 device=%d role=%s reason=%s lib=%s slots=%zu "
+                "slot_kib=%zu pinned_mib=%zu chunks_per_expert=%zu copy_ordinal=%u\n", D.index, d ? "pinned" : "refill",
+                api.reason.c_str(), api.path.c_str(), n_slots, chunk >> 10, (n_slots * chunk) >> 20, per_expert, ordinal);
+        }
+#endif
+    }
+#if defined(GGML_SYCL_SUPPORT_LEVEL_ZERO_API)
+    // The device's first copy-only queue group (GGML_SYCL_B50LINK_COPY_ORDINAL overrides), else 0.
+    static uint32_t copy_ordinal(ze_device_handle_t dev) {
+        if (const char * e = std::getenv("GGML_SYCL_B50LINK_COPY_ORDINAL")) { return uint32_t(std::strtoul(e, nullptr, 10)); }
+        uint32_t n = 0;
+        if (zeDeviceGetCommandQueueGroupProperties(dev, &n, nullptr) != ZE_RESULT_SUCCESS || !n) { return 0; }
+        std::vector<ze_command_queue_group_properties_t> props(n);
+        for (auto & p : props) { p = {}; p.stype = ZE_STRUCTURE_TYPE_COMMAND_QUEUE_GROUP_PROPERTIES; }
+        if (zeDeviceGetCommandQueueGroupProperties(dev, &n, props.data()) != ZE_RESULT_SUCCESS) { return 0; }
+        for (uint32_t i = 0; i < n; ++i) {
+            const auto f = props[i].flags;
+            if ((f & ZE_COMMAND_QUEUE_GROUP_PROPERTY_FLAG_COPY) && !(f & ZE_COMMAND_QUEUE_GROUP_PROPERTY_FLAG_COMPUTE)) { return i; }
+        }
+        return 0;
+    }
+#endif
+    // Frees a device's ring once its DMAs are drained (the caller drained them, or the ring never ran).
+    void free_ring(device_state & D) noexcept {
+        if (!D.ring.ring) { return; }
+        b50link().ring_free(D.ring.ring);
+        ssd::host::pinned_sub(size_t(D.ring.n_slots) * D.ring.slot_bytes);
+        D.ring = upload_ring();
+    }
+    // Remembers issued tickets for the drain; prunes the completed ones once the list outgrows the ring.
+    void ring_issued(upload_ring & R, const std::vector<ring_upload> & ups) {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (const auto & u : ups) { R.outstanding.push_back(u.ticket); }
+        if (R.outstanding.size() > 2 * size_t(R.n_slots)) {
+            const auto & api = b50link();
+            R.outstanding.erase(std::remove_if(R.outstanding.begin(), R.outstanding.end(),
+                [&](int64_t t) { return api.poll(R.ring, t) != 0; }), R.outstanding.end());
+        }
+    }
+    // Waits (300 s deadline per ticket) until every DMA of every ring completed; then no slot has a pending dependency.
+    void drain_rings() {
+        const auto & api = b50link();
+        for (auto & D : dv) {
+            if (!D.ring.ring) { continue; }
+            std::vector<int64_t> tickets;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                tickets.swap(D.ring.outstanding);
+            }
+            for (int64_t t : tickets) {
+                if (api.wait(D.ring.ring, t, uint64_t(std::chrono::nanoseconds(wait_deadline).count())) == 0) {
+                    throw std::runtime_error("SYCL tier wait timed out: b50-link ring DMA");
+                }
+            }
+        }
+        for (auto & v : slot_ring) { v.clear(); }
+    }
+    // The pending ring DMAs into `slot` as SYCL events of the slot's own device context (completed ones are dropped: a
+    // ticket polled 1 is complete or recycled, which the ring only does after its DMA completed). Same device only.
+    void ring_deps(size_t slot, std::vector<sycl::event> & deps) {
+        if (slot >= slot_ring.size() || slot_ring[slot].empty()) { return; }
+        device_state & D = dv[device_of(slot)];
+        auto & v = slot_ring[slot];
+        if (!D.ring.ring) { v.clear(); return; }
+        const auto & api = b50link();
+        for (size_t i = 0; i < v.size();) {
+            if (api.poll(D.ring.ring, v[i].ticket) != 0) { v.erase(v.begin() + long(i)); continue; }
+#if defined(GGML_SYCL_SUPPORT_LEVEL_ZERO_API)
+            deps.push_back(sycl::make_event<sycl::backend::ext_oneapi_level_zero>(
+                { static_cast<ze_event_handle_t>(v[i].event), sycl::ext::oneapi::level_zero::ownership::keep }, D.cq->get_context()));
+#endif
+            ++i;
+        }
+    }
+    // Before a kernel of device d reads these slots: an in-order barrier on its compute queue that waits for their
+    // pending ring DMAs device-side (the host never waits).
+    template <class Slots> void ring_barrier(int d, const Slots & slots) {
+        if (!dv[d].ring.ring) { return; }
+        std::vector<sycl::event> deps;
+        for (int s : slots) { if (s >= 0 && device_of(size_t(s)) == d) { ring_deps(size_t(s), deps); } }
+        if (deps.empty()) { return; }
+        dv[d].cq->ext_oneapi_submit_barrier(deps);
+        ++dv[d].ring_barriers; dv[d].ring_deps += deps.size();
+    }
+    void ring_report(const char * reason) {
+        if (!dv[0].ring.ring && !dv[1].ring.ring) { return; }
+        b50l_ring_stats_c s[2] = {};
+        for (int d = 0; d < 2; ++d) { if (dv[d].ring.ring) { b50link().stats(dv[d].ring.ring, &s[d]); } }
+        std::fprintf(stderr, "[ssd_sycl_tier] event=b50link_ring_report reason=%s dev0_ring=%d dev0_ring_uploads=%llu "
+            "dev0_reuse_wait_spins=%llu dev0_dep_barriers=%llu dev0_dep_events=%llu dev1_ring=%d dev1_ring_uploads=%llu "
+            "dev1_reuse_wait_spins=%llu dev1_dep_barriers=%llu dev1_dep_events=%llu\n", reason, dv[0].ring.ring != nullptr,
+            (unsigned long long) s[0].uploads, (unsigned long long) s[0].reuse_wait_spins, (unsigned long long) dv[0].ring_barriers,
+            (unsigned long long) dv[0].ring_deps, dv[1].ring.ring != nullptr, (unsigned long long) s[1].uploads,
+            (unsigned long long) s[1].reuse_wait_spins, (unsigned long long) dv[1].ring_barriers, (unsigned long long) dv[1].ring_deps);
     }
     // Queues, engines and staging rings of every device, the upload thread, and the slot arenas, at the first decode
     // layer (after the graph reserved its memory).
@@ -410,6 +618,7 @@ struct tier {
                     drop_pinned_device(e.what());
                 }
             }
+            create_rings(chunk);
             format_mode = true;
             upload_thread = std::thread([this] { upload_loop(); });
             place_threads();
@@ -475,6 +684,7 @@ struct tier {
             if (!dv[1].slots) { std::fprintf(stderr, "[ssd_sycl_tier] event=pinned_allocation_failed device=%d slots_wanted=%zu\n", dv[1].index, want1); }
         }
         capacity_slots = dv[0].slots + dv[1].slots;
+        slot_ring.assign(capacity_slots, {});
         const std::vector<int> priority(f.layers, f.layers + f.n_layers);
         table = std::make_unique<vram_slot_table>(capacity_slots, priority, true, 2.5, true, 16, 0, KIMI_VRAM_MAX_LAYERS - 1, n_experts);
         table->ram_holds = ram_holds;
@@ -525,7 +735,7 @@ struct tier {
     void release() {
         drain();
         drain_migrations();
-        if (format_mode) { drain_deferred(); }
+        if (format_mode) { drain_deferred(); drain_rings(); }
         {
             std::lock_guard<std::mutex> lock(mutex);
             deferred.clear();
@@ -538,6 +748,7 @@ struct tier {
             mig_all.clear(); mig_free.clear();
             free_storage();
             table.reset();
+            slot_ring.clear();
         }
         work.clear();
         batch_clear(); // table->abort() above unlocked every slot
@@ -553,7 +764,7 @@ struct tier {
     void begin(uint64_t e, uint64_t t, bool decode) {
         if (!decode) {
             // a prefill phase: the CPU computes every expert (stage A); finish the uploads so nothing is in flight
-            if (format_mode) { drain(); drain_deferred(); }
+            if (format_mode) { drain(); drain_deferred(); drain_rings(); }
             have_token = false;
             active = false;
             migrate_ok = false;
@@ -710,6 +921,7 @@ struct tier {
             c.engine = now().engine[d].get();
             if (!c.engine) { throw std::runtime_error("VRAM resident on a device without an engine"); }
             c.count = int(work.size());
+            ring_barrier(d, c.slots); // b50-link ring: this device's pending uploads into these slots, device-side
             c.launched = clock_type::now();
             c.engine->launch(work.data(), c.count, q, bytes, activation, c.start, c.end);
             c.active = true;
@@ -952,6 +1164,11 @@ struct tier {
             work.push_back({ dv[p.dev].blocks[local / dv[p.dev].block_slots], int32_t(local % dv[p.dev].block_slots) });
             batch_row_of.push_back(q.token);
         }
+        {
+            std::vector<int> slots;
+            for (size_t i : p.pairs) { slots.push_back(batch_pairs[i].slot); }
+            ring_barrier(p.dev, slots);
+        }
         p.at = clock_type::now();
         batch_engine(p.dev).launch_rows(work.data(), batch_row_of.data(), int(work.size()), batch_input.data(), batch_row_floats,
             batch_ntokens, batch_activation, p.start, p.end);
@@ -1122,12 +1339,58 @@ struct tier {
     // so a synchronous copy completes here; a RAM-cache source may take the deferred path instead).
     // A source holds a role's payload only (its read window ends within 4 KiB of it): copy that, step by the padded
     // room; the padding's stale bytes are never read (the kernels read rows x row size).
-    void upload_roles(sycl::queue & q, staging_ring & ring, char * dst, const void * const * data, const expert_format & F) {
+    // b50-link ring (device d has one): each role's chunks go through b50l_ring_upload, which copies the source into a
+    // pinned slot before it returns (so the source may go) and queues the DMA; nothing waits. The DMAs land in *ups; a
+    // consumer of the slot depends on them (ring_barrier / ring_deps). Without a ring: the staging ring, host-waited.
+    void upload_roles(int d, sycl::queue & q, staging_ring & ring, char * dst, const void * const * data, const expert_format & F,
+            std::vector<ring_upload> & ups) {
+        upload_ring & R = dv[d].ring;
+        if (R.ring) {
+            const auto & api = b50link();
+            for (int i = 0; i < 3; ++i) {
+                const char * src = static_cast<const char *>(data[i]);
+                for (size_t off = 0; off < F.payload[i];) {
+                    const size_t len = std::min(R.slot_bytes, F.payload[i] - off);
+                    void * ev = nullptr;
+                    const int64_t t = api.upload(R.ring, dst + off, src + off, len, &ev);
+                    if (t <= 0 || !ev) {
+                        ring_issued(R, ups);
+                        throw std::runtime_error("b50-link ring upload failed rc=" + std::to_string(t));
+                    }
+                    ups.push_back({ t, ev });
+                    off += len;
+                }
+                dst += F.role_bytes[i];
+            }
+            ring_issued(R, ups);
+            return;
+        }
         for (int i = 0; i < 3; ++i) {
             ring.upload(q, dst, static_cast<const char *>(data[i]), F.payload[i]);
             dst += F.role_bytes[i];
         }
         ring.wait();
+    }
+    // Before a new upload into `slot`: an earlier ring DMA into it still in flight is waited out (rare: the slot was refilled
+    // right after its last upload). The ring's command list is not created in-order, so two DMAs to one destination
+    // must not overlap. Sink thread (admit / admit_deferred, before the upload is queued).
+    void ring_settle(size_t slot) {
+        if (slot >= slot_ring.size() || slot_ring[slot].empty()) { return; }
+        device_state & D = dv[device_of(slot)];
+        if (D.ring.ring) {
+            for (const auto & u : slot_ring[slot]) {
+                if (b50link().wait(D.ring.ring, u.ticket, uint64_t(std::chrono::nanoseconds(wait_deadline).count())) == 0) {
+                    throw std::runtime_error("SYCL tier wait timed out: b50-link ring DMA of a refilled slot");
+                }
+            }
+        }
+        slot_ring[slot].clear();
+    }
+    // A published slot's ring DMAs: its consumers depend on them.
+    void slot_uploaded(size_t slot, std::vector<ring_upload> & ups) {
+        if (ups.empty() || slot >= slot_ring.size()) { return; }
+        auto & v = slot_ring[slot];
+        v.insert(v.end(), ups.begin(), ups.end());
     }
     // Stage 1 of a migration: dev0 slot -> pinned host buffer, queued on dev0's copy queue; nothing waits.
     void start_migration(const migration & m) {
@@ -1143,7 +1406,9 @@ struct tier {
         mig_free.pop_back();
         table->pin_source(size_t(m.src));
         inflight_migration x{ m.src, m.dst, 1, table->requests[m.row], buf, {}, {}, clock_type::now(), now().bytes };
-        x.e0 = dv[0].mq->memcpy(buf, slot_base(size_t(m.src)), now().bytes);
+        std::vector<sycl::event> deps;
+        ring_deps(size_t(m.src), deps); // dev0's ring into a dev0 slot, read on dev0's queue
+        x.e0 = dv[0].mq->memcpy(buf, slot_base(size_t(m.src)), now().bytes, deps);
         inflight.push_back(std::move(x));
         inflight_max = std::max(inflight_max, inflight.size());
     }
@@ -1208,7 +1473,10 @@ struct tier {
                 for (int i = 0; i < 3; ++i) { if (!data[i]) { throw std::runtime_error("null VRAM admission source"); } }
                 const auto t = clock_type::now();
                 device_state & D = dv[1];
-                upload_roles(*D.uq, D.sync_ring, slot_base(size_t(promote_slot[j])), data, now());
+                std::vector<ring_upload> ups;
+                ring_settle(size_t(promote_slot[j]));
+                upload_roles(1, *D.uq, D.sync_ring, slot_base(size_t(promote_slot[j])), data, now(), ups);
+                slot_uploaded(size_t(promote_slot[j]), ups);
                 table->publish_pinned(size_t(promote_slot[j]), table->requests[j]);
                 promote_done[j] = true;
                 ++offers_received; ++pinned_promotions;
@@ -1219,7 +1487,10 @@ struct tier {
             if (slot < 0 || table->slots[size_t(slot)].valid || table->slots[size_t(slot)].uploading) { continue; }
             for (int i = 0; i < 3; ++i) { if (!data[i]) { throw std::runtime_error("null VRAM admission source"); } }
             const auto t = clock_type::now();
-            upload_roles(*dv[0].uq, dv[0].sync_ring, slot_base(size_t(slot)), data, now());
+            std::vector<ring_upload> ups;
+            ring_settle(size_t(slot));
+            upload_roles(0, *dv[0].uq, dv[0].sync_ring, slot_base(size_t(slot)), data, now(), ups);
+            slot_uploaded(size_t(slot), ups);
             table->publish(j);
             account_upload(0, micros(t), now().bytes);
             return;
@@ -1246,12 +1517,14 @@ struct tier {
             const auto t = clock_type::now();
             const int d = device_of(size_t(slot));
             std::string error_text;
+            std::vector<ring_upload> ups;
             try {
-                upload_roles(*dv[d].dq, dv[d].deferred_ring, slot_base(size_t(slot)), data, F);
+                upload_roles(d, *dv[d].dq, dv[d].deferred_ring, slot_base(size_t(slot)), data, F, ups);
             } catch (const std::exception & e) { error_text = e.what(); }
             lock.lock();
             const auto job = std::find_if(deferred.begin(), deferred.end(), [&](const deferred_job & x) { return x.id == id; });
-            if (job != deferred.end()) { job->completed = true; }
+            // with the ring, completed = the source is consumed and the DMAs are queued (their events gate the consumers)
+            if (job != deferred.end()) { job->completed = true; job->ring_uploads = std::move(ups); }
             if (error_text.empty()) { account_upload(d, micros(t), F.bytes); }
             else if (failure.empty()) { failure = error_text; }
             cv.notify_all();
@@ -1268,6 +1541,7 @@ struct tier {
             const int slot = promotion ? promote_slot[j] : table->admissions[j];
             if (slot < 0 || (!promotion && (table->slots[size_t(slot)].valid || table->slots[size_t(slot)].uploading))) { continue; }
             for (int i = 0; i < 3; ++i) { if (!data[i]) { throw std::runtime_error("null VRAM admission source"); } }
+            ring_settle(size_t(slot));
             {
                 std::unique_lock<std::mutex> lock(mutex);
                 if (!failure.empty()) { throw std::runtime_error(failure); }
@@ -1310,6 +1584,7 @@ struct tier {
             if (!it->aborted) {
                 if (!table) { throw std::runtime_error("deferred VRAM upload without a slot table"); }
                 table->publish_upload(size_t(it->slot), it->key);
+                slot_uploaded(size_t(it->slot), it->ring_uploads);
             }
             aborted[*count] = it->aborted;
             out[(*count)++] = it->key;

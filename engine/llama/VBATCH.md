@@ -7,6 +7,7 @@ Design: `research/VERIFY-BATCH-PLAN.md` (line numbers there are InferSSD's; the 
 
 | tag | commit | contents | status |
 |---|---|---|---|
+| `autoengine-llama:<sha>-ring` | see b50-link ring | + the optional b50-link upload ring (`GGML_SYCL_B50LINK_RING=1`), `/app/libb50link.so` (c5967da, from `/srv/noevia-models/b50-link/shim/`) | build pending |
 | `autoengine-llama:94068b4-vbatch` | 94068b4 | ssdport fd1c917 + master + the 0-row sink fix below; no verify-batch code yet | built 07:05Z (evalq `0042-0180-ae-build-vbatch-0`, 406 s, rc 0; image sha256:362ca09de754) |
 | `autoengine-llama:7143f8b-vbatch` | 7143f8b | + step 3 (union mode, `AE_VERIFY_MODE=union`; default stays rows) + step 5 (SYCL decode-batch lane) | built 11:12Z (evalq `0042-0414` rc 0, 225 s; cpu-sink, cpu-prefill, sycl-tier, llama-context objects recompiled; image sha256:843b15f871dc). Test `0042-0409` PASS (rows + union cases, planner = aeb_plan). GPU validation pending |
 | `autoengine-llama:f3e72d7-vbatch` | f3e72d7 | + the decode-token fix (0b) + step 4 (engine multi-row, no caller yet) | built 08:31Z (evalq `0042-0188` rc 0; llama-context.cpp.o compiled after the fix; image sha256:c9fafe25446d). Test `0042-0187` PASS (decode-token rule, 1-token sequence admits then hits K/K). Smoke: `--help` 17 `ssd-` lines |
@@ -253,6 +254,68 @@ Same flags as rows mode plus `AE_VERIFY_MODE=union`. Expected:
   no `decode-batch prepare outside the decode prepare of its layer`, no `prefetch read of a used expert`;
 - pass: greedy output identical to rows mode and `AE_VERIFY_MAX=1` (bit-identical per row by construction, GPU routes
   included), `SSD_SYCL_TIER_VERIFY=1` shows no large `path=batch` errors, decode t/s vs rows mode.
+
+## b50-link ring: non-blocking tier uploads (`GGML_SYCL_B50LINK_RING=1`)
+
+The tier's uploads into its slots (refill admissions on GPU0, pinned promotions on GPU1, synchronous `admit` and the
+deferred upload thread alike) can go through b50-link's step 2e ring (`rust/b50-link`, `include/b50link.h`, commit
+c5967da; Rust, owned by b50-link). The default path is unchanged: `staging_ring::upload`, which host-waits a reused
+staging slot's copy and then `ring.wait()` before the slot is published.
+- Enable: `GGML_SYCL_B50LINK_RING=1` (exactly `1`). The library is `dlopen`ed `RTLD_NOW|RTLD_LOCAL` from `B50LINK_LIB`,
+  else `/app/libb50link.so` (shipped in the `-ring` image), else `libb50link.so` from `LD_LIBRARY_PATH`. Only the
+  `b50l_ring_*` symbols are used; the library's LD_PRELOAD interposers do not enter the global scope this way.
+  Optional: `GGML_SYCL_B50LINK_RING_SLOTS=<n>` (at least 16 x chunks per expert, at most 4096),
+  `GGML_SYCL_B50LINK_COPY_ORDINAL=<k>` (default: the device's first copy-only queue group, else 0).
+- Fallback: when the env is unset, the library or a symbol is missing, the build has no Level Zero API
+  (`GGML_SYCL_SUPPORT_LEVEL_ZERO_API`), the queue is not Level Zero, or `b50l_ring_new` returns NULL, that device keeps
+  the staging rings. Today's path is then unchanged. The fallback is per device.
+- Per upload: each role is cut into chunks of at most `slot_bytes` (the staging chunk = the largest padded role,
+  capped at 8 MiB), and each chunk goes to `b50l_ring_upload(ring, dst, src, n, &ev)`. The ring copies the source into
+  its pinned slot before it returns, so RAM-cache and read-ring sources may be released as before. The slot is then
+  published at once (sync `admit`), or the deferred job counts as completed (collect publishes it). The tier keeps
+  each slot's `(ticket, ze_event)` list. No host wait.
+- Consumers: before a decode call (`launch_activation`) or a batch pass (`launch_batch_pass`) on device d, the
+  pending DMAs of its slots are wrapped with `sycl::make_event<ext_oneapi_level_zero>({ev, ownership::keep},
+  cq.get_context())` and joined by one `ext_oneapi_submit_barrier(deps)` on d's in-order compute queue, ahead of the
+  engine's kernels. A migration's stage-1 copy of a dev0 slot takes them as `memcpy` dependencies on dev0's queue.
+  A ticket that `b50l_ring_poll` reports done (or recycled, which the ring only does after the DMA completed) is
+  dropped and never wrapped.
+- Same-device rule: one ring per device, built on that device's tier queue context (`get_native` of `D.cq`). An event
+  of device N's ring only gates device N's queues; no event is ever a cross-device dependency (the
+  cmdlist_hw.inl:3310 abort).
+- Invariants:
+  - `n_slots = (16 + deferred depth 32) x chunks per expert` (3 for roles of 8 MiB or less, so 144). That is at least
+    every upload that can be queued before its consumer runs. Pinned host memory = `n_slots x slot_bytes` per device,
+    counted against `host.budget_mib` (`pinned_add`).
+  - Before a slot is uploaded again, an earlier ring DMA into it that is still pending is waited out (`ring_settle`,
+    300 s deadline). The ring's immediate command list is not created in-order, so two DMAs to one destination must
+    not overlap.
+  - `begin(prefill)` and `release` drain every ring ticket with `b50l_ring_wait` (300 s deadline each) before
+    phase work or freeing the arena. A timeout throws (`SYCL tier wait timed out: b50-link ring DMA`).
+  - A failed `b50l_ring_upload` (<= 0: oversize, stuck DMA, ...) throws `b50-link ring upload failed rc=N`, which fails
+    the layer like any tier error.
+- Log lines (stderr):
+  - At the first decode layer, one of:
+    - `[ssd_sycl_tier] event=b50link_ring enabled=0 reason=env_unset` (or `dlopen_failed:...`, `missing_symbols`,
+      `no_level_zero_api_in_build`);
+    - per device: `[ssd_sycl_tier] event=b50link_ring enabled=0 device=N reason=not_level_zero|ring_new_failed|native_handles_unavailable`;
+    - per device: `[ssd_sycl_tier] event=b50link_ring enabled=1 device=N role=refill|pinned reason=loaded
+      lib=/app/libb50link.so slots=144 slot_kib=... pinned_mib=... chunks_per_expert=3 copy_ordinal=1`.
+  - After each `event=report` line (periodic, destroy): `[ssd_sycl_tier] event=b50link_ring_report reason=...
+    dev0_ring=1 dev0_ring_uploads=... dev0_reuse_wait_spins=... dev0_dep_barriers=... dev0_dep_events=... dev1_...`.
+    `dep_barriers` counts the launches that had to wait device-side on a pending upload; `reuse_wait_spins` counts
+    the ring's own host spins on slot reuse (should stay near 0; growth means the ring is too small).
+  - With the ring, `dev0_refill_gbps`/`dev1_upload_gbps` in `event=report` measure the host enqueue (memcpy into
+    pinned plus append), not the DMA.
+- Not wired: `b50l_ring_upload_fd`. The tier never reads the drive itself: `admit` and `admit_deferred` receive
+  memory pointers from the CPU sink (RAM-cache slots or read-ring buffers) through the `kimi_vram_*` ABI. An SSD-direct
+  upload would need an fd+offset in that ABI and the sink's reader, out of scope here.
+- GPU validation (not run here): same flags as union mode plus `GGML_SYCL_B50LINK_RING=1`. Pass criteria:
+  - greedy output identical to the run without the env;
+  - `SSD_SYCL_TIER_VERIFY=1` clean;
+  - `dep_barriers > 0` early in decode;
+  - no `async SYCL error`;
+  - decode t/s compared with the run without the env.
 
 ## Known gaps
 
