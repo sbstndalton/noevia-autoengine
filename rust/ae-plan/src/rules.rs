@@ -188,6 +188,18 @@ impl Rules {
         }
         if vals.is_empty() { (1.0, 0) } else { let n = vals.len() as i64; (median(&mut vals), n) }
     }
+
+    /// Median ratio of a lever measured on this model geometry only (no borrowing); (1.0, 0) if unknown.
+    pub fn geom_lever_gain(&self, lever: &str, cls: &str, engine: &str, metric: &str, geom: &str) -> (f64, i64) {
+        let key = format!("ratio_{}", metric);
+        let mut vals: Vec<f64> = self
+            .levers()
+            .iter()
+            .filter(|l| s_eq(l, "lever", lever) && s_eq(l, "cls", cls) && s_eq(l, "engine", engine) && s_eq(l, "geom", geom))
+            .filter_map(|l| as_f64(get(l, &key)).filter(|x| *x != 0.0))
+            .collect();
+        if vals.is_empty() { (1.0, 0) } else { let n = vals.len() as i64; (median(&mut vals), n) }
+    }
 }
 
 #[allow(dead_code)]

@@ -13,10 +13,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from ae.model import load_profile                      # noqa: E402
-from ae.planner import base_config, placement          # noqa: E402
+from ae.planner import SSD_SINK, base_config, config_class, placement   # noqa: E402
 from ae.ceilings import ceiling                        # noqa: E402
 from ae.probe import probe, save_measured              # noqa: E402
-from ae.rules import Rules, model_class                # noqa: E402
+from ae.rules import Rules                             # noqa: E402
 
 MROOT = "/srv/noevia-models"
 Q9 = "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf"
@@ -26,6 +26,7 @@ Q36M = "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
 ORN = "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf"
 Q27 = "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf"
 G26 = "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf"
+FNIQ3 = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 
 FACTS = {
     "baseline_image": {"value": "prod", "src": "production llama.cpp image, router/engines/llama.sh"},
@@ -67,6 +68,14 @@ FACTS = {
                      "src": "crit-eval protocol.json 'preserve' budgets (research/crit.md) + smoke may lose at most 1 of 10"},
     "noise": {"value": 0.03, "src": "crit ablation noise threshold (3%)"},
     "pp_noise": {"value": 0.05, "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"},
+    # SSD expert tier (ssd-tier layout, images with features.ssd_tier): the measured best config of ITERATIONS 025d
+    "ssd_tier_ubatch": {"value": 1024, "src": "ITERATIONS 020a/025c/025d: -ub 1024 -b 1024 on the SSD tier (010: ub 2048 compute "
+                        "buffer 2033 MiB did not fit next to the tier)"},
+    "ssd_tier_threads": {"value": 16, "src": "ITERATIONS 020a/025c/025d: -t 16 (the sink's CPU expert misses)"},
+    "ssd_mtp_n": {"value": 2, "src": "ITERATIONS 025d: attached MTP head n=2, acceptance 0.65, 13.96 t/s @4K; must stay < "
+                  "AE_VERIFY_MAX 4 (Fable review, ITERATIONS goal 3)"},
+    "ssd_tier_ts": {"value": [83, 15], "src": "ITERATIONS 020a/025c/025d: -sm layer -ts 83,15 (dense weights on the fast-link GPU0, "
+                    "free VRAM is the tier's cache); default when ssd_tier_ts_by_model has no entry for the model"},
 }
 
 IMAGES = {
@@ -84,6 +93,20 @@ IMAGES = {
     "upstream": {"ref": "llama-sycl:2cbe0ec4-b50", "engine": "llamacpp", "tensor_split_ok": False,
                  "has_perplexity": True, "tool": "/app/llama-server", "perplexity": ["/app/llama", "perplexity"],
                  "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"},
+    "ae-llama-ssd": {"ref": "autoengine-llama:vbatch", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
+                     "tool": "/app/llama-server",
+                     "features": {"ssd_tier": True, "verify_batch": True, "mtp_trim": True, "moe_q4_0_reorder": True},
+                     "tensor_env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0"},
+                     # serves only the ssd-tier layout until the vbatch build is the one default build (goal 3)
+                     "ssd_tier_only": True,
+                     # static SSD-sink flags of 025d; the planner adds --ssd-expert-source {ssd_alias_tsv}, the learned
+                     # --ssd-vram-budget(-pinned) and, with a head, --spec-draft-device SYCL0
+                     "ssd_args": ["--fit", "off", "--defer-experts", "--no-repack", "--cache-ram", "0",
+                                  "--ssd-host-headroom-mib", "22528", "--ssd-host-budget-mib", "20000"],
+                     "ssd_env": {"AE_VERIFY_MAX": "4", "AE_MTP_EXPERTS": "auto", "AE_VERIFY_MODE": "union"},
+                     "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); "
+                            "ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP "
+                            "n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set"},
 }
 
 ENGINES = {
@@ -129,8 +152,25 @@ SEEDS = [
            "batch": 2048, "ctx": 40960, "threads": 16, "no_warmup": True, "mem_limit_gb": 31},
      {"tg": 14.75, "pp": 244.0}, 4096, 2048, "bigmodel/REPORT.md orn-p2 (warm 14.5-15.0; 4K pp 244)"),
 ]
+# the SSD tier, head off (the efficiency prior of the moe-ssd-tiered class; the head-on gain is the lever above)
+SSD_SEEDS = [
+    (FNIQ3, {"image": "ae-llama-ssd", "devices": [0, 1], "split_mode": "layer", "tensor_split": [83, 15], "n_cpu_moe": 0,
+             "ubatch": 1024, "batch": 1024, "ctx": 32768, "threads": 16, "no_warmup": True, "mem_limit_gb": 31,
+             "tiered_by": SSD_SINK},
+     {"tg": 13.372, "pp": 51.371}, 4096, 1024,
+     "ITERATIONS 025c (IQ3_XXS head off on 877f31c-vbatch: 13.37 t/s @4K, prefill 51.4, smoke 8/10)"),
+]
 
 LEVERS = [
+    {"lever": "layout:ssd-tier", "cls": "moe-tiered", "engine": "llamacpp", "geom": "qwen4exp:48:512:1769",
+     "ratio_tg": round(13.918 / 7.500, 3),
+     "ratio_pp": round(72.913 / 42.937, 3),
+     "src": "ITERATIONS 020a (SSD sink, f3e72d7-vbatch: 13.9 tg / 72.9 pp) vs 010b (n-cpu-moe -ts 26,22 ncm 42, b303b74: "
+            "7.5 / 42.9), Flash-Next UD-Q4_K_XL, both head off, our builds"},
+    {"lever": "spec:draft-mtp", "cls": "moe-ssd-tiered", "engine": "llamacpp", "ratio_tg": round(13.963 / 13.372, 3),
+     "ratio_pp": round(50.305 / 51.371, 3),
+     "src": "ITERATIONS 025d (attached MTP head n=2, union verify: 13.96 @4K, pp 50.3) vs 025c (head off: 13.37 @4K, "
+            "pp 51.4), Flash-Next IQ3_XXS, image 877f31c-vbatch"},
     {"lever": "spec:draft-mtp", "cls": "moe-vram", "engine": "llamacpp", "ratio_tg": 1.19,
      "src": "newmodels/DRAFTS.md Gemma4-26B attached MTP head n=2: 48.1 vs 40.4 t/s short decode"},
     {"lever": "spec:ngram-simple", "cls": "moe-tiered", "engine": "llamacpp", "ratio_tg": 1.178, "ratio_pp": 1.13,
@@ -171,6 +211,32 @@ HAND_TUNED = {
 }
 
 
+def seed_observations(rules: Rules, hw, row: tuple, old_seed: list) -> list[dict]:
+    """One seed row -> its observation (ceiling from the planner's own placement/ceiling code)."""
+    gg, over, meas, fill, ub, src = row
+    if not os.path.exists(os.path.join(MROOT, gg)):
+        # model deleted (history row): keep the observation computed while it existed
+        kept = [o for o in old_seed if o["model"] == gg and o.get("src") == src]
+        print(f"{os.path.basename(gg)[:34]:34s} file gone: kept {len(kept)} stored observation(s)")
+        return kept
+    m = load_profile(os.path.join(MROOT, gg))
+    cfg = base_config(m, gg, over.get("ctx", 32768), rules)
+    cfg.update(over)
+    pl, fit = placement(m, hw, cfg, rules)
+    c = ceiling(m, hw, pl, ctx_fill=fill, ubatch=ub)
+    cls = config_class(m, cfg)
+    split = "none" if len(cfg["devices"]) == 1 else cfg["split_mode"]
+    o = {"source": "seed", "model": gg, "geom": m.geometry, "cls": cls, "engine": cfg["engine"], "image": cfg["image"], "split": split,
+         "spec": None, "measured": meas, "ceiling": {"tg": round(c.decode_tps, 3), "pp": round(c.prefill_tps, 1)},
+         "fit_ok": fit.ok, "src": src}
+    if split == "tensor":
+        o["overhead_ms"] = round(m.n_layers * FACTS["tensor_sync_ms_per_layer"]["value"], 2)
+    print(f"{os.path.basename(gg)[:34]:34s} {cls:11s} {cfg['image']:8s} {split:6s} tg {meas['tg']:6.2f}/"
+          f"{c.decode_tps:6.1f} = {meas['tg'] / c.decode_tps:.2f}  pp {meas['pp']:7.1f}/{c.prefill_tps:7.0f}"
+          f" = {meas['pp'] / c.prefill_tps:.3f} fit={fit.ok} {fit.reasons}")
+    return [o]
+
+
 def main():
     state = os.path.join(ROOT, "state")
     save_measured(state, {"gpus": {"renderD128": {"h2d_gbs": 26.6}, "renderD129": {"h2d_gbs": 6.9}},
@@ -185,29 +251,8 @@ def main():
                    "levers": [l for l in old.get("levers", []) if l.get("source") != "seed"],
                    "buffers": old.get("buffers", [])}, path)        # learned compute buffers survive a re-seed
     old_seed = [o for o in old.get("observations", []) if o.get("source") == "seed"]
-    for gg, over, meas, fill, ub, src in SEEDS:
-        if not os.path.exists(os.path.join(MROOT, gg)):
-            # model deleted (history row): keep the observation computed while it existed
-            kept = [o for o in old_seed if o["model"] == gg and o.get("src") == src]
-            rules.observations.extend(kept)
-            print(f"{os.path.basename(gg)[:34]:34s} file gone: kept {len(kept)} stored observation(s)")
-            continue
-        m = load_profile(os.path.join(MROOT, gg))
-        cfg = base_config(m, gg, over.get("ctx", 32768), rules)
-        cfg.update(over)
-        pl, fit = placement(m, hw, cfg, rules)
-        c = ceiling(m, hw, pl, ctx_fill=fill, ubatch=ub)
-        cls = model_class(m.is_moe, len(cfg["devices"]), bool(cfg.get("n_cpu_moe")))
-        split = "none" if len(cfg["devices"]) == 1 else cfg["split_mode"]
-        o = {"source": "seed", "model": gg, "geom": m.geometry, "cls": cls, "engine": cfg["engine"], "image": cfg["image"], "split": split,
-             "spec": None, "measured": meas, "ceiling": {"tg": round(c.decode_tps, 3), "pp": round(c.prefill_tps, 1)},
-             "fit_ok": fit.ok, "src": src}
-        if split == "tensor":
-            o["overhead_ms"] = round(m.n_layers * FACTS["tensor_sync_ms_per_layer"]["value"], 2)
-        rules.observations.append(o)
-        print(f"{os.path.basename(gg)[:34]:34s} {cls:11s} {cfg['image']:8s} {split:6s} tg {meas['tg']:6.2f}/"
-              f"{c.decode_tps:6.1f} = {meas['tg'] / c.decode_tps:.2f}  pp {meas['pp']:7.1f}/{c.prefill_tps:7.0f}"
-              f" = {meas['pp'] / c.prefill_tps:.3f} fit={fit.ok} {fit.reasons}")
+    for row in SEEDS + SSD_SEEDS:
+        rules.observations.extend(seed_observations(rules, hw, row, old_seed))
     for lev in LEVERS:
         rules.levers.append(dict(lev, source="seed"))
     rules.save()

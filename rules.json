@@ -176,6 +176,25 @@
     }
    },
    "src": "learned from the tier's allocated log line"
+  },
+  "ssd_tier_ubatch": {
+   "value": 1024,
+   "src": "ITERATIONS 020a/025c/025d: -ub 1024 -b 1024 on the SSD tier (010: ub 2048 compute buffer 2033 MiB did not fit next to the tier)"
+  },
+  "ssd_tier_threads": {
+   "value": 16,
+   "src": "ITERATIONS 020a/025c/025d: -t 16 (the sink's CPU expert misses)"
+  },
+  "ssd_mtp_n": {
+   "value": 2,
+   "src": "ITERATIONS 025d: attached MTP head n=2, acceptance 0.65, 13.96 t/s @4K; must stay < AE_VERIFY_MAX 4 (Fable review, ITERATIONS goal 3)"
+  },
+  "ssd_tier_ts": {
+   "value": [
+    83,
+    15
+   ],
+   "src": "ITERATIONS 020a/025c/025d: -sm layer -ts 83,15 (dense weights on the fast-link GPU0, free VRAM is the tier's cache); default when ssd_tier_ts_by_model has no entry for the model"
   }
  },
  "images": {
@@ -225,6 +244,41 @@
     "perplexity"
    ],
    "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:vbatch",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "ssd_tier": true,
+    "verify_batch": true,
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   },
+   "ssd_tier_only": true,
+   "ssd_args": [
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528",
+    "--ssd-host-budget-mib",
+    "20000"
+   ],
+   "ssd_env": {
+    "AE_VERIFY_MAX": "4",
+    "AE_MTP_EXPERTS": "auto",
+    "AE_VERIFY_MODE": "union"
+   },
+   "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set"
   }
  },
  "engines": {
@@ -1196,6 +1250,26 @@
     "pp": 3317.1
    },
    "src": "state/iterations/021b-27b-backend-sampling"
+  },
+  {
+   "source": "seed",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "cls": "moe-ssd-tiered",
+   "engine": "llamacpp",
+   "image": "ae-llama-ssd",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 13.372,
+    "pp": 51.371
+   },
+   "ceiling": {
+    "tg": 4.219,
+    "pp": 81.2
+   },
+   "fit_ok": true,
+   "src": "ITERATIONS 025c (IQ3_XXS head off on 877f31c-vbatch: 13.37 t/s @4K, prefill 51.4, smoke 8/10)"
   }
  ],
  "levers": [
@@ -1450,6 +1524,25 @@
    ],
    "source": "iteration",
    "src": "state/iterations/021b-27b-backend-sampling: measured 23.3 / predicted 15.2"
+  },
+  {
+   "lever": "layout:ssd-tier",
+   "cls": "moe-tiered",
+   "engine": "llamacpp",
+   "geom": "qwen4exp:48:512:1769",
+   "ratio_tg": 1.856,
+   "ratio_pp": 1.698,
+   "src": "ITERATIONS 020a (SSD sink, f3e72d7-vbatch: 13.9 tg / 72.9 pp) vs 010b (n-cpu-moe -ts 26,22 ncm 42, b303b74: 7.5 / 42.9), Flash-Next UD-Q4_K_XL, both head off, our builds",
+   "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "cls": "moe-ssd-tiered",
+   "engine": "llamacpp",
+   "ratio_tg": 1.044,
+   "ratio_pp": 0.979,
+   "src": "ITERATIONS 025d (attached MTP head n=2, union verify: 13.96 @4K, pp 50.3) vs 025c (head off: 13.37 @4K, pp 51.4), Flash-Next IQ3_XXS, image 877f31c-vbatch",
+   "source": "seed"
   }
  ],
  "buffers": [
@@ -1478,5 +1571,5 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T15:42:36Z"
+ "updated_at": "2026-11-13T15:46:28Z"
 }

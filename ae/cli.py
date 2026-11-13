@@ -180,7 +180,7 @@ def main(argv=None):
             p = do_plan(rel(g), None, True, rules, hw)
             print_plan(p)
             path = save_plan(p)
-            tiered = any(c.get("n_cpu_moe") for c in p["candidates"])
+            tiered = any(c.get("n_cpu_moe") or c.get("tiered_by") for c in p["candidates"])
             est = 90 if tiered else 45
             if a.dry_run:
                 print("dry-run: would queue", path)

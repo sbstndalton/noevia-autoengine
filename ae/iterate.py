@@ -15,7 +15,8 @@ import os
 import time
 
 from .model import load_profile
-from .planner import config_id
+from .planner import config_id, is_ssd_tier, tier_key
+from .planner import tier_budget_args as _planner_tier_budget_args
 from .plan_backend import plan
 from .probe import probe
 from .quality import gate
@@ -41,14 +42,24 @@ def model_config(gguf: str, engine_key: str, engines: dict, rules: Rules, hw, fo
                  extra: list[str] | None = None, layout: str | None = None) -> dict:
     m = load_profile(os.path.join(MODELS_ROOT, gguf))
     p = plan(m, hw, gguf, rules)
-    pool = [x for x in p["variants"] if x["engine"] == "llamacpp" and x["image"] == "combo"]
+    llama = [x for x in p["variants"] if x["engine"] == "llamacpp"]
+    pool = [x for x in llama if x["image"] == "combo"]
     if layout:
-        pool = [x for x in pool if layout in x["label"]] or pool
+        # a layout only another image plans (e.g. ssd-tier on an SSD-tier image) is taken from the plan as is
+        pool = [x for x in pool if layout in x["label"]] or [x for x in llama if layout in x["label"]] or pool
     v = pool[0] if pool else p["variants"][0]
     cfg = {k: val for k, val in v.items() if k not in ("label", "predicted", "role")}
     eng = engines[engine_key]
     cfg["image"] = engine_key
-    if (cfg.get("n_cpu_moe") or force_ssd) and eng.get("extra_tiered"):
+    if is_ssd_tier(cfg):
+        # planned SSD tier (the 025d config): the plan's flags, the VRAM budgets re-derived for the step's image, the
+        # alias TSV built and mounted
+        if not any(a == "--ssd-vram-budget" for a in (extra or [])):
+            cfg["extra_args"] = with_budget_args(cfg.get("extra_args") or [],
+                                                 tier_budget_args(rules, gguf, eng.get("ref", engine_key), cfg))
+        from . import ssd_index
+        cfg = ssd_index.resolve(cfg, gguf, AE)
+    elif (cfg.get("n_cpu_moe") or force_ssd) and eng.get("extra_tiered"):
         from .gguf import shard_paths
         shards = json.dumps(["/m/" + os.path.relpath(x, MODELS_ROOT) for x in shard_paths(os.path.join(MODELS_ROOT, gguf))])
         from . import ssd_index
@@ -213,7 +224,22 @@ def run_step(step: str) -> dict:
 
 
 def _tier_key(gguf: str, image_ref: str, cfg: dict) -> str:
-    return f"{model_key(gguf)}|{image_ref}|{'head' if cfg.get('spec') else 'nohead'}"
+    return tier_key(gguf, image_ref, cfg)
+
+
+def with_budget_args(args: list, budget: list[str]) -> list[str]:
+    """extra_args with any --ssd-vram-budget(-pinned) pair replaced by `budget` (before --spec-draft-device, as in 025d)."""
+    out, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in ("--ssd-vram-budget", "--ssd-vram-budget-pinned"):
+            skip = True
+            continue
+        out.append(a)
+    i = out.index("--spec-draft-device") if "--spec-draft-device" in out else len(out)
+    return out[:i] + list(budget) + out[i:]
 
 
 def _learn_tier_free(rules: Rules, step: str, x: dict, doc: dict) -> int:
@@ -238,21 +264,10 @@ def _learn_tier_free(rules: Rules, step: str, x: dict, doc: dict) -> int:
 
 
 def tier_budget_args(rules: Rules, gguf: str, image_ref: str, cfg: dict) -> list[str]:
-    """--ssd-vram-budget / --ssd-vram-budget-pinned = learned free VRAM - margin (default 1.5 GiB per card); empty if not
-    learned yet (the tier's own default budget then applies on the first run, which teaches it)."""
-    tbl = (rules.fact("ssd_tier_free_mib", {}) or {})
-    f = tbl.get(_tier_key(gguf, image_ref, cfg))
-    if not f:
-        return []
-    margin = int(rules.fact("ssd_tier_margin_mib", 1536))
-    # 025e: with the MTP head on GPU0, a 2211 MiB compute buffer failed to allocate next to a free-1.5 GiB tier, so
-    # GPU0 keeps at least the largest compute buffer learned for this model + 512 MiB
+    """ae.planner.tier_budget_args (both planners emit the budgets for planned ssd-tier variants), with the model's
+    geometry for the 025e GPU0 compute-buffer margin."""
     m0 = load_profile(os.path.join(MODELS_ROOT, gguf)) if os.path.exists(os.path.join(MODELS_ROOT, gguf)) else None
-    learned = [b.get("compute_mib_max", 0) for b in rules.data.get("buffers", [])
-               if m0 is not None and b.get("geom") == m0.geometry]
-    margin0 = max(margin, int(max(learned, default=0)) + 512)
-    b0, b1 = max(0, f["dev0"] - margin0), max(0, f["dev1"] - margin)
-    return ["--ssd-vram-budget", str(b0 * 2**20), "--ssd-vram-budget-pinned", str(b1 * 2**20)]
+    return _planner_tier_budget_args(rules, gguf, image_ref, cfg, m0.geometry if m0 is not None else None)
 
 
 def learn(step: str) -> int:
