@@ -68,3 +68,14 @@ Base flags: the 030b config (image `autoengine-llama:deea01d-ring`, devices 0,1,
 | 8 | Flash-Next host-side QSA gather (KV in RAM) | 1.9 ms per row at any context; frees 3 GiB of VRAM at 128K for experts | new code (multi-row sparse FA + host gather) | — |
 
 The largest lever overall is still the device-side ring for the tensor-split allreduce (survey §6 #1, b50-link step 2a). It is not repeated here.
+
+## Measured (ae-speed v1, 2026-11-13, 27B V3.1 tensor + MTP n=3, threads 8)
+| run | -ngl | short t/s | ms/token | Δ ms vs all-GPU | @4K t/s | prefill t/s |
+|---|---|---|---|---|---|---|
+| 040b | 99 (all GPU) | 21.37 | 46.8 | - | 20.57 | 413 |
+| 042a | 63 | 17.86 | 56.0 | +9.2 | 17.94 | 235 |
+| 042b | 59 | 15.10 | 66.2 | +19.4 | 15.05 | 145 |
+
+- **CPU cost per dense layer ≈ 2.55 ms/pass:** (66.2 − 56.0) / 4 layers, inside the 2.4-4.3 ms estimate. The first step (+9.2 ms) is larger, probably because the output head (248k vocab) also moves to the CPU at -ngl 63. No overlap with the GPU, as predicted (serial sched).
+- **Prefill suffers far more** (−43 % / −65 %): the CPU layers are on the batch path.
+- **Calibration for bigger dense models:** each dense layer kept on the CPU costs ~2.5 ms/pass at 8 threads, while ~0.7 ms/layer on the B50s (46.8 ms / 64 layers). A model that does not fit must keep the CPU share small, and the draft head's verify batch amortises it only if acceptance is high (here 0.42).
