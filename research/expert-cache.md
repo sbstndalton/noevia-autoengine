@@ -87,3 +87,17 @@ rankings/heat learned on bench + chat. NVMe share of expert accesses (lower is b
   `AE_RAM_HALF_LIFE` stays in the source, unbuilt (h=32 is worse).
 - Capacity is the lever: GPU tiers at the 1.5 GiB/card margin cut NVMe 8.8 -> 7.5 % and GPU0 refills 13.4 -> 11.2 per token
   (step 0302, measured on the GPU).
+
+### Correction and the clean base (0301, 2026-11-13 06:13-06:25Z)
+The 0300 profile channel (sink per-layer profile + the SYCL tier's per-call event timing) slowed decode by ~35-50 %:
+clean base 0301 (same config, trace off) = bench decode **10.36 t/s** (9.42 / 10.36 / 10.64), **4K probe 9.56 cold /
+8.28 warm**, pp 55.3, smoke 9/10, G2 762 aligned positions vs itself. The profile's shares (CPU vs I/O wait vs other)
+stand; its absolute milliseconds do not. Prefetch without the channel: 51.5 % of issued reads used (rank 0 75 % ... rank
+9 20 %); GPU0 refills 15.5/token. Host load average ~24 on 24 cores during runs (other sessions' builds): every step is
+bracketed by base runs (0301 before, 0303 after).
+
+### RAM-tier retention across prefills
+Each 4K prefill takes ~4.4 GB of host memory (ubatch 1024 workspace) from the RAM cache by partial reclaim (cache
+4300 -> ~3100 slots); over 0301 the cache released 22.0 GB and re-read 16.6 GB from NVMe (~14 MB per decode token,
+about a tenth of the NVMe traffic). Likely why the warm 4K request (8.28) is slower than the cold one (9.56).
+Step 0305 measures ubatch 512 (half the prefill workspace).
