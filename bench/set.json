@@ -238,6 +238,22 @@
     "--ssd-host-headroom-mib",
     "22528"
    ]
+  },
+  "ae-llama-ring": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
  },
  "models_history": [
