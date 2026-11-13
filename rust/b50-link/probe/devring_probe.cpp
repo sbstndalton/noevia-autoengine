@@ -650,7 +650,7 @@ static int sec_vis3(std::vector<sycl::device> & g) {
                 for (int w = 0; w < W_N; ++w) {
                     *(volatile u64 *) f = 0;
                     q.memset(cnt, 0, 16).wait();
-                    const u32 hold = 1u << 21;
+                    const u32 hold = 1u << 20;
                     const int ww = w;
                     const double t0 = now_s();
                     sycl::event e = q.single_task([=] {
@@ -682,7 +682,7 @@ static int sec_vis3(std::vector<sycl::device> & g) {
                 for (int r = 0; r < R_N; ++r) {
                     *(volatile u64 *) f = 0;
                     q.memset(cnt, 0, 16).wait();
-                    const u32 lim = 1u << 21;
+                    const u32 lim = 1u << 19;   // < 1 s at ~1.7 us a load: a stuck spin cannot hold the card
                     const int rr = r;
                     const double t0 = now_s();
                     sycl::event e = q.single_task([=] {

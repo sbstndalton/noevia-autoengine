@@ -36,6 +36,9 @@ struct devring_api {
 using u64 = uint64_t;
 using u32 = uint32_t;
 template <class T>
+using dev_ref = sycl::atomic_ref<T, sycl::memory_order::relaxed, sycl::memory_scope::device,
+                                 sycl::access::address_space::global_space>;
+template <class T>
 using sys_ref = sycl::atomic_ref<T, sycl::memory_order::relaxed, sycl::memory_scope::system,
                                  sycl::access::address_space::global_space>;
 
@@ -45,24 +48,39 @@ inline u64 ll_word(float v, u32 tag) { return ((u64) tag << 32) | (u64) sycl::bi
 void put(sycl::queue * q, float * out, u64 * box, u32 tag, int64_t n) {
     q->parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) { sys_ref<u64>(box[i]).store(ll_word(out[i], tag)); });
 }
-void take(sycl::queue * q, float * out, const u64 * box, u32 tag, int64_t n, u32 * err, u32 lim) {
+// The wait: spin on the word's tag; every 64 loads also look at the card's sticky abort word (device memory). On the
+// spin limit (~1.8 s at 2^20 PCIe loads) the item sets abort + the ring's error word and gives up; every later take on
+// that card then exits at once, so a broken ring cannot hold a card for long. The host sees the error word on the next
+// allreduce and switches to the legacy exchange for good (the sums of the timed-out call are wrong).
+inline bool spin_word(const u64 * p, u32 tag, u32 lim, u32 * abort, u32 * err, u64 & w) {
+    u32 k = 0;
+    while ((u32) ((w = sys_ref<u64>(*const_cast<u64 *>(p)).load()) >> 32) != tag) {
+        if ((++k & 63) == 0 && (k >= lim || dev_ref<u32>(*abort).load() != 0)) {
+            dev_ref<u32>(*abort).store(1u);
+            sys_ref<u32>(*err).store(1u);
+            return false;
+        }
+    }
+    return true;
+}
+void take(sycl::queue * q, float * out, const u64 * box, u32 tag, int64_t n, u32 * abort, u32 * err, u32 lim) {
     q->parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
-        u64 w; u32 k = 0;
-        while ((u32) ((w = sys_ref<u64>(*const_cast<u64 *>(box + i)).load()) >> 32) != tag && ++k < lim) {}
-        if (k >= lim) { sys_ref<u32>(*err).store(1u); }
-        out[i] += sycl::bit_cast<float>((u32) w);
+        if (dev_ref<u32>(*abort).load() != 0) return;
+        u64 w;
+        if (spin_word(box + i, tag, lim, abort, err, w)) out[i] += sycl::bit_cast<float>((u32) w);
     });
 }
 // one launch, one work-group (no cross-group residency assumption): each item puts then takes its own indices
-void fused(sycl::queue * q, float * out, u64 * mine, const u64 * peer, u32 tag, int64_t n, u32 * err, u32 lim) {
+void fused(sycl::queue * q, float * out, u64 * mine, const u64 * peer, u32 tag, int64_t n, u32 * abort, u32 * err,
+           u32 lim) {
     const int64_t wg = n >= 1024 ? 1024 : ((n + 31) / 32) * 32;
     q->parallel_for(sycl::nd_range<1>(wg, wg), [=](sycl::nd_item<1> it) {
         const int64_t t = it.get_local_id(0);
         for (int64_t i = t; i < n; i += wg) sys_ref<u64>(mine[i]).store(ll_word(out[i], tag));
+        if (dev_ref<u32>(*abort).load() != 0) return;
         for (int64_t i = t; i < n; i += wg) {
-            u64 w; u32 k = 0;
-            while ((u32) ((w = sys_ref<u64>(*const_cast<u64 *>(peer + i)).load()) >> 32) != tag && ++k < lim) {}
-            if (k >= lim) { sys_ref<u32>(*err).store(1u); }
+            u64 w;
+            if (!spin_word(peer + i, tag, lim, abort, err, w)) return;
             out[i] += sycl::bit_cast<float>((u32) w);
         }
     });
@@ -83,6 +101,8 @@ struct ggml_sycl_b50link_devring {
     void *      bridge_ctx = nullptr;   // ze context when the memory came from b50l_devring_alloc_bridge
     u32         flags = 0;
     u32 *       err[2] = {};
+    u32 *       abort_[2] = {};   // per-card sticky abort word, device memory of that card
+    sycl::queue * q[2] = {};
     u32         spin_lim = 0;
 };
 
@@ -93,14 +113,14 @@ static bool devring_enqueue(ggml_sycl_b50link_devring * r, sycl::queue * q0, syc
         return false;
     }
     if (c.mode == 2) {
-        fused(q0, out0, c.put[0], c.take[0], c.tag, nelem, r->err[0], r->spin_lim);
-        fused(q1, out1, c.put[1], c.take[1], c.tag, nelem, r->err[1], r->spin_lim);
+        fused(q0, out0, c.put[0], c.take[0], c.tag, nelem, r->abort_[0], r->err[0], r->spin_lim);
+        fused(q1, out1, c.put[1], c.take[1], c.tag, nelem, r->abort_[1], r->err[1], r->spin_lim);
     } else {
         // both puts before either take: no host wait sits between a card's take and the peer's put
         put(q0, out0, c.put[0], c.tag, nelem);
         put(q1, out1, c.put[1], c.tag, nelem);
-        take(q0, out0, c.take[0], c.tag, nelem, r->err[0], r->spin_lim);
-        take(q1, out1, c.take[1], c.tag, nelem, r->err[1], r->spin_lim);
+        take(q0, out0, c.take[0], c.tag, nelem, r->abort_[0], r->err[0], r->spin_lim);
+        take(q1, out1, c.take[1], c.tag, nelem, r->abort_[1], r->err[1], r->spin_lim);
     }
     return true;
 }
@@ -117,6 +137,10 @@ static bool wait_deadline(sycl::event & e, double secs) {
 
 static void devring_release(ggml_sycl_b50link_devring * r) {
     if (r->ring) r->api.free_(r->ring);
+    for (int d = 0; d < 2; ++d) {
+        if (r->abort_[d]) sycl::free(r->abort_[d], *r->q[d]);
+        r->abort_[d] = nullptr;
+    }
     if (r->mem) {
         if (r->api.free_bridge) r->api.free_bridge(r->bridge_ctx, r->mem);
     }
@@ -184,7 +208,7 @@ ggml_sycl_b50link_devring * ggml_sycl_b50link_devring_init(sycl::queue * q0, syc
         const u32 max_words = env_u32("GGML_SYCL_B50LINK_MAX_WORDS", 32768);
         const u32 n_slot    = env_u32("GGML_SYCL_B50LINK_SLOTS", 4);
         const u32 fused_max = env_u32("GGML_SYCL_B50LINK_FUSED_MAX", 0);
-        r->spin_lim         = env_u32("GGML_SYCL_B50LINK_SPIN", 1u << 26);
+        r->spin_lim         = env_u32("GGML_SYCL_B50LINK_SPIN", 1u << 20);
         const size_t bytes  = r->api.bytes(max_words, n_slot);
 
         // host memory in a Level Zero context over both cards: reachable from both cards' kernels whether the engine
@@ -203,6 +227,13 @@ ggml_sycl_b50link_devring * ggml_sycl_b50link_devring_init(sycl::queue * q0, syc
         if (!r->ring) { why = "b50l_devring_new failed"; break; }
         r->err[0] = r->api.err_word(r->ring, 0);
         r->err[1] = r->api.err_word(r->ring, 1);
+        r->q[0] = q0;
+        r->q[1] = q1;
+        r->abort_[0] = sycl::malloc_device<u32>(1, *q0);
+        r->abort_[1] = sycl::malloc_device<u32>(1, *q1);
+        if (!r->abort_[0] || !r->abort_[1]) { why = "abort word allocation failed"; break; }
+        q0->memset(r->abort_[0], 0, 4).wait();
+        q1->memset(r->abort_[1], 0, 4).wait();
         if (!devring_self_test(r, q0, q1, fused_max, why)) {
             r->api.disable(r->ring);
             break;
