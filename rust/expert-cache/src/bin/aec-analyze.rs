@@ -23,6 +23,7 @@ struct Args {
     json: Option<String>,
     rank_out: Option<String>,
     synthetic: usize,
+    profile: Option<String>,
 }
 
 fn args() -> Args {
@@ -36,6 +37,7 @@ fn args() -> Args {
         json: None,
         rank_out: None,
         synthetic: 0,
+        profile: None,
     };
     let v: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -51,11 +53,78 @@ fn args() -> Args {
             "--json" => a.json = Some(val),
             "--rank-out" => a.rank_out = Some(val),
             "--synthetic" => a.synthetic = val.parse().expect("--synthetic"),
+            "--profile" => a.profile = Some(val),
             other => panic!("unknown argument {other}"),
         }
         i += 2;
     }
     a
+}
+
+/// The marks of a profile run: (name, trace byte offset, profile row) at each phase start.
+fn read_marks(path: &str) -> Vec<(String, u64, u64)> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut out = Vec::new();
+    let num = |obj: &str, key: &str| {
+        obj.split(key).nth(1).and_then(|s| s.trim().split(|c: char| !c.is_ascii_digit()).next()).and_then(|s| s.parse::<u64>().ok())
+    };
+    if let Some(at) = text.find("\"marks\"") {
+        for obj in text[at..].split('{').skip(1) {
+            let obj = &obj[..obj.find('}').unwrap_or(obj.len())];
+            let name = obj.split("\"name\":").nth(1).and_then(|s| s.split('"').nth(1)).map(str::to_string);
+            if let (Some(n), Some(b), Some(r)) = (name, num(obj, "\"trace_bytes\":"), num(obj, "\"profile_rows\":")) {
+                let end = n == "end";
+                out.push((n, b, r));
+                if end {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Per decode token time from the sink profile (profile.tsv: one row per MoE layer call), per run phase.
+fn profile_report(path: &str, marks: &[(String, u64, u64)], rep: &mut Report) {
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap_or("").split('\t').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n);
+    let (ph, tok, tot, cw, wio, oth) =
+        (col("phase"), col("token"), col("total_us"), col("compute_wall_us"), col("wait_io_us"), col("other_wall_us"));
+    let (Some(ph), Some(tok), Some(tot), Some(cw), Some(wio), Some(oth)) = (ph, tok, tot, cw, wio, oth) else { return };
+    // phase name of profile row i
+    let phase_of = |i: u64| marks.iter().rev().find(|m| m.2 <= i).map(|m| m.0.as_str()).unwrap_or("load");
+    let mut acc: BTreeMap<String, (BTreeMap<u64, ()>, [f64; 4], u64)> = BTreeMap::new();
+    for (i, line) in lines.enumerate() {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() < head.len() || f[ph] != "decode" {
+            continue;
+        }
+        let v = |c: usize| f[c].parse::<f64>().unwrap_or(0.0);
+        let name = phase_of(i as u64);
+        let key = if name.starts_with("chat") { "chat" } else if name.starts_with("code") { "code" } else if name.starts_with("long") { "long" } else if name.starts_with("fill4k") { name } else { name };
+        let e = acc.entry(key.to_string()).or_default();
+        e.0.insert(f[tok].parse::<u64>().unwrap_or(0), ());
+        e.1[0] += v(tot);
+        e.1[1] += v(cw);
+        e.1[2] += v(wio);
+        e.1[3] += v(oth);
+        e.2 += 1;
+    }
+    rep.line("\nsink decode time per token (profile; ms; the rest of the token is the GPU graph + tier sync):".into());
+    rep.line(format!("  {:<10} {:>7} {:>8} {:>9} {:>9} {:>9} {:>9}", "phase", "tokens", "layers/t", "sink_ms", "cpu_ms", "io_wait", "other"));
+    let mut js = Vec::new();
+    for (k, (toks, s, rows)) in &acc {
+        let n = toks.len().max(1) as f64;
+        rep.line(format!(
+            "  {:<10} {:>7} {:>8.1} {:>9.2} {:>9.2} {:>9.2} {:>9.2}",
+            k, toks.len(), *rows as f64 / n, s[0] / n / 1e3, s[1] / n / 1e3, s[2] / n / 1e3, s[3] / n / 1e3
+        ));
+        js.push(format!("{{\"phase\":\"{k}\",\"tokens\":{},\"sink_ms\":{:.3},\"cpu_ms\":{:.3},\"io_wait_ms\":{:.3},\"other_ms\":{:.3}}}",
+            toks.len(), s[0] / n / 1e3, s[1] / n / 1e3, s[2] / n / 1e3, s[3] / n / 1e3));
+    }
+    rep.put("profile", format!("[{}]", js.join(",")));
 }
 
 /// One phase name per token from the profile run's marks (trace byte offset at each phase start).
@@ -530,6 +599,10 @@ fn main() {
         }
     }
     rep.put("sim", format!("[{}]", sim_json.join(",")));
+    if let Some(p) = &a.profile {
+        let marks = a.marks.as_deref().map(read_marks).unwrap_or_default();
+        profile_report(p, &marks, &mut rep);
+    }
     print!("{}", rep.text);
     if let Some(path) = &a.json {
         let body: Vec<String> = rep.json.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();

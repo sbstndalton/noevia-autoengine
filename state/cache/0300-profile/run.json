@@ -52,7 +52,7 @@
   "tiered_by": "inferssd-sink"
  },
  "profile": true,
- "bench": true,
+ "bench": false,
  "mix": true,
  "note": "b50-cache step 1: 015 config (GPU0 8 GiB refill + GPU1 11 GiB pinned, host budget 20000 MiB) + routing trace + profile,mrc"
 }

@@ -168,6 +168,14 @@ def main():
             res["bench"] = bench.measure_openai(base, log=log, tiered=True, slow=False)
         if spec.get("mix", True):
             rnd = random.Random(11)
+            # the bench's decode probe (ae/bench.py measure_openai, decode 0), for comparison with 015's tg
+            oc = bench.OpenAIClient(base)
+            for i in range(2):
+                oc.chat_stream(bench.synth_text(40, 900 + i), 32, ignore_eos=True)
+            mark("story")
+            r = oc.chat_stream(f"Write a long, detailed story about {bench._TOPICS[0]}.", 256, ignore_eos=True)
+            res["story_tg"] = r.get("tg")
+            log(f"story decode: {r.get('tg')} t/s wall ({r.get('completion_tokens')} tokens)")
             for i, q in enumerate(CHAT):
                 mark(f"chat{i}")
                 chat(base, f"chat{i}", q, 384, res["runs"])
