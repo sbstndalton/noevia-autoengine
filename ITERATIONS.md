@@ -262,3 +262,13 @@
 > 044a note: the 27B + DFlash2 under tensor split aborted at load: `GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0)` (ggml-backend-meta.cpp:573) when DFlash takes the target features "via device buffer" from a split tensor. Launch failure, refunded. 044b retries with `LLAMA_DFLASH_DEV=0` (host copies of the target features); a layer-split variant follows if that also fails.
 | 2026-11-13T18:22Z | 044b-27b-dflash2-hostfeat | li58 lead pick 1: 27B default (tensor split) with the DFlash2 drafter (draft-dflash, 5 layers, block 8, n_max 7, BF16 3.9 GB) instead of built-in MTP n=2, ae-speed v1 (vs 041a MTP n=2 22.38 / 21.61 @4K) + LLAMA_DFLASH_DEV=0 (044a aborted: DFlash device-buffer target features under tensor split hit GGML_ASSERT ggml-backend-meta.cpp:573 split axis 0) (ae-llama) | final | - -> - | - -> - | None | [] | - smoke None | revert (RuntimeError: server process exited before becoming healthy) |
 > 044b note: `LLAMA_DFLASH_DEV=0` (host copies) hits the same `GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0)`: the DFlash target-feature extraction cannot run on a tensor-split target in this tree. The like-for-like comparison moves to layer split: 044d (layer + MTP n=2) vs 044c (layer + DFlash2 n_max 7). The 27B default stays tensor + MTP n=2 (22.4) unless layer + DFlash beats it.
+| 2026-11-13T18:27Z | 044d-27b-layer-mtp2 | 27B LAYER split + built-in MTP n=2: the like-for-like partner of 044c (ae-llama) | final | 22.4 -> 13.0 (@4K 13.2, load 1) | 413.6 -> 375.9 | 9.5 | [9.39, 11.77] | pass smoke 9 | revert |
+| 2026-11-13T18:31Z | 044c-27b-layer-dflash2 | 27B LAYER split + DFlash2 (n_max 7): DFlash target-feature extraction aborts under tensor split (044a/b), so DFlash vs MTP is compared on layer split (vs 044d) (ae-llama) | final | 13.0 -> 10.6 (@4K 10.2, load 1) | 375.9 -> 375.5 | 9.54 | [12.83, 13.45] | pass smoke 9 | revert |
+> 044c/044d note (lead li58 pick 1, the 27B DFlash2 A/B on layer split; DFlash cannot run under tensor split, 044a/b):
+>
+> | 27B, layer split | short | @4K | prefill | acceptance | smoke |
+> |---|---|---|---|---|---|
+> | MTP n=2 (044d) | 13.03 | 13.18 | 376 | 0.57 | 9 |
+> | DFlash2, n_max 7 (044c) | 10.55 | 10.20 | 376 | **0.24** | 9 |
+>
+> **REVERT: DFlash2 is −19 %**, its drafts are rarely accepted (0.24 vs 0.57). Likely cause: the drafter (z-lab/Qwen3.8-27B-DFlash2) was trained against the original 27B, while we run the V3.1 weights (unverified). Also tensor-split-incompatible here, so it cannot reach the 22.4 default. **The 27B default stays tensor + MTP n=2.** Layer vs tensor with the same head: 13.0 vs 22.4, so tensor split is worth 1.7x on this model.
