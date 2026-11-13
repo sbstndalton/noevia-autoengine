@@ -49,3 +49,9 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
 - Scope: single-token decode through the CPU sink + SYCL tier, CPU-sink grouped prefill. Multi-token decode batches
   (MTP draft verify) run MUL_MAT_ID over the mapped experts; the MTP draft context has no SSD runtime.
 - GPU verify: see SSD-PORT.md "GPU validation". Status: compile-checked only; never run on a GPU.
+
+## Static hot-expert GPU pin (AE, branch hotx)
+- Files: src/llama-hot-experts{,-plan}.{h,cpp}, src/llama-graph.cpp (build_moe_ffn two passes), src/llama-context.cpp,
+  src/llama-model.{h,cpp}, tests/test-hot-experts.cpp; policy crate rust/hot-experts. Details: `HOTX.md`.
+- Switch: env `AE_HOT_EXPERTS=<ranked hot.tsv>` (unset = off, unchanged behaviour). Budget/placement envs in HOTX.md.
+- GPU verify: `llama_hot_experts: pinned P experts of L layers (...)` WARN line at context creation.

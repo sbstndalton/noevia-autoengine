@@ -1,0 +1,400 @@
+// autoengine (HOTX.md): model-free checks of the static hot-expert pin.
+// 1. The two-pass routed-expert FFN of build_moe_ffn (hot experts from a device copy addressed by slot, cold experts
+//    from the full tensor, each pass reading the other's experts as id -1, the remaps done with GET_ROWS on I32 maps,
+//    the two results added) equals the single-pass FFN, per projection and after the router weights; on the CPU
+//    backend, for several expert types and batch sizes (decode, MTP verify, prefill).
+// 2. The ranking parser, the budget plan and the device map of src/llama-hot-experts-plan.cpp.
+
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml.h"
+
+#include "../src/llama-hot-experts-plan.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+static int n_failed = 0;
+
+#define CHECK(cond, ...) do { if (!(cond)) { n_failed++; fprintf(stderr, "FAIL %s:%d: %s: ", __FILE__, __LINE__, #cond); fprintf(stderr, __VA_ARGS__); fprintf(stderr, "\n"); } } while (0)
+
+// ---------------------------------------------------------------------------------------------------------------------
+// two-pass equivalence
+
+struct ffn_case {
+    ggml_type type_gate_up;
+    ggml_type type_down;
+    int64_t   n_tokens;
+    int64_t   n_hot;
+};
+
+static std::vector<uint8_t> quantize(ggml_type type, const std::vector<float> & src, int64_t rows, int64_t cols) {
+    std::vector<uint8_t> q(ggml_row_size(type, cols)*rows);
+    if (type == GGML_TYPE_F32) {
+        memcpy(q.data(), src.data(), q.size());
+        return q;
+    }
+    std::vector<float> im;
+    if (ggml_quantize_requires_imatrix(type)) {
+        im.assign(cols, 1.0f);
+    }
+    ggml_quantize_chunk(type, src.data(), q.data(), 0, rows, cols, im.empty() ? nullptr : im.data());
+    return q;
+}
+
+// the expert slice [first expert e of each slot] of a 3d expert tensor's bytes
+static std::vector<uint8_t> gather_experts(const std::vector<uint8_t> & all, size_t expert_size, const std::vector<int32_t> & hot) {
+    std::vector<uint8_t> res(expert_size*hot.size());
+    for (size_t s = 0; s < hot.size(); ++s) {
+        memcpy(res.data() + s*expert_size, all.data() + hot[s]*expert_size, expert_size);
+    }
+    return res;
+}
+
+// weights_buft: where the full expert tensors live (the CPU repack buffer type, as for --n-cpu-moe experts of a
+// repackable type, or nullptr for the plain CPU buffer); the hot copies are always plain, as on the device
+static bool run_case(ggml_backend_t backend, ggml_backend_buffer_type_t weights_buft, const ffn_case & c, std::mt19937 & rng) {
+    const int64_t n_embd   = 256;
+    const int64_t n_ff     = 128;
+    const int64_t n_expert = 32;
+    const int64_t n_used   = 6;
+    const int64_t T        = c.n_tokens;
+
+    std::uniform_real_distribution<float> uni(-1.0f, 1.0f);
+    auto rand_vec = [&](size_t n) {
+        std::vector<float> v(n);
+        for (auto & x : v) {
+            x = uni(rng);
+        }
+        return v;
+    };
+
+    // weights (the expert of a 3d tensor is a contiguous [ne0, ne1] block)
+    const auto up_q   = quantize(c.type_gate_up, rand_vec(n_embd*n_ff*n_expert), n_ff*n_expert, n_embd);
+    const auto gate_q = quantize(c.type_gate_up, rand_vec(n_embd*n_ff*n_expert), n_ff*n_expert, n_embd);
+    const auto down_q = quantize(c.type_down,    rand_vec(n_ff*n_embd*n_expert), n_embd*n_expert, n_ff);
+    const auto x      = rand_vec(n_embd*T);
+
+    // routing: n_used distinct experts per token, biased so that the hot set is hit often but not always
+    std::vector<int32_t> sel(n_used*T);
+    for (int64_t t = 0; t < T; ++t) {
+        std::vector<int32_t> perm(n_expert);
+        for (int64_t e = 0; e < n_expert; ++e) {
+            perm[e] = (int32_t) e;
+        }
+        std::shuffle(perm.begin(), perm.end(), rng);
+        for (int64_t k = 0; k < n_used; ++k) {
+            sel[t*n_used + k] = perm[k];
+        }
+    }
+    std::vector<float> w(n_used*T);
+    for (auto & v : w) {
+        v = 0.5f + 0.5f*uni(rng);
+    }
+
+    // the hot set: a random subset, in rank order (slot = index)
+    std::vector<int32_t> perm(n_expert);
+    for (int64_t e = 0; e < n_expert; ++e) {
+        perm[e] = (int32_t) e;
+    }
+    std::shuffle(perm.begin(), perm.end(), rng);
+    const std::vector<int32_t> hot(perm.begin(), perm.begin() + c.n_hot);
+    std::vector<int32_t> hot_map(n_expert, -1);
+    std::vector<int32_t> cold_map(n_expert);
+    for (int64_t e = 0; e < n_expert; ++e) {
+        cold_map[e] = (int32_t) e;
+    }
+    for (size_t s = 0; s < hot.size(); ++s) {
+        hot_map[hot[s]]  = (int32_t) s;
+        cold_map[hot[s]] = -1;
+    }
+
+    ggml_init_params params_w = { 4*ggml_tensor_overhead(), nullptr, true };
+    ggml_context * ctx_w = ggml_init(params_w);
+    ggml_tensor * W_up   = ggml_new_tensor_3d(ctx_w, c.type_gate_up, n_embd, n_ff, n_expert);
+    ggml_tensor * W_gate = ggml_new_tensor_3d(ctx_w, c.type_gate_up, n_embd, n_ff, n_expert);
+    ggml_tensor * W_down = ggml_new_tensor_3d(ctx_w, c.type_down,    n_ff, n_embd, n_expert);
+    ggml_backend_buffer_t buf_w = ggml_backend_alloc_ctx_tensors_from_buft(ctx_w,
+        weights_buft ? weights_buft : ggml_backend_get_default_buffer_type(backend));
+    GGML_ASSERT(buf_w != nullptr);
+    if (weights_buft != nullptr && (W_up->extra == nullptr || W_gate->extra == nullptr || W_down->extra == nullptr)) {
+        // no repacked layout for these types on this CPU
+        ggml_backend_buffer_free(buf_w);
+        ggml_free(ctx_w);
+        printf("  %-7s/%-7s T=%3lld hot=%2lld: no CPU_REPACK layout on this CPU, skipped\n",
+            ggml_type_name(c.type_gate_up), ggml_type_name(c.type_down), (long long) c.n_tokens, (long long) c.n_hot);
+        return true;
+    }
+
+    ggml_init_params params = { 64*ggml_tensor_overhead() + ggml_graph_overhead(), nullptr, true };
+    ggml_context * ctx = ggml_init(params);
+    ggml_tensor * H_up   = ggml_new_tensor_3d(ctx, c.type_gate_up, n_embd, n_ff, c.n_hot);
+    ggml_tensor * H_gate = ggml_new_tensor_3d(ctx, c.type_gate_up, n_embd, n_ff, c.n_hot);
+    ggml_tensor * H_down = ggml_new_tensor_3d(ctx, c.type_down,    n_ff, n_embd, c.n_hot);
+    ggml_tensor * M_hot  = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * M_cold = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * X      = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, 1, T);
+    ggml_tensor * SEL    = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, T);
+    ggml_tensor * WGT    = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 1, n_used, T);
+
+    auto ffn = [&](ggml_tensor * up_w, ggml_tensor * gate_w, ggml_tensor * down_w, ggml_tensor * ids) {
+        ggml_tensor * up   = ggml_mul_mat_id(ctx, up_w,   X, ids);
+        ggml_tensor * gate = ggml_mul_mat_id(ctx, gate_w, X, ids);
+        ggml_tensor * h    = ggml_swiglu_split(ctx, gate, up);
+        return ggml_mul_mat_id(ctx, down_w, h, ids); // [n_embd, n_used, T]
+    };
+
+    // single pass, as build_moe_ffn without a pin
+    ggml_tensor * ref_up   = ggml_mul_mat_id(ctx, W_up, X, SEL);
+    ggml_tensor * ref_down = ffn(W_up, W_gate, W_down, SEL);
+    ggml_tensor * ref_out  = ggml_mul(ctx, ref_down, WGT);
+
+    // two passes, as build_moe_ffn with a pin
+    ggml_tensor * ids_flat = ggml_reshape_1d(ctx, SEL, n_used*T);
+    ggml_tensor * hot_ids  = ggml_reshape_2d(ctx, ggml_get_rows(ctx, M_hot,  ids_flat), n_used, T);
+    ggml_tensor * cold_ids = ggml_reshape_2d(ctx, ggml_get_rows(ctx, M_cold, ids_flat), n_used, T);
+    ggml_tensor * two_up   = ggml_add(ctx, ggml_mul_mat_id(ctx, H_up, X, hot_ids), ggml_mul_mat_id(ctx, W_up, X, cold_ids));
+    ggml_tensor * two_down = ggml_add(ctx, ffn(H_up, H_gate, H_down, hot_ids), ffn(W_up, W_gate, W_down, cold_ids));
+    ggml_tensor * two_out  = ggml_mul(ctx, two_down, WGT);
+
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    for (ggml_tensor * t : { ref_up, ref_out, two_up, two_out }) {
+        ggml_build_forward_expand(gf, t);
+    }
+
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(ctx, backend);
+    GGML_ASSERT(buf != nullptr);
+    ggml_backend_tensor_set(W_up,   up_q.data(),   0, up_q.size());
+    ggml_backend_tensor_set(W_gate, gate_q.data(), 0, gate_q.size());
+    ggml_backend_tensor_set(W_down, down_q.data(), 0, down_q.size());
+    {
+        const auto hu = gather_experts(up_q,   W_up->nb[2],   hot);
+        const auto hg = gather_experts(gate_q, W_gate->nb[2], hot);
+        const auto hd = gather_experts(down_q, W_down->nb[2], hot);
+        ggml_backend_tensor_set(H_up,   hu.data(), 0, hu.size());
+        ggml_backend_tensor_set(H_gate, hg.data(), 0, hg.size());
+        ggml_backend_tensor_set(H_down, hd.data(), 0, hd.size());
+    }
+    ggml_backend_tensor_set(M_hot,  hot_map.data(),  0, ggml_nbytes(M_hot));
+    ggml_backend_tensor_set(M_cold, cold_map.data(), 0, ggml_nbytes(M_cold));
+    ggml_backend_tensor_set(X,   x.data(),   0, ggml_nbytes(X));
+    ggml_backend_tensor_set(SEL, sel.data(), 0, ggml_nbytes(SEL));
+    ggml_backend_tensor_set(WGT, w.data(),   0, ggml_nbytes(WGT));
+
+    GGML_ASSERT(ggml_backend_graph_compute(backend, gf) == GGML_STATUS_SUCCESS);
+
+    auto get = [](ggml_tensor * t) {
+        std::vector<float> v(ggml_nelements(t));
+        ggml_backend_tensor_get(t, v.data(), 0, ggml_nbytes(t));
+        return v;
+    };
+    bool ok = true;
+    int64_t n_hot_routes = 0;
+    for (int32_t e : sel) {
+        n_hot_routes += hot_map[e] >= 0;
+    }
+    for (auto pair : { std::make_pair(ref_up, two_up), std::make_pair(ref_out, two_out) }) {
+        const auto a = get(pair.first);
+        const auto b = get(pair.second);
+        double max_err = 0.0;
+        double max_ref = 0.0;
+        size_t n_diff  = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            max_err = std::max(max_err, (double) std::fabs(a[i] - b[i]));
+            max_ref = std::max(max_ref, (double) std::fabs(a[i]));
+            n_diff += memcmp(&a[i], &b[i], sizeof(float)) != 0;
+        }
+        const bool finite = std::all_of(b.begin(), b.end(), [](float v) { return std::isfinite(v); });
+        // same weight bytes and activations, so the per-expert dot products are the same: float noise only (a repacked
+        // kernel sums in another order than the plain one the hot copy uses)
+        const double tol = weights_buft ? 1e-4 : 1e-5;
+        const bool pass = finite && max_err <= tol*std::max(1.0, max_ref);
+        printf("  %-7s/%-7s%s T=%3lld hot=%2lld (%3lld of %3lld routes hot) %-4s max|ref|=%9.4f max err=%.3g bitwise-diff=%zu %s\n",
+            ggml_type_name(c.type_gate_up), ggml_type_name(c.type_down), weights_buft ? " repack" : "", (long long) T, (long long) c.n_hot,
+            (long long) n_hot_routes, (long long) sel.size(), pair.first == ref_up ? "up" : "out",
+            max_ref, max_err, n_diff, pass ? "ok" : "FAIL");
+        ok = ok && pass;
+    }
+
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+    ggml_backend_buffer_free(buf_w);
+    ggml_free(ctx_w);
+    return ok;
+}
+
+static void test_two_pass() {
+    ggml_backend_load_all();
+    ggml_backend_t backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr);
+    GGML_ASSERT(backend != nullptr);
+    {
+        ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(ggml_backend_get_device(backend));
+        auto set_n_threads = (ggml_backend_set_n_threads_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_set_n_threads");
+        if (set_n_threads) {
+            set_n_threads(backend, 4);
+        }
+    }
+    std::mt19937 rng(1234);
+
+    const std::vector<std::pair<ggml_type, ggml_type>> types = {
+        { GGML_TYPE_F32,     GGML_TYPE_F32    },
+        { GGML_TYPE_Q8_0,    GGML_TYPE_Q4_0   },
+        { GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ4_NL }, // the Flash-Next GSQ-RCO expert types
+        { GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ4_NL },
+    };
+    printf("two-pass hot/cold MUL_MAT_ID vs single pass (CPU backend):\n");
+    for (const auto & [tg, td] : types) {
+        for (int64_t T : { 1, 3, 37 }) {
+            for (int64_t n_hot : { 1, 7, 31 }) {
+                if (!run_case(backend, nullptr, { tg, td, T, n_hot }, rng)) {
+                    n_failed++;
+                }
+            }
+        }
+    }
+
+    // the host experts of --n-cpu-moe layers can be in the CPU repack buffer: the cold pass then runs the repacked kernel
+    ggml_backend_buffer_type_t repack = nullptr;
+    {
+        ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+        auto get_extra = (ggml_backend_dev_get_extra_bufts_t)
+            ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(dev), "ggml_backend_dev_get_extra_bufts");
+        for (ggml_backend_buffer_type_t * b = get_extra ? get_extra(dev) : nullptr; b && *b; ++b) {
+            if (strcmp(ggml_backend_buft_name(*b), "CPU_REPACK") == 0) {
+                repack = *b;
+            }
+        }
+    }
+    if (repack == nullptr) {
+        printf("two-pass with repacked host experts: no CPU_REPACK buffer type in this build, skipped\n");
+    } else {
+        printf("two-pass with repacked host experts (CPU_REPACK):\n");
+        const std::vector<std::pair<ggml_type, ggml_type>> rtypes = {
+            { GGML_TYPE_Q4_0,   GGML_TYPE_Q4_0   },
+            { GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_NL },
+            { GGML_TYPE_Q8_0,   GGML_TYPE_Q8_0   },
+        };
+        for (const auto & [tg, td] : rtypes) {
+            for (int64_t T : { 1, 3, 37 }) {
+                if (!run_case(backend, repack, { tg, td, T, 7 }, rng)) {
+                    n_failed++;
+                }
+            }
+        }
+    }
+    ggml_backend_free(backend);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ranking, plan, device map
+
+static void test_parse() {
+    const auto r = llama_hot_experts_parse(
+        "# hot-experts ranking\n"
+        "\n"
+        "3\t17\t120\t0.20\n"
+        "  0 5 99\n"
+        "1 2\r\n"
+        "2\t511\t1e3\n");
+    CHECK(r.size() == 4, "got %zu entries", r.size());
+    if (r.size() == 4) {
+        CHECK(r[0].layer == 3 && r[0].expert == 17 && r[0].count == 120.0, "entry 0");
+        CHECK(r[1].layer == 0 && r[1].expert == 5 && r[1].count == 99.0, "entry 1");
+        CHECK(r[2].layer == 1 && r[2].expert == 2 && r[2].count == 0.0, "entry 2 (no count)");
+        CHECK(r[3].layer == 2 && r[3].expert == 511 && r[3].count == 1000.0, "entry 3");
+    }
+    for (const char * bad : { "3\n", "a 1\n", "1 -2\n", "1 2 x\n", "1.5 2\n", "1 2 -4\n" }) {
+        bool threw = false;
+        try {
+            llama_hot_experts_parse(std::string("0 1\n") + bad);
+        } catch (const std::runtime_error & e) {
+            threw = std::string(e.what()).find("line 2") != std::string::npos;
+        }
+        CHECK(threw, "malformed line \"%s\" not rejected with its line number", bad);
+    }
+}
+
+static void test_plan() {
+    // 4 layers: 0 and 1 on device 0, 2 on device 1, 3 not pinnable
+    std::vector<llama_hot_plan_layer> layers(4);
+    for (int il = 0; il < 4; ++il) {
+        layers[il].eligible     = il != 3;
+        layers[il].n_expert     = 8;
+        layers[il].device       = il == 2 ? 1 : 0;
+        layers[il].expert_bytes = 100;
+        layers[il].overhead     = 10;
+    }
+    const std::vector<llama_hot_rank_entry> ranking = {
+        { 0, 1, 9 }, { 1, 4, 8 }, { 3, 0, 8 }, { 0, 1, 7 } /* repeat */, { 0, 9, 7 } /* expert out of range */,
+        { 7, 0, 7 } /* layer out of range */, { 2, 3, 6 }, { 0, 2, 5 }, { 0, 3, 5 }, { 1, 5, 4 }, { 2, 6, 3 },
+    };
+    {
+        // device 0: 330 bytes = layer 0 (110) + layer 1 (110) + one more expert (100); device 1: 110 = one expert
+        const auto p = llama_hot_experts_plan(ranking, layers, { 330, 110 }, 0, 1);
+        CHECK(p.hot[0] == std::vector<int32_t>({ 1, 2 }), "layer 0 hot");
+        CHECK(p.hot[1] == std::vector<int32_t>({ 4 }), "layer 1 hot");
+        CHECK(p.hot[2] == std::vector<int32_t>({ 3 }), "layer 2 hot");
+        CHECK(p.hot[3].empty(), "layer 3 not pinnable");
+        CHECK(p.used[0] == 320 && p.used[1] == 110, "used %zu %zu", p.used[0], p.used[1]);
+        CHECK(p.n_invalid == 3 && p.n_ineligible == 1 && p.n_over_budget == 3, "counters %zu %zu %zu",
+            p.n_invalid, p.n_ineligible, p.n_over_budget);
+    }
+    {
+        // per-layer cap 1, ample budget
+        const auto p = llama_hot_experts_plan(ranking, layers, { 100000, 100000 }, 1, 1);
+        CHECK(p.hot[0] == std::vector<int32_t>({ 1 }) && p.hot[1] == std::vector<int32_t>({ 4 }) &&
+              p.hot[2] == std::vector<int32_t>({ 3 }), "k_max = 1");
+        CHECK(p.n_over_k == 4, "over k %zu", p.n_over_k);
+    }
+    {
+        // k_min 2 drops the layers with one hot expert and returns their bytes
+        const auto p = llama_hot_experts_plan(ranking, layers, { 100000, 100000 }, 0, 2);
+        CHECK(p.hot[0] == std::vector<int32_t>({ 1, 2, 3 }), "layer 0 kept");
+        CHECK(p.hot[1] == std::vector<int32_t>({ 4, 5 }), "layer 1 kept");
+        CHECK(p.hot[2] == std::vector<int32_t>({ 3, 6 }), "layer 2 kept");
+        const auto q = llama_hot_experts_plan({ { 0, 1, 1 }, { 1, 1, 1 }, { 1, 2, 1 } }, layers, { 100000, 100000 }, 0, 2);
+        CHECK(q.hot[0].empty() && q.hot[1].size() == 2 && q.used[0] == 210 && q.n_dropped_min_k == 1, "k_min drop");
+    }
+    {
+        // no budget: nothing pinned
+        const auto p = llama_hot_experts_plan(ranking, layers, { 0, 0 }, 0, 1);
+        CHECK(std::all_of(p.hot.begin(), p.hot.end(), [](const std::vector<int32_t> & h) { return h.empty(); }), "zero budget");
+    }
+}
+
+static void test_device_map() {
+    auto m = llama_hot_experts_parse_device_map("", 4, 0, 2);
+    CHECK(m == std::vector<int32_t>({ 0, 0, 0, 0 }), "empty map");
+    m = llama_hot_experts_parse_device_map("1-2:1, 3:0", 4, -1, 2);
+    CHECK(m == std::vector<int32_t>({ -1, 1, 1, 0 }), "ranges");
+    m = llama_hot_experts_parse_device_map("2-40:1", 4, 0, 2);
+    CHECK(m == std::vector<int32_t>({ 0, 0, 1, 1 }), "range past the last layer");
+    for (const char * bad : { "1", "1:2", "a:0", "3-1:0", "1-x:0", "1:" }) {
+        bool threw = false;
+        try {
+            llama_hot_experts_parse_device_map(bad, 4, 0, 2);
+        } catch (const std::runtime_error &) {
+            threw = true;
+        }
+        CHECK(threw, "bad device map \"%s\" accepted", bad);
+    }
+}
+
+int main() {
+    test_parse();
+    test_plan();
+    test_device_map();
+    test_two_pass();
+    if (n_failed > 0) {
+        fprintf(stderr, "test-hot-experts: %d failure(s)\n", n_failed);
+        return 1;
+    }
+    printf("test-hot-experts: all checks passed\n");
+    return 0;
+}

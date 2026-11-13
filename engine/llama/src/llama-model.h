@@ -18,6 +18,8 @@ struct llama_cparams;
 struct llama_ubatch;
 struct llama_model_loader;
 struct llama_model;
+class  llama_hot_experts;
+struct llama_hot_experts_source;
 
 // available models
 enum llm_type {
@@ -778,6 +780,11 @@ struct llama_model {
     llama_prec_policy prec_policy;
 
     llama_hadamard hdmd;
+
+    // autoengine (HOTX.md): the static hot-expert GPU pin, made by the first context when AE_HOT_EXPERTS is set
+    // (nullptr otherwise), and the model file ranges of the expert tensors it copies from
+    mutable std::shared_ptr<llama_hot_experts> hot_experts;
+    std::shared_ptr<llama_hot_experts_source>  hot_experts_src;
 
     // see llama_model_set_attn_rot
     bool attn_rot = true;

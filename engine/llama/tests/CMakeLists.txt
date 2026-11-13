@@ -375,6 +375,8 @@ else()
 endif()
 
 llama_build_and_test(test-tiled-mulmat.cpp  LABEL "main behavior backend"  LINK ggml)
+# autoengine (HOTX.md): static hot-expert pin, two-pass MUL_MAT_ID equivalence + ranking/plan (model-free)
+llama_build_and_test(test-hot-experts.cpp ${PROJECT_SOURCE_DIR}/src/llama-hot-experts-plan.cpp  LABEL "main behavior backend"  LINK ggml)
 llama_build_and_test(test-model-load-cancel.cpp LABEL "model behavior")
 llama_build_and_test(test-autorelease.cpp       LABEL "model behavior")
 llama_build_and_test(test-backend-sampler.cpp   LABEL "model behavior backend")
