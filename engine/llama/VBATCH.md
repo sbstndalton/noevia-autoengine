@@ -8,7 +8,27 @@ Design: `research/VERIFY-BATCH-PLAN.md` (line numbers there are InferSSD's; the 
 | tag | commit | contents | status |
 |---|---|---|---|
 | `autoengine-llama:94068b4-vbatch` | 94068b4 | ssdport fd1c917 + master + the 0-row sink fix below; no verify-batch code yet | built 07:05Z (evalq `0042-0180-ae-build-vbatch-0`, 406 s, rc 0; image sha256:362ca09de754) |
+| `autoengine-llama:f3e72d7-vbatch` | f3e72d7 | + the decode-token fix (0b) + step 4 (engine multi-row, no caller yet) | evalq `0042-0188` queued 08:20Z (build + image) |
 | `autoengine-llama:614f424-vbatch` | 614f424 | + step 2 (verify batches, rows mode) + step 6 (MTP experts), `LLAMA_AE_VERIFY_BATCH=ON` | build `0042-0183` rc 0 (375 s); image `0042-0185` 07:39Z rc 0, sha256:95ae2cfcace3. Smoke (no GPU): `--help` lists the 17 `ssd-` lines, `ldd -r libllama.so` no undefined symbols, `aeb_*` linked in |
+
+## 0b. Fix: the sink never began a decode token (commit 3963a8b, also needed on ssdport)
+
+GPU run 019a (`614f424-vbatch`, head off): decode 2.4 t/s vs 12.4 on InferSSD. The RAM cache stayed at token 0
+with `decode=0` (no admission, no hits) and the SYCL tier never allocated (`tokens=0`). Cause: the ported
+per-ubatch `begin` in `llama_context::process_ubatch` required `gtype == LLM_GRAPH_TYPE_DECODER`, InferSSD's decode
+graph type. combo's `decode()` builds `LLM_GRAPH_TYPE_DEFAULT` for a default context (`ctx_type_to_graph_type`),
+so every decode token ran the one-token sink node with the caches in their non-decode state. The ssdport tree
+`fd1c917` has the same hook. Fix: `src/ssd/decode-token.h`:
+- `llama_ssd_decode_token` accepts DEFAULT and DECODER graphs (not ENCODER or DECODER_MTP); the other one-token
+  conditions are unchanged;
+- `llama_ssd_decode_token_id` holds the token-id rule (positions, or the verify step counter).
+Test (`test-ae-verify-batch`): the rule, the token ids, and a one-token decode sequence driven by them. It must admit
+K experts on the first token and hit K of K on the next two.
+Expected on the GPU after the fix: `[ssd_sycl_tier] event=allocated ...` and `event=first_gpu_launch` early in
+decode. Periodic `event=report` lines then show `tokens` growing and `dev0_hits` > 0, and the
+`[kimi_cpu_sink_cache]` lines show `decode=1` with hits. These sink lines are written to stderr; the llama INFO
+lines (`[kimi_cpu_sink_phase]`, `[ae_verify_batch] max_tokens`, `[ae_mtp_experts]`) do not appear in this server's
+log at its default verbosity (019a shows no `load_tensors` lines either).
 
 ## 0. Fix: 0-row MoE layer under the sink (commit 94068b4, cherry-pickable to ssdport)
 
@@ -153,8 +173,41 @@ Same flags as SSD-PORT.md section 7 plus `--spec-type draft-mtp` (draft n = 2 gi
   is slower than rows mode, which serves them per row through the decode engine. Order: 4 -> 5 -> 3. The test
   harness and fixture in `tests/ssd/test-ae-verify-batch.cpp` are ready for its check: ntok=3 grouped vs three
   single runs, ssd bytes = union bytes.
-- **Step 4 (decode_engine multi-row)** and **step 5 (SYCL `prefill_api` vector lane from CUDA `vram-tier.cpp`)**:
-  not done.
+- **Step 4 (decode_engine multi-row, commit f3e72d7)**: done in the engine (`ggml-sycl/ssd/decode-engine.{h,cpp}`), no caller yet.
+  - `decode_engine(..., multi_row = true)` allows up to 32 hits and allocates one f32 input row and one Q8_1 row
+    per hit.
+  - `launch_rows(experts, row_of, count, rows, row_stride, n_rows, ...)` treats each (expert slot, token) pair as a
+    hit. It copies hit i's token row into input row i on the host, quantizes all `count` rows with one
+    `quantize_row_q8_1_sycl` call, and runs up/gate through `ggml_sycl_mul_mat_vec_q_id` with the per-hit src1
+    stride (`q8_in_bytes_`, 0 before). Activation and down are the existing path.
+  - Split a verify's GPU pairs into passes with `aeb_passes` (at most 32 pairs).
+  - `launch` (decode) is unchanged in order and kernels, now via the shared `stage_ids`/`compute` helpers. The tier
+    still builds its engines with `multi_row = false`, 16 hits: same allocations, same behaviour.
+  - Check: compile only; no GPU here. The host reference for step 5 should be `verify_call` with a per-hit input
+    row (`verify_input` becomes `[count][latent]` indexed by `row_of`).
+- **Step 5 (SYCL `prefill_api` vector lane)**: not done. Design from reading the sink and the CUDA tier:
+  - In `cpu-sink-vram.inc`, `prepare_prefill`, the sink uses the tier's prefill API only when `lane.engine != NONE`.
+    The enum has only NONE and BATCHED, and "vector" is `lane.vector_tokens` inside BATCHED (CUDA:
+    `vector_tokens = 1`, a pass of at most that many tokens runs the decode engine once per token). BATCHED also
+    makes the sink plan RAM/SSD transients and stream SSD reads through the ring (`prefill_batched`,
+    `streaming_ssd`).
+  - So the SYCL lane must report `{BATCHED, vector_tokens = 4, in_place = 0, post_norm = 1}` only in the decode
+    phase (the step-3 caller), and stay NONE in prefill, which must keep today's behaviour.
+  - `prepare` pins the union's residents read-only (`table->hits` without admission, demand mask, no heat).
+  - `launch` refuses `ntokens > 4` or any transient. It builds (slot, token) pairs from `route_request_index`,
+    splits them into passes of at most 32 (`aeb_passes`, or in order), and calls `launch_rows` per device.
+  - `finish` adds `weight * row` to the token-major output (it adds, it does not overwrite) and releases the pins.
+  - `cancel` releases the pins.
+- **Step 3**: in the grouped path add `decode_batch` to `kimi_cpu_sink_prefill_batch` (and a
+  `kimi_cpu_prefill_run_activation` flag). With it set:
+  - skip `kimi_cpu_sink_cache_begin(0,0,false)`, `reserve_accumulator`, `vram_phase_complete(false)`, and the
+    `vram.begin`/`cache.begin(0,0,false)` and `lookahead_*` of `stream_hybrid`;
+  - `select_prefill_transient` selects nothing, and `streaming_ssd` stays false;
+  - run the RAM cache's decode `prepare` (lookups, admission, `decode_rows` heat) instead of
+    `prepare_prefill_read`.
+  The `tests/ssd/test-ae-verify-batch.cpp` fixture then checks grouped ntok=3 against three single runs bit for bit,
+  and ssd bytes = union bytes. The slot-order reduce is the same in both paths (`reduce_tokens` starts from the first
+  live slot's product, as decode's does).
 - Tier heat: the SYCL slot table counts a layer's selections once per tier token (`l.observed != step`). In rows
   mode only row 0 adds tier heat (accepted drafts are under-counted, rejected ones never count), so no tier
   correction is applied. `aeb_heat_correction` corrects the RAM cache only.
