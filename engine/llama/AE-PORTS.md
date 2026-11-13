@@ -36,3 +36,16 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
 - GPU verify: profile kernel `mul_mat_vec_q_moe_reorder<reorder_vec_dot_q_sycl<IQ3_S>>` replaces `launch_mul_mat_vec_q_moe<256,8,block_iq3_s,...>`.
   Prefill falls back to the per-expert loop (no SoA stage for IQ3 in the grouped GEMM); check prefill speed.
 - NOT done: IQ4_XS / IQ4_NL / IQ2_* have no reordered layout or reorder vec_dot anywhere in the tree (new kernels needed).
+
+## InferSSD SSD expert sink + SYCL VRAM expert tier (port, Apache-2.0)
+- Source: `engine/inferssd/engine` = wici-ai/inferssd @ 03b8d20a (Apache-2.0) plus our SYCL tier (stages A/C, IQ
+  formats, host budget; `engine/inferssd/SYCL-TIER.md`). Licence and notices: `licenses/LICENSE-inferssd`,
+  `licenses/NOTICE-inferssd`; copied files keep their SPDX headers (Apache-2.0, or MIT where adapted from llama.cpp).
+- Full file list, every hook, differences and gaps: `SSD-PORT.md`.
+- Build switch: `-DLLAMA_SSD_STORE=ON` (default OFF here; turns on `GGML_SYCL_SSD_TIER`). Runtime switch: any `--ssd-*`
+  option (`--ssd-expert-source`, `--ssd-vram-budget`, `--ssd-vram-budget-pinned`, `--ssd-host-budget-mib`,
+  `--ssd-host-headroom-mib`, `--ssd-settings`, `--ssd-telemetry`, ...) and `--defer-experts`. Without them nothing
+  changes at run time (no SSD runtime, sink or tier is created).
+- Scope: single-token decode through the CPU sink + SYCL tier, CPU-sink grouped prefill. Multi-token decode batches
+  (MTP draft verify) run MUL_MAT_ID over the mapped experts; the MTP draft context has no SSD runtime.
+- GPU verify: see SSD-PORT.md "GPU validation". Status: compile-checked only; never run on a GPU.
