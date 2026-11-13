@@ -241,10 +241,13 @@ def main():
             pass
         for name in ("telemetry.jsonl",):
             f = os.path.join(tdir, name)
-            if os.path.exists(f) and os.path.getsize(f) > 0:
-                with open(f, "rb") as a, gzip.open(f + ".gz", "wb") as b:
-                    shutil.copyfileobj(a, b)
-                os.remove(f)
+            try:  # written by the container's root user, mode 0600: may be unreadable here
+                if os.path.exists(f) and os.path.getsize(f) > 0:
+                    with open(f, "rb") as a, gzip.open(f + ".gz", "wb") as b:
+                        shutil.copyfileobj(a, b)
+                    os.remove(f)
+            except OSError as e:
+                log(f"telemetry not compressed: {e}")
         with open(os.path.join(outdir, "server.log"), errors="replace") as f:
             res["log"] = runner.parse_server_log(f.read())
         json.dump(res, open(os.path.join(outdir, "result.json"), "w"), indent=1, default=str)
