@@ -157,14 +157,17 @@
   "ae-llama": {
    "ref": "autoengine-llama:b303b74-b50",
    "engine": "llamacpp",
-   "tensor_split_ok": false,
+   "tensor_split_ok": true,
    "has_perplexity": false,
    "tool": "/app/llama-server",
    "features": {
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008"
+   "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008; tensor split works with SYCL_ENABLE_DEFAULT_CONTEXTS=0 (017b/017c: 27B 23.1 t/s)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   },
   "prod": {
    "ref": "dfd8e9bfdc67",
@@ -917,6 +920,142 @@
     "pp": 28.9
    },
    "src": "state/iterations/014-flashnext-mtp-head"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013b-27b-prod-tensor-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "prod",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 19.179109610977072,
+    "pp": 382.46720204831274
+   },
+   "ceiling": {
+    "tg": 27.165,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/013b-27b-prod-tensor-mtp"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013s-27b-stock-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "combo",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 14.008882402550055,
+    "pp": 380.72964259811533
+   },
+   "ceiling": {
+    "tg": 13.582,
+    "pp": 1658.6
+   },
+   "src": "state/iterations/013s-27b-stock-mtp"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013s0-27b-stock-nohead:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 9.68368426203405,
+    "pp": 385.6814905922239
+   },
+   "ceiling": {
+    "tg": 13.582,
+    "pp": 1658.6
+   },
+   "src": "state/iterations/013s0-27b-stock-nohead"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "014b-flashnext-mtp-n3:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-b303",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 7.2939649383306016,
+    "pp": 32.51740249721449
+   },
+   "ceiling": {
+    "tg": 1.491,
+    "pp": 28.9
+   },
+   "src": "state/iterations/014b-flashnext-mtp-n3"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "017b-27b-ours-tensor-ctx0-notrim:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-b303",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 22.827681774868484,
+    "pp": 398.11002825573655
+   },
+   "ceiling": {
+    "tg": 27.165,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/017b-27b-ours-tensor-ctx0-notrim"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "017c-27b-ours-tensor-ctx0-rerun:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-b303",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 23.087123999070858,
+    "pp": 407.4179090779753
+   },
+   "ceiling": {
+    "tg": 27.165,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/017c-27b-ours-tensor-ctx0-rerun"
   }
  ],
  "levers": [
@@ -1051,6 +1190,66 @@
    ],
    "source": "iteration",
    "src": "state/iterations/014-flashnext-mtp-head: measured 8.3 / predicted 7.5"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.264,
+   "candidate_ids": [
+    "013b-27b-prod-tensor-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/013b-27b-prod-tensor-mtp: measured 19.2 / predicted 15.2"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.467,
+   "candidate_ids": [
+    "013s-27b-stock-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/013s-27b-stock-mtp: measured 14.0 / predicted 9.6"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 0.973,
+   "candidate_ids": [
+    "014b-flashnext-mtp-n3:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/014b-flashnext-mtp-n3: measured 7.3 / predicted 7.5"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.505,
+   "candidate_ids": [
+    "017b-27b-ours-tensor-ctx0-notrim:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/017b-27b-ours-tensor-ctx0-notrim: measured 22.8 / predicted 15.2"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.522,
+   "candidate_ids": [
+    "017c-27b-ours-tensor-ctx0-rerun:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/017c-27b-ours-tensor-ctx0-rerun: measured 23.1 / predicted 15.2"
   }
  ],
  "buffers": [
@@ -1071,5 +1270,5 @@
    "src": "006a server log: failed to allocate SYCL0 buffer of size 2379251712"
   }
  ],
- "updated_at": "2026-11-13T04:37:14Z"
+ "updated_at": "2026-11-13T06:36:23Z"
 }

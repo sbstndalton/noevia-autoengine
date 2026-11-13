@@ -70,9 +70,12 @@ FACTS = {
 }
 
 IMAGES = {
-    "ae-llama": {"ref": "autoengine-llama:b303b74-b50", "engine": "llamacpp", "tensor_split_ok": False, "has_perplexity": False,
+    "ae-llama": {"ref": "autoengine-llama:b303b74-b50", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
                  "tool": "/app/llama-server", "features": {"mtp_trim": True, "moe_q4_0_reorder": True},
-                 "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008"},
+                 # 017b/017c: separate SYCL contexts select the old allreduce exchange (upstream 2c93f0b6e aborts in L0)
+                 "tensor_env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0"},
+                 "src": "our engine/llama (combo + PR 31037/31415 + Q4_0 MoE reorder); ITERATIONS 005a/005b/008; "
+                        "tensor split works with SYCL_ENABLE_DEFAULT_CONTEXTS=0 (017b/017c: 27B 23.1 t/s)"},
     "prod": {"ref": "dfd8e9bfdc67", "engine": "llamacpp", "tensor_split_ok": True, "has_perplexity": False,
              "tool": "/app/llama-server", "src": "research/measured.md image A (build 11804)"},
     "combo": {"ref": "llama-sycl:459ab1cd-combo-b50", "engine": "llamacpp", "tensor_split_ok": False,

@@ -9,7 +9,8 @@ import subprocess
 import tempfile
 
 AE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("AE_PLAN_BIN", os.path.join(AE, "rust", "ae-plan", "target", "release", "ae-plan"))
+from .rustbin import find as _find_bin
+BIN = os.environ.get("AE_PLAN_BIN") or _find_bin("ae-plan")
 MODELS_ROOT = "/srv/noevia-models"
 
 
