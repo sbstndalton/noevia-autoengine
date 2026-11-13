@@ -228,10 +228,16 @@ the qwen4exp hint input, the RAM half-life), each inert unless its `AE_*` variab
   stay within ~1 point of NVMe share of today's adaptive policies on unseen prompts (the knapsack loses); the sink's
   existing backup-first rule already makes the RAM tier nearly exclusive. Capacity is the lever (GPU tiers to the
   1.5 GiB/card margin: NVMe 8.8 -> 7.5 %, step 0302).
-- **Prefetch (step 3):** the qwen4exp next-layer hint is already wired; 46 % of its reads are used (rank 0 71 %, rank 9
-  18 %). Candidate: the hint reads the next layer's own hyper-connection FFN mix (`AE_PREFETCH_HINT=nextmix`).
+- **Prefetch (step 3):** the qwen4exp next-layer hint is already wired; 51 % of its reads are used (rank 0 73 %, rank 9
+  20 %). Reading the next layer's own hyper-connection FFN mix (`AE_PREFETCH_HINT=nextmix`) lifts that to 67 % (rank 0
+  94 %, wasted reads -37 %) but not decode speed (two runs: +2.4 % / -0.9 % bench, 4K paired -1 % / -4 %): the hint's
+  extra GPU kernels cost what the hidden I/O saves. Reverted; kept in the source behind its env var.
 
-### Tier 4 (note, not built in Phase 1): an Engram-style routing lookup table
+### Tier 4 (note, not built in Phase 1; measured 0306/0307: does not pay): an Engram-style routing lookup table
+Measured on 2.2K bench tokens with token ids in the trace: a table keyed by the token id (or the previous + current id)
+predicts a layer's experts with recall@10 of 22-24 %, below the previous token's set (38 %), co-activation (33-35 %)
+and the router hint (70-94 % at its top ranks). At ~23 % precision a whole-token prefetch would waste ~3 of 4 reads on a
+drive near its ceiling. Routing in Flash-Next depends on context, not on the token identity. The idea as written:
 DeepSeek's Engram (the fork already implements its V4.1 tables, `dsv41_engram_prefetch_rows`) makes memory addresses a
 function of the token ids alone (hashed n-gram rows), so a lookup is known before the forward pass and can be read
 from host memory or SSD ahead of use. The cache analogue is a **routing memory**: a table keyed by

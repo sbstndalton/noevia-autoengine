@@ -1,0 +1,81 @@
+model: 48 layers x 512 experts, routed 77.0 GB, expert 3.07-3.99 MB (mean 3.13); stride gpu 4.01 MB ram 4.01 MB
+slots: gpu1 2948 (11.0 GiB)  gpu0 2144 (8.0 GiB)  ram 4288 (16.0 GiB)  = 38.2 % of 24576 experts
+trace: 2173 decode tokens, 46 segments, 1043040 expert selections, 48.0 MoE layers/token, 10.00 experts/layer
+phases: {"bench": 1664, "end": 1, "fill4k_1": 127, "fill4k_2": 127, "fill4k_3": 127, "fill4k_4": 127}
+skew (oracle static, global): experts ever used 20719/24576 (84.3 %); selections covered by the hottest x % of experts: top5%=32.5% top10%=48.5% top20%=69.1% top30%=81.9% top40%=89.9% top50%=94.9% top60%=97.8%
+per layer (entropy bits of 9.0 max, share of the layer's top 10 %): L0:H=8.2,t10=38% L4:H=7.7,t10=49% L8:H=7.6,t10=52% L12:H=7.9,t10=43% L16:H=7.4,t10=56% L20:H=7.8,t10=45% L24:H=7.8,t10=47% L28:H=8.0,t10=43% L32:H=7.5,t10=53% L36:H=7.6,t10=50% L40:H=7.4,t10=55% L44:H=7.5,t10=54%
+temporal reuse (same layer): previous token 36.0 %, last 8 tokens 67.0 %
+next-layer prediction recall (train even segments, test odd): k=10: coact 35.0% prev-token 38.1% union 38.1%; k=20: coact 51.2% prev-token 38.1% union 59.1%; k=40: coact 67.5% prev-token 38.1% union 74.6%; k=64: coact 77.0% prev-token 38.1% union 82.6%;
+tier-4 routing table (keys seen in even segments: unigram 58.7 %, bigram 18.0 % of odd-segment layers): recall k=10: bigram->unigram 24.4% unigram 22.4%; k=20: bigram->unigram 29.0% unigram 28.4%; k=40: bigram->unigram 32.0% unigram 32.7%;
+
+simulation [all (ranked on itself = oracle)] tokens cal 2173 test 2173:
+  policy                                                                      gpu1%  gpu0%   ram%  nvme%  nvmeMB/t  upl/tok
+  current (promote@32, gpu0 decay16 guarded, ram count_decay2 per-layer)       30.3   43.5   15.9   10.3     155.7     18.1
+  A: ranked GPU1 preload                                                       53.6   22.0   14.7    9.8     147.3     14.8
+  B: A + gpu0 decay256 guarded                                                 53.6   21.7   15.9    8.8     132.9     13.3
+  C: B + ram decay256 global guarded, exclusive                                53.6   21.7   15.8    8.9     134.1     13.3
+  D: C with ram LRU (always admit)                                             53.6   21.7   16.0    8.7     131.0     13.3
+  E: C with ram decay32                                                        53.6   21.7   16.3    8.4     126.5     13.3
+  R1: current + ram decay32 global guarded, exclusive                          30.3   43.5   17.1    9.0     136.2     18.1
+  R2: current + ram LRU global                                                 30.3   43.5   16.3    9.9     149.3     18.1
+  R3: current + ram count_decay h=32 per-layer (AE_RAM_HALF_LIFE=32)           30.3   43.5   15.6   10.5     159.2     18.1
+  R4: current + ram count_decay h=8 per-layer                                  30.3   43.5   15.8   10.4     157.0     18.1
+  R5: current + ram exclusive only                                             30.3   43.5   17.0    9.2     139.1     18.1
+  R6: current + ram heat from all accesses                                     30.3   43.5   15.0   11.2     168.7     18.1
+  R7: current + ram guarded per-layer h=2                                      30.3   43.5   15.9   10.3     155.7     18.1
+  R8: current + ram global h=2 (uniform -> global)                             30.3   43.5   16.3    9.9     149.5     18.1
+  R9: current + ram exclusive + heat all + h=32 per-layer                      30.3   43.5   16.7    9.5     143.3     18.1
+  A1: current + ram ARC per-layer                                              30.3   43.5   15.6   10.6     159.7     18.1
+  A2: current + ram ARC global                                                 30.3   43.5   15.7   10.5     157.6     18.1
+  A3: current + ram ARC global, exclusive                                      30.3   43.5   16.5    9.6     144.9     18.1
+  G2: current + gpu0 min count 4                                               30.3   41.2   19.5    8.9     135.1      6.0
+  G1: current + gpu0 half-life 64                                              30.3   45.5   14.3    9.8     148.4     25.6
+  F: all static ranked (gpu1, gpu0, ram = next ranks; no admission)            53.6   16.7   18.5   11.3     170.2      0.0
+
+simulation [odd segments (ranked on even)] tokens cal 987 test 1186:
+  policy                                                                      gpu1%  gpu0%   ram%  nvme%  nvmeMB/t  upl/tok
+  current (promote@32, gpu0 decay16 guarded, ram count_decay2 per-layer)       37.8   38.6   15.2    8.4     126.7     14.6
+  A: ranked GPU1 preload                                                       44.0   31.6   15.8    8.6     129.5     14.6
+  B: A + gpu0 decay256 guarded                                                 44.0   29.2   18.8    8.0     121.0     16.6
+  C: B + ram decay256 global guarded, exclusive                                44.0   29.2   18.2    8.7     130.5     16.6
+  D: C with ram LRU (always admit)                                             44.0   29.2   19.7    7.2     108.4     16.6
+  E: C with ram decay32                                                        44.0   29.2   19.6    7.2     109.2     16.6
+  R1: current + ram decay32 global guarded, exclusive                          37.8   38.6   15.9    7.7     115.3     14.6
+  R2: current + ram LRU global                                                 37.8   38.6   15.5    8.1     121.7     14.6
+  R3: current + ram count_decay h=32 per-layer (AE_RAM_HALF_LIFE=32)           37.8   38.6   15.3    8.3     125.4     14.6
+  R4: current + ram count_decay h=8 per-layer                                  37.8   38.6   15.2    8.4     126.6     14.6
+  R5: current + ram exclusive only                                             37.8   38.6   16.1    7.5     112.8     14.6
+  R6: current + ram heat from all accesses                                     37.8   38.6   13.2   10.4     156.6     14.6
+  R7: current + ram guarded per-layer h=2                                      37.8   38.6   15.2    8.4     126.7     14.6
+  R8: current + ram global h=2 (uniform -> global)                             37.8   38.6   15.6    8.0     120.5     14.6
+  R9: current + ram exclusive + heat all + h=32 per-layer                      37.8   38.6   15.3    8.3     125.2     14.6
+  A1: current + ram ARC per-layer                                              37.8   38.6   15.1    8.4     127.4     14.6
+  A2: current + ram ARC global                                                 37.8   38.6   15.8    7.8     117.2     14.6
+  A3: current + ram ARC global, exclusive                                      37.8   38.6   16.8    6.7     101.5     14.6
+  G2: current + gpu0 min count 4                                               37.8   33.7   20.7    7.8     117.6      5.6
+  G1: current + gpu0 half-life 64                                              37.8   39.4   14.7    8.1     122.5     23.3
+  F: all static ranked (gpu1, gpu0, ram = next ranks; no admission)            44.0   16.8   20.3   18.9     284.7      0.0
+
+simulation [code+long (ranked on bench+chat)] tokens cal 1664 test 508:
+  policy                                                                      gpu1%  gpu0%   ram%  nvme%  nvmeMB/t  upl/tok
+  current (promote@32, gpu0 decay16 guarded, ram count_decay2 per-layer)       57.4   24.7   10.8    7.1     106.4     12.9
+  A: ranked GPU1 preload                                                       25.4   54.6   12.8    7.2     108.8     15.1
+  B: A + gpu0 decay256 guarded                                                 25.4   53.4   14.1    7.1     107.0     17.1
+  C: B + ram decay256 global guarded, exclusive                                25.4   53.4   13.6    7.6     114.0     17.1
+  D: C with ram LRU (always admit)                                             25.4   53.4   13.8    7.4     110.6     17.1
+  E: C with ram decay32                                                        25.4   53.4   13.8    7.3     110.4     17.1
+  R1: current + ram decay32 global guarded, exclusive                          57.4   24.7   11.3    6.6      99.3     12.9
+  R2: current + ram LRU global                                                 57.4   24.7   10.9    6.9     104.4     12.9
+  R3: current + ram count_decay h=32 per-layer (AE_RAM_HALF_LIFE=32)           57.4   24.7   10.6    7.2     109.0     12.9
+  R4: current + ram count_decay h=8 per-layer                                  57.4   24.7   10.7    7.1     107.2     12.9
+  R5: current + ram exclusive only                                             57.4   24.7   11.4    6.5      97.3     12.9
+  R6: current + ram heat from all accesses                                     57.4   24.7   10.3    7.5     113.6     12.9
+  R7: current + ram guarded per-layer h=2                                      57.4   24.7   10.8    7.1     106.4     12.9
+  R8: current + ram global h=2 (uniform -> global)                             57.4   24.7   10.9    6.9     104.4     12.9
+  R9: current + ram exclusive + heat all + h=32 per-layer                      57.4   24.7   11.1    6.7     101.3     12.9
+  A1: current + ram ARC per-layer                                              57.4   24.7   10.5    7.3     110.6     12.9
+  A2: current + ram ARC global                                                 57.4   24.7   10.6    7.2     108.7     12.9
+  A3: current + ram ARC global, exclusive                                      57.4   24.7   11.6    6.3      94.1     12.9
+  G2: current + gpu0 min count 4                                               57.4   19.1   16.4    7.1     106.5      7.3
+  G1: current + gpu0 half-life 64                                              57.4   26.0    9.5    7.1     107.5     18.0
+  F: all static ranked (gpu1, gpu0, ram = next ranks; no admission)            25.4   12.2   18.5   44.0     658.5      0.0
