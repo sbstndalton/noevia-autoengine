@@ -227,11 +227,33 @@ class OpenAIClient(Client):
         return out
 
 
+    def chat_once(self, content: str, max_tokens: int, top_logprobs: int = 0, timeout: float | None = None) -> dict:
+        """Non-streaming request for G2. 015 (b50-cache): streamed chunks can coalesce several tokens and carry
+        logprobs for only one of them, which shifts the step lists; the full response has one entry per token."""
+        body = {"model": "ae-candidate", "messages": [{"role": "user", "content": content}],
+                "max_tokens": max_tokens, "temperature": 0.0, "top_k": 1, "seed": 42, "stream": False, "top_p": 1.0,
+                "min_p": 0.0, "presence_penalty": 0.0, "frequency_penalty": 0.0, "repetition_penalty": 1.0,
+                "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}
+        if top_logprobs:
+            body["logprobs"] = True
+            body["top_logprobs"] = top_logprobs
+        req = urllib.request.Request(self.base + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
+            resp = json.loads(r.read().decode("utf-8", "replace"))
+        msg = ((resp.get("choices") or [{}])[0].get("message") or {})
+        usage = resp.get("usage") or {}
+        steps = steps_from_completion(resp)
+        return {"text": (msg.get("content") or "") + (msg.get("reasoning_content") or ""),
+                "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+                "steps": steps}
+
+
 def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool = False, slow: bool = False) -> dict:
     """Same protocol as measure(), through /v1/chat/completions streaming (wall clock). Server-side timings
     are kept beside the wall-clock numbers when the engine reports them."""
     c = OpenAIClient(base_url)
-    res: dict = {"t_start": time.time(), "protocol": "openai-stream"}
+    res: dict = {"t_start": time.time(), "protocol": "openai-stream", "g2_protocol": "non-stream"}
     log("warm-up")
     for i in range(3 if tiered else 2):
         c.chat_stream(synth_text(40, 900 + i), 32, ignore_eos=True)
@@ -265,10 +287,15 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     steps, ptoks, texts = [], [], []
     for p in g2_prompts(n_g2):
         try:
-            r = c.chat_stream(p, g2_tok, top_logprobs=8)
+            r = c.chat_once(p, g2_tok, top_logprobs=8)
         except (urllib.error.URLError, OSError, ValueError) as e:      # e.g. logprobs refused with drafting
             res["g2_error"] = f"{type(e).__name__}: {e}"
-            r = c.chat_stream(p, g2_tok)
+            r = c.chat_once(p, g2_tok)
+        if not r["steps"] and "g2_error" not in res:      # engines without non-stream logprobs: streamed steps
+            r = c.chat_stream(p, g2_tok, top_logprobs=8)
+            res["g2_protocol"] = "stream"
+        if r.get("completion_tokens") and r["steps"] and len(r["steps"]) != r["completion_tokens"]:
+            res["g2_step_mismatch"] = res.get("g2_step_mismatch", 0) + 1     # steps must be one per token
         steps.append(r["steps"])
         ptoks.append(r.get("prompt_tokens"))
         texts.append(r["text"])

@@ -52,6 +52,10 @@
    "value": 3,
    "src": "cgroup headroom over the CPU-expert bytes"
   },
+  "tiered_vram_margin_gib": {
+   "value": 1.5,
+   "src": "010c: a GPU-packed tiered layout (-ts 81,17 ncm 35) spilled VRAM on Flash-Next Q4 (0.03 t/s); the balanced -ts 26,22 ncm 42 gives 6.3"
+  },
   "tiered_ubatch": {
    "value": 2048,
    "src": "bigmodel/REPORT.md orn-p2 -ub 2048 -b 2048"
@@ -143,6 +147,10 @@
   "noise": {
    "value": 0.03,
    "src": "crit ablation noise threshold (3%)"
+  },
+  "pp_noise": {
+   "value": 0.05,
+   "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"
   }
  },
  "images": {
@@ -230,6 +238,33 @@
   }
  },
  "hand_tuned": {
+  "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf": {
+   "cfg": {
+    "image": "upstream",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ubatch": 1024,
+    "batch": 1024,
+    "ctx": 32768,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31
+   },
+   "measured": {
+    "tg": 6.3,
+    "pp": 111.0
+   },
+   "src": "newmodels/runs/qwen3.8-flash-next-q4 (b50-sonnet 0043g): 6.3 t/s @4K, 8.4 short, pp 111",
+   "router_name": "qwen3.8-flash-next"
+  },
   "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf": {
    "cfg": {
     "image": "prod",
@@ -552,6 +587,49 @@
    "src": "state/iterations/008b-moe-q4_0-reorder"
   },
   {
+   "source": "iteration",
+   "candidate_id": "006a-deepseek-llamacpp-tiered:DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "geom": "deepseek4:43:256:2843",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 4.240393237950256,
+    "pp": 26.759059502042717
+   },
+   "ceiling": {
+    "tg": 0.935,
+    "pp": 43.2
+   },
+   "src": "state/iterations/006a-deepseek-llamacpp-tiered"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "010a-9b-unsloth:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:32:0:90",
+   "engine": "llamacpp",
+   "cls": "dense-1gpu",
+   "image": "ae-unsloth",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 43.64523853440129,
+    "pp": 1096.443400882242
+   },
+   "ceiling": {
+    "tg": 41.466,
+    "pp": 5354.9
+   },
+   "src": "state/iterations/010a-9b-unsloth"
+  },
+  {
    "source": "seed",
    "model": "candidates/qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
    "geom": "qwen35moe:40:256:347",
@@ -775,23 +853,136 @@
   },
   {
    "source": "iteration",
-   "candidate_id": "006a-deepseek-llamacpp-tiered:DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
-   "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
-   "geom": "deepseek4:43:256:2843",
+   "candidate_id": "010b-flashnext-ours:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "geom": "qwen4exp:48:512:1769",
    "engine": "llamacpp",
    "cls": "moe-tiered",
+   "image": "ae-llama-b303",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 7.499702542045791,
+    "pp": 42.93664559438331
+   },
+   "ceiling": {
+    "tg": 1.491,
+    "pp": 28.9
+   },
+   "src": "state/iterations/010b-flashnext-ours"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013a-27b-ours-layer-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 14.84199514344869,
+    "pp": 378.70263203236624
+   },
+   "ceiling": {
+    "tg": 13.582,
+    "pp": 1658.6
+   },
+   "src": "state/iterations/013a-27b-ours-layer-mtp"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "014-flashnext-mtp-head:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-b303",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2
+   },
+   "measured": {
+    "tg": 8.297340676853933,
+    "pp": 41.32089891877398
+   },
+   "ceiling": {
+    "tg": 1.491,
+    "pp": 28.9
+   },
+   "src": "state/iterations/014-flashnext-mtp-head"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013b-27b-prod-tensor-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "prod",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 19.179109610977072,
+    "pp": 382.46720204831274
+   },
+   "ceiling": {
+    "tg": 27.165,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/013b-27b-prod-tensor-mtp"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013s-27b-stock-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "combo",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 14.008882402550055,
+    "pp": 380.72964259811533
+   },
+   "ceiling": {
+    "tg": 13.582,
+    "pp": 1658.6
+   },
+   "src": "state/iterations/013s-27b-stock-mtp"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "013s0-27b-stock-nohead:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "model": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
    "image": "combo",
    "split": "layer",
    "spec": null,
    "measured": {
-    "tg": 4.240393237950256,
-    "pp": 26.759059502042717
+    "tg": 9.68368426203405,
+    "pp": 385.6814905922239
    },
    "ceiling": {
-    "tg": 0.935,
-    "pp": 43.2
+    "tg": 13.582,
+    "pp": 1658.6
    },
-   "src": "state/iterations/006a-deepseek-llamacpp-tiered"
+   "src": "state/iterations/013s0-27b-stock-nohead"
   }
  ],
  "levers": [
@@ -914,7 +1105,61 @@
    "ratio_pp": 0.957,
    "src": "strata-q36/WRITEUP.md mtp3 vs mtp0",
    "source": "seed"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 1.106,
+   "candidate_ids": [
+    "014-flashnext-mtp-head:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/014-flashnext-mtp-head: measured 8.3 / predicted 7.5"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.264,
+   "candidate_ids": [
+    "013b-27b-prod-tensor-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/013b-27b-prod-tensor-mtp: measured 19.2 / predicted 15.2"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.467,
+   "candidate_ids": [
+    "013s-27b-stock-mtp:Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/013s-27b-stock-mtp: measured 14.0 / predicted 9.6"
   }
  ],
- "updated_at": "2026-11-12T23:21:24Z"
+ "buffers": [
+  {
+   "candidate_id": "010b-flashnext-ours:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "geom": "qwen4exp:48:512:1769",
+   "ubatch": 2048,
+   "compute_mib_max": 2033.3,
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "src": "alloc failure"
+  },
+  {
+   "candidate_id": "006a-deepseek-llamacpp-tiered:attempt1",
+   "geom": "deepseek4:43:256:2843",
+   "ubatch": 2048,
+   "compute_mib_max": 2269.0,
+   "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "src": "006a server log: failed to allocate SYCL0 buffer of size 2379251712"
+  }
+ ],
+ "updated_at": "2026-11-13T05:11:17Z"
 }

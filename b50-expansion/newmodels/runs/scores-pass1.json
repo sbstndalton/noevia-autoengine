@@ -187,6 +187,53 @@
    "success"
   ]
  },
+ "gemma4-e2b": {
+  "gpqa": [
+   0.5,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.733,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.625,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.965,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.6,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
  "gemma4-e4b": {
   "gpqa": [
    0.375,
@@ -948,6 +995,53 @@
    "success"
   ]
  },
+ "q38-27b-v31": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.7,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
  "q38-27b": {
   "gpqa": [
    0.375,
@@ -1024,6 +1118,28 @@
   "svg_art": [
    1.0,
    8,
+   "success"
+  ]
+ },
+ "qwen3.8-flash-next-q4": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "ifeval": [
+   0.965,
+   12,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.8,
+   10,
    "success"
   ]
  }

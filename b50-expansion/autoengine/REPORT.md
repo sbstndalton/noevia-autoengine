@@ -1,3 +1,5 @@
+> **All numbers below are provisional (owner li30): measured before the harness hardening, each tagged with its engine image; rank like-for-like only.**
+
 # autoengine: report (draft, 2026-11-12 ~18:40Z; flagship rows pending the DeepSeek / Flash-Next downloads)
 
 ## What was built

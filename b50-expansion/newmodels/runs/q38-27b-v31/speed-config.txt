@@ -1,0 +1,1 @@
+2026-11-13T02:45:47Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[-ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 3 --min-p 0 --repeat-penalty 1 ]

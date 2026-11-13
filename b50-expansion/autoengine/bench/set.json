@@ -1,39 +1,13 @@
 {
- "_doc": "Fixed engine benchmark set (owner 05:00Z/05:40Z): one 7-9B, one 20-40B MoE, one SSD-tiered flagship. A slot's gguf may be swapped to the unsloth UD file when it lands; a swap starts a new baseline row. Protocol: ae/bench.py measure_openai (same prompts every step) + peak RAM (cgroup) + VRAM (log buffers) + G2/smoke vs the baseline step.",
+ "_doc": "Owner li31 (2026-11-13): engine work targets ONLY Qwen3.8-Flash-Next and Qwen3.8-27B. Earlier slots kept in models_history.",
  "models": [
   {
-   "slot": "7-9B",
-   "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf"
+   "slot": "big MoE (SSD tier, draft head)",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"
   },
   {
-   "slot": "MoE 20-40B",
-   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
-   "next": "unsloth gemma-4-26B-A4B UD (downloading, newmodels)"
-  },
-  {
-   "slot": "flagship SSD-tiered",
-   "gguf": "candidates/hf-downloads/qwen3.8-flash-next/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf",
-   "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)",
-   "later": [
-    "Flash-Next UD-Q4_K_XL (qwen4exp: sink-supported, K-quant experts): first real SSD-tier flagship test once downloaded (b50-sonnet)",
-    "DeepSeek-V4-Flash-0731 UD-IQ3_XXS (on disk, 104 GB): GGUF arch 'deepseek4', which the InferSSD fork does not know (only deepseek41); porting it from combo (src/models/deepseek4.cpp 1503 lines + kv-cache/graph/loader hooks + the sink's expert adapter) is an L-size port. Stock llama.cpp run is newmodels job 0043e.",
-    "GLM-5.3-Coder-RCO Q4_K_M: sink refuses its arch"
-   ]
-  },
-  {
-   "slot": "tier-test MoE",
-   "gguf": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
-   "_why": "engine test vehicle for the SSD tier, not a model benchmark: InferSSD's sink supports only deepseek41 / muse-spark / qwen35moe / qwen4exp (src/ssd/model-adapter.cpp); this is the only K-quant SwiGLU model of those families on disk (GLM-4.7-Flash = deepseek2: refused by the sink, 2026-11-12 10:58Z)"
-  },
-  {
-   "slot": "flagship DeepSeek",
-   "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
-   "_why": "owner flagship 2 (104 GB > VRAM+RAM): SSD-tier showcase; arch deepseek4 ported into the InferSSD tree (ead69d3)"
-  },
-  {
-   "slot": "MoE code (tiered)",
-   "gguf": "candidates/hf-downloads/qwen3-coder-next/Qwen3-Coder-Next-UD-IQ4_XS.gguf",
-   "_why": "lineup coding MoE; IQ3_S + IQ4_XS experts (profile: AoS kernels)"
+   "slot": "dense",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf"
   }
  ],
  "engines": {
@@ -116,6 +90,95 @@
   "ae-llama-0c24": {
    "ref": "autoengine-llama:0c24adf-b50",
    "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4b": {
+   "ref": "autoengine-sycl:2a69613-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-unsloth": {
+   "ref": "autoengine-unsloth:d1331fad-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4c": {
+   "ref": "autoengine-sycl:a7b90c0-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-check": {
+   "ref": "autoengine-sycl:49472d7-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
- }
+ },
+ "models_history": [
+  {
+   "slot": "7-9B",
+   "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf"
+  },
+  {
+   "slot": "MoE 20-40B",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "next": "unsloth gemma-4-26B-A4B UD (downloading, newmodels)"
+  },
+  {
+   "slot": "flagship SSD-tiered",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "next": "unsloth UD-Q4_K_XL (111 GB) once on disk; IQ1_S is a stand-in for the tiering mechanics only (too lossy to judge quality)",
+   "later": [
+    "Flash-Next UD-Q4_K_XL (qwen4exp: sink-supported, K-quant experts): first real SSD-tier flagship test once downloaded (b50-sonnet)",
+    "DeepSeek-V4-Flash-0731 UD-IQ3_XXS (on disk, 104 GB): GGUF arch 'deepseek4', which the InferSSD fork does not know (only deepseek41); porting it from combo (src/models/deepseek4.cpp 1503 lines + kv-cache/graph/loader hooks + the sink's expert adapter) is an L-size port. Stock llama.cpp run is newmodels job 0043e.",
+    "GLM-5.3-Coder-RCO Q4_K_M: sink refuses its arch"
+   ],
+   "_why": "owner flagship 1: unsloth UD-Q4_K_XL (111 GB), qwen4exp"
+  },
+  {
+   "slot": "tier-test MoE",
+   "gguf": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "_why": "engine test vehicle for the SSD tier, not a model benchmark: InferSSD's sink supports only deepseek41 / muse-spark / qwen35moe / qwen4exp (src/ssd/model-adapter.cpp); this is the only K-quant SwiGLU model of those families on disk (GLM-4.7-Flash = deepseek2: refused by the sink, 2026-11-12 10:58Z)"
+  },
+  {
+   "slot": "flagship DeepSeek",
+   "gguf": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "_why": "owner flagship 2 (104 GB > VRAM+RAM): SSD-tier showcase; arch deepseek4 ported into the InferSSD tree (ead69d3)"
+  },
+  {
+   "slot": "MoE code (tiered)",
+   "gguf": "candidates/hf-downloads/qwen3-coder-next/Qwen3-Coder-Next-UD-IQ4_XS.gguf",
+   "_why": "lineup coding MoE; IQ3_S + IQ4_XS experts (profile: AoS kernels)"
+  }
+ ]
 }

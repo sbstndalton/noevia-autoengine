@@ -26,7 +26,8 @@
 | gemma4-26b-a4b-ud | Google | 2026-04-28 | Apache-2.0 | ~26B / ~4B | MoE | UD-Q4_K_XL | ~16 | 2 GPUs, layer split | llama-sycl:459ab1cd-combo-b50 | 6 | 37.08 | 1382.5 |
 | lfm3-1.7b-kvg1 | Liquid AI | 2026-10-23 | LFM-1.0 | 1.73B / 1.73B | dense tri-hybrid (conv+SWA+global) | Q8_0 (LiquidAI) | 1.85 | weights GPU0, KV+buffers GPU1 (owner 17:05Z rule) | llama-sycl:459ab1cd-combo-b50 | 3 | 55.68 | 1556.1 |
 | gemma4-e4b | Google | 2026-04-28 | Apache-2.0 | ~8B / ~4B eff. | dense (per-layer embeddings) | UD-Q8_K_XL | 8.7 | 1 GPU | llama-sycl:459ab1cd-combo-b50 | 9 | 30.87 | 3619.3 |
-| gemma4-e2b | Google | 2026-04-28 | Apache-2.0 | ~5B / ~2B eff. | dense (per-layer embeddings) | UD-Q8_K_XL | 5.3 | 1 GPU | - | - | - | - |
+| gemma4-e2b | Google | 2026-04-28 | Apache-2.0 | ~5B / ~2B eff. | dense (per-layer embeddings) | UD-Q8_K_XL | 5.3 | 1 GPU | llama-sycl:459ab1cd-combo-b50 | 6 | 54.23 | 9145.4 |
+| q38-27b-v31 | Qwen | 2026-10 | Apache-2.0 | 27B / 27B | dense | UD-Q4_K_XL V3.1 (unsloth) | 17.7 | 2 GPUs, layer split, MTP n=3 | llama-sycl:459ab1cd-combo-b50 | 16 | 13.88 | 384.6 |
 
 ## Pass 1 (P1, thinking off): new models next to the existing ones
 
@@ -37,6 +38,7 @@ Scores in %. P1 mean = mean of the 9 P1 tasks; a missing or errored task counts 
 | gemma4-31b | 90.0 | 87.5 | 100.0 | 100.0 | 100.0 | 80.0 | 93.3 | 87.5 | 100.0 | **93.1** | 92.5 | 93.6 | 83.8 | 9.82 |
 | ornith-122b (existing: Ornith-1.5-122B UD-Q3_K_XL tiered) | 90.0 | 62.5 | 100.0 | 100.0 | 100.0 | 80.0 | 80.0 | 100.0 | 100.0 | **90.3** | 84.2 | 93.3 | 90.0 | - |
 | gemma4-12b (existing: Gemma4-12B) | 90.0 | 50.0 | 100.0 | 100.0 | 100.0 | 80.0 | 93.3 | 87.5 | 100.0 | **89.0** | 80.0 | 93.6 | 83.8 | - |
+| q38-27b-v31 | 70.0 | 37.5 | 100.0 | 100.0 | 100.0 | 100.0 | 86.7 | 87.5 | 90.0 | **85.7** | 69.2 | 88.1 | 93.8 | 13.88 |
 | q35-9b (existing: Qwen3.5-9B) | 60.0 | 37.5 | 100.0 | 100.0 | 100.0 | 100.0 | 86.7 | 87.5 | 100.0 | **85.7** | 65.8 | 91.4 | 93.8 | - |
 | q36-35b-a3b (existing: Qwen3.6-35B-A3B UD-Q4_K_XL) | 60.0 | 37.5 | 93.1 | 100.0 | 100.0 | 100.0 | 93.3 | 87.5 | 100.0 | **85.7** | 65.8 | 93.6 | 93.8 | - |
 | q38-27b-q6 (existing: Qwen3.8-27B UD-Q6_K_XL) | 60.0 | 37.5 | 100.0 | 100.0 | 100.0 | 100.0 | 93.3 | 87.5 | 90.0 | **85.4** | 65.8 | 90.3 | 93.8 | - |
@@ -47,6 +49,7 @@ Scores in %. P1 mean = mean of the 9 P1 tasks; a missing or errored task counts 
 | qwen3-coder-next | 40.0 | 37.5 | 93.1 | 100.0 | 80.0 | 100.0 | 86.7 | 87.5 | 100.0 | **80.5** | 52.5 | 91.4 | 93.8 | 25.89 |
 | gemma4-26b-a4b-ud | 80.0 | 50.0 | 93.1 | 87.5 | 100.0 | 40.0 | 93.3 | 50.0 | 100.0 | **77.1** | 76.7 | 81.1 | 45.0 | 37.08 |
 | glm47-flash | 50.0 | 37.5 | 89.6 | 100.0 | 90.0 | 60.0 | 86.7 | 75.0 | 100.0 | **76.5** | 59.2 | 87.2 | 67.5 | 24.59 |
+| gemma4-e2b | 50.0 | 50.0 | 96.5 | 100.0 | 90.0 | 60.0 | 73.3 | 62.5 | 100.0 | **75.8** | 63.3 | 78.6 | 61.3 | 54.23 |
 | nemotron-dory-4b | 50.0 | 12.5 | 76.4 | 87.5 | 80.0 | 80.0 | 73.3 | 87.5 | 100.0 | **71.9** | 47.5 | 86.9 | 83.8 | 20.23 |
 | nanbeige43-33b | 80.0 | 62.5 | 93.1 | - | 40.0 | 90.0 | 86.7 | 87.5 | 90.0 | **70.0*** | 60.8 | 88.1 | 88.8 | 8.96 |
 | lfm3-1.7b-kvg1 | 80.0 | 37.5 | 93.1 | 50.0 | 50.0 | 80.0 | 46.7 | 87.5 | 90.0 | **68.3** | 55.8 | 74.7 | 83.8 | 55.68 |

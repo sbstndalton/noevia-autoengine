@@ -62,10 +62,11 @@ def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | No
     return int((base + per * ubatch / 1024) * GiB)
 
 
-def usable_vram(rules: Rules, hw: Hardware, i: int) -> int:
+def usable_vram(rules: Rules, hw: Hardware, i: int, tiered: bool = False) -> int:
     usable = rules.fact("vram_usable_gib", 15.92) * GiB
     usable = min(usable, hw.gpus[i].vram_bytes)
-    return int(usable - rules.fact("vram_margin_gib", 0.5) * GiB)
+    margin = rules.fact("tiered_vram_margin_gib", 1.5) if tiered else rules.fact("vram_margin_gib", 0.5)
+    return int(usable - margin * GiB)
 
 
 def ram_budget(rules: Rules, hw: Hardware) -> int:
@@ -161,7 +162,7 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     for d in range(n):
         gi = devs[d]
         tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
-        u = usable_vram(rules, hw, gi)
+        u = usable_vram(rules, hw, gi, tiered=bool(cfg.get("n_cpu_moe")))
         fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
                             "total": tot, "usable": u})
         if tot > u:
@@ -308,7 +309,7 @@ def _balanced_split(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules, mode
 
 def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
     """Draft heads for speculative decoding (owner 03:20Z / 18:45Z: on by default where available, quality-gated):
-    the model's own MTP/NextN layers, a sibling MTP / EAGLE3 / DSpark drafter GGUF next to the model (or in a
+    the model's own MTP/NextN layers, a sibling MTP / EAGLE3 / DFlash / DSpark drafter GGUF next to the model (or in a
     candidates/<name>-eagle3 style folder), and n-gram lookup for code models."""
     import glob
     import re as _re
@@ -317,24 +318,30 @@ def discover_drafts(m: ModelProfile, gguf_rel: str, rules: Rules) -> list[dict]:
         out.append({"type": "draft-mtp", "n_max": rules.fact("mtp_draft_n", 3)})
     d = os.path.dirname(os.path.join(MODELS_ROOT, gguf_rel))
     base = _re.sub(r"(-UD)?-(I?Q\d|Q\d|BF16|F16).*$", "", os.path.basename(gguf_rel), flags=_re.I).lower()
-    cands = glob.glob(os.path.join(d, "*.gguf")) + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*.gguf"))
+    cands = (glob.glob(os.path.join(d, "*.gguf")) + glob.glob(os.path.join(d, "*", "*.gguf"))
+             + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*.gguf"))
+             + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*", "*.gguf"))
+             + glob.glob(os.path.join(MODELS_ROOT, "candidates", "*", "*", "*", "*.gguf")))
     for f in sorted(set(cands)):
         n = os.path.basename(f).lower()
         if os.path.abspath(f) == os.path.abspath(os.path.join(MODELS_ROOT, gguf_rel)):
             continue
         same_dir = os.path.dirname(f) == d
         kind = ("draft-mtp" if n.startswith("mtp-") else "draft-eagle3" if "eagle3" in n
-                else "draft-dspark" if "dspark" in n else None)
+                else "draft-dflash" if "dflash" in n else "draft-dspark" if "dspark" in n else None)
         if not kind:
             continue
-        stem = _re.sub(r"^(mtp-)|(\.eagle3.*|-speculator.*|-dspark.*|\.gguf)$", "", n)
+        stem = _re.sub(r"^(mtp-)|(\.eagle3.*|-speculator.*|-dflash.*|-dspark.*|\.gguf)$", "", n)
         norm = lambda t: _re.sub(r"[_.\s]+", "-", t)
         key_b, key_n, key_s = norm(base)[:11], norm(n), norm(stem)[:11]
         if same_dir or (key_b and key_b in key_n) or (key_s and key_s in norm(base)):
             # newmodels/DRAFTS.md (b50-sonnet, measured): an attached MTP head pays most at n=2 (Gemma4-26B +19 %,
             # n=6 only +12 %)
             out.append({"type": kind, "model": os.path.relpath(f, MODELS_ROOT),
-                        "n_max": rules.fact("mtp_attached_draft_n", 2) if kind == "draft-mtp" else 6,
+                        # DFlash emits a whole block per draft pass (docs/speculative.md: n-max 15, clamped to the trained block)
+                        "n_max": (rules.fact("mtp_attached_draft_n", 2) if kind == "draft-mtp"
+                                  else rules.fact("dflash_draft_n", 15) if kind == "draft-dflash"
+                                  else 6),
                         "bytes": os.path.getsize(f)})
     if not out and _re.search(r"coder|code", gguf_rel, _re.I):
         # DRAFTS.md: n-gram lookup on Qwen3-Coder-Next +10-18 % decode, greedy identical, m insensitive (8 best)

@@ -15,7 +15,7 @@ Method: `scripts/draftsweep.sh` runs `speed4k.sh` with draft flags into `runs/<m
 
 Finding: the MTP head at n=2 is the only win (+19% short decode, neutral at 4K); a separate E2B draft model costs more than it saves on this MoE (the draft's own forward on the shared GPUs plus lower pp 874 vs 1382). Use MTP n=2 for short/interactive decode; no draft for long-context decode.
 
-## Qwen3-Coder-Next UD-IQ4_XS (tiered, 2 GPUs + 17 layers of CPU experts; no-draft: 25.9 t/s @4K, 24.7 short, pp 709)
+## (SUPERSEDED, MODEL REMOVED 2026-11-12 23:40Z; history only) Qwen3-Coder-Next UD-IQ4_XS (tiered, 2 GPUs + 17 layers of CPU experts; no-draft: 25.9 t/s @4K, 24.7 short, pp 709)
 
 | draft | n/m | decode @4K | short decode | pp4k | greedy identical |
 |---|---|---|---|---|---|

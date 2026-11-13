@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fake docker for the end-to-end test: 'run' of llama-server starts tests/fake/server.py on the published
-port; 'run' of perplexity prints a KLD block (and writes base logits); ps/stop/rm/image inspect are emulated."""
+port; 'run' of perplexity prints a KLD block (and writes base logits); ps/inspect/stop/rm/image inspect are emulated."""
 import os, re, signal, subprocess, sys, time
 st = os.environ["FAKE_DOCKER_STATE"]
 a = sys.argv[1:]
@@ -16,6 +16,12 @@ if a[0] == "ps":
         except OSError:
             os.remove(p)
     sys.exit(0)
+if a[0] == "inspect":
+    p = pidf(a[-1])
+    try:
+        os.kill(int(open(p).read()), 0); print("true"); sys.exit(0)
+    except (OSError, ValueError):
+        print("false"); sys.exit(1)
 if a[0] in ("stop", "rm"):
     p = pidf(a[-1])
     if os.path.exists(p):

@@ -41,6 +41,7 @@ FACTS = {
     "ram_tier_cap_gb": {"value": 31, "src": "bigmodel/REPORT.md: --memory=31g RAM tier (Ornith Q3 fits, Q4 thrashes)"},
     "resident_services_gb": {"value": 13, "src": "MemTotal 61.5 GiB vs idle MemAvailable 48-53 GB with Kev/Laya/embeddings up (research/measured.md 5)"},
     "ram_tier_headroom_gb": {"value": 3, "src": "cgroup headroom over the CPU-expert bytes"},
+    "tiered_vram_margin_gib": {"value": 1.5, "src": "010c: a GPU-packed tiered layout (-ts 81,17 ncm 35) spilled VRAM on Flash-Next Q4 (0.03 t/s); the balanced -ts 26,22 ncm 42 gives 6.3"},
     "tiered_ubatch": {"value": 2048, "src": "bigmodel/REPORT.md orn-p2 -ub 2048 -b 2048"},
     "tiered_threads": {"value": 16, "src": "bigmodel/REPORT.md orn-p2 -t 16"},
     "mtp_draft_n": {"value": 3, "src": "q38-27b MTP n=3 (bigmodel/REPORT.md), Strata MTP 3 (strata-q36/WRITEUP.md)"},
@@ -65,6 +66,7 @@ FACTS = {
                                "g2_kl_mean": 0.05, "g2_top1_min": 0.90, "smoke_drop_max": 1},
                      "src": "crit-eval protocol.json 'preserve' budgets (research/crit.md) + smoke may lose at most 1 of 10"},
     "noise": {"value": 0.03, "src": "crit ablation noise threshold (3%)"},
+    "pp_noise": {"value": 0.05, "src": "lead 04:45Z: a decode win may cost prefill up to 5 % (tiered prefill noise, e.g. 014 -3.8 %)"},
 }
 
 IMAGES = {
@@ -142,7 +144,12 @@ LEVERS = [
      "ratio_pp": round(486.7 / 508.5, 3), "src": "strata-q36/WRITEUP.md mtp3 vs mtp0"},
 ]
 
+FNQ4 = "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"
 HAND_TUNED = {
+    FNQ4: {"cfg": {"image": "upstream", "devices": [0, 1], "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42,
+                   "ubatch": 1024, "batch": 1024, "ctx": 32768, "threads": 16, "no_warmup": True, "mem_limit_gb": 31},
+           "measured": {"tg": 6.3, "pp": 111.0},
+           "src": "newmodels/runs/qwen3.8-flash-next-q4 (b50-sonnet 0043g): 6.3 t/s @4K, 8.4 short, pp 111", "router_name": "qwen3.8-flash-next"},
     Q9: {"cfg": {"image": "prod", "devices": [0], "ubatch": 1024, "ctx": 32768},
          "measured": {"tg": 31.3, "pp": 545.8}, "src": "router/router.toml qwen3.5-9b; router/SMOKE.md",
          "router_name": "qwen3.5-9b"},
@@ -172,7 +179,8 @@ def main():
     rules = Rules({"version": 1, "facts": FACTS, "images": IMAGES, "engines": ENGINES,
                    "hand_tuned": {k: dict(v, cfg=dict(v["cfg"])) for k, v in HAND_TUNED.items()},
                    "observations": [o for o in old.get("observations", []) if o.get("source") != "seed"],
-                   "levers": [l for l in old.get("levers", []) if l.get("source") != "seed"]}, path)
+                   "levers": [l for l in old.get("levers", []) if l.get("source") != "seed"],
+                   "buffers": old.get("buffers", [])}, path)        # learned compute buffers survive a re-seed
     old_seed = [o for o in old.get("observations", []) if o.get("source") == "seed"]
     for gg, over, meas, fill, ub, src in SEEDS:
         if not os.path.exists(os.path.join(MROOT, gg)):

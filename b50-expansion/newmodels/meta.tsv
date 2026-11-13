@@ -26,3 +26,4 @@ gemma4-26b-a4b-ud	Google	google/gemma-4-26B-A4B-it	2026-04-28	Apache-2.0	~26B	~4
 lfm3-1.7b-kvg1	Liquid AI	LiquidAI/LFM3-1.7B	2026-10-23	LFM-1.0	1.73B	1.73B	dense tri-hybrid (conv+SWA+global)	Q8_0 (LiquidAI)	1.85	weights GPU0, KV+buffers GPU1 (owner 17:05Z rule)
 gemma4-e4b	Google	google/gemma-4-E4B-it	2026-04-28	Apache-2.0	~8B	~4B eff.	dense (per-layer embeddings)	UD-Q8_K_XL	8.7	1 GPU
 gemma4-e2b	Google	google/gemma-4-E2B-it	2026-04-28	Apache-2.0	~5B	~2B eff.	dense (per-layer embeddings)	UD-Q8_K_XL	5.3	1 GPU
+q38-27b-v31	Qwen	Qwen/Qwen3.8-27B	2026-10	Apache-2.0	27B	27B	dense	UD-Q4_K_XL V3.1 (unsloth)	17.7	2 GPUs, layer split, MTP n=3

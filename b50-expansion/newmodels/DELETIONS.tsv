@@ -16,3 +16,6 @@
 2026-11-12T20:56:41Z	phi4-rv-15b	9.0G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
 2026-11-12T20:56:41Z	heretic-9b	5.3G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
 2026-11-12T22:06:05Z	flint-boot-ssd-copy	24G	owner 2026-11-12 22:35Z: byte-identical (sha256 63c2ecc4...) to candidates/hf-downloads/flint on the 1 TB; boot-SSD duplicate removed
+2026-11-12T23:50:43Z	qwen3-coder-next	36G	owner 2026-11-12 23:40Z: superseded by Qwen3.8 (Coder-Next 2026-01-30); results kept in REPORT/DRAFTS as history; checkrefs OK before
+2026-11-12T23:50:43Z	qwen3-0.6b-draft	610M	owner 2026-11-12 23:40Z: superseded by Qwen3.8 (Coder-Next 2026-01-30); results kept in REPORT/DRAFTS as history; checkrefs OK before
+2026-11-13T04:15:49Z	qwen3.8-27b-ud-q6k-xl	24G	li25 'keep the winner, delete the loser': V3.1 Q4 P1 85.7 @13.9 t/s (MTP) vs Q6 85.4; Q6 loses on size and speed; old pre-V3.1 Q4 kept until autoengine switches its 013a/b jobs to qwen3.8-27b-v31 path
