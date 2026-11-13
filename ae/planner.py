@@ -62,10 +62,11 @@ def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | No
     return int((base + per * ubatch / 1024) * GiB)
 
 
-def usable_vram(rules: Rules, hw: Hardware, i: int) -> int:
+def usable_vram(rules: Rules, hw: Hardware, i: int, tiered: bool = False) -> int:
     usable = rules.fact("vram_usable_gib", 15.92) * GiB
     usable = min(usable, hw.gpus[i].vram_bytes)
-    return int(usable - rules.fact("vram_margin_gib", 0.5) * GiB)
+    margin = rules.fact("tiered_vram_margin_gib", 1.5) if tiered else rules.fact("vram_margin_gib", 0.5)
+    return int(usable - margin * GiB)
 
 
 def ram_budget(rules: Rules, hw: Hardware) -> int:
@@ -161,7 +162,7 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     for d in range(n):
         gi = devs[d]
         tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
-        u = usable_vram(rules, hw, gi)
+        u = usable_vram(rules, hw, gi, tiered=bool(cfg.get("n_cpu_moe")))
         fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
                             "total": tot, "usable": u})
         if tot > u:

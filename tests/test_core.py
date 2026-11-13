@@ -154,6 +154,7 @@ class TestPlacement(unittest.TestCase):
         r = Rules(json.loads(json.dumps(RULES.data)))
         r.data["facts"]["vram_usable_gib"] = {"value": 0.12}
         r.data["facts"]["vram_margin_gib"] = {"value": 0.0}
+        r.data["facts"]["tiered_vram_margin_gib"] = {"value": 0.0}
         r.data["facts"]["compute_buffer_base_gib"] = {"value": 0.01}
         r.data["facts"]["compute_buffer_gib_per_1024_ubatch"] = {"value": 0.01}
         r.data["buffers"] = []

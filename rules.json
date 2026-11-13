@@ -52,6 +52,10 @@
    "value": 3,
    "src": "cgroup headroom over the CPU-expert bytes"
   },
+  "tiered_vram_margin_gib": {
+   "value": 1.5,
+   "src": "010c: a GPU-packed tiered layout (-ts 81,17 ncm 35) spilled VRAM on Flash-Next Q4 (0.03 t/s); the balanced -ts 26,22 ncm 42 gives 6.3"
+  },
   "tiered_ubatch": {
    "value": 2048,
    "src": "bigmodel/REPORT.md orn-p2 -ub 2048 -b 2048"
@@ -230,6 +234,33 @@
   }
  },
  "hand_tuned": {
+  "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf": {
+   "cfg": {
+    "image": "upstream",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ubatch": 1024,
+    "batch": 1024,
+    "ctx": 32768,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31
+   },
+   "measured": {
+    "tg": 6.3,
+    "pp": 111.0
+   },
+   "src": "newmodels/runs/qwen3.8-flash-next-q4 (b50-sonnet 0043g): 6.3 t/s @4K, 8.4 short, pp 111",
+   "router_name": "qwen3.8-flash-next"
+  },
   "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf": {
    "cfg": {
     "image": "prod",
@@ -550,6 +581,49 @@
     "pp": 11118.3
    },
    "src": "state/iterations/008b-moe-q4_0-reorder"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "006a-deepseek-llamacpp-tiered:DeepSeek-V4-Flash-0731-UD-IQ3_XXS-86a61a",
+   "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "geom": "deepseek4:43:256:2843",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "combo",
+   "split": "layer",
+   "spec": null,
+   "measured": {
+    "tg": 4.240393237950256,
+    "pp": 26.759059502042717
+   },
+   "ceiling": {
+    "tg": 0.935,
+    "pp": 43.2
+   },
+   "src": "state/iterations/006a-deepseek-llamacpp-tiered"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "010a-9b-unsloth:Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "model": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:32:0:90",
+   "engine": "llamacpp",
+   "cls": "dense-1gpu",
+   "image": "ae-unsloth",
+   "split": "none",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 3
+   },
+   "measured": {
+    "tg": 43.64523853440129,
+    "pp": 1096.443400882242
+   },
+   "ceiling": {
+    "tg": 41.466,
+    "pp": 5354.9
+   },
+   "src": "state/iterations/010a-9b-unsloth"
   },
   {
    "source": "seed",
@@ -896,5 +970,23 @@
    "source": "seed"
   }
  ],
- "updated_at": "2026-11-12T23:17:15Z"
+ "buffers": [
+  {
+   "candidate_id": "010b-flashnext-ours:Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "geom": "qwen4exp:48:512:1769",
+   "ubatch": 2048,
+   "compute_mib_max": 2033.3,
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "src": "alloc failure"
+  },
+  {
+   "candidate_id": "006a-deepseek-llamacpp-tiered:attempt1",
+   "geom": "deepseek4:43:256:2843",
+   "ubatch": 2048,
+   "compute_mib_max": 2269.0,
+   "model": "candidates/hf-downloads/deepseek-v4-flash/UD-IQ3_XXS/DeepSeek-V4-Flash-0731-UD-IQ3_XXS-00001-of-00004.gguf",
+   "src": "006a server log: failed to allocate SYCL0 buffer of size 2379251712"
+  }
+ ],
+ "updated_at": "2026-11-13T02:33:16Z"
 }

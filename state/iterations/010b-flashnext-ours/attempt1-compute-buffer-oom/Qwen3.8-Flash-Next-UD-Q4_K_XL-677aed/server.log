@@ -1,0 +1,23 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.346.064 I srv  llama_server: initializing ...
+0.00.346.077 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.349.224 I srv  init_listene: The UI is disabled
+0.00.349.226 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.350.054 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.352.631 I srv    load_model: loading model '/m/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'
+0.00.730.366 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.00.838.766 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.54.757.289 W resolve_fused_ops: layer 3 is assigned to device SYCL0 but fused top-k mask is assigned to device CPU (usually due to missing support)
+0.54.757.292 W resolve_fused_ops: fused top-k mask not supported, set to disabled
+0.54.759.180 E ggml_sycl_free_mem_enough: SYCL0: cannot allocate 2033 MiB: 14695 MiB already allocated, 1461 MiB usable (1461 MiB free of 16303 MiB), set GGML_SYCL_BMG_VRAM_CHECK=0 to disable this check
+0.54.759.564 E [SYCL-MEMTRACE] alloc FAILED:  2033.285 MiB buffer
+0.54.759.565 E ggml_backend_sycl_buffer_type_alloc_buffer: can't allocate 2132053632 Bytes of memory on device
+0.54.759.568 E ggml_gallocr_reserve_n_impl: failed to allocate SYCL0 buffer of size 2132053632
+0.54.759.569 E graph_reserve: failed to allocate compute buffers
+0.54.772.796 E llama_init_from_model: failed to initialize the context: failed to allocate compute pp buffers
+0.54.772.802 E cmn  common_init_: failed to create context with model '/m/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'
+0.54.772.802 E cmn  common_init_: failed to create context with model '/m/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'
+0.54.773.750 E srv    load_model: failed to create_context with model '/m/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'
+0.54.774.136 I srv    operator(): operator(): cleaning up before exit...
+0.54.779.697 E srv  server_run_i: exiting due to model loading error

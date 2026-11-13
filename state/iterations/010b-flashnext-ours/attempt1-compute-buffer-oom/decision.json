@@ -1,0 +1,23 @@
+{
+ "step": "010b-flashnext-ours",
+ "baseline_step": null,
+ "engine": "ae-llama-b303",
+ "feature": "unsloth-ab",
+ "note": "Flash-Next UD-Q4_K_XL (111 GB) on our llama build b303b74, tiered (baseline for 010c)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T01:48Z"
+}

@@ -1,0 +1,39 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.975.870 I srv  llama_server: initializing ...
+0.00.975.884 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.977.242 I srv  init_listene: The UI is disabled
+0.00.977.244 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.977.726 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.980.053 I srv    load_model: loading model '/m/candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'
+0.01.286.224 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.01.423.171 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.55.065.633 W resolve_fused_ops: layer 3 is assigned to device SYCL0 but fused top-k mask is assigned to device CPU (usually due to missing support)
+0.55.065.636 W resolve_fused_ops: fused top-k mask not supported, set to disabled
+0.55.083.698 I cmn          init: llama threadpool init, n_threads = 16
+2.20.661.278 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+2.20.683.247 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+2.20.687.265 I srv  server_run_i: model loaded
+2.20.687.271 I srv  server_on_li: listening on http://0.0.0.0:8080
+2.23.244.704 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+2.23.246.289 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+4.44.816.753 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     54, progress = 0.93, t = 141.57 s / 0.38 tokens per second
+21.00.563.950 I slot print_timing: id  0 | task 0 | prompt eval time =  172902.77 ms /    58 tokens ( 2981.08 ms per token,     0.34 tokens per second)
+21.00.563.954 I slot print_timing: id  0 | task 0 |        eval time =  944409.23 ms /    32 tokens (30464.81 ms per token,     0.03 tokens per second)
+21.00.563.954 I slot print_timing: id  0 | task 0 |       total time = 1117312.00 ms /    90 tokens
+21.00.567.443 I slot print_timing: id  0 | task 0 |    graphs reused =         30
+21.00.567.444 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+21.00.572.335 I slot      release: id  0 | task 0 | stop processing: n_tokens = 89, truncated = 0
+21.00.608.155 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 89, t_last = 189068796312
+21.01.143.289 I slot launch_slot_: id  0 | task 34 | processing task, is_child = 0
+23.21.605.126 I slot print_timing: id  0 | task 34 | prompt processing, n_tokens =     45, progress = 0.92, t = 140.46 s / 0.32 tokens per second
+39.40.334.143 I slot print_timing: id  0 | task 34 | prompt eval time =  170918.79 ms /    49 tokens ( 3488.14 ms per token,     0.29 tokens per second)
+39.40.334.147 I slot print_timing: id  0 | task 34 |        eval time =  948269.99 ms /    32 tokens (30589.35 ms per token,     0.03 tokens per second)
+39.40.334.147 I slot print_timing: id  0 | task 34 |       total time = 1119188.78 ms /    81 tokens
+39.40.334.148 I slot print_timing: id  0 | task 34 |    graphs reused =         60
+39.40.334.148 I slot print_timing: id  0 | task 34 |   graph reallocs =          0    /     0        (same size) / (changed size)
+39.40.336.572 I slot      release: id  0 | task 34 | stop processing: n_tokens = 80, truncated = 0
+39.40.415.567 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 80, t_last = 190188560549
+39.40.930.838 I slot launch_slot_: id  0 | task 68 | processing task, is_child = 0
+42.02.434.506 I slot print_timing: id  0 | task 68 | prompt processing, n_tokens =     52, progress = 0.93, t = 141.50 s / 0.37 tokens per second
+Received second interrupt, terminating immediately.

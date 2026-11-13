@@ -2,8 +2,8 @@
  "step": "010b-flashnext-ours",
  "engine": "ae-llama-b303",
  "feature": "unsloth-ab",
- "note": "Flash-Next UD-Q4_K_XL (111 GB) on our llama build b303b74, tiered (baseline for 010c)",
- "created": 1794534145.482718,
+ "note": "Flash-Next UD-Q4_K_XL on our build b303b74, measured working config -ts 26,22 ncm 42 ub 1024 (baseline for 010c)",
+ "created": 1794535521.3804488,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -104,6 +104,22 @@
   "ae-unsloth": {
    "ref": "autoengine-unsloth:d1331fad-b50",
    "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4c": {
+   "ref": "autoengine-sycl:a7b90c0-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
   }
  },
  "models": [
@@ -121,13 +137,13 @@
     ],
     "split_mode": "layer",
     "tensor_split": [
-     79,
-     19
+     26,
+     22
     ],
-    "n_cpu_moe": 33,
+    "n_cpu_moe": 42,
     "ctx": 32768,
-    "ubatch": 2048,
-    "batch": 2048,
+    "ubatch": 1024,
+    "batch": 1024,
     "fa": true,
     "kv_type": "f16",
     "kv_offload": true,
