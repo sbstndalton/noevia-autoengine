@@ -20,11 +20,36 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// ae.cli.rel: an absolute path under the models root becomes root-relative; anything else (relative paths, other trees,
+/// and siblings that merely share the prefix such as `/srv/noevia-models2/x.gguf`) is returned unchanged.
 fn rel(g: &str) -> String {
-    let root = models_root();
-    match g.strip_prefix(root.as_str()) {
-        Some(r) if Path::new(g).is_absolute() => r.trim_start_matches('/').to_string(),
-        _ => g.to_string(),
+    rel_to(g, &models_root())
+}
+
+fn rel_to(g: &str, root: &str) -> String {
+    if !Path::new(g).is_absolute() {
+        return g.to_string();
+    }
+    let root = root.trim_end_matches('/');
+    match g.strip_prefix(&format!("{}/", root)) {
+        Some(r) => r.trim_start_matches('/').to_string(),
+        None if g.trim_end_matches('/') == root => ".".to_string(),
+        None => g.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rel_to;
+
+    #[test]
+    fn rel_requires_a_path_boundary() {
+        let root = "/srv/noevia-models";
+        assert_eq!(rel_to("/srv/noevia-models/models/a/x.gguf", root), "models/a/x.gguf");
+        assert_eq!(rel_to("/srv/noevia-models2/x.gguf", root), "/srv/noevia-models2/x.gguf");
+        assert_eq!(rel_to("models/a/x.gguf", root), "models/a/x.gguf");
+        assert_eq!(rel_to("/other/x.gguf", root), "/other/x.gguf");
+        assert_eq!(rel_to("/srv/noevia-models/x.gguf", "/srv/noevia-models/"), "x.gguf");
     }
 }
 

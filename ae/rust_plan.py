@@ -14,7 +14,9 @@ MODELS_ROOT = "/srv/noevia-models"
 
 
 def _rel(gguf: str) -> str:
-    return os.path.relpath(gguf, MODELS_ROOT) if gguf.startswith(MODELS_ROOT) else gguf
+    """Path relative to MODELS_ROOT when it lies under it (a sibling such as /srv/noevia-models2 is left alone)."""
+    g = os.path.abspath(gguf) if os.path.isabs(gguf) else gguf
+    return os.path.relpath(g, MODELS_ROOT) if g == MODELS_ROOT or g.startswith(MODELS_ROOT + os.sep) else g
 
 
 def _run(args: list[str], rules, hw, files: dict[str, object]) -> dict:
@@ -36,9 +38,9 @@ def _run(args: list[str], rules, hw, files: dict[str, object]) -> dict:
 def plan(m, hw, gguf_rel: str, rules, ctx: int | None = None, reference: dict | None = None,
          available_images: list[str] | None = None, budget: int = 3) -> dict:
     """ae.planner.plan(...) via ae-plan. `m` is accepted for signature parity; the binary profiles the GGUF itself."""
-    args = ["plan", _rel(gguf_rel), "--budget", str(budget)]
-    if ctx:
-        args += ["--ctx", str(ctx)]
+    # planner.plan resolves ctx as `ctx or rules.fact("ctx_default", 32768)`, never from the reference; ae-plan without
+    # --ctx would take a --reference document's ctx (the cli.do_plan behaviour), so the shim always passes it
+    args = ["plan", _rel(gguf_rel), "--budget", str(budget), "--ctx", str(ctx or rules.fact("ctx_default", 32768))]
     if available_images is not None:
         args += ["--images", ",".join(available_images)]
     if reference is None:

@@ -2,7 +2,7 @@
 we have recorded (state/plans, state/iterations/*/plan.json) plus every model GGUF on disk, on the recorded hardware and
 two synthetic ones. Canonical comparison: key order ignored, numbers equal to 1e-9. Also: the GGUF reader and the model
 profile on the real files (header only), config ids, native hardware probe, and the saved-plan document."""
-import copy, glob, json, math, os, subprocess, sys, tempfile, unittest
+import copy, glob, json, math, os, shutil, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from ae.cli import do_plan, ctx_objects, reference_for, MODELS_ROOT   # noqa: E402
@@ -11,7 +11,9 @@ from ae.model import load_profile   # noqa: E402
 from ae.planner import config_id    # noqa: E402
 from ae.probe import Hardware, probe    # noqa: E402
 from ae.rules import Rules    # noqa: E402
-BIN = os.path.join(ROOT, "rust", "ae-plan", "target", "release", "ae-plan")
+CRATE = os.path.join(ROOT, "rust", "ae-plan")
+BIN = os.path.join(CRATE, "target", "release", "ae-plan")
+DEVRUN = os.path.expanduser("~/bin/devrun")
 SKIP_NAMES = ("mmproj", "mtp-", "embedding", "nomic", "rerank", "speculator", "dflash", "dspark")
 TOL = 1e-9
 
@@ -97,6 +99,64 @@ def hardware_variants(base: Hardware, tmp: str):
     return out
 
 
+def crate_sources():
+    out = [os.path.join(CRATE, "Cargo.toml")] + ([os.path.join(CRATE, "Cargo.lock")] if os.path.exists(os.path.join(CRATE, "Cargo.lock")) else [])
+    for d, _, fs in os.walk(os.path.join(CRATE, "src")):
+        out += [os.path.join(d, f) for f in fs]
+    return out
+
+
+def stale_sources():
+    """Crate sources newer than the release binary (every source when the binary is absent)."""
+    if not os.path.exists(BIN):
+        return crate_sources()
+    t = os.path.getmtime(BIN)
+    return [f for f in crate_sources() if os.path.getmtime(f) > t]
+
+
+def ensure_binary():
+    """Build the release binary when it is missing or older than its sources (cargo via ~/bin/devrun when present).
+    Returns a skip reason only when cargo is not installed; a failed build or a binary that is still stale fails."""
+    if not stale_sources():
+        return None
+    cargo = shutil.which("cargo") or next((p for p in (os.path.expanduser("~/.cargo/bin/cargo"),) if os.path.exists(p)), None)
+    if cargo is None:
+        if os.path.exists(BIN):
+            raise AssertionError(f"ae-plan binary is stale (newer: {stale_sources()[:3]}) and cargo is not installed")
+        return "cargo not installed and rust ae-plan not built"
+    cmd = ([DEVRUN] if os.path.exists(DEVRUN) else []) + [cargo, "build", "--release", "--quiet"]
+    r = subprocess.run(cmd, cwd=CRATE, capture_output=True, text=True, timeout=1500)
+    if r.returncode:
+        raise AssertionError(f"cargo build --release failed: {r.stderr[-1500:]}")
+    left = stale_sources()
+    if left:
+        raise AssertionError(f"ae-plan binary still older than {left[:3]} after cargo build")
+    return None
+
+
+RULE_OVERRIDES = (
+    # (name, facts to set): each exercises a planner branch the shipped rules.json leaves off
+    ("try-kv-only-split", {"try_kv_only_split": True}),
+    ("no-one-gpu-weights-rule", {"one_gpu_weights_rule": False}),   # dense two-card tensor layout; fitting models fall back
+    ("no-mtp-on-tiered", {"mtp_on_tiered": False}),
+    ("kv-fallback", {"one_gpu_weights_rule": False, "try_kv_only_split": False, "require_both_gpus": True}),
+    # nothing fits a card: the KV fallback tries kv-f16-ram, then kv-q8_0 (which cannot fit where f16-ram did not:
+    # KV in RAM leaves only weights + compute on the card), and the plan ends up empty or SSD-tiered only
+    ("nothing-fits", {"vram_usable_gib": 1.0}),
+)
+
+
+def overridden_rules(rules: Rules, facts: dict) -> Rules:
+    data = copy.deepcopy(rules.data)
+    for k, v in facts.items():
+        f = data.setdefault("facts", {}).get(k)
+        if isinstance(f, dict) and "value" in f:
+            f["value"] = v
+        else:
+            data["facts"][k] = {"value": v, "src": "tests/test_rust_plan.py override"}
+    return Rules(data)
+
+
 def run_rs(*args, check=True, env=None):
     r = subprocess.run([BIN, *args, "--root", ROOT], capture_output=True, text=True, timeout=120,
                        env=None if env is None else {**os.environ, **env})
@@ -105,19 +165,60 @@ def run_rs(*args, check=True, env=None):
     return r
 
 
-@unittest.skipUnless(os.path.exists(BIN), "rust ae-plan not built (cargo build --release in rust/ae-plan)")
 class TestRustPlan(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        why = ensure_binary()
+        if why:
+            raise unittest.SkipTest(why)
         cls.rules, cls.hw = ctx_objects()
         cls.tmp = tempfile.mkdtemp(prefix="ae-rs-plan-")
         cls.hws = hardware_variants(cls.hw, cls.tmp)
 
-    def plan_pair(self, g, ctx, use_ref, hwf, hw):
-        py = json.loads(json.dumps(do_plan(g, ctx, use_ref, self.rules, hw), default=str))
+    def plan_pair(self, g, ctx, use_ref, hwf, hw, rules=None, rules_file=None):
+        py = json.loads(json.dumps(do_plan(g, ctx, use_ref, rules or self.rules, hw), default=str))
         args = ["plan", g, "--hw", hwf] + (["--ctx", str(ctx)] if ctx else []) + ([] if use_ref else ["--no-reference"])
-        rs = json.loads(run_rs(*args).stdout)
+        rs = json.loads(run_rs(*args, *(["--rules", rules_file] if rules_file else [])).stdout)
         return py, rs
+
+    # ---- the binary is current
+    def test_binary_not_older_than_sources(self):
+        self.assertEqual(stale_sources(), [])
+
+    # ---- rule flags the shipped rules.json leaves off (written to temp files, handed over with --rules)
+    def test_plans_match_with_rule_overrides(self):
+        models = disk_models()
+        self.assertGreater(len(models), 3)
+        n, bad, seen, empty = 0, [], {}, 0
+        for name, facts in RULE_OVERRIDES:
+            rules = overridden_rules(self.rules, facts)
+            rf = os.path.join(self.tmp, f"rules-{name}.json")
+            with open(rf, "w") as fh:
+                json.dump(rules.data, fh)
+            labels = set()
+            for g in models:
+                for ctx in (None, 131072):
+                    for hname, hwf, hw in self.hws:
+                        if hname == "measured-small-ram" and ctx is not None:
+                            continue
+                        py, rs = self.plan_pair(g, ctx, False, hwf, hw, rules, rf)
+                        d = diffs(py, rs)
+                        n += 1
+                        if d:
+                            bad.append((name, g, ctx, hname, d[:6]))
+                        labels |= {v["label"] for v in py["variants"]}
+                        empty += name == "nothing-fits" and not py["candidates"]
+            seen[name] = labels
+        self.assertEqual(bad[:3], [], f"{len(bad)} of {n} overridden-rules plans differ")
+        # the branches the overrides exist for were actually taken
+        self.assertTrue(any("/gpu0w-gpu1kv" in l for l in seen["try-kv-only-split"]), sorted(seen["try-kv-only-split"])[:20])
+        self.assertTrue(any("/tensor" in l for l in seen["no-one-gpu-weights-rule"]), sorted(seen["no-one-gpu-weights-rule"])[:20])
+        self.assertFalse(any("/tiered+" in l for l in seen["no-mtp-on-tiered"]), sorted(seen["no-mtp-on-tiered"]))
+        self.assertTrue(any("/one-card/kv-" in l for l in seen["kv-fallback"]), sorted(seen["kv-fallback"])[:20])
+        self.assertGreater(empty, 0, "no plan came out empty with nothing fitting a card")
+        print(f"\nrule-override parity: {n} plan comparisons over {len(RULE_OVERRIDES)} rule sets; fallback labels "
+              f"{sorted({l.split('/', 1)[1] for l in seen['kv-fallback'] if '/one-card/kv-' in l})}; "
+              f"empty plans with nothing fitting: {empty}")
 
     # ---- the plan itself
     def test_plans_match(self):
@@ -218,7 +319,7 @@ class TestRustPlan(unittest.TestCase):
         from ae import planner, rust_plan
         from ae.cli import reference_for as ref_for
         hname, hwf, hw = self.hws[0]
-        n = 0
+        n = n_ref_default = 0
         for g in ("models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf", "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
                   "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
                   "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf"):
@@ -226,13 +327,17 @@ class TestRustPlan(unittest.TestCase):
                 continue
             m = load_profile(os.path.join(MODELS_ROOT, g))
             ref = ref_for(self.rules, m, g)
-            for kw in ({}, {"ctx": 16384}, {"reference": ref, "ctx": (ref or {}).get("ctx")}, {"available_images": ["combo", "prod"]},
-                       {"budget": 2}):
+            # {"reference": ref} without ctx: planner.plan uses ctx_default, not the reference's ctx
+            for kw in ({}, {"ctx": 16384}, {"reference": ref, "ctx": (ref or {}).get("ctx")}, {"reference": ref},
+                       {"reference": dict(ref or {}, ctx=16384)}, {"available_images": ["combo", "prod"]}, {"budget": 2}):
                 if "reference" in kw and ref is None:
                     continue
                 py = json.loads(json.dumps(planner.plan(m, hw, g, self.rules, **kw), default=str))
                 rs = rust_plan.plan(m, hw, g, self.rules, **kw)
                 self.assertEqual(diffs(py, rs), [], (g, kw.keys()))
+                if "reference" in kw and "ctx" not in kw:
+                    self.assertEqual(rs["ctx"], self.rules.fact("ctx_default", 32768), g)
+                    n_ref_default += kw["reference"].get("ctx") != rs["ctx"]
                 n += 1
             best = py["candidates"][-1]
             cfg = {k: v for k, v in best.items() if k not in ("label", "predicted", "role")}
@@ -240,6 +345,13 @@ class TestRustPlan(unittest.TestCase):
             self.assertEqual(diffs(json.loads(json.dumps(do_plan(g, None, True, self.rules, hw), default=str)),
                                    rust_plan.do_plan(g, None, True, self.rules, hw)), [], g)
         self.assertGreater(n, 8)
+        self.assertGreater(n_ref_default, 0, "no shim case had a reference ctx different from ctx_default")
+
+    def test_shim_rel_and_reference_without_ctx(self):
+        from ae import rust_plan
+        self.assertEqual(rust_plan._rel(MODELS_ROOT + "/models/a/x.gguf"), "models/a/x.gguf")
+        self.assertEqual(rust_plan._rel(MODELS_ROOT + "2/x.gguf"), MODELS_ROOT + "2/x.gguf")
+        self.assertEqual(rust_plan._rel("models/a/x.gguf"), "models/a/x.gguf")
 
     # ---- the saved document (ae plan --save)
     def test_saved_doc_matches(self):
