@@ -26,6 +26,12 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
 
     ggml_add_backend_library(${GGML_CPU_NAME})
     target_link_libraries(${GGML_CPU_NAME} PRIVATE ggml-ssd)
+    # autoengine: Rust expert-cache staticlib (decode routing trace, cache policy); rust/expert-cache, MIT
+    set(GGML_AE_EXPERT_CACHE_LIB "" CACHE FILEPATH "autoengine expert-cache Rust staticlib (libexpert_cache.a)")
+    if (GGML_AE_EXPERT_CACHE_LIB)
+        target_link_libraries(${GGML_CPU_NAME} PRIVATE ${GGML_AE_EXPERT_CACHE_LIB} gcc_s util rt pthread m dl)
+        target_compile_definitions(${GGML_CPU_NAME} PRIVATE GGML_AE_EXPERT_CACHE)
+    endif()
 
     list (APPEND GGML_CPU_SOURCES
         ggml-cpu/ggml-cpu.c
@@ -35,6 +41,7 @@ function(ggml_add_cpu_backend_variant_impl tag_name)
         ggml-cpu/ssd/cpu-sink-internal.h
         ggml-cpu/ssd/cpu-prefill.cpp
         ggml-cpu/ssd/cpu-prefill.h
+        ggml-cpu/ssd/ae-expert-cache.h
         ggml-cpu/repack.cpp
         ggml-cpu/repack.h
         ggml-cpu/hbm.cpp

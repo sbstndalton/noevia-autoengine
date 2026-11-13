@@ -383,6 +383,7 @@ static ssd::host::expert_cache_options sink_cache_options(const sink_configurati
 }
 
 #include "ssd/cpu-sink-vram.inc"
+#include "ssd/ae-expert-cache.h"
 
 // The run lock and the thread holding it. The host arbiter runs the sink's reclaimer on the admitting thread: in a
 // run of the sink (its scratch, ring and cache slots) the caches are that thread's already, and any other thread
@@ -4353,7 +4354,7 @@ const ssd::telemetry::debug_channels & kimi_cpu_sink_debug(const kimi_cpu_sink *
     return sink ? sink->configuration.debug : off;
 }
 
-extern "C" void kimi_cpu_sink_destroy(struct kimi_cpu_sink * sink) { delete sink; }
+extern "C" void kimi_cpu_sink_destroy(struct kimi_cpu_sink * sink) { aec_trace_flush(); delete sink; }
 
 extern "C" void kimi_cpu_sink_prefetch_hint(struct kimi_cpu_sink * sink, int32_t layer, const int32_t * experts, int n) {
     if (!sink || !experts || n <= 0) { return; }
@@ -4415,6 +4416,7 @@ static bool sink_phase_begin(struct kimi_cpu_sink * sink, uint64_t epoch, uint64
         sink_error(error, error_size, e.what()); return false;
     }
     if (!decode) { sink->mrc.report("request"); }
+    aec_trace_begin(epoch, token, decode);
     sink->trace_epoch = epoch;
     sink->trace_token = token;
     sink->trace_has_token = decode;
@@ -4614,6 +4616,7 @@ extern "C" bool kimi_cpu_sink_run_activation(
             if (layer >= 0) {
                 sink->prefetch_drain(layer, ids, nslots);
                 sink->mrc.observe(layer, ids, nslots);
+                aec_trace_route(layer, ids, nslots);
             } else {
                 sink->prefetch_drain();
             }

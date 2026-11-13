@@ -1,0 +1,17 @@
+[package]
+name = "expert-cache"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: Flash-Next SSD hot-expert cache: decode routing trace (C ABI for the InferSSD sink), offline profile and tier-policy simulator"
+license = "MIT"
+
+[lib]
+name = "expert_cache"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+
+[profile.release]
+panic = "abort"
+debug = false
+opt-level = 3

@@ -1,5 +1,6 @@
 #include "ssd/cpu-prefill.h"
 #include "ssd/cpu-sink-internal.h"
+#include "ssd/ae-expert-cache.h"
 #include "../quants.h"
 #include "../vec.h"
 
@@ -482,6 +483,9 @@ extern "C" bool kimi_cpu_prefill_run_activation(
         // repeated layer calls are harmless. Disarm after the accumulator is ready.
         if (!kimi_cpu_sink_vram_phase_complete(prefill->sink, false, error, error_size)) { return false; }
         prefill->activation_config = *activation;
+        if (int layer = -1; nslots && up && std::sscanf(up->name, "blk.%d.", &layer) == 1) {
+            aec_trace_prefill(layer, ids, ntokens, nslots);
+        }
         prefill->prepare(up, gate, down, ids, weights, nslots, ntokens);
         if (prefill->active_mxfp4_gemm == 2 && prefill->group_trace) {
             std::string group_list;
