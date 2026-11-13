@@ -3163,8 +3163,11 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
     // wait for the computation to finish (automatically done when obtaining the model output)
     //synchronize();
 
-    // InferSSD port: under --defer-experts the mapped expert pages a prompt batch faulted in are released
-    if (n_tokens_all > 1) {
+    // InferSSD port: under --defer-experts the mapped expert pages a prompt batch faulted in are released.
+    // AE (Fable review, 025d): not after an MTP verify batch in decode (2..AE_VERIFY_MAX rows go through the sink and
+    // fault nothing in), else every verify step swept madvise/fadvise over every expert range (and evicted the MTP
+    // head's mapped experts).
+    if (n_tokens_all > 1 && !(cpu_sink_enabled && cpu_sink_decode_active && n_tokens_all <= (int64_t) cpu_sink_verify_max)) {
         model.drop_expert_mmap_pages_after_prompt();
     }
 
