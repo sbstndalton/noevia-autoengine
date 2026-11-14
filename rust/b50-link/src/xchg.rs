@@ -12,8 +12,11 @@
 //! and host-signals both go events. A D2H that does not complete within the deadline (or whose event is null or
 //! reports an error) still gets its go events signalled (the GPUs must not wait forever), but its uploads carry
 //! ZEROS, not data: that exchange is invalid. The relay logs an ERROR, counts it (`timeouts`) and sets the error
-//! flag; the engine then fails the next graph compute of this context (the request fails, the server clears the
-//! slot's cache) and uses the legacy exchange for good.
+//! flag; the engine then fails the NEXT graph compute of this context (the request fails, the server clears the
+//! slot) and uses the legacy exchange for good. Known limit: the pass that hit the failure was enqueued before it
+//! and still returns its output (one token from invalid numbers reaches the client); if that was a request's last
+//! pass, the next request on this context fails instead, and the server's prompt cache may keep that slot's KV.
+//! Failing the same pass needs a status on the backend sync path (ggml_backend synchronize returns void).
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ze::*;
@@ -81,7 +84,8 @@ struct Shared {
     err: AtomicU32,
     stop: AtomicBool,
     stats: XStats,
-    // test hook (GGML_SYCL_B50LINK_FAULT_AT=N): the relay treats its N-th job (1-based) as failed
+    // test hook (GGML_SYCL_B50LINK_FAULT_AT=N): the relay treats its N-th job (1-based) as failed; jobs 1-3 are the
+    // start-up self-test (N <= 3 makes the self-test fail), so a runtime fault needs N >= 4
     fault_at: AtomicU64,
 }
 
