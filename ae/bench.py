@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import statistics
 import time
 import urllib.error
@@ -62,6 +63,18 @@ def g2_prompts(n: int = 24) -> list[str]:
     return ps
 
 
+_LOADED = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.(\d+) \S+ .*model loaded\s*$", re.M)
+
+
+def ready_log_s(log_text: str) -> float | None:
+    """Server-relative time of llama-server's "model loaded" line (common/log.cpp prefix minutes.seconds.ms.us), or None."""
+    m = _LOADED.search(log_text)
+    if not m:
+        return None
+    mi, se, ms, us = (int(x) for x in m.groups())
+    return round(mi * 60 + se + ms / 1e3 + us / 1e6, 3)
+
+
 class Client:
     def __init__(self, base: str, timeout: float = 600):
         self.base = base.rstrip("/")
@@ -78,8 +91,12 @@ class Client:
         except ValueError:
             return {"raw": raw.decode("utf-8", "replace")}
 
-    def wait_healthy(self, deadline_s: float, alive=lambda: True) -> float:
+    def wait_healthy(self, deadline_s: float, alive=lambda: True, log_path: str | None = None) -> float:
+        """Seconds until /health says ok. Polls every 0.25 s for the first 120 s, then every 2 s (council r5 item 2;
+        until 2026-11-14 every 3 s, so load_s read up to 3 s late: do not compare load rows across that change).
+        log_path: the server log; its "model loaded" timestamp is kept in self.t_ready_log (None if absent)."""
         t0 = last = time.time()
+        self.t_ready_log = None
         while time.time() - t0 < deadline_s:
             if time.time() - last > 60:
                 print(f"  waiting for health: {time.time() - t0:.0f} s", flush=True)    # evalq idle watchdog
@@ -89,10 +106,17 @@ class Client:
             try:
                 h = self._req("/health", timeout=5)
                 if h.get("status") == "ok":
-                    return time.time() - t0
+                    took = time.time() - t0
+                    if log_path:
+                        try:
+                            with open(log_path, errors="replace") as f:
+                                self.t_ready_log = ready_log_s(f.read())
+                        except OSError:
+                            pass
+                    return took
             except (urllib.error.URLError, OSError, ValueError):
                 pass
-            time.sleep(3)
+            time.sleep(0.25 if time.time() - t0 < 120 else 2.0)
         raise TimeoutError(f"not healthy after {deadline_s:.0f} s")
 
     def completion(self, prompt: str, n_predict: int, n_probs: int = 0, ignore_eos: bool = False,
