@@ -97,6 +97,8 @@ struct llama_context {
     void ssd_verify_commit(int32_t n_rows_accepted) noexcept;
 
     void synchronize();
+    // synchronize(), then ggml_backend_take_async_status of every backend (llama_synchronize_status)
+    ggml_status synchronize_status();
 
     const llama_model   & get_model()   const;
     const llama_cparams & get_cparams() const;
