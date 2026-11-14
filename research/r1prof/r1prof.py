@@ -512,9 +512,9 @@ def mode_ab(out, a, b):
         tag = f"{i}-{cell}"
         vdir = os.path.join(out, tag)
         os.makedirs(vdir, exist_ok=True)
-        res = {"arm": tag, "cell": cell, "env": cell_env(cell)}
+        res = {"arm": tag, "cell": cell, "env": cell_env(cell), "flags": cell_flags(cell)}
         try:
-            ok, res["load_s"] = start(vdir, "27b", dict(fz_env, **cell_env(cell)))
+            ok, res["load_s"] = start(vdir, "27b", dict(fz_env, **cell_env(cell)), flags=cell_flags(cell))
             if not ok:
                 res["error"] = "not healthy"
                 continue
