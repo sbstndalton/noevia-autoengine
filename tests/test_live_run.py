@@ -1,0 +1,678 @@
+"""live_run tests: fake host (docker/curl/sysfs/proc/journal all injected), no docker, no GPU.
+Run: ~/bin/devrun python3 -m unittest tests.test_live_run"""
+import datetime as dt
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, ROOT)
+import live_run as lr  # noqa: E402
+
+EXAMPLE = os.path.join(ROOT, "tools", "live_plans", "frozen.example.json")
+FILLER = ["The ferry timetable was printed on grey card.", "Rain came in from the west in the afternoon."]
+DEV = [{"PathOnHost": "/dev/dri/renderD128"}, {"PathOnHost": "/dev/dri/renderD129"}]
+
+
+class FakeHost:
+    """Scripted host. `cmds` records every command; docker state lives in attributes."""
+
+    def __init__(self, start="2026-11-14T09:58:00"):
+        self.t = dt.datetime.fromisoformat(start).replace(tzinfo=dt.timezone.utc)
+        self.cmds = []
+        self.prod_running = True
+        self.prod_devs = DEV
+        self.prod_mem = "34359738368"
+        self.prod_started = "2026-11-14T03:11:00.5Z"
+        self.prod_health = "healthy"
+        self.live_exists = False
+        self.live_running = False
+        self.live_oom = False
+        self.fail = set()               # command prefixes that return rc 1
+        self.mem_gb = 40.0
+        self.disk_gb = 300.0
+        self.listen = ""
+        self.screens = "There is a screen on:\n\t1.prod-restore-watchdog\t(Detached)"
+        self.models = [{"id": "m1", "status": {"value": "unloaded"}}]
+        self.idle = "gt-c6"
+        self.journal = ""
+        self.vram_host = ""
+        self.image_ok = True
+        self.prod_logs = ""
+        self.pause = True
+        self.running_files = []
+        self.http = {}                  # url -> (code, body)
+        self.live_health = 200
+
+    # ---- clock
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += dt.timedelta(seconds=s)
+
+    # ---- files
+    def mem_available_gb(self):
+        return self.mem_gb
+
+    def disk_free_gb(self, path):
+        return self.disk_gb
+
+    def exists(self, path):
+        return path.endswith("queue/PAUSE") and self.pause
+
+    def listdir(self, path):
+        if path.endswith("evals/running"):
+            return list(self.running_files)
+        if path == "/proc":
+            return ["1", "4242"]
+        if path in ("/proc/1/fdinfo",):
+            return []
+        if path == "/proc/4242/fdinfo":
+            return ["7"]
+        return None
+
+    def read(self, path):
+        if path.endswith("gtidle/idle_status"):
+            return self.idle + "\n"
+        if path == "/proc/4242/fdinfo/7":
+            return self.vram_host
+        if path == "/proc/4242/comm":
+            return "llama-server\n"
+        if path == EXAMPLE:
+            return open(EXAMPLE).read()
+        try:
+            with open(path) as f:       # real files only for the runner's own state dir
+                return f.read()
+        except OSError:
+            return None
+
+    def readlink(self, path):
+        return "/sys/devices/pci0000:00/0000:04:00.0"
+
+    def http_get(self, url, timeout=10):
+        if url in self.http:
+            return self.http[url]
+        if url.endswith(":18300/health"):
+            return (self.live_health, "{}") if self.live_running else (0, "refused")
+        if url == lr.ROUTER_MODELS:
+            return 200, json.dumps({"data": self.models})
+        return 0, "unreachable"
+
+    # ---- commands
+    def run(self, argv, timeout=60):
+        self.cmds.append(list(argv))
+        key = " ".join(argv)
+        if any(key.startswith(p) for p in self.fail):
+            return 1, "scripted failure"
+        if argv[0] == "docker":
+            return self.docker(argv[1:])
+        if argv[0] == "screen":
+            return 0, self.screens
+        if argv[0] == "ss":
+            return 0, self.listen
+        if argv[0] == "journalctl":
+            return 0, self.journal
+        if argv[0] == "fincore":
+            return 0, "1000 1000\n"
+        return 0, "ok"
+
+    def docker(self, a):
+        if a[0] == "ps":
+            names = ["noevia-inference-embed-1"]
+            if self.prod_running:
+                names.append(lr.PROD)
+            if self.live_exists:
+                names.append(lr.LIVE)
+            return 0, "\n".join(f"{n}|Up 5 hours" for n in names)
+        if a[0] == "inspect":
+            tgt = a[1] if a[1] != "-f" else a[3]
+            fmt = a[3] if a[1] != "-f" else a[2]
+            if tgt == lr.PROD and "Health" in fmt:
+                return 0, self.prod_health
+            if tgt == lr.PROD and "State.Running" in fmt and "Devices" not in fmt:
+                return 0, "true" if self.prod_running else "false"
+            if tgt == lr.PROD:
+                return 0, "\t".join([json.dumps(self.prod_devs), self.prod_mem, self.prod_mem, self.prod_started,
+                                     "true" if self.prod_running else "false"])
+            if tgt == lr.LIVE:
+                if not self.live_exists:
+                    return 1, "No such object"
+                return 0, f"{'true' if self.live_running else 'false'}|{'true' if self.live_oom else 'false'}|0"
+            if tgt == "noevia-inference-embed-1":
+                return 0, "[]"
+        if a[0] == "image":
+            return (0, "sha256:x") if self.image_ok else (1, "No such image")
+        if a[0] == "stop" and a[1] == lr.PROD:
+            self.prod_running = False
+            return 0, lr.PROD
+        if a[0] == "stop" and lr.LIVE in a:
+            self.live_running = False
+            return 0, lr.LIVE
+        if a[0] == "start" and a[1] == lr.PROD:
+            self.prod_running = True
+            self.prod_started = "2026-11-14T13:00:00Z"
+            return 0, lr.PROD
+        if a[0] == "rm":
+            self.live_exists = self.live_running = False
+            return 0, ""
+        if a[0] == "run":
+            self.live_exists = self.live_running = True
+            return 0, "abc123"
+        if a[0] == "logs":
+            return 0, self.prod_logs
+        if a[0] == "exec":
+            return 0, ""
+        return 1, "unhandled " + " ".join(a)
+
+
+class FakeClient:
+    """llama-server stand-in: answers the needle questions from the prompt itself."""
+
+    def __init__(self, n_ctx=135168, timeout_big=False, wrong=False):
+        self.n_ctx_v, self.timeout_big, self.wrong = n_ctx, timeout_big, wrong
+        self.calls = []
+
+    def n_ctx(self):
+        return self.n_ctx_v
+
+    def count_tokens(self, text):
+        return len(text) // 4
+
+    def stream(self, messages, max_tokens, timeout, cache_prompt=True, ignore_eos=False, tools=None):
+        content = messages[0]["content"]
+        self.calls.append((len(content), timeout, ignore_eos))
+        if self.timeout_big and len(content) > 200_000:
+            raise TimeoutError("prefill exceeded cap")
+        if ignore_eos:
+            return {"text": "story", "completion_tokens": 192, "ttft_s": 0.5, "tg": 20.0, "tg_server": 20.1,
+                    "prompt_tokens": len(content) // 4, "timings": {}}
+        vault = re.findall(r"vault (\d+)\. Reply", content)[-1]
+        code = re.search(rf"Vault {vault} access code: ([A-Z]+-\d+)\.", content).group(1)
+        first = len(self.calls) == 1
+        return {"text": "WRONG-0000" if self.wrong else code, "completion_tokens": 8, "ttft_s": 300.0 if first else 1.5,
+                "prompt_tokens": len(content) // 4, "timings": {"cache_n": 0 if first else len(content) // 4 - 50}}
+
+
+def checks_ok(c, model, log):
+    return {"checks": {"speed": {"tg_4k": 27.0, "tg_short": 28.0}, "chat": {}, "tools": {"call_ok": True, "followup_ok": True}},
+            "crashes": 0, "mem": [], "errors": {}, "card_gib": 16.0, "vram_peak_gib": {}, "overall": "PASS"}
+
+
+def make_runner(host, **kw):
+    d = tempfile.mkdtemp(prefix="liverun-")
+    kw.setdefault("watchdog_interval", 1e6)
+    kw.setdefault("make_client", lambda base: FakeClient())
+    kw.setdefault("checks_fn", checks_ok)
+    r = lr.Runner(host, d, kw.pop("frozen", EXAMPLE), filler=FILLER, gid="993", **kw)
+    return r
+
+
+def docker_cmds(host):
+    return [" ".join(c[1:]) for c in host.cmds if c[0] == "docker"]
+
+
+class FrozenTests(unittest.TestCase):
+    def test_example_parses_and_builds_launch(self):
+        fz = lr.load_frozen(EXAMPLE)
+        self.assertEqual(fz["image"], "autoengine-llama:51da580-live")
+        a = lr.build_run_argv(fz, "27b", "993")
+        s = " ".join(a)
+        self.assertIn("--name ae-live", s)
+        self.assertIn("-p 127.0.0.1:18300:8080", s)
+        self.assertIn("-e GGML_SYCL_IQ4NL_NCOLS=1", s)
+        self.assertIn("-e GGML_SYCL_B50LINK=2", s)
+        self.assertIn("-c 135168", s)
+        self.assertIn("--cache-ram 2048", s)
+        self.assertNotIn("--memory", s)
+        self.assertEqual(a.count("--cache-ram"), 1)
+        fn = " ".join(lr.build_run_argv(fz, "flashnext", "993"))
+        self.assertIn("--memory=50g --memory-swap=50g", fn)
+        self.assertIn("--n-cpu-moe 42", fn)
+        self.assertNotIn(" --rm", fn)
+
+    def test_cache_ram_added_when_missing(self):
+        fz = lr.load_frozen(EXAMPLE)
+        i = fz["models"]["27b"]["flags"].index("--cache-ram")
+        del fz["models"]["27b"]["flags"][i:i + 2]
+        self.assertIn("--cache-ram 2048", " ".join(lr.build_run_argv(fz, "27b")))
+
+    def _bad(self, mutate):
+        fz = json.load(open(EXAMPLE))
+        mutate(fz)
+        p = os.path.join(tempfile.mkdtemp(), "f.json")
+        json.dump(fz, open(p, "w"))
+        with self.assertRaises(lr.FrozenError) as cm:
+            lr.load_frozen(p)
+        return str(cm.exception)
+
+    def test_rejections(self):
+        self.assertIn("schema", self._bad(lambda d: d.update(schema=2)))
+        self.assertIn("image", self._bad(lambda d: d.pop("image")))
+        self.assertIn("must not contain --port", self._bad(lambda d: d["models"]["27b"]["flags"].extend(["--port", "1"])))
+        self.assertIn("unknown model", self._bad(lambda d: d["models"].update(x={})))
+        self.assertIn("memory_gb", self._bad(lambda d: d["models"]["flashnext"].update(memory_gb="50g")))
+        self.assertIn("-c", self._bad(lambda d: d["models"]["27b"].update(flags=["-ngl", "99"])))
+        with self.assertRaises(lr.FrozenError):
+            lr.load_frozen("/nonexistent/frozen.json")
+
+
+class PreflightTests(unittest.TestCase):
+    def run_pf(self, **attrs):
+        h = FakeHost()
+        for k, v in attrs.items():
+            setattr(h, k, v)
+        r = make_runner(h)
+        rc = r.preflight()
+        log = open(r.log_path).read()
+        return rc, log, h
+
+    def test_pass(self):
+        rc, log, h = self.run_pf()
+        self.assertEqual(rc, 0, log)
+        self.assertIn("VERDICT preflight: PASS", log)
+        self.assertNotIn("docker stop", " ".join(docker_cmds(h)))
+
+    def test_each_failure(self):
+        cases = {
+            "PAUSE": dict(pause=False),
+            "evals/running": dict(running_files=["0042-x.job"]),
+            "prod-restore-watchdog": dict(screens="No Sockets found"),
+            "MemAvailable": dict(mem_gb=12.0),
+            "free <": dict(disk_gb=5.0),
+            "port 18300": dict(listen="LISTEN 0 4096 127.0.0.1:18300 0.0.0.0:*"),
+            "not unloaded": dict(models=[{"id": "Kev", "status": {"value": "loaded"}}]),
+            "gt-c6": dict(idle="gt-c0"),
+            "does not exist": dict(image_ok=False),
+            "already exists": dict(live_exists=True),
+            "is not running": dict(prod_running=False),
+        }
+        for needle, attrs in cases.items():
+            with self.subTest(needle):
+                rc, log, _ = self.run_pf(**attrs)
+                self.assertEqual(rc, 1)
+                self.assertIn(needle, log)
+
+    def test_transient_c0_allowed(self):
+        h = FakeHost()
+        seq = iter(["gt-c0", "gt-c6", "gt-c6", "gt-c6", "gt-c6", "gt-c6"] * 2)
+        h.read = lambda p, _o=h.read: (next(seq) + "\n") if p.endswith("idle_status") else _o(p)
+        r = make_runner(h)
+        self.assertEqual(r.preflight(), 0)
+
+    def test_gpu_idle_sampled_six_times_two_seconds_apart(self):
+        h = FakeHost()
+        t0 = h.t
+        r = make_runner(h)
+        r.gpu_idle_samples()
+        self.assertEqual((h.t - t0).total_seconds(), 10.0)
+
+    def test_bad_frozen_fails(self):
+        h = FakeHost()
+        r = make_runner(h, frozen="/nonexistent.json")
+        self.assertEqual(r.preflight(), 1)
+        self.assertIn("frozen.json", open(r.log_path).read())
+
+    def test_apt_daily_restart_warns(self):
+        h = FakeHost()
+        h.prod_started = "2026-11-14T06:22:41.1Z"
+        r = make_runner(h)
+        self.assertEqual(r.preflight(), 0)
+        self.assertIn("apt-daily", open(r.log_path).read())
+
+
+class StopProdTests(unittest.TestCase):
+    def test_stops_only_prod_and_records_mapping(self):
+        h = FakeHost()
+        r = make_runner(h)
+        self.assertEqual(r.stop_prod(), 0)
+        stops = [c for c in docker_cmds(h) if c.startswith(("stop", "rm", "kill", "restart", "compose"))]
+        self.assertEqual(stops, [f"stop {lr.PROD}"])
+        rec = json.load(open(os.path.join(r.state_dir, "prod.json")))
+        self.assertEqual(rec["memory"], h.prod_mem)
+        self.assertEqual(rec["devices"], ["/dev/dri/renderD128", "/dev/dri/renderD129"])
+
+    def test_gpu0_vram_user_fails(self):
+        h = FakeHost()
+        h.vram_host = "drm-pdev:\t04:00.0\ndrm-resident-vram0:\t4096 KiB\n".replace("04:00.0", "0000:04:00.0")
+        r = make_runner(h)
+        self.assertEqual(r.stop_prod(), 1)
+        self.assertIn("VRAM users", open(r.log_path).read())
+
+    def test_vram_on_gpu1_is_not_gpu0(self):
+        h = FakeHost()
+        h.vram_host = "drm-pdev:\t0000:08:00.0\ndrm-resident-vram0:\t4096 KiB\n"
+        self.assertEqual(make_runner(h).stop_prod(), 0)
+
+    def test_docker_stop_failure(self):
+        h = FakeHost()
+        h.fail = {"docker stop"}
+        self.assertEqual(make_runner(h).stop_prod(), 1)
+
+    def test_time_guards(self):
+        for start, ok in (("2026-11-14T09:20:00", False), ("2026-11-14T09:40:00", False), ("2026-11-14T09:56:00", True),
+                          ("2026-11-14T12:50:00", False)):
+            with self.subTest(start):
+                h = FakeHost(start)
+                self.assertEqual(make_runner(h).stop_prod(), 0 if ok else 1)
+                if not ok:
+                    self.assertNotIn(f"stop {lr.PROD}", docker_cmds(h))
+
+    def test_busy_production_waits_then_proceeds(self):
+        h = FakeHost("2026-11-14T09:56:00")
+        h.prod_logs = "srv  log_server_r: request: POST /v1/chat/completions 200\n"
+        r = make_runner(h)
+        t0 = h.t
+        self.assertEqual(r.stop_prod(), 0)
+        self.assertGreaterEqual((h.t - t0).total_seconds(), 1800)      # waited the full bounded 30 min
+
+
+class WatchdogTests(unittest.TestCase):
+    def armed(self, **attrs):
+        h = FakeHost("2026-11-14T10:30:00")
+        h.prod_running = False
+        h.live_exists = h.live_running = True
+        for k, v in attrs.items():
+            setattr(h, k, v)
+        r = make_runner(h)
+        r.arm()
+        r.expect_live = True
+        return r, h
+
+    def test_quiet_is_none(self):
+        r, _ = self.armed()
+        self.assertIsNone(r.watchdog_check())
+
+    def test_each_trigger(self):
+        cases = {
+            "running again": dict(prod_running=True),
+            "kernel error": dict(journal="xe 0000:04:00.0: [drm] *ERROR* GT0: reset failed\n"),
+            "MemAvailable": dict(mem_gb=17.0),
+            "exited unexpectedly": dict(live_running=False),
+            "OOM-killed": dict(live_running=False, live_oom=True),
+            "exited unexpectedly (no container)": dict(live_exists=False, live_running=False),
+        }
+        for name, attrs in cases.items():
+            with self.subTest(name):
+                r, _ = self.armed(**attrs)
+                self.assertIsNotNone(r.watchdog_check())
+
+    def test_clock_deadline(self):
+        r, h = self.armed()
+        h.t = h.t.replace(hour=12, minute=45)
+        self.assertIn("12:45Z", r.watchdog_check())
+
+    def test_two_consecutive_failed_health_checks(self):
+        r, h = self.armed()
+        self.assertIsNone(r.watchdog_check())          # healthy: arms the health counter
+        h.live_health = 503
+        self.assertIsNone(r.watchdog_check())          # first failure
+        self.assertIn("2 consecutive", r.watchdog_check())
+
+    def test_single_health_failure_recovers(self):
+        r, h = self.armed()
+        r.watchdog_check()
+        h.live_health = 503
+        r.watchdog_check()
+        h.live_health = 200
+        self.assertIsNone(r.watchdog_check())
+        h.live_health = 503
+        self.assertIsNone(r.watchdog_check())
+
+    def test_not_armed_never_aborts(self):
+        h = FakeHost()
+        r = make_runner(h)
+        h.mem_gb = 1.0
+        self.assertIsNone(r.watchdog_check())
+
+    def test_abort_is_rm_then_start_and_once(self):
+        r, h = self.armed()
+        r.abort_restore("test")
+        r.abort_restore("again")
+        cmds = docker_cmds(h)
+        self.assertEqual(cmds, [f"rm -f {lr.LIVE}", f"start {lr.PROD}"])
+        self.assertTrue(r.abort.is_set())
+        with self.assertRaises(lr.Aborted):
+            r.check_abort()
+
+    def test_watchdog_thread_aborts_within_interval(self):
+        r, h = self.armed(mem_gb=5.0)
+        r.interval = 0.05
+        r.start_watchdog()
+        self.assertTrue(r.abort.wait(5))
+        r.stop_watchdog()
+        self.assertIn(f"start {lr.PROD}", docker_cmds(h))
+        self.assertIn("MemAvailable", r.abort_reason)
+
+
+class NeedleTests(unittest.TestCase):
+    def test_128k_three_needles_reuse_cache(self):
+        c = FakeClient()
+        out = lr.needle_block(c, "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None)
+        self.assertEqual(out["mode"], "128k")
+        self.assertEqual(out["needles"], 3)
+        self.assertEqual(out["recall"], 1.0)
+        self.assertEqual([q["depth"] for q in out["questions"]], [0.25, 0.5, 0.75])
+        self.assertAlmostEqual(out["prompt_tokens"] / lr.NEEDLE_TARGET, 1.0, delta=0.03)
+        self.assertEqual(c.calls[0][1], 600.0)         # cold prefill cap applies to the first question
+        self.assertGreater(out["questions"][1]["cached_tokens"], 100000)
+        self.assertTrue(out["decode_long"]["valid"])
+        self.assertEqual(len({n for n, _, _ in c.calls[:3]}), 1)       # same prompt prefix and length, only the vault differs
+
+    def test_cap_for_flashnext(self):
+        c = FakeClient()
+        lr.needle_block(c, "flashnext", lr.CAPS_S["flashnext"], FILLER, lambda *_: None, sleep=lambda s: None)
+        self.assertEqual(c.calls[0][1], 1000.0)
+
+    def test_timeout_falls_back_to_one_needle_32k(self):
+        c = FakeClient(timeout_big=True)
+        sl = []
+        out = lr.needle_block(c, "27b", 600.0, FILLER, lambda *_: None, sleep=sl.append)
+        self.assertEqual(out["mode"], "fallback-32k")
+        self.assertEqual(out["needles"], 1)
+        self.assertEqual(out["ctx"], 32768)
+        self.assertEqual(out["recall"], 1.0)
+        self.assertIn("TimeoutError", out["fallback_reason"])
+        self.assertTrue(sl)
+
+    def test_small_ctx_falls_back(self):
+        out = lr.needle_block(FakeClient(n_ctx=34816), "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None)
+        self.assertEqual(out["mode"], "fallback-32k")
+        self.assertIn("too small", out["fallback_reason"])
+
+    def test_wrong_answers_count_as_miss(self):
+        out = lr.needle_block(FakeClient(wrong=True), "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None)
+        self.assertEqual(out["recall"], 0.0)
+
+    def test_abort_during_block_is_not_a_fallback(self):
+        c = FakeClient(timeout_big=True)
+        with self.assertRaises(lr.Aborted):
+            lr.needle_block(c, "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None, aborted=lambda: True)
+
+
+class AllTests(unittest.TestCase):
+    def touched(self, h):
+        """Names of every container any docker command touched (stop/start/rm/run)."""
+        out = set()
+        for c in docker_cmds(h):
+            p = c.split()
+            if p[0] in ("stop", "start", "rm"):
+                out |= {x for x in p[1:] if x.startswith(("noevia-", "ae-"))}
+        return out
+
+    def test_happy_path_restores(self):
+        h = FakeHost()
+        r = make_runner(h)
+        rc = r.all()
+        log = open(r.log_path).read()
+        self.assertEqual(rc, 0, log)
+        for step in ("preflight", "stop-prod", "run-27b", "run-flashnext", "restore"):
+            self.assertIn(f"VERDICT {step}: PASS", log)
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+        self.assertEqual(self.touched(h), {lr.PROD, lr.LIVE})
+        runs = [c for c in h.cmds if c[:2] == ["docker", "run"]]
+        self.assertEqual(len(runs), 2)
+        self.assertIn("--memory=50g", runs[1])
+        self.assertTrue(any("prewarm" in " ".join(c) for c in h.cmds))        # Flash-Next prewarm ran
+        self.assertLess(next(i for i, c in enumerate(h.cmds) if "prewarm" in " ".join(c)),
+                        next(i for i, c in enumerate(h.cmds) if c[:2] == ["docker", "run"] and "--memory=50g" in c))
+        self.assertIn("EVIDENCE restore", log)
+
+    def test_preflight_failure_never_touches_production(self):
+        h = FakeHost()
+        h.mem_gb = 10
+        r = make_runner(h)
+        self.assertEqual(r.all(), 1)
+        self.assertNotIn(f"stop {lr.PROD}", docker_cmds(h))
+        self.assertNotIn(f"start {lr.PROD}", docker_cmds(h))
+
+    def test_keyboard_interrupt_restores_in_finally(self):
+        h = FakeHost()
+
+        def boom(c, model, log):
+            raise KeyboardInterrupt("ctrl-c")
+        r = make_runner(h, checks_fn=boom)
+        with self.assertRaises(KeyboardInterrupt):
+            r.all()
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+        self.assertIn("VERDICT restore: PASS", open(r.log_path).read())
+
+    def test_unexpected_exception_restores(self):
+        h = FakeHost()
+
+        def boom(c, model, log):
+            raise SystemExit(15)       # what a SIGTERM handler would do
+        r = make_runner(h, checks_fn=boom)
+        with self.assertRaises(SystemExit):
+            r.all()
+        self.assertTrue(h.prod_running)
+
+    def test_check_failure_continues_to_next_model(self):
+        h = FakeHost()
+        n = {"i": 0}
+
+        def flaky(c, model, log):
+            n["i"] += 1
+            if n["i"] == 1:
+                raise ValueError("chat exploded")
+            return checks_ok(c, model, log)
+        r = make_runner(h, checks_fn=flaky)
+        self.assertEqual(r.all(), 1)
+        log = open(r.log_path).read()
+        self.assertIn("VERDICT run-27b: FAIL", log)
+        self.assertIn("VERDICT run-flashnext: PASS", log)
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+
+    def test_watchdog_abort_mid_run_restores_and_exits_2(self):
+        h = FakeHost()
+
+        def kill_prod_side(c, model, log):
+            h.mem_gb = 5.0
+            r.watchdog_check_and_abort()
+            return checks_ok(c, model, log)
+        r = make_runner(h, checks_fn=kill_prod_side)
+        r.watchdog_check_and_abort = lambda: r.abort_restore(r.watchdog_check())
+        rc = r.all()
+        log = open(r.log_path).read()
+        self.assertEqual(rc, 2)
+        self.assertIn("ABORT: MemAvailable", log)
+        self.assertNotIn("VERDICT run-flashnext", log)
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+        self.assertEqual(len([c for c in h.cmds if c[:2] == ["docker", "run"]]), 1)    # no second model after the abort
+
+    def test_128k_skipped_when_slot_too_short(self):
+        h = FakeHost("2026-11-14T10:00:00")
+        h.t = h.t.replace(hour=11, minute=3)          # 27B slot ends 11:15: 12 min left, cap 600 s + 240 s margin
+        r = make_runner(h, ignore_window=False)
+        h.prod_running = False
+        fz = lr.load_frozen(EXAMPLE, h)
+        r.prod_stop_attempted = True
+        r.run_model("27b", fz)
+        self.assertIn("128K block skipped", open(r.log_path).read())
+
+    def test_model_slot_start_guard(self):
+        h = FakeHost("2026-11-14T12:35:00")           # Flash-Next slot ends 12:40
+        h.prod_running = False
+        r = make_runner(h)
+        rc = r.run_model("flashnext", lr.load_frozen(EXAMPLE, h))
+        self.assertEqual(rc, 1)
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+
+    def test_run_refuses_while_production_runs(self):
+        h = FakeHost("2026-11-14T10:05:00")
+        r = make_runner(h)
+        self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 1)
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+
+
+class RestoreTests(unittest.TestCase):
+    def stopped(self):
+        h = FakeHost("2026-11-14T09:58:00")
+        r = make_runner(h)
+        self.assertEqual(r.stop_prod(), 0)
+        return r, h
+
+    def test_restore_ok_and_idempotent(self):
+        r, h = self.stopped()
+        h.live_exists = h.live_running = True
+        self.assertEqual(r.restore(), 0)
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+        n = len([c for c in docker_cmds(h) if c == f"start {lr.PROD}"])
+        self.assertEqual(r.restore(), 0)
+        self.assertEqual(len([c for c in docker_cmds(h) if c == f"start {lr.PROD}"]), n)    # running: no second start
+
+    def test_device_mapping_change_fails(self):
+        r, h = self.stopped()
+        orig = h.docker
+
+        def changed(a):
+            if a[0] == "start":
+                h.prod_devs = DEV[:1]
+            return orig(a)
+        h.docker = changed
+        self.assertEqual(r.restore(), 1)
+        self.assertIn("devices changed", open(r.log_path).read())
+
+    def test_memory_limit_change_fails(self):
+        r, h = self.stopped()
+        orig = h.docker
+
+        def changed(a):
+            if a[0] == "start":
+                h.prod_mem = "0"
+            return orig(a)
+        h.docker = changed
+        self.assertEqual(r.restore(), 1)
+        self.assertIn("memory changed", open(r.log_path).read())
+
+    def test_unhealthy_is_bounded_and_fails(self):
+        r, h = self.stopped()
+        h.prod_health = "starting"
+        t0 = h.t
+        self.assertEqual(r.restore(), 1)
+        self.assertLessEqual((h.t - t0).total_seconds(), 330)
+        self.assertIn("not healthy", open(r.log_path).read())
+
+    def test_router_not_answering_fails(self):
+        r, h = self.stopped()
+        h.http[lr.ROUTER_MODELS] = (0, "refused")
+        self.assertEqual(r.restore(), 1)
+
+    def test_start_failure_reported(self):
+        r, h = self.stopped()
+        h.fail = {"docker start"}
+        h.prod_health = "unhealthy"
+        self.assertEqual(r.restore(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
