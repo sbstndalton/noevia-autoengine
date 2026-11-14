@@ -461,6 +461,17 @@ if (NOT WIN32)
     set_tests_properties(ae_verify_batch PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
+# autoengine b50-ssd: AE_SSD_STRIPE two-disk striped reads through the read ring (synthetic files in TMPDIR; exit 77 =
+# no O_DIRECT there). Built on request only.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(test-ae-ssd-stripe EXCLUDE_FROM_ALL ssd/test-ae-ssd-stripe.cpp)
+    target_compile_features(test-ae-ssd-stripe PRIVATE cxx_std_17)
+    target_include_directories(test-ae-ssd-stripe PRIVATE ../ggml/src)
+    target_link_libraries(test-ae-ssd-stripe PRIVATE ggml-ssd Threads::Threads)
+    add_test(NAME ae_ssd_stripe COMMAND test-ae-ssd-stripe)
+    set_tests_properties(ae_ssd_stripe PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # autoengine: the SYCL VRAM tier's decode engine (ggml-sycl/ssd/decode-engine.cpp) on synthetic quantized experts
 # against the host reference of SSD_SYCL_TIER_VERIFY; no model. Needs a SYCL GPU (exit 77 without one). On request only.
 if (TARGET ggml-sycl AND GGML_SYCL_SSD_TIER)

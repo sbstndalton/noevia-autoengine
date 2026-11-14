@@ -3,7 +3,7 @@
 
 # The CPU direct-syscall ring retains its independent scheduling and queue.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_library(ggml-ssd-linux-ring STATIC linux-ring.cpp linux-ring.h)
+    add_library(ggml-ssd-linux-ring STATIC linux-ring.cpp linux-ring.h stripe.cpp stripe.h)
     target_compile_features(ggml-ssd-linux-ring PUBLIC cxx_std_17)
     target_include_directories(ggml-ssd-linux-ring PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
     set_target_properties(ggml-ssd-linux-ring PROPERTIES POSITION_INDEPENDENT_CODE ON)
