@@ -538,8 +538,10 @@ def _load_plan(step: str) -> dict:
         return json.load(f)
 
 
-def plan_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC) -> str:
-    """Validate that steps A and B are planned and share at least one model; write the ABAB step's abab-plan.json."""
+def plan_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC,
+              pre_a: str | None = None, pre_b: str | None = None) -> str:
+    """Validate that steps A and B are planned and share at least one model; write the ABAB step's abab-plan.json.
+    pre_a / pre_b: host shell run before every A / B run (C1 rule 7: cache drop / prewarm), output kept per run."""
     da, db = _load_plan(a), _load_plan(b)
     common = [x["slot"] for x in da["models"] if any(y["slot"] == x["slot"] and y["gguf"] == x["gguf"] for y in db["models"])]
     if not common:
@@ -547,8 +549,21 @@ def plan_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC
     step = step or abab_step_name(a, b)
     path = os.path.join(step_dir(step), "abab-plan.json")
     with open(path, "w") as f:
-        json.dump({"step": step, "a": a, "b": b, "metric": metric, "slots": common, "created": time.time()}, f, indent=1)
+        json.dump({"step": step, "a": a, "b": b, "metric": metric, "slots": common, "created": time.time(),
+                   "pre_a": pre_a or None, "pre_b": pre_b or None}, f, indent=1)
     return path
+
+
+def run_pre(cmd: str | None, timeout_s: int = 900) -> dict | None:
+    """The per-run pre-command (host shell); a failure is recorded, not fatal (the C1 record shows the cache state)."""
+    if not cmd:
+        return None
+    import subprocess
+    try:
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=timeout_s)
+        return {"cmd": cmd, "rc": r.returncode, "out": (r.stdout + r.stderr)[-4000:]}
+    except subprocess.TimeoutExpired:
+        return {"cmd": cmd, "rc": None, "out": f"timeout after {timeout_s} s"}
 
 
 def run_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC) -> dict:
@@ -563,7 +578,13 @@ def run_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC)
     images = dict(rules.images)
     images.update(da["engines"])
     images.update(db["engines"])
-    report = {"step": step, "a": a, "b": b, "metric": metric, "models": []}
+    pp = os.path.join(d, "abab-plan.json")
+    pre = {}
+    if os.path.exists(pp):
+        with open(pp) as f:
+            ap = json.load(f)
+        pre = {"A": ap.get("pre_a"), "B": ap.get("pre_b")}
+    report = {"step": step, "a": a, "b": b, "metric": metric, "models": [], "pre": pre}
     for xa in da["models"]:
         xb = next((y for y in db["models"] if y["slot"] == xa["slot"] and y["gguf"] == xa["gguf"]), None)
         if xb is None:
@@ -586,6 +607,9 @@ def run_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC)
                 skipped = f"preflight before {tag}: {why}"
                 runner.log(f"abab {step}: skip {mk}: {skipped}")
                 break
+            pre_out = run_pre(pre.get(lab))
+            if pre_out is not None:
+                runner.log(f"abab {step} {mk} pre {tag}: rc {pre_out['rc']} {pre_out['out'][-300:]}")
             runner.log(f"abab {step} {mk} run {tag} ({a if lab == 'A' else b})")
             os.makedirs(os.path.join(d, mk, tag), exist_ok=True)
             res = runner.run_server_candidate(cfg, images, os.path.join(d, mk, tag),
@@ -593,6 +617,8 @@ def run_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC)
                                               predicted_tg=(xa if lab == "A" else xb).get("predicted_tg"))
             res["model_bytes"] = m.file_bytes
             res["abab_run"] = tag
+            if pre_out is not None:
+                res["pre_state"] = pre_out
             if any(k in str(res.get("error")) for k in ("before becoming healthy", "foreign server")):
                 res["draft"] = True
             with open(out, "w") as f:

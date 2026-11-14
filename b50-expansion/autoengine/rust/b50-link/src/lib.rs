@@ -1,7 +1,7 @@
 //! b50-link: low-chatter transport layer for the two Arc Pro B50s (Battlemage, xe, Level Zero).
 //!
-//! Default build = the step-2e SSD->pinned->GPU upload ring only (`b50l_ring_*`), the piece the SSD expert
-//! tier links against. Two optional pieces are behind features and off by default:
+//! Default build = the step-2e SSD->pinned->GPU upload ring (`b50l_ring_*`), the piece the SSD expert tier links
+//! against, and the li57 device-side tagged ring for the tensor-split allreduce (`b50l_devring_*`, devring.rs). Two optional pieces are behind features and off by default:
 //!   - `trace`: the step-0 LD_PRELOAD Level Zero trace layer (`libb50link.so` + `b50-report`), for measuring
 //!      host waits/copies/launches per decode pass. (Note: breaks oneMKL GEMM JIT under LD_PRELOAD; use on
 //!      non-oneMKL paths only until fixed.)
@@ -10,6 +10,9 @@
 pub mod ze;
 pub mod zeapi;
 pub mod ring;
+pub mod devring;
+pub mod prof;
+pub mod xchg;
 
 #[cfg(feature = "trace")]
 pub mod trace;

@@ -46,8 +46,8 @@ macro_rules! sym {
     }};
 }
 
-/// Resolve the real vtable from the already-loaded Level Zero loader.
-pub fn real() -> Result<Ze, &'static str> {
+/// The Level Zero loader's dlopen handle (the already-loaded one if any).
+pub fn loader_handle() -> Result<*mut c_void, &'static str> {
     // SAFETY: dlopen of a loaded system library by soname (RTLD_LAZY|RTLD_NOLOAD = 1|4).
     let h = unsafe { dlopen(c"libze_loader.so.1".as_ptr(), 1 | 4) };
     let h = if h.is_null() {
@@ -59,6 +59,19 @@ pub fn real() -> Result<Ze, &'static str> {
     if h.is_null() {
         return Err("b50link: libze_loader.so.1 not found");
     }
+    Ok(h)
+}
+
+/// One loader symbol by name, for entry points outside the vtable.
+pub fn sym_raw(h: *mut c_void, name: &std::ffi::CStr) -> Result<*mut c_void, &'static str> {
+    // SAFETY: NUL-terminated name, live handle.
+    let p = unsafe { dlsym(h, name.as_ptr()) };
+    if p.is_null() { Err("b50link: missing loader symbol") } else { Ok(p) }
+}
+
+/// Resolve the real vtable from the already-loaded Level Zero loader.
+pub fn real() -> Result<Ze, &'static str> {
+    let h = loader_handle()?;
     Ok(Ze {
         event_pool_create: sym!(h, "zeEventPoolCreate"),
         event_pool_destroy: sym!(h, "zeEventPoolDestroy"),
