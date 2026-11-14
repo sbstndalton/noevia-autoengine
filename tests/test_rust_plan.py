@@ -151,6 +151,8 @@ RULE_OVERRIDES = (
     # nothing fits a card: the KV fallback tries kv-f16-ram, then kv-q8_0 (which cannot fit where f16-ram did not:
     # KV in RAM leaves only weights + compute on the card), and the plan ends up empty or SSD-tiered only
     ("nothing-fits", {"vram_usable_gib": 1.0}),
+    # council r4 item 1: Level Zero-only device init and the persistent driver cache (off in the shipped rules)
+    ("startup-pack", {"startup_device_selector": "level_zero:gpu", "kcache_dir": "/srv/noevia-models/cache/ae-kcache"}),
 )
 
 
@@ -222,6 +224,14 @@ class TestRustPlan(unittest.TestCase):
                         if d:
                             bad.append((name, g, ctx, hname, d[:6]))
                         labels |= {v["label"] for v in py["variants"]}
+                        if name == "startup-pack":
+                            for v in py["variants"] + py["candidates"]:
+                                if v.get("engine", "llamacpp") != "llamacpp" or v.get("role") == "reference":
+                                    continue
+                                self.assertEqual(v["env"].get("ONEAPI_DEVICE_SELECTOR"), "level_zero:gpu", v["label"])
+                                self.assertEqual(v["env"].get("SYCL_CACHE_DIR"), "/kcache/sycl", v["label"])
+                                self.assertEqual([m for m in v["mounts"] if m.endswith(":/kcache")],
+                                                 ["/srv/noevia-models/cache/ae-kcache:/kcache"], v["label"])
                         empty += name == "nothing-fits" and not py["candidates"]
             seen[name] = labels
         self.assertEqual(bad[:3], [], f"{len(bad)} of {n} overridden-rules plans differ")

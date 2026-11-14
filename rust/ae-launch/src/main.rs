@@ -1,4 +1,5 @@
 //! ae-launch CONFIG.json [--port P] [--name NAME] [--alias A] [--print]
+//! ae-launch --kcache-gc DIR [IMAGE_REF]   (driver-cache upkeep only; prints {"dir","bytes","max","cleared"})
 //! Rust port of ae/launch.py (owner 19:50Z: no Python in the runtime path). Builds the same argv byte for byte
 //! (tests/test_rust_launch.py compares them) and execs docker in the foreground, so the router owns the process.
 use serde_json::Value;
@@ -87,9 +88,65 @@ fn docker_argv(c: &Value, images: &Value, name: &str, port: u16, alias: Option<&
     a
 }
 
+const KCACHE_MOUNT: &str = "/kcache";
+const KCACHE_MAX_MB: u64 = 2048;
+
+fn dir_bytes(p: &std::path::Path) -> u64 {
+    let mut n = 0;
+    if let Ok(rd) = std::fs::read_dir(p) {
+        for e in rd.flatten() {
+            match e.metadata() {
+                Ok(m) if m.is_dir() => n += dir_bytes(&e.path()),
+                Ok(m) => n += m.len(),
+                Err(_) => {}
+            }
+        }
+    }
+    n
+}
+
+/// Host directory of a config's driver-cache mount ("DIR:/kcache"), if it has one (council r4 item 1).
+fn kcache_dir(c: &Value) -> Option<String> {
+    c["mounts"].as_array()?.iter().filter_map(|m| m.as_str())
+        .find_map(|m| m.strip_suffix(&format!(":{}", KCACHE_MOUNT)).map(|d| d.to_string()))
+}
+
+/// Keep the persistent NEO/SYCL cache bounded: create DIR as our user (docker would create it as root), and empty it
+/// when it holds more than AE_KCACHE_MAX_MB (default 2048). Files the container wrote are root-owned, so a failed
+/// host-side delete falls back to `rm -rf` inside IMAGE_REF with the directory mounted.
+fn kcache_gc(dir: &str, image: Option<&str>) -> String {
+    let max = std::env::var("AE_KCACHE_MAX_MB").ok().and_then(|x| x.parse::<u64>().ok()).unwrap_or(KCACHE_MAX_MB) << 20;
+    let p = std::path::Path::new(dir);
+    let _ = std::fs::create_dir_all(p);
+    let bytes = dir_bytes(p);
+    let mut cleared = false;
+    if bytes > max {
+        let mut ok = true;
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                let r = if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
+                ok &= r.is_ok();
+            }
+        }
+        if !ok {
+            if let Some(img) = image {
+                let _ = Command::new("docker").args(["run", "--rm", "-v", &format!("{}:{}", dir, KCACHE_MOUNT), "--entrypoint", "/bin/sh", img,
+                    "-c", &format!("rm -rf {}/* {}/.[!.]*", KCACHE_MOUNT, KCACHE_MOUNT)]).status();
+            }
+        }
+        cleared = dir_bytes(p) <= max;
+    }
+    format!("{{\"dir\":{:?},\"bytes\":{},\"max\":{},\"cleared\":{}}}", dir, bytes, max, cleared)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 { eprintln!("usage: ae-launch CONFIG.json [--port P] [--name NAME] [--alias A] [--print]"); std::process::exit(2); }
+    if args[1] == "--kcache-gc" {
+        if args.len() < 3 { eprintln!("usage: ae-launch --kcache-gc DIR [IMAGE_REF]"); std::process::exit(2); }
+        println!("{}", kcache_gc(&args[2], args.get(3).map(|x| x.as_str())));
+        return;
+    }
     let (mut port, mut name, mut alias, mut print) = (18190u16, "nrouter-llama".to_string(), None::<String>, false);
     let mut i = 2;
     while i < args.len() {
@@ -108,6 +165,43 @@ fn main() {
     let al = alias.or_else(|| doc["alias"].as_str().map(|x| x.to_string()));
     let argv = docker_argv(c, &doc["images"], &name, port, al.as_deref());
     if print { println!("{}", argv.join(" ")); return; }
+    if let Some(d) = kcache_dir(c) {
+        eprintln!("ae-launch: kcache {}", kcache_gc(&d, doc["images"][c["image"].as_str().unwrap_or("prod")]["ref"].as_str()));
+    }
     let err = Command::new(&argv[0]).args(&argv[1..]).exec();
     eprintln!("ae-launch: exec docker failed: {err}"); std::process::exit(1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn kcache_mount_found() {
+        assert_eq!(kcache_dir(&json!({"mounts": ["/a:/work", "/srv/c/ae-kcache:/kcache"]})).as_deref(), Some("/srv/c/ae-kcache"));
+        assert_eq!(kcache_dir(&json!({"mounts": ["/a:/work"]})), None);
+        assert_eq!(kcache_dir(&json!({})), None);
+    }
+
+    #[test]
+    fn kcache_gc_bounds_the_dir() {
+        let d = std::env::temp_dir().join(format!("ae-kcache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let ds = d.to_str().unwrap().to_string();
+        let out = kcache_gc(&ds, None);
+        assert!(d.is_dir() && out.contains("\"bytes\":0") && out.contains("\"cleared\":false"), "{out}");
+        std::fs::create_dir_all(d.join("sycl/x")).unwrap();
+        std::fs::write(d.join("sycl/x/blob"), vec![0u8; 3 << 20]).unwrap();
+        std::fs::write(d.join("neo.bin"), vec![0u8; 1 << 20]).unwrap();
+        std::env::set_var("AE_KCACHE_MAX_MB", "8");
+        assert!(kcache_gc(&ds, None).contains("\"cleared\":false"));
+        assert_eq!(dir_bytes(&d), 4 << 20);
+        std::env::set_var("AE_KCACHE_MAX_MB", "2");
+        let out = kcache_gc(&ds, None);
+        std::env::remove_var("AE_KCACHE_MAX_MB");
+        assert!(out.contains("\"cleared\":true"), "{out}");
+        assert!(d.is_dir() && dir_bytes(&d) == 0);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

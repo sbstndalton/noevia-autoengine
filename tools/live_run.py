@@ -34,6 +34,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+from ae.launch import KCACHE_MOUNT, kcache_gc   # noqa: E402
+from ae.planner import KCACHE_ENV   # noqa: E402
 
 PROD = "noevia-inference-llama-1"
 LIVE = "ae-live"
@@ -214,6 +216,10 @@ def load_frozen(path: str, host: Host | None = None) -> dict:
                 if x.split("=")[0] in ("--privileged", "--name", "-p", "--publish", "-v", "--volume", "--network", "--device",
                                        "-e", "--env", "--entrypoint"):
                     bad.append(f"models.{k}.docker_args must not contain {x} (live_run sets it; env goes in models.{k}.env)")
+        kc = m.get("kcache")
+        if kc is not None and not (isinstance(kc, str) and kc.startswith("/") and ".." not in kc
+                                   and not (kc + "/").startswith(f"{MODELS_DIR}/models/")):
+            bad.append(f"models.{k}.kcache must be an absolute host directory outside {MODELS_DIR}/models, or null")
         mg = m.get("memory_gb")
         if mg is not None and not (isinstance(mg, int) and mg > 0):
             bad.append(f"models.{k}.memory_gb must be a positive integer or null")
@@ -239,10 +245,16 @@ def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE,
     if "--cache-ram" not in flags:
         flags += ["--cache-ram", "2048"]
     a = ["docker", "run", "-d", "--name", name]
-    for k, v in sorted((m.get("env") or {}).items()):
+    env = dict(m.get("env") or {})
+    if m.get("kcache"):         # persistent NEO/SYCL caches (council r4 item 1); the model's own env wins
+        for k, v in KCACHE_ENV:
+            env.setdefault(k, v)
+    for k, v in sorted(env.items()):
         a += ["-e", f"{k}={v}"]
     a += ["--device", "/dev/dri/renderD128", "--device", "/dev/dri/renderD129", "--group-add", gid,
           "-p", f"127.0.0.1:{port}:8080", "-v", f"{MODELS_DIR}:/m:ro"]
+    if m.get("kcache"):
+        a += ["-v", f"{m['kcache']}:{KCACHE_MOUNT}"]
     if m.get("memory_gb"):
         a += [f"--memory={m['memory_gb']}g", f"--memory-swap={m['memory_gb']}g"]
     a += list(m.get("docker_args") or [])
@@ -805,6 +817,8 @@ class Runner:
         for i, ctx in enumerate(tries):
             self.expect_live = False        # a start-up exit is handled here, not by the watchdog
             argv = build_run_argv(frozen, model, self.gid or _gid(), ctx=ctx)[2:]
+            if frozen["models"][model].get("kcache"):
+                self.log(f"kcache {json.dumps(kcache_gc(frozen['models'][model]['kcache'], frozen['image']))}")
             with self.lock:                 # never (re)create ae-live after an abort, nor next to a running production
                 self.check_abort()
                 if self.prod_running() is not False:

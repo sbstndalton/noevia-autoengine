@@ -692,6 +692,33 @@ class TestLaunch(unittest.TestCase):
         self.assertIn("--kl-divergence", pa)
         self.assertNotIn("--spec-type", pa)
 
+    def test_startup_pack_golden(self):
+        """council r4 item 1: off in the shipped rules; with both facts the config carries the selector, the four cache
+        variables and one /kcache mount, and the launcher passes them through (applying twice changes nothing)."""
+        from ae.planner import apply_startup
+        base = {"engine": "llamacpp", "image": "prod", "gguf": "models/x.gguf", "devices": [0], "split_mode": "none",
+                "ctx": 4096, "ubatch": 512, "batch": 512, "env": {"AE_LOAD_HYGIENE": "1"}}
+        off = json.loads(json.dumps(base))
+        apply_startup(off, RULES)
+        self.assertEqual(off, base)
+        on = Rules(dict(RULES.data, facts=dict(RULES.data.get("facts") or {}, startup_device_selector="level_zero:gpu",
+                                                kcache_dir="/srv/noevia-models/cache/ae-kcache")))
+        cfg = json.loads(json.dumps(base))
+        apply_startup(cfg, on)
+        apply_startup(cfg, on)
+        self.assertEqual(cfg["env"], {"AE_LOAD_HYGIENE": "1", "ONEAPI_DEVICE_SELECTOR": "level_zero:gpu",
+                                      "NEO_CACHE_PERSISTENT": "1", "NEO_CACHE_DIR": "/kcache/neo",
+                                      "SYCL_CACHE_PERSISTENT": "1", "SYCL_CACHE_DIR": "/kcache/sycl"})
+        self.assertEqual(cfg["mounts"], ["/srv/noevia-models/cache/ae-kcache:/kcache"])
+        own = dict(json.loads(json.dumps(base)), env={"ONEAPI_DEVICE_SELECTOR": "level_zero:1"})
+        apply_startup(own, on)
+        self.assertEqual(own["env"]["ONEAPI_DEVICE_SELECTOR"], "level_zero:1")     # the config's own value wins
+        s = " ".join(server_argv(dict(cfg, kv_type="f16"), RULES.images, "ae-run", 18295))
+        self.assertIn("-e NEO_CACHE_DIR=/kcache/neo -e NEO_CACHE_PERSISTENT=1 -e ONEAPI_DEVICE_SELECTOR=level_zero:gpu "
+                      "-e SYCL_CACHE_DIR=/kcache/sycl -e SYCL_CACHE_PERSISTENT=1", s)
+        self.assertIn("-v /srv/noevia-models:/m:ro -v /srv/noevia-models/cache/ae-kcache:/kcache", s)
+        self.assertNotEqual(config_id(cfg), config_id(base))
+
     def test_config_id_ignores_annotations(self):
         a = {"engine": "llamacpp", "x": 1}
         self.assertEqual(config_id(a), config_id(dict(a, label="l", predicted={"tg": 1})))

@@ -15,7 +15,7 @@ import subprocess
 import time
 
 from . import bench, c1, quality
-from .launch import perplexity_argv, server_argv
+from .launch import kcache_dir, kcache_gc, perplexity_argv, server_argv
 from .model import load_profile
 from .planner import config_id, placement, predict, _balanced_split
 from .probe import meminfo, probe
@@ -260,6 +260,9 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     argv = server_argv(cfg, images, SERVER, PORT, alias="ae-candidate")
     with open(os.path.join(cdir, "launch.txt"), "w") as f:
         f.write(" ".join(argv) + "\n")
+    kd = kcache_dir(cfg)
+    if kd:
+        log(f"kcache {json.dumps(kcache_gc(kd, (images.get(cfg['image']) or {}).get('ref')))}")
     slog = os.path.join(cdir, "server.log")
     res: dict = {"argv": argv}
     _install_signal_cleanup()

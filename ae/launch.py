@@ -9,6 +9,7 @@ import argparse
 import grp
 import json
 import os
+import subprocess
 import sys
 
 MODELS_ROOT = "/srv/noevia-models"
@@ -89,6 +90,31 @@ def server_argv(cfg: dict, images: dict, name: str, port: int, alias: str | None
     img = images[cfg["image"]]
     return (docker_prefix(cfg, name, port=port, detach=detach) + ["--entrypoint", img.get("tool", "/app/llama-server"),
                                                                    img["ref"]] + server_args(cfg, alias))
+
+
+KCACHE_MOUNT = "/kcache"
+
+
+def kcache_dir(cfg: dict) -> str | None:
+    """Host directory of the config's persistent driver-cache mount ("DIR:/kcache", council r4 item 1), if any."""
+    for m in cfg.get("mounts") or []:
+        if isinstance(m, str) and m.endswith(":" + KCACHE_MOUNT):
+            return m[: -len(KCACHE_MOUNT) - 1]
+    return None
+
+
+def kcache_gc(kdir: str, image_ref: str | None = None) -> dict:
+    """Create the cache dir as our user and empty it above 2 GB: `ae-launch --kcache-gc` (the logic lives in Rust)."""
+    from .rustbin import find
+    b = find("ae-launch")
+    if not os.path.exists(b):
+        return {"dir": kdir, "error": "ae-launch not built"}
+    try:
+        r = subprocess.run([b, "--kcache-gc", kdir] + ([image_ref] if image_ref else []), capture_output=True,
+                           text=True, timeout=300)
+        return json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return {"dir": kdir, "error": f"{type(e).__name__}: {e}"}
 
 
 def perplexity_argv(cfg: dict, images: dict, name: str, workdir: str, text: str, base: str, mode: str,

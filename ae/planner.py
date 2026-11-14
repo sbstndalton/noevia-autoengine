@@ -80,6 +80,34 @@ def config_id(cfg: dict) -> str:
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()[:12]
 
 
+KCACHE_MOUNT = "/kcache"
+KCACHE_ENV = (("NEO_CACHE_PERSISTENT", "1"), ("NEO_CACHE_DIR", "/kcache/neo"), ("SYCL_CACHE_PERSISTENT", "1"),
+              ("SYCL_CACHE_DIR", "/kcache/sycl"))
+
+
+def apply_startup(cfg: dict, rules: Rules) -> None:
+    """Start-up env pack (council r4 item 1), off unless the rules facts are set: `startup_device_selector` ->
+    env ONEAPI_DEVICE_SELECTOR; `kcache_dir` -> mount at /kcache with the persistent NEO/SYCL caches inside it (ae-launch
+    clears it above `kcache_max_mb` before a start). Keys the config already has win. Mirrors planner.rs."""
+    add = []
+    sel = rules.fact("startup_device_selector", "")
+    if isinstance(sel, str) and sel:
+        add.append(("ONEAPI_DEVICE_SELECTOR", sel))
+    kdir = rules.fact("kcache_dir", "")
+    if isinstance(kdir, str) and kdir:
+        add += list(KCACHE_ENV)
+        mounts = list(cfg.get("mounts") or [])
+        if not any(isinstance(x, str) and x.endswith(":" + KCACHE_MOUNT) for x in mounts):
+            mounts.append(f"{kdir}:{KCACHE_MOUNT}")
+        cfg["mounts"] = mounts
+    if not add:
+        return
+    env = dict(cfg.get("env") or {})
+    for k, v in add:
+        env.setdefault(k, v)
+    cfg["env"] = env
+
+
 def base_config(m: ModelProfile, gguf_rel: str, ctx: int, rules: Rules) -> dict:
     """env starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
     after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts)."""
@@ -573,6 +601,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     break
     out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
+        apply_startup(v, rules)
         v["predicted"] = predict(m, hw, v, rules)
     _rank_after_ssd(m, out, rules)
     return out
@@ -657,6 +686,7 @@ def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int
     cfg = base_config(m, gguf_rel, src["ctx"], rules)
     cfg.update({k: copy.deepcopy(v) for k, v in src.items() if k not in MEASURED_BEST_VOLATILE})
     cfg["label"] = f"{img}/measured-best"
+    apply_startup(cfg, rules)
     phys = predict(m, hw, cfg, rules)
     wl = rules.fact("workload", {"prompt": 4096, "gen": 512})
     pred = dict(phys)

@@ -54,6 +54,42 @@ pub fn base_config(_m: &ModelProfile, gguf_rel: &str, ctx: i64, rules: &Rules) -
     })
 }
 
+/// Start-up env pack (council r4 item 1), off unless the rules facts are set:
+/// - `startup_device_selector` (e.g. "level_zero:gpu"): env ONEAPI_DEVICE_SELECTOR, so the SYCL runtime opens Level Zero only;
+/// - `kcache_dir` (a host directory, e.g. /srv/noevia-models/cache/ae-kcache): mounted at /kcache with the persistent
+///   NEO (driver) and SYCL (program) caches inside it; ae-launch clears it above `kcache_max_mb` (2048) before a start.
+/// Keys the config already has win (a measured config keeps its own values).
+pub const KCACHE_MOUNT: &str = "/kcache";
+pub fn apply_startup(cfg: &mut Value, rules: &Rules) {
+    let mut add: Vec<(&str, String)> = Vec::new();
+    // a missing, null or empty fact is off (Python: falsy)
+    let fs = |k: &str| rules.fact(k, Value::Null).as_str().unwrap_or("").to_string();
+    let sel = fs("startup_device_selector");
+    if !sel.is_empty() {
+        add.push(("ONEAPI_DEVICE_SELECTOR", sel));
+    }
+    let kdir = fs("kcache_dir");
+    if !kdir.is_empty() {
+        for (k, v) in [("NEO_CACHE_PERSISTENT", "1"), ("NEO_CACHE_DIR", "/kcache/neo"), ("SYCL_CACHE_PERSISTENT", "1"), ("SYCL_CACHE_DIR", "/kcache/sycl")] {
+            add.push((k, v.to_string()));
+        }
+        let m = format!("{}:{}", kdir, KCACHE_MOUNT);
+        let mut mounts: Vec<Value> = get(cfg, "mounts").as_array().cloned().unwrap_or_default();
+        if !mounts.iter().any(|x| x.as_str().map_or(false, |s| s.ends_with(&format!(":{}", KCACHE_MOUNT)))) {
+            mounts.push(json!(m));
+        }
+        set(cfg, "mounts", json!(mounts));
+    }
+    if add.is_empty() {
+        return;
+    }
+    let mut env = match get(cfg, "env") { Value::Object(o) => o.clone(), _ => Map::new() };
+    for (k, v) in add {
+        env.entry(k.to_string()).or_insert(json!(v));
+    }
+    set(cfg, "env", Value::Object(env));
+}
+
 fn set(c: &mut Value, k: &str, v: Value) {
     c.as_object_mut().unwrap().insert(k.to_string(), v);
 }
@@ -863,6 +899,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
     }
     out.extend(strata_variants(m, hw, gguf_rel, ctx, rules));
     for v in out.iter_mut() {
+        apply_startup(v, rules);
         let p = predict(m, hw, v, rules);
         set(v, "predicted", p.value);
     }
@@ -975,6 +1012,7 @@ pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ct
         }
     }
     set(&mut cfg, "label", json!(format!("{}/measured-best", img)));
+    apply_startup(&mut cfg, rules);
     let phys = predict(m, hw, &cfg, rules).value;
     let wl = rules.fact("workload", json!({"prompt": 4096, "gen": 512}));
     let latency = as_f64(get(&wl, "prompt")).unwrap() / pp.max(1e-9) + as_f64(get(&wl, "gen")).unwrap() / tg.max(1e-9);

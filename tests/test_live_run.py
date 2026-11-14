@@ -251,6 +251,18 @@ class FrozenTests(unittest.TestCase):
         self.assertIn("--n-cpu-moe 42", fn)
         self.assertNotIn(" --rm", fn)
 
+    def test_kcache_mount_and_env(self):
+        """council r4 item 1: an optional per-model driver-cache dir; absent (the shipped frozen.json) changes nothing."""
+        fz = lr.load_frozen(EXAMPLE)
+        plain = lr.build_run_argv(fz, "flashnext", "993")
+        self.assertNotIn("/kcache", " ".join(plain))
+        fz["models"]["flashnext"]["kcache"] = "/srv/noevia-models/cache/ae-kcache"
+        fz["models"]["flashnext"]["env"] = {"ONEAPI_DEVICE_SELECTOR": "level_zero:gpu"}
+        s = " ".join(lr.build_run_argv(fz, "flashnext", "993"))
+        self.assertIn("-e NEO_CACHE_DIR=/kcache/neo -e NEO_CACHE_PERSISTENT=1 -e ONEAPI_DEVICE_SELECTOR=level_zero:gpu "
+                      "-e SYCL_CACHE_DIR=/kcache/sycl -e SYCL_CACHE_PERSISTENT=1 ", s)
+        self.assertIn("-v /srv/noevia-models:/m:ro -v /srv/noevia-models/cache/ae-kcache:/kcache ", s)
+
     def test_cache_ram_added_when_missing(self):
         fz = lr.load_frozen(EXAMPLE)
         i = fz["models"]["27b"]["flags"].index("--cache-ram")
@@ -273,6 +285,8 @@ class FrozenTests(unittest.TestCase):
         self.assertIn("unknown model", self._bad(lambda d: d["models"].update(x={})))
         self.assertIn("memory_gb", self._bad(lambda d: d["models"]["flashnext"].update(memory_gb="50g")))
         self.assertIn("-c", self._bad(lambda d: d["models"]["27b"].update(flags=["-ngl", "99"])))
+        self.assertIn("kcache", self._bad(lambda d: d["models"]["27b"].update(kcache="rel/dir")))
+        self.assertIn("kcache", self._bad(lambda d: d["models"]["27b"].update(kcache="/srv/noevia-models/models/k")))
         with self.assertRaises(lr.FrozenError):
             lr.load_frozen("/nonexistent/frozen.json")
 
