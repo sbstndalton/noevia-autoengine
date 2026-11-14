@@ -33,7 +33,7 @@ class FakeHost:
         self.live_running = False
         self.live_oom = False
         self.fail = set()               # command prefixes that return rc 1
-        self.mem_gb = 40.0
+        self.mem_gb = 50.0
         self.disk_gb = 300.0
         self.listen = ""
         self.screens = "There is a screen on:\n\t1.prod-restore-watchdog\t(Detached)"
@@ -47,6 +47,9 @@ class FakeHost:
         self.running_files = []
         self.http = {}                  # url -> (code, body)
         self.live_health = 200
+        self.healthy_only_with = None   # substring of the docker run argv; the server is healthy only for such a run
+        self.live_args = ""
+        self.live_dies = False          # the container exits right after `docker run`
 
     # ---- clock
     def now(self):
@@ -98,6 +101,8 @@ class FakeHost:
         if url in self.http:
             return self.http[url]
         if url.endswith(":18300/health"):
+            if self.healthy_only_with and self.healthy_only_with not in self.live_args:
+                return 0, "refused"
             return (self.live_health, "{}") if self.live_running else (0, "refused")
         if url == lr.ROUTER_MODELS:
             return 200, json.dumps({"data": self.models})
@@ -161,7 +166,9 @@ class FakeHost:
             self.live_exists = self.live_running = False
             return 0, ""
         if a[0] == "run":
-            self.live_exists = self.live_running = True
+            self.live_exists = True
+            self.live_running = not self.live_dies
+            self.live_args = " ".join(a)
             return 0, "abc123"
         if a[0] == "logs":
             return 0, self.prod_logs
@@ -225,13 +232,16 @@ class FrozenTests(unittest.TestCase):
         self.assertIn("--name ae-live", s)
         self.assertIn("-p 127.0.0.1:18300:8080", s)
         self.assertIn("-e GGML_SYCL_IQ4NL_NCOLS=1", s)
-        self.assertIn("-e GGML_SYCL_B50LINK=2", s)
+        self.assertNotIn("B50LINK", s)
         self.assertIn("-c 135168", s)
         self.assertIn("--cache-ram 2048", s)
         self.assertNotIn("--memory", s)
         self.assertEqual(a.count("--cache-ram"), 1)
         fn = " ".join(lr.build_run_argv(fz, "flashnext", "993"))
         self.assertIn("--memory=50g --memory-swap=50g", fn)
+        self.assertIn("--memory-reservation=44g --memory-swappiness=0 --ulimit memlock=-1", fn)
+        self.assertIn("-c 65536", fn)
+        self.assertIn("-c 34816", " ".join(lr.build_run_argv(fz, "27b", "993", ctx=lr.RETRY_CTX)))
         self.assertIn("--n-cpu-moe 42", fn)
         self.assertNotIn(" --rm", fn)
 
@@ -468,21 +478,37 @@ class NeedleTests(unittest.TestCase):
         lr.needle_block(c, "flashnext", lr.CAPS_S["flashnext"], FILLER, lambda *_: None, sleep=lambda s: None)
         self.assertEqual(c.calls[0][1], 1000.0)
 
-    def test_timeout_falls_back_to_one_needle_32k(self):
+    def test_timeout_means_not_measured_no_fallback(self):
         c = FakeClient(timeout_big=True)
-        sl = []
-        out = lr.needle_block(c, "27b", 600.0, FILLER, lambda *_: None, sleep=sl.append)
-        self.assertEqual(out["mode"], "fallback-32k")
-        self.assertEqual(out["needles"], 1)
-        self.assertEqual(out["ctx"], 32768)
-        self.assertEqual(out["recall"], 1.0)
-        self.assertIn("TimeoutError", out["fallback_reason"])
-        self.assertTrue(sl)
+        out = lr.needle_block(c, "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None)
+        self.assertIn("128K not measured in window", out["skipped"])
+        self.assertIn("TimeoutError", out["skipped"])
+        self.assertTrue(all(n > 200_000 for n, _, _ in c.calls))        # no 32K request: that needle already ran
 
-    def test_small_ctx_falls_back(self):
+    def test_small_ctx_not_measured(self):
         out = lr.needle_block(FakeClient(n_ctx=34816), "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None)
-        self.assertEqual(out["mode"], "fallback-32k")
-        self.assertIn("too small", out["fallback_reason"])
+        self.assertIn("not measured in window", out["skipped"])
+        self.assertIn("too small", out["skipped"])
+
+    def test_stop_at_caps_first_question(self):
+        c = FakeClient()
+        out = lr.needle_block(c, "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None, now=lambda: 1000.0, stop_at=1300.0)
+        self.assertEqual(c.calls[0][1], 300.0)
+        self.assertEqual(out["recall"], 1.0)
+        out = lr.needle_block(FakeClient(), "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None, now=lambda: 1000.0, stop_at=1030.0)
+        self.assertIn("not measured in window", out["skipped"])
+
+    def test_flashnext_60k_block(self):
+        c = FakeClient(n_ctx=65536)
+        out = lr.needle_block(c, "flashnext", 1000.0, FILLER, lambda *_: None, sleep=lambda s: None,
+                              target=lr.NEEDLE_TARGETS["flashnext"], ctx_label=lr.NEEDLE_CTX_LABEL["flashnext"])
+        self.assertEqual(out["mode"], "60k")
+        self.assertEqual(out["recall"], 1.0)
+        self.assertAlmostEqual(out["prompt_tokens"] / 60000, 1.0, delta=0.03)
+
+    def test_small_needle(self):
+        out = lr.needle_small(FakeClient(), FILLER, lambda *_: None)
+        self.assertEqual((out["ctx"], out["needles"], out["recall"]), (32768, 1, 1.0))
 
     def test_wrong_answers_count_as_miss(self):
         out = lr.needle_block(FakeClient(wrong=True), "27b", 600.0, FILLER, lambda *_: None, sleep=lambda s: None)
@@ -596,7 +622,66 @@ class AllTests(unittest.TestCase):
         fz = lr.load_frozen(EXAMPLE, h)
         r.prod_stop_attempted = True
         r.run_model("27b", fz)
-        self.assertIn("128K block skipped", open(r.log_path).read())
+        log = open(r.log_path).read()
+        self.assertIn("128K not measured in window", log)
+        self.assertIn("32K needle: ok", log)           # the 32K needle still ran first
+
+    def test_27b_unhealthy_retries_once_at_34816(self):
+        h = FakeHost("2026-11-14T10:05:00")
+        h.prod_running = False
+        h.healthy_only_with = "-c 34816"
+        r = make_runner(h)
+        r.prod_stop_attempted = True
+        self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 0, open(r.log_path).read())
+        runs = [c for c in h.cmds if c[:2] == ["docker", "run"]]
+        self.assertEqual(len(runs), 2)
+        self.assertIn("34816", runs[1])
+        self.assertNotIn("34816", runs[0])
+        log = open(r.log_path).read()
+        self.assertIn("retrying once at -c 34816", log)
+        self.assertIn("not measured in window", log)        # -c 34816 < 130K: long block skipped, 32K needle still ran
+
+    def test_27b_exits_during_startup_retries_then_gives_up_without_abort(self):
+        h = FakeHost()
+        h.live_dies = True
+        r = make_runner(h)
+        self.assertEqual(r.all(), 1)
+        log = open(r.log_path).read()
+        self.assertNotIn("ABORT", log)
+        self.assertEqual(len([c for c in h.cmds if c[:2] == ["docker", "run"]]), 3)   # 27B x2, Flash-Next x1 (no retry)
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+
+    def test_flashnext_waits_for_memory_then_skips(self):
+        h = FakeHost("2026-11-14T11:30:00")
+        h.prod_running = False
+        h.mem_gb = 30.0
+        r = make_runner(h)
+        t0 = h.t
+        self.assertEqual(r.run_model("flashnext", lr.load_frozen(EXAMPLE, h)), 1)
+        self.assertGreaterEqual((h.t - t0).total_seconds(), lr.FN_MEM_WAIT_S)
+        self.assertLess((h.t - t0).total_seconds(), lr.FN_MEM_WAIT_S + 30)
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+        self.assertFalse(any("prewarm" in " ".join(c) for c in h.cmds))
+
+    def test_flashnext_skipped_when_27b_overran_1140(self):
+        h = FakeHost("2026-11-14T11:41:00")
+        h.prod_running = False
+        r = make_runner(h)
+        r.prod_stop_attempted = True
+        r.armed = True
+        self.assertEqual(r._all_inner_models(lr.load_frozen(EXAMPLE, h), skip_27b=True), 1)
+        self.assertIn("27B block overran", open(r.log_path).read())
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+
+    def test_end_report_has_ledger_line(self):
+        h = FakeHost()
+        r = make_runner(h)
+        self.assertEqual(r.all(), 0)
+        rep = open(os.path.join(r.state_dir, "report.txt")).read()
+        self.assertIn("LEDGER: 2026-11-14 live test | image autoengine-llama:51da580-live | 27b tg4k 27.0/acc n/a", rep)
+        self.assertIn("prod restored 09:58Z", rep)
+        self.assertEqual(len([ln for ln in rep.splitlines() if ln[:2] in ("1.", "2.", "3.", "4.", "5.")]), 5)
 
     def test_model_slot_start_guard(self):
         h = FakeHost("2026-11-14T12:35:00")           # Flash-Next slot ends 12:40

@@ -49,8 +49,17 @@ DEADLINE_HHMM = "12:45"                              # watchdog aborts after thi
 STOP_EARLIEST_HHMM = "09:55"                         # cross-session hold starts 09:55Z
 BAN = ("09:00", "09:30")                             # evalq bans GPU work here
 SLOTS = {"27b": ("10:00", "11:15"), "flashnext": ("11:25", "12:40")}
-CAPS_S = {"27b": 600.0, "flashnext": 1000.0}         # cold-prefill cap for the 128K block
-NEEDLE_TARGET = 130000                               # prompt tokens (fit probe: 130,795 fits in -c 135168)
+CAPS_S = {"27b": 600.0, "flashnext": 1000.0}         # cold-prefill cap for the long block
+NEEDLE_TARGETS = {"27b": 130000, "flashnext": 60000}  # prompt tokens; 27B fit probe: 130,795 fits -c 135168; Flash-Next -c 65536
+NEEDLE_CTX_LABEL = {"27b": 131072, "flashnext": 61440}
+NEEDLE_TARGET = NEEDLE_TARGETS["27b"]
+LONG_BLOCK_STOP = {"27b": "11:00", "flashnext": "12:30"}   # long block is killed here: "128K not measured in window"
+SKIP_FLASHNEXT_AFTER = "11:40"                       # 27B block overran: skip Flash-Next
+HEALTH_WAIT_S = 600.0                                # li75: not healthy in 10 min -> retry (27B) / skip (Flash-Next)
+RETRY_CTX = 34816                                    # 27B retry context
+FN_MEM_FLOOR_GB = 44.0                               # Flash-Next pre-check (waits up to FN_MEM_WAIT_S)
+FN_MEM_WAIT_S = 300.0
+SLOTS_DIR = os.path.expanduser("~/noevia-work/live-slots")
 NEEDLE_DEPTHS = (0.25, 0.5, 0.75)
 NEEDLE_VAULTS = (11, 23, 58)
 FALLBACK_CTX = 32768
@@ -174,6 +183,14 @@ def load_frozen(path: str, host: Host | None = None) -> dict:
         env = m.get("env", {})
         if not isinstance(env, dict) or not all(isinstance(a, str) and isinstance(b, str) for a, b in env.items()):
             bad.append(f"models.{k}.env must map strings to strings")
+        da = m.get("docker_args", [])
+        if not isinstance(da, list) or not all(isinstance(x, str) for x in da):
+            bad.append(f"models.{k}.docker_args must be a list of strings")
+        else:
+            for x in da:
+                if x.split("=")[0] in ("--privileged", "--name", "-p", "--publish", "-v", "--volume", "--network", "--device",
+                                       "-e", "--env", "--entrypoint"):
+                    bad.append(f"models.{k}.docker_args must not contain {x} (live_run sets it; env goes in models.{k}.env)")
         mg = m.get("memory_gb")
         if mg is not None and not (isinstance(mg, int) and mg > 0):
             bad.append(f"models.{k}.memory_gb must be a positive integer or null")
@@ -186,9 +203,16 @@ def ctx_of(flags: list[str]) -> int:
     return int(flags[flags.index("-c") + 1])
 
 
-def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE, port: int = PORT) -> list[str]:
+def with_ctx(flags: list[str], ctx: int) -> list[str]:
+    f = list(flags)
+    f[f.index("-c") + 1] = str(ctx)
+    return f
+
+
+def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE, port: int = PORT,
+                   ctx: int | None = None) -> list[str]:
     m = frozen["models"][model]
-    flags = list(m["flags"])
+    flags = with_ctx(m["flags"], ctx) if ctx else list(m["flags"])
     if "--cache-ram" not in flags:
         flags += ["--cache-ram", "2048"]
     a = ["docker", "run", "-d", "--name", name]
@@ -198,12 +222,13 @@ def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE,
           "-p", f"127.0.0.1:{port}:8080", "-v", f"{MODELS_DIR}:/m:ro"]
     if m.get("memory_gb"):
         a += [f"--memory={m['memory_gb']}g", f"--memory-swap={m['memory_gb']}g"]
+    a += list(m.get("docker_args") or [])
     a += ["--entrypoint", "/app/llama-server", frozen["image"], "-m", f"/m/{m['gguf']}"] + flags
     a += ["--host", "0.0.0.0", "--port", "8080", "--alias", "ae-demo"]
     return a
 
 
-# ------------------------------------------------------------------ 128K needle block
+# ------------------------------------------------------------------ needle blocks
 def build_haystack(target_tokens: int, depths, vaults, tok_per_sentence: float, filler: list[str]):
     import random
     rng = random.Random(f"b50live2-haystack-{target_tokens}")
@@ -239,22 +264,46 @@ def fit_haystack(c, target: int, depths, vaults, filler: list[str], tries: int =
     return text, exp, got
 
 
+def needle_small(c, filler: list[str], log, sleep=time.sleep) -> dict:
+    """1 needle @32K (li75 B): runs first for both models; ~10 min at most; the guaranteed long-context result."""
+    out: dict = {"mode": "32k", "target_tokens": FALLBACK_CTX, "needles": 1, "ctx": FALLBACK_CTX}
+    try:
+        text, exp, tokens = fit_haystack(c, FALLBACK_CTX, (0.5,), (23,), filler)
+        code, depth = exp[23]
+        r = c.stream([{"role": "user", "content": text + question(23)}], 48, 600.0, cache_prompt=True)
+        ok = recalled(r["text"], code)
+        out.update(prompt_tokens=tokens, recall=1.0 if ok else 0.0, decode_long={"valid": False},
+                   questions=[{"vault": 23, "depth": depth, "answer": r["text"][:200], "ok": ok, "ttft_s": r["ttft_s"]}])
+        log(f"  32K needle: {'ok' if ok else 'MISS'} ttft {r['ttft_s']:.1f}s")
+    except (TimeoutError, OSError, urllib.error.URLError, ValueError, KeyError) as e:
+        out.update(recall=0.0, error=f"{type(e).__name__}: {e}")
+    return out
+
+
 def needle_block(c, model: str, cap_s: float, filler: list[str], log, sleep=time.sleep, now=time.time,
-                 target: int = NEEDLE_TARGET, aborted=lambda: False) -> dict:
-    """ONE ~128K haystack with 3 needles (25/50/75 %): the first question pays the cold prefill (capped), the next two
-    reuse the prompt cache. Timeout/failure/too-small -c: fall back to 1 needle @32K."""
+                 target: int = NEEDLE_TARGET, ctx_label: int = 131072, aborted=lambda: False,
+                 stop_at: float | None = None) -> dict:
+    """ONE long haystack (27B ~128K, Flash-Next ~60K) with 3 needles (25/50/75 %): the first question pays the cold prefill
+    (capped by cap_s and by stop_at, an epoch time), the next two reuse the prompt cache. Never falls back (the 32K needle
+    already ran). Timeout or stop_at while prefilling = "128K not measured in window"."""
     out: dict = {"target_tokens": target, "cap_s": cap_s}
+    label = f"{ctx_label // 1024}K"
     try:
         n_ctx = c.n_ctx()
         if target + 512 > n_ctx:
             raise RuntimeError(f"n_ctx {n_ctx} too small for {target}")
         text, exp, tokens = fit_haystack(c, target, NEEDLE_DEPTHS, NEEDLE_VAULTS, filler)
-        out.update(mode="128k", prompt_tokens=tokens, needles=3, ctx=131072, questions=[])
+        out.update(mode=label.lower(), prompt_tokens=tokens, needles=3, ctx=ctx_label, questions=[])
         order = sorted(exp)
         t0 = now()
         for i, v in enumerate(order):
             code, depth = exp[v]
-            r = c.stream([{"role": "user", "content": text + question(v)}], 48, cap_s if i == 0 else 300.0, cache_prompt=True)
+            cap = cap_s if i == 0 else 300.0
+            if stop_at is not None:
+                cap = min(cap, stop_at - now())
+                if cap < 60:
+                    raise TimeoutError(f"stop time reached before question {i + 1}")
+            r = c.stream([{"role": "user", "content": text + question(v)}], 48, cap, cache_prompt=True)
             q = {"vault": v, "depth": depth, "answer": r["text"][:200], "ok": recalled(r["text"], code),
                  "ttft_s": r["ttft_s"], "cached_tokens": (r.get("timings") or {}).get("cache_n"),
                  "prompt_tokens_server": r.get("prompt_tokens")}
@@ -262,7 +311,7 @@ def needle_block(c, model: str, cap_s: float, filler: list[str], log, sleep=time
                 q["cold_prefill_s"] = r["ttft_s"]
                 out["pp_tps"] = (r["prompt_tokens"] or tokens) / r["ttft_s"] if r["ttft_s"] else None
             out["questions"].append(q)
-            log(f"  128K q{i + 1} vault {v}@{depth:.0%}: {'ok' if q['ok'] else 'MISS'} ttft {q['ttft_s']:.1f}s "
+            log(f"  {label} q{i + 1} vault {v}@{depth:.0%}: {'ok' if q['ok'] else 'MISS'} ttft {q['ttft_s']:.1f}s "
                 f"cached {q['cached_tokens']}")
         out["recall"] = sum(q["ok"] for q in out["questions"]) / 3
         out["wall_s"] = now() - t0
@@ -270,7 +319,8 @@ def needle_block(c, model: str, cap_s: float, filler: list[str], log, sleep=time
             msgs = [{"role": "user", "content": text + question(order[-1])},
                     {"role": "assistant", "content": out["questions"][-1]["answer"]},
                     {"role": "user", "content": "Ignore the archive. Write a long, detailed story about a lighthouse keeper."}]
-            d = c.stream(msgs, 192, 300.0, cache_prompt=True, ignore_eos=True)
+            dcap = 300.0 if stop_at is None else max(30.0, min(300.0, stop_at - now()))
+            d = c.stream(msgs, 192, dcap, cache_prompt=True, ignore_eos=True)
             out["decode_long"] = {"tg": d.get("tg"), "tg_server": d.get("tg_server"),
                                   "completion_tokens": d["completion_tokens"], "valid": (d["completion_tokens"] or 0) >= 64}
         except (TimeoutError, OSError, urllib.error.URLError, ValueError, KeyError) as e:
@@ -282,19 +332,8 @@ def needle_block(c, model: str, cap_s: float, filler: list[str], log, sleep=time
         reason = f"{type(e).__name__}: {e}"
     if aborted():
         raise Aborted(reason)
-    log(f"  128K block failed ({reason}); falling back to 1 needle @32K")
-    out = {"mode": "fallback-32k", "fallback_reason": reason, "target_tokens": FALLBACK_CTX, "cap_s": cap_s}
     sleep(20)       # let the server drop the cancelled request
-    try:
-        text, exp, tokens = fit_haystack(c, FALLBACK_CTX, (0.5,), (23,), filler)
-        code, depth = exp[23]
-        r = c.stream([{"role": "user", "content": text + question(23)}], 48, 600.0, cache_prompt=True)
-        out.update(prompt_tokens=tokens, needles=1, ctx=FALLBACK_CTX, recall=1.0 if recalled(r["text"], code) else 0.0,
-                   questions=[{"vault": 23, "depth": depth, "answer": r["text"][:200], "ttft_s": r["ttft_s"]}],
-                   decode_long={"valid": False})
-    except (TimeoutError, OSError, urllib.error.URLError, ValueError, KeyError) as e:
-        out.update(needles=1, ctx=FALLBACK_CTX, recall=0.0, error=f"{type(e).__name__}: {e}")
-    return out
+    return {"skipped": f"{label} not measured in window ({reason})", "target_tokens": target, "cap_s": cap_s}
 
 
 # ------------------------------------------------------------------ runner
@@ -320,6 +359,7 @@ class Runner:
         self.arm_iso = ""
         self.prod_stop_attempted = False
         self.restored = False
+        self.restored_at = None
         self._wd: threading.Thread | None = None
         self._wd_stop = threading.Event()
         self.results: dict = {}
@@ -461,6 +501,10 @@ class Runner:
                 fails.append(f"container {n} already exists")
         if rc == 0 and PROD not in names:
             fails.append(f"production container {PROD} is not running (start state must be production up)")
+        try:
+            os.makedirs(SLOTS_DIR, exist_ok=True)
+        except OSError as e:
+            fails.append(f"cannot create {SLOTS_DIR}: {e}")
         if not self.h.exists(os.path.join(EVALS, "queue", "PAUSE")):
             fails.append(f"{EVALS}/queue/PAUSE is missing (queue hold)")
         running = [x for x in (self.h.listdir(os.path.join(EVALS, "running")) or []) if not x.startswith(".")]
@@ -648,19 +692,55 @@ class Runner:
         except ValueError:
             return "cold cache (residency unreadable, assumed cold)"
 
-    def wait_healthy(self, limit: float = 900.0) -> bool:
+    def wait_healthy(self, limit: float = HEALTH_WAIT_S) -> bool:
+        """True when /health answers 200; False on timeout or when ae-live exited during start-up (the caller retries or
+        skips; start-up exits are not an abort). Only the watchdog aborts, and only once expect_live is set."""
         end = self.h.now() + dt.timedelta(seconds=limit)
         while self.h.now() < end:
             self.check_abort()
             st = self.live_state()
             if st is None or not st["running"]:
-                self.abort_restore(f"{LIVE} exited during start-up")
-                self.check_abort()
+                self.log(f"{LIVE} exited during start-up ({'OOM-killed' if st and st['oom'] else st})")
+                rc, logs = self.h.run(["docker", "logs", "--tail", "40", LIVE], 30)
+                self.log("docker logs tail: " + logs.strip()[-1500:].replace("\n", " | "))
+                return False
             code, _ = self.h.http_get(f"{BASE}/health", 10)
             if code == 200:
                 self.healthy_once = True
                 return True
             self.h.sleep(5)
+        return False
+
+    def flashnext_mem_wait(self) -> float | None:
+        """Wait up to FN_MEM_WAIT_S for MemAvailable >= FN_MEM_FLOOR_GB before the prewarm; None if it never got there."""
+        end = self.h.now() + dt.timedelta(seconds=FN_MEM_WAIT_S)
+        mem = self.h.mem_available_gb()
+        while (mem is None or mem < FN_MEM_FLOOR_GB) and self.h.now() < end:
+            self.check_abort()
+            self.h.sleep(10)
+            mem = self.h.mem_available_gb()
+        return mem if mem is not None and mem >= FN_MEM_FLOOR_GB else None
+
+    def launch_healthy(self, model: str, frozen: dict, res: dict) -> bool:
+        """docker run + wait for health. 27B: not healthy in 10 min (or exited) -> retry once at -c RETRY_CTX. Flash-Next: no retry."""
+        tries = [None] + ([RETRY_CTX] if model == "27b" else [])
+        for i, ctx in enumerate(tries):
+            self.expect_live = False        # a start-up exit is handled here, not by the watchdog
+            rc, out = self.docker("run", *build_run_argv(frozen, model, self.gid or _gid(), ctx=ctx)[2:], timeout=120)
+            if rc != 0:
+                res["error"] = f"docker run failed: {out.strip()[:200]}"
+                return False
+            self.health_fails = 0
+            self.healthy_once = False
+            if self.wait_healthy():
+                self.expect_live = True
+                res["ctx_used"] = ctx or ctx_of(frozen["models"][model]["flags"])
+                return True
+            self.docker("rm", "-f", LIVE, timeout=60)
+            res["error"] = f"server not healthy within {HEALTH_WAIT_S:.0f} s" + (f" (retried at -c {RETRY_CTX})" if i else "")
+            if i + 1 < len(tries):
+                self.log(f"not healthy: retrying once at -c {RETRY_CTX}")
+                res.setdefault("retries", []).append({"after": res["error"], "ctx": RETRY_CTX})
         return False
 
     def run_model(self, model: str, frozen: dict) -> int:
@@ -679,6 +759,11 @@ class Runner:
         mem = self.h.mem_available_gb()
         if mem is None or mem < MEM_FLOOR_GB:
             return self.verdict(step, False, f"MemAvailable {mem} GB < {MEM_FLOOR_GB}")
+        if model == "flashnext":
+            mem = self.flashnext_mem_wait()
+            if mem is None:
+                return self.verdict(step, False, f"skipped: MemAvailable < {FN_MEM_FLOOR_GB:.0f} GB after {FN_MEM_WAIT_S:.0f} s "
+                                                 "(Flash-Next aborted; production is restored at the end)")
         if not self.armed:
             self.arm()
         self.start_watchdog()
@@ -697,42 +782,42 @@ class Runner:
                 if rc == 0:
                     res["cache_label"] = "warm cache (cachectl prewarm run first)"
                 self.check_abort()
-            rc, out = self.docker("run", *build_run_argv(frozen, model, self.gid or _gid())[2:], timeout=120)
-            if rc != 0:
-                res["error"] = f"docker run failed: {out.strip()[:200]}"
+            if not self.launch_healthy(model, frozen, res):
                 return self._finish_model(model, res, False)
-            self.expect_live = True
-            self.health_fails = 0
-            self.healthy_once = False
-            if not self.wait_healthy():
-                res["error"] = "server not healthy within 900 s"
-                return self._finish_model(model, res, False)
-            ctx = ctx_of(m["flags"])
+            ctx = res["ctx_used"]
             c = self.make_client(BASE)
             r = self.checks_fn(c, model, self.log)
             self.check_abort()
-            slot_end = hhmm_today(self.h.now(), end)
-            cap = CAPS_S[model]
-            if not self.ignore_window and self.h.now() + dt.timedelta(seconds=cap + 240) > slot_end:
-                nd = {"skipped": f"128K block skipped: cannot finish before the {end}Z slot end (cap {cap:.0f} s + questions)"}
-                self.log(nd["skipped"])
-            elif ctx < NEEDLE_TARGET + 512:
-                nd = {"skipped": f"-c {ctx} too small for the 128K block"}
-            else:
-                nd = needle_block(c, model, cap, self.filler, self.log, sleep=self.h.sleep, aborted=self.abort.is_set)
+            small = needle_small(c, self.filler, self.log, sleep=self.h.sleep)
             self.check_abort()
-            res["needles"] = nd
+            target, label = NEEDLE_TARGETS[model], NEEDLE_CTX_LABEL[model]
+            cap = CAPS_S[model]
+            stop_dt = hhmm_today(self.h.now(), LONG_BLOCK_STOP[model])
+            secs_left = (stop_dt - self.h.now()).total_seconds()
+            if not self.ignore_window and secs_left < cap + 240:
+                big = {"skipped": f"{label // 1024}K not measured in window (cannot finish before {LONG_BLOCK_STOP[model]}Z, "
+                                  f"cap {cap:.0f} s + questions)"}
+            elif ctx < target + 512:
+                big = {"skipped": f"{label // 1024}K not measured in window (-c {ctx} too small)"}
+            else:
+                stop_at = None if self.ignore_window else time.time() + secs_left
+                big = needle_block(c, model, cap, self.filler, self.log, sleep=self.h.sleep, aborted=self.abort.is_set,
+                                   target=target, ctx_label=label, stop_at=stop_at)
+            self.log(big.get("skipped") or f"{label // 1024}K block done: recall {big.get('recall')}")
+            self.check_abort()
+            nd = small if big.get("skipped") else big
+            if big.get("skipped"):
+                nd = dict(small, long_block=big["skipped"])
+            res["needles"] = {"small_32k": small, "long": big}
             res["checks"] = r
-            if not nd.get("skipped"):
-                r.setdefault("checks", {})["needles"] = nd
-                nctx = nd["ctx"]
-                import live_test
-                r["table"] = live_test.threshold_table(model, r, nctx)
-                bad_rows = [x for x in r["table"] if x["status"] == "FAIL"]
-                r["overall"] = "FAIL" if bad_rows or r.get("errors") else "PASS"
-                if "started" in r:
-                    import live_test
-                    live_test.write_record(r, self.state_dir)
+            r.setdefault("checks", {})["needles"] = nd
+            import live_test
+            r["table"] = live_test.threshold_table(model, r, nd["ctx"])
+            bad_rows = [x for x in r["table"] if x["status"] == "FAIL"]
+            r["overall"] = "FAIL" if bad_rows or r.get("errors") else "PASS"
+            if "started" in r:
+                live_test.write_record(r, self.state_dir)
+            res["accept"] = self.draft_acceptance()
             res["overall"] = r.get("overall")
             return self._finish_model(model, res, res["overall"] == "PASS")
         except Aborted:
@@ -743,6 +828,22 @@ class Runner:
             res["error"] = f"{type(e).__name__}: {e}"
             return self._finish_model(model, res, False)
 
+    def draft_acceptance(self) -> float | None:
+        """Best effort: accepted/drafted from the server's /metrics counters (None if the names are not there)."""
+        code, body = self.h.http_get(f"{BASE}/metrics", 10)
+        if code != 200:
+            return None
+        acc = dr = None
+        for ln in body.splitlines():
+            m = re.match(r"^([a-z_:]+)\s+([0-9.eE+-]+)$", ln)
+            if not m or "draft" not in m.group(1):
+                continue
+            if "accept" in m.group(1):
+                acc = float(m.group(2))
+            elif "drafted" in m.group(1) or m.group(1).endswith("_n_draft_total"):
+                dr = float(m.group(2))
+        return round(acc / dr, 3) if acc is not None and dr else None
+
     def _finish_model(self, model: str, res: dict, ok: bool) -> int:
         self.expect_live = False
         if not self.abort.is_set():
@@ -750,11 +851,12 @@ class Runner:
             self.docker("rm", "-f", LIVE, timeout=60)
         self.save(f"{model}.json", res)
         self.results[model] = res
-        nd = res.get("needles") or {}
+        nd = (res.get("needles") or {}).get("long") or {}
+        sm = (res.get("needles") or {}).get("small_32k") or {}
         tbl = {x["name"]: x.get("value") for x in (res.get("checks") or {}).get("table", [])}
-        detail = (f"{res.get('cache_label', '?')}; overall {res.get('overall')}; 128K block: "
-                  f"{nd.get('skipped') or nd.get('mode')} recall {nd.get('recall')}; "
-                  f"decode @4K {tbl.get('decode @4K')} short {tbl.get('decode short')}"
+        detail = (f"{res.get('cache_label', '?')}; overall {res.get('overall')}; 32K needle recall {sm.get('recall')}; "
+                  f"long block: {nd.get('skipped') or nd.get('mode')} recall {nd.get('recall')}; "
+                  f"decode @4K {tbl.get('decode @4K')} short {tbl.get('decode short')} acceptance {res.get('accept')}"
                   + (f"; ERROR {res['error']}" if res.get("error") else ""))
         return self.verdict(f"run-{model}", ok, detail)
 
@@ -798,12 +900,46 @@ class Runner:
         else:
             self.log("WARN no prod.json: device mapping / memory limit not compared")
         self.restored = not problems
+        self.restored_at = self.h.now()
         self.log("EVIDENCE restore: " + json.dumps({
             "production_started_at": info.get("started_at"), "healthy": healthy, "router_models": n_models,
             "devices_before": pre and pre.get("devices"), "devices_after": info.get("devices"),
             "memory_before": pre and pre.get("memory"), "memory_after": info.get("memory"),
             "swap_before": pre and pre.get("memory_swap"), "swap_after": info.get("memory_swap")}))
+        self.end_report()
         return self.verdict("restore", not problems, "; ".join(problems) or "production healthy, router lists models, device mapping and memory limit unchanged")
+
+    def end_report(self) -> None:
+        """5-line end report + the ledger line (li75 B); printed to run.log and written to report.txt."""
+        def tg4k(m):
+            r = self.results.get(m) or {}
+            t = {x["name"]: x.get("value") for x in (r.get("checks") or {}).get("table", [])}
+            v = t.get("decode @4K")
+            return f"{m} tg4k {v if v is not None else 'n/a'}/acc {r.get('accept') if r.get('accept') is not None else 'n/a'}"
+
+        def long(m):
+            lg = ((self.results.get(m) or {}).get("needles") or {}).get("long")
+            if lg is None:
+                return f"{m} not run"
+            return lg.get("skipped") or f"{lg.get('mode')} recall {lg.get('recall')}"
+        z = self.restored_at
+        zs = f"{z:%H:%M}Z" if z and self.restored else "NOT CONFIRMED"
+        fz = None
+        try:
+            fz = load_frozen(self.frozen_path, self.h)["image"]
+        except FrozenError:
+            pass
+        lines = [f"1. image {fz}; models run: {', '.join(self.results) or 'none'}",
+                 f"2. {tg4k('27b')}; {tg4k('flashnext')}",
+                 f"3. long blocks: {long('27b')}; {long('flashnext')}",
+                 f"4. records: {self.state_dir}/ (27b.json, flashnext.json, run.log)",
+                 f"5. production restored {zs}",
+                 f"LEDGER: {self.h.now():%Y-%m-%d} live test | image {fz} | {tg4k('27b')} | {tg4k('flashnext')} | "
+                 f"128K {long('27b')} | {self.state_dir}/ | prod restored {zs}"]
+        for ln in lines:
+            self.log("REPORT " + ln)
+        with open(os.path.join(self.state_dir, "report.txt"), "w") as f:
+            f.write("\n".join(lines) + "\n")
 
     # ---- all
     def _all_inner(self) -> int:
@@ -815,14 +951,26 @@ class Runner:
         try:
             fz = load_frozen(self.frozen_path, self.h)
             self.start_watchdog()
-            for model in ("27b", "flashnext"):
-                rc |= self.run_model(model, fz)
+            rc |= self._all_inner_models(fz)
         except FrozenError as e:
             self.log(f"frozen.json: {e}")
             return 1
         except Aborted as e:
             self.log(f"run aborted: {e}")
             return 2
+        return rc
+
+    def _all_inner_models(self, fz: dict, skip_27b: bool = False) -> int:
+        rc = 0
+        for model in ("27b", "flashnext"):
+            if model == "27b" and skip_27b:
+                continue
+            if model == "flashnext":
+                now = self.h.now()
+                if not self.ignore_window and now >= hhmm_today(now, SKIP_FLASHNEXT_AFTER):
+                    rc |= self.verdict("run-flashnext", False, f"skipped: 27B block overran {SKIP_FLASHNEXT_AFTER}Z")
+                    continue
+            rc |= self.run_model(model, fz)
         return rc
 
     def all(self) -> int:

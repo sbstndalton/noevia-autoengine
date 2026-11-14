@@ -9,8 +9,7 @@
    "env": {
     "GGML_SYCL_DEV2DEV_MEMCPY": "2",
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
-    "GGML_SYCL_IQ4NL_NCOLS": "1",
-    "GGML_SYCL_B50LINK": "2"
+    "GGML_SYCL_IQ4NL_NCOLS": "1"
    },
    "flags": [
     "-ngl",
@@ -69,7 +68,7 @@
     "16",
     "--no-warmup",
     "-c",
-    "135168",
+    "65536",
     "-np",
     "1",
     "--jinja",
@@ -86,7 +85,13 @@
     "--cache-ram",
     "2048"
    ],
-   "memory_gb": 50
+   "memory_gb": 50,
+   "docker_args": [
+    "--memory-reservation=44g",
+    "--memory-swappiness=0",
+    "--ulimit",
+    "memlock=-1"
+   ]
   }
  }
 }

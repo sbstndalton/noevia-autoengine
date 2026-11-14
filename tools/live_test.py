@@ -3,7 +3,8 @@
 state/live/<UTC>-<model>/{result.json,record.md}.
 
   python3 tools/live_test.py run --model 27b [--base http://127.0.0.1:18300]
-  python3 tools/live_test.py prebuild --model 27b      (pay the 128K prefill once, save the slot; do this BEFORE the window)
+  python3 tools/live_test.py prebuild --model 27b      (pay the 128K prefill once, save the slot; refuses before 10:00Z,
+                                                        when the GPUs are not free; --allow-early overrides, for tests)
   ae live-test run --model flashnext
 
 Checks: a 8-turn chat, b speed (3 short + 3 @4K), c tool call, d needles (default 3 @128K via slot save/restore),
@@ -557,6 +558,11 @@ def run_warmup(timeout: float = 1800.0) -> dict:
     return out
 
 
+def prebuild_allowed(t: time.struct_time) -> bool:
+    """The 128K prebuild needs both cards: only from 10:00Z (UTC clock) on."""
+    return (t.tm_hour, t.tm_min) >= (10, 0)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "prebuild"])
@@ -564,18 +570,24 @@ def main(argv=None) -> int:
     ap.add_argument("--base", default=DEFAULT_BASE)
     ap.add_argument("--needles", type=int, choices=[1, 3], default=3, help="3 (default) or the 1-needle fallback")
     ap.add_argument("--needle-ctx", type=int, default=131072, help="haystack tokens (default 128K = 131072)")
-    ap.add_argument("--needle-timeout", type=float, default=3600, help="seconds for the whole needle check")
+    ap.add_argument("--needle-timeout", type=float, default=600,
+                    help="seconds for the whole needle check (27B 600; Flash-Next callers pass 1000)")
     ap.add_argument("--slot-dir", help="host path of the dir mounted at the container's --slot-save-path (existence check only)")
     ap.add_argument("--only", help="comma list of checks: chat,speed,tools,needles")
     ap.add_argument("--out", default=os.path.join(ROOT, "state", "live"))
     ap.add_argument("--health-wait", type=float, default=900)
     ap.add_argument("--model-name", default="ae-demo")
+    ap.add_argument("--allow-early", action="store_true", help="let prebuild run before 10:00Z (tests only)")
     ap.add_argument("--warmup", action="store_true",
                     help="Flash-Next: run the host cachectl prewarm before the checks and record `cachectl residency` (the engine "
                          "must already be up; the prewarm touches the page cache only)")
-    ap.add_argument("--container", default="ae-demo", help="container whose DRM fdinfo gives per-card resident VRAM")
+    ap.add_argument("--container", default="ae-live", help="container whose DRM fdinfo gives per-card resident VRAM")
     ap.add_argument("--card-gib", type=float, default=CARD_VRAM_GIB, help="VRAM per card (Arc Pro B50 = 16)")
     a = ap.parse_args(argv)
+    if a.cmd == "prebuild" and not a.allow_early and not prebuild_allowed(time.gmtime()):
+        print("prebuild refused: before 10:00Z the GPUs are not free (live window 10:00-13:00Z); 09:00-09:30Z is banned",
+              file=sys.stderr)
+        return 3
     c = Live(a.base)
     c.model_name = a.model_name
     print(f"live-test {a.cmd} {a.model} @ {a.base}", flush=True)
