@@ -147,3 +147,102 @@ decode: GPU total 253.85 ms/target pass (summed over devices: dev0 122.71, dev1 
 
 decode FLASH_ATTN_EXT by key: FLASH_ATTN_EXT|dev1|rows3|kv129280 2453 us x 459; FLASH_ATTN_EXT|dev0|rows3|kv129280 2408 us x 459; FLASH_ATTN_EXT|dev1|rows1|kv129280 3065 us x 56; FLASH_ATTN_EXT|dev0|rows1|kv129280 3053 us x 56; FLASH_ATTN_EXT|dev1|rows4|kv129280 2442 us x 17; FLASH_ATTN_EXT|dev0|rows4|kv129280 2432 us x 17
 
+
+## Flash-Next per-op profile, 4K / 64K (job 0042-0611, quiet start: P-core busy 0.92, 1-min load 3.3-4.5)
+
+Frozen Flash-Next config (51da580-live, ncm 42, -ts 26,22, MTP n=2), GGML_SYCL_OP_PROFILE=1 (syncs after every op, so use
+shares and per-op ms, not profiled t/s). GPU ops only: the 42 CPU expert layers do not appear.
+
+| ctx | FA ms/pass (decode) | MUL_MAT_ID ms/pass (decode, GPU) | GPU decode ms/pass (both cards) | FA ms/ubatch (prefill) | MUL_MAT_ID ms/ubatch (prefill, GPU) | GPU prefill ms/ubatch |
+|---|---|---|---|---|---|---|
+| 4K  | 2.63  | 5.90 | 92.35  | 334.1 | 782.4 | 2301.6 |
+| 64K | 29.97 | 5.71 | 125.98 | 379.9 | 886.5 | 2929.0 |
+
+For item 7 (sparse FA): decode FA grows 2.6 -> 30.0 ms/pass from 4K to 64K (24 % of GPU decode time at 64K, about
+2.2 ms per 3-row call per card at kv 62720). For item 10: prefill GPU MUL_MAT_ID (the GPU expert layers) is 34 % of
+GPU prefill per ubatch at 4K and 30 % at 64K; at 64K the LIGHTNING_INDEXER (433 ms/ubatch) passes FA (380 ms).
+
+#### flashnext 4k: prompt 3611 tokens (4 ubatches), prefill 23225 ms profiled / 155 t/s; decode 64 tokens in 36 target passes, 173.486 ms/pass profiled
+
+prefill: GPU total 2301.56 ms/ubatch (summed over devices: dev0 1657.55, dev1 644.02)
+
+| op (prefill) | ms/ubatch | share |
+|---|---|---|
+| FLASH_ATTN_EXT | 334.144 | 14.5 % |
+| MUL_MAT_ID q2_0 | 198.144 | 8.6 % |
+| MUL_MAT bf16 | 193.424 | 8.4 % |
+| GATED_DELTA_NET+fused3 | 172.233 | 7.5 % |
+| MUL_MAT_ID iq3_s | 124.108 | 5.4 % |
+| MUL_MAT_ID iq2_xs | 123.077 | 5.3 % |
+| MUL_MAT_ID iq2_s | 115.369 | 5.0 % |
+| MUL_MAT_ID iq2_xxs | 104.891 | 4.6 % |
+| MUL_MAT q6_K | 92.123 | 4.0 % |
+| RMS_NORM+fused1 | 89.467 | 3.9 % |
+| MUL_MAT iq4_xs | 75.249 | 3.3 % |
+| DSV4_HC_POST | 73.387 | 3.2 % |
+| MUL_MAT q4_K | 59.813 | 2.6 % |
+| MUL_MAT_ID iq4_nl | 56.975 | 2.5 % |
+
+decode: GPU total 92.35 ms/target pass (summed over devices: dev0 41.92, dev1 50.43)
+
+| op (decode) | ms/target pass | share |
+|---|---|---|
+| MUL_MAT bf16 | 23.965 | 25.9 % |
+| MUL_MAT q6_K | 10.954 | 11.9 % |
+| MUL_MAT iq4_xs | 5.107 | 5.5 % |
+| GET_ROWS | 3.869 | 4.2 % |
+| MUL_MAT q4_K | 3.230 | 3.5 % |
+| MUL_MAT q5_K | 3.212 | 3.5 % |
+| RMS_NORM+fused1 | 3.178 | 3.4 % |
+| SCALE | 2.784 | 3.0 % |
+| FLASH_ATTN_EXT | 2.634 | 2.9 % |
+| MUL_MAT iq3_s | 2.197 | 2.4 % |
+| MUL | 2.162 | 2.3 % |
+| UNARY | 1.898 | 2.1 % |
+| SET_ROWS | 1.752 | 1.9 % |
+| ADD+fused1 | 1.727 | 1.9 % |
+
+decode FLASH_ATTN_EXT by key: FLASH_ATTN_EXT|dev1|rows3|kv3840 193 us x 238; FLASH_ATTN_EXT|dev0|rows3|kv3840 192 us x 204; FLASH_ATTN_EXT|dev1|rows1|kv3840 89 us x 75; FLASH_ATTN_EXT|dev1|rows4|kv3840 217 us x 7; FLASH_ATTN_EXT|dev0|rows4|kv3840 174 us x 6; FLASH_ATTN_EXT|dev0|rows1|kv3840 91 us x 6
+
+#### flashnext 64k: prompt 62568 tokens (62 ubatches), prefill 297086 ms profiled / 211 t/s; decode 64 tokens in 24 target passes, 196.922 ms/pass profiled
+
+prefill: GPU total 2928.99 ms/ubatch (summed over devices: dev0 1880.61, dev1 1048.38)
+
+| op (prefill) | ms/ubatch | share |
+|---|---|---|
+| LIGHTNING_INDEXER | 432.694 | 14.8 % |
+| FLASH_ATTN_EXT | 379.934 | 13.0 % |
+| MUL_MAT_ID q2_0 | 214.332 | 7.3 % |
+| GATED_DELTA_NET+fused3 | 192.851 | 6.6 % |
+| MUL_MAT bf16 | 173.252 | 5.9 % |
+| MUL_MAT_ID iq3_s | 142.039 | 4.8 % |
+| MUL_MAT_ID iq2_xs | 141.248 | 4.8 % |
+| MUL_MAT_ID iq2_s | 132.145 | 4.5 % |
+| MUL_MAT_ID iq2_xxs | 126.276 | 4.3 % |
+| RMS_NORM+fused1 | 98.125 | 3.4 % |
+| MUL_MAT q6_K | 81.412 | 2.8 % |
+| DSV4_HC_POST | 80.366 | 2.7 % |
+| MUL_MAT iq4_xs | 70.340 | 2.4 % |
+| MUL_MAT_ID iq4_nl | 64.076 | 2.2 % |
+
+decode: GPU total 125.98 ms/target pass (summed over devices: dev0 56.85, dev1 69.13)
+
+| op (decode) | ms/target pass | share |
+|---|---|---|
+| FLASH_ATTN_EXT | 29.974 | 23.8 % |
+| MUL_MAT bf16 | 23.919 | 19.0 % |
+| MUL_MAT q6_K | 11.158 | 8.9 % |
+| GET_ROWS | 6.014 | 4.8 % |
+| MUL_MAT iq4_xs | 5.247 | 4.2 % |
+| MUL_MAT q4_K | 3.402 | 2.7 % |
+| MUL_MAT q5_K | 3.207 | 2.5 % |
+| LIGHTNING_INDEXER | 3.135 | 2.5 % |
+| RMS_NORM+fused1 | 3.106 | 2.5 % |
+| SCALE | 2.719 | 2.2 % |
+| MUL | 2.319 | 1.8 % |
+| MUL_MAT iq3_s | 2.218 | 1.8 % |
+| UNARY | 1.849 | 1.5 % |
+| SET_ROWS | 1.762 | 1.4 % |
+
+decode FLASH_ATTN_EXT by key: FLASH_ATTN_EXT|dev1|rows3|kv62720 2192 us x 154; FLASH_ATTN_EXT|dev0|rows3|kv62720 2254 us x 132; FLASH_ATTN_EXT|dev1|rows1|kv62720 759 us x 46; FLASH_ATTN_EXT|dev1|rows4|kv62720 2475 us x 7; FLASH_ATTN_EXT|dev0|rows4|kv62720 2497 us x 6; FLASH_ATTN_EXT|dev1|rows2|kv62720 1296 us x 7
+
