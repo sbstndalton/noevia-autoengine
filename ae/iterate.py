@@ -18,6 +18,7 @@ import os
 import time
 
 from . import c1 as c1mod
+from . import qgate
 from .model import load_profile
 from .planner import config_id, is_ssd_tier, tier_key
 from .planner import tier_budget_args as _planner_tier_budget_args
@@ -346,15 +347,50 @@ def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict, 
         return 0                                 # one confirming run so far: wait for the second
     pair = ok[-2:]
     mean = lambda k: sum(r[k] for r in pair) / 2     # noqa: E731
-    rules.set_measured_best(key, {
+    entry = {
         "config": new_cfg,
         "measured": {"tg": round(mean("tg"), 2), "tg_4k": round(mean("tg_4k"), 2), "pp": round(mean("pp"), 1),
                      "yardstick": MEASURED_BEST_YARDSTICK, "confirming_runs": 2},
         "src": step, "label": f"{img}/measured-best", "source": "learned",
         "note": f"two confirming runs {pair[0]['src']} + {pair[1]['src']} (@4K {pair[0]['tg_4k']}, {pair[1]['tg_4k']}): "
-                f"beat {cur.get('src') or 'no entry'} @4K {old if old is not None else '-'}"})
+                f"beat {cur.get('src') or 'no entry'} @4K {old if old is not None else '-'}"}
+    # speed alone does not promote (lead 16:49Z): the config also needs a passing G2 gate (tools/demo_quality.py);
+    # until then the entry waits in measured_best_pending and `ae promote-pending` promotes it once G2 has passed
+    q = qgate.g2_pass(new_cfg, (rules.images.get(img) or {}).get("ref", ""))
+    if not q:
+        ent["awaiting_g2"] = True
+        ent["promote"] = entry
+        return 0
+    entry["quality_g2"] = q
+    rules.set_measured_best(key, entry)
     rules.data["measured_best_pending"].pop(key, None)
     return 1
+
+
+def promote_pending(rules: Rules, demoq_dir: str | None = None) -> list[str]:
+    """Promote every pending measured best that waits only for G2 and now has a passing G2 row, if it still beats the
+    stored best by more than the noise fact. Returns the promoted model keys (rules saved by the caller)."""
+    out = []
+    noise = rules.fact("noise", 0.03)
+    for key, ents in list((rules.data.get("measured_best_pending") or {}).items()):
+        for cid, ent in list(ents.items()):
+            entry = ent.get("promote")
+            if not ent.get("awaiting_g2") or not entry:
+                continue
+            img = entry["config"].get("image")
+            q = qgate.g2_pass(entry["config"], (rules.images.get(img) or {}).get("ref", ""), demoq_dir)
+            if not q:
+                continue
+            old = ((rules.measured_best.get(key) or {}).get("measured") or {}).get("tg_4k")
+            if isinstance(old, (int, float)) and not entry["measured"]["tg_4k"] > old * (1 + noise):
+                ents.pop(cid)                    # overtaken meanwhile: no longer an improvement
+                continue
+            entry = dict(entry, quality_g2=q)
+            rules.set_measured_best(key, entry)
+            rules.data["measured_best_pending"].pop(key, None)
+            out.append(key)
+            break
+    return out
 
 
 def _tier_key(gguf: str, image_ref: str, cfg: dict) -> str:

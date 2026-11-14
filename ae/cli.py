@@ -183,8 +183,18 @@ def main(argv=None):
     s.add_argument("--pre-a", help="host shell before every A run (C1 rule 7: drop / prewarm); stored in abab-plan.json")
     s.add_argument("--pre-b", help="host shell before every B run")
     s.add_argument("--pre", help="host shell before every run (sets both --pre-a and --pre-b unless given)")
+    sub.add_parser("promote-pending", help="promote pending measured bests whose config now has a passing G2 gate "
+                                           "(state/demoq/report.json; run after tools/demo_quality.py)")
     a = ap.parse_args(argv)
 
+    if a.cmd == "promote-pending":
+        from .iterate import promote_pending
+        rules = Rules.load(os.path.join(ROOT, "rules.json"))
+        done = promote_pending(rules)
+        if done:
+            rules.save()
+        print("promoted:", ", ".join(done) if done else "none")
+        return 0
     if a.cmd == "probe":
         hw = probe(os.path.join(ROOT, "state"))
         print(json.dumps(hw.to_dict(), indent=1))
