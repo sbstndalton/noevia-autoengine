@@ -381,6 +381,21 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-27bfuse": {
+   "ref": "autoengine-llama:915cf22-27bfuse",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch r3-27bfuse 915cf22 = master ffd1ebc + GGML_SYCL_FUSE_RESID2 / GGML_SYCL_FUSE_GATED_NORM / GGML_SYCL_FUSE_GDN_GATHER / LLAMA_RS_SLOT_INPUT (all default off); council r3 item 5 + r1 item 12 + r2 item 6",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
