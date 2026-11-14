@@ -116,6 +116,20 @@ class TestRunRecord(unittest.TestCase):
         self.assertAlmostEqual(cl["gpu_experts"]["bytes"], per_layer, delta=2 * 4096)
         self.assertNotIn("gpu_experts", c1.residency(p)["classes"])                              # no n_cpu_moe: all host-side
 
+    def test_cpu_repacked_class_on_flashnext_header(self):
+        """Parity with rust/cachectl: 13 IQ4_NL CPU experts (5.71 GiB) at ncm 42 are cpu_repacked (header read only)."""
+        p = ("/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/"
+             "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        if not os.path.exists(p):
+            self.skipTest("Flash-Next GGUF not on this host")
+        def tot(m, c):
+            return sum(n for classes in m.values() for _, n in classes.get(c, []))
+        on, off = c1.class_ranges(p, 42, repack=True), c1.class_ranges(p, 42, repack=False)
+        self.assertEqual(sum(len(c.get("cpu_repacked", [])) for c in on.values()), 13)
+        self.assertEqual(tot(on, "cpu_repacked"), 6134169600)                   # = cachectl classes
+        self.assertEqual(tot(on, "cpu_experts") + tot(on, "cpu_repacked"), tot(off, "cpu_experts"))
+        self.assertEqual(tot(off, "cpu_repacked"), 0)
+
     def test_cachectl_hook_is_optional_and_attached_raw(self):
         d = tempfile.mkdtemp()
         with mock.patch.dict(os.environ, {"AE_CACHECTL": os.path.join(d, "none")}), mock.patch.object(c1, "AE_ROOT", d):

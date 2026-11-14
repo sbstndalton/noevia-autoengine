@@ -217,21 +217,41 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
         os.close(fd)
 
 
-def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
+# ggml types that ggml-cpu repacks on an AVX2 host when ne[1] % 8 == 0: Q4_0, Q4_K, IQ4_NL, MXFP4 (rust/cachectl
+# repacked_on_avx2, mirroring ggml-cpu/repack.cpp)
+REPACK_AVX2_TYPES = (2, 12, 20, 39)
+
+
+def host_repacks() -> bool:
+    """AVX2 host: llama's CPU experts of the repack types are copied into CPU_REPACK (anonymous) memory at load."""
+    try:
+        with open("/proc/cpuinfo") as f:
+            return " avx2" in f.read(1 << 16)
+    except OSError:
+        return False
+
+
+def class_ranges(gguf_path: str, n_cpu_moe: int | None = None, repack: bool | None = None) -> dict:
     """shard path -> {tensor class -> [(file offset, bytes)]} from the GGUF tensor tables (header only). Routed experts
     of the first n_cpu_moe blocks are `cpu_experts`, the rest `gpu_experts`; without n_cpu_moe all are `cpu_experts`.
-    Class names follow rust/cachectl: dense, gpu_experts, cpu_experts, cpu_lookup (plus mtp)."""
+    With repack (default: an AVX2 host), CPU experts that ggml-cpu repacks at load are `cpu_repacked`.
+    Class names follow rust/cachectl: dense, gpu_experts, cpu_experts, cpu_lookup, cpu_repacked (plus mtp)."""
     from .gguf import read_gguf
     from .model import classify
     g = read_gguf(gguf_path)
     n_blocks = int(g.get("block_count", 0))
     n_mtp = int(g.get("nextn_predict_layers", 0) or 0)
     mtp_from = n_blocks - n_mtp if n_mtp else None
+    if repack is None:
+        repack = host_repacks()
     out: dict = {}
     for t in g.tensors:
         cls, layer = classify(t.name, mtp_from)
         if cls == "experts":
             cls = "cpu_experts" if (not n_cpu_moe or (layer is not None and layer < n_cpu_moe)) else "gpu_experts"
+            if (cls == "cpu_experts" and repack and t.ggml_type in REPACK_AVX2_TYPES and len(t.shape) > 1
+                    and t.shape[1] % 8 == 0):
+                cls = "cpu_repacked"
         elif cls == "embed":
             cls = "cpu_lookup"      # token_embd / per_layer_token_embd: host-side row lookups (new token ids fault rows in)
         else:

@@ -2,8 +2,9 @@
 //!
 //! * `gguf`: the tensor table (byte ranges per tensor, per shard).
 //! * [`classify`]: tensor class from the placement (`--n-cpu-moe N`): dense (uploaded to a GPU), GPU experts,
-//!   CPU experts (read through the mmap on every decode token), CPU lookups (token / per-layer embedding tables,
-//!   sparse get_rows on the host).
+//!   CPU experts (read through the mmap on every decode token), CPU repacked experts (CPU experts that ggml-cpu
+//!   repacks into anonymous memory at load, so their file pages are never read again), CPU lookups (token /
+//!   per-layer embedding tables, sparse get_rows on the host).
 //! * `sys`: mincore residency, major-fault counters (pid or cgroup), `posix_fadvise(DONTNEED)`, /proc/meminfo.
 //! * [`plan_lock`]: the ranked RAM expert cache plan (hot.tsv order, budget = MemAvailable - floor - margin, capped by
 //!   the cgroup's headroom); [`lock_slices`] runs it (`MADV_POPULATE_READ` + `mlock`); the C ABI
@@ -24,16 +25,18 @@ pub enum Class {
     GpuExperts,
     CpuExperts,
     CpuLookup,
+    CpuRepacked,
 }
 
 impl Class {
-    pub const ALL: [Class; 4] = [Class::Dense, Class::GpuExperts, Class::CpuExperts, Class::CpuLookup];
+    pub const ALL: [Class; 5] = [Class::Dense, Class::GpuExperts, Class::CpuExperts, Class::CpuLookup, Class::CpuRepacked];
     pub fn name(self) -> &'static str {
         match self {
             Class::Dense => "dense",
             Class::GpuExperts => "gpu_experts",
             Class::CpuExperts => "cpu_experts",
             Class::CpuLookup => "cpu_lookup",
+            Class::CpuRepacked => "cpu_repacked",
         }
     }
     pub fn parse(s: &str) -> Option<Class> {
@@ -62,6 +65,42 @@ pub fn classify(name: &str, n_cpu_moe: u32) -> Class {
     Class::Dense
 }
 
+// ggml type ids (ggml.h)
+const GGML_TYPE_Q4_0: u32 = 2;
+const GGML_TYPE_Q4_K: u32 = 12;
+const GGML_TYPE_IQ4_NL: u32 = 20;
+const GGML_TYPE_MXFP4: u32 = 39;
+
+/// Whether ggml-cpu repacks this host tensor into its CPU_REPACK buffer (a copy in anonymous memory) on an AVX2 host
+/// without AVX-512: mirrors `ggml_repack_get_optimal_repack_type` (ggml-cpu/repack.cpp) for x86, where Q4_0, Q4_K,
+/// IQ4_NL and MXFP4 repack when `ne[1] % 8 == 0` (Q2_K also repacks with AVX-512, which this host lacks; the other
+/// types repack on ARM/RISC-V only).
+/// `shape` is GGUF order (`shape[1]` = `ne[1]`).
+pub fn repacked_on_avx2(ggml_type: u32, shape: &[u64]) -> bool {
+    matches!(ggml_type, GGML_TYPE_Q4_0 | GGML_TYPE_Q4_K | GGML_TYPE_IQ4_NL | GGML_TYPE_MXFP4)
+        && shape.get(1).is_some_and(|n| n % 8 == 0)
+}
+
+/// Repack is in effect for CPU experts: the host has AVX2, and the launch has no `--no-repack`.
+pub fn host_repacks() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        std::is_x86_feature_detected!("avx2")
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+/// [`classify`] plus the repack split: a CPU expert that ggml-cpu repacks is [`Class::CpuRepacked`] when `repack`.
+pub fn classify_tensor(t: &gguf::Tensor, n_cpu_moe: u32, repack: bool) -> Class {
+    match classify(&t.name, n_cpu_moe) {
+        Class::CpuExperts if repack && repacked_on_avx2(t.ggml_type, &t.shape) => Class::CpuRepacked,
+        c => c,
+    }
+}
+
 /// A byte range of one shard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Range {
@@ -70,11 +109,11 @@ pub struct Range {
     pub len: u64,
 }
 
-/// Byte ranges per class.
-pub fn class_ranges(g: &gguf::Gguf, n_cpu_moe: u32) -> BTreeMap<Class, Vec<Range>> {
+/// Byte ranges per class (`repack`: split off [`Class::CpuRepacked`], see [`classify_tensor`]).
+pub fn class_ranges(g: &gguf::Gguf, n_cpu_moe: u32, repack: bool) -> BTreeMap<Class, Vec<Range>> {
     let mut m: BTreeMap<Class, Vec<Range>> = BTreeMap::new();
     for t in &g.tensors {
-        m.entry(classify(&t.name, n_cpu_moe)).or_default().push(Range { shard: t.shard, off: t.offset, len: t.nbytes });
+        m.entry(classify_tensor(t, n_cpu_moe, repack)).or_default().push(Range { shard: t.shard, off: t.offset, len: t.nbytes });
     }
     m
 }
@@ -365,6 +404,57 @@ mod tests {
         let p0 = plan_lock(&ts, &rank, 299);
         assert_eq!(p0.experts, 0);
         assert_eq!(p0.route_share, 0.0);
+    }
+
+    #[test]
+    fn repack_predicate_mirrors_avx2() {
+        assert!(repacked_on_avx2(GGML_TYPE_IQ4_NL, &[2048, 512, 512]));
+        assert!(!repacked_on_avx2(GGML_TYPE_IQ4_NL, &[2048, 516, 512])); // ne[1] % 8 != 0
+        assert!(repacked_on_avx2(GGML_TYPE_Q4_0, &[4096, 4096]));
+        assert!(repacked_on_avx2(GGML_TYPE_Q4_K, &[4096, 1024, 8]));
+        assert!(repacked_on_avx2(GGML_TYPE_MXFP4, &[4096, 1024, 8]));
+        assert!(!repacked_on_avx2(18, &[4096, 1024, 512])); // IQ3_XXS stays in the mapping
+        assert!(!repacked_on_avx2(10, &[4096, 1024, 512])); // Q2_K: AVX-512 only
+        assert!(!repacked_on_avx2(8, &[4096, 1024, 512])); // Q8_0: ARM only
+        let t = |name: &str, ty: u32| gguf::Tensor { name: name.into(), shape: vec![2048, 512, 512], ggml_type: ty, shard: 0, offset: 0, nbytes: 1 };
+        assert_eq!(classify_tensor(&t("blk.3.ffn_down_exps.weight", GGML_TYPE_IQ4_NL), 42, true), Class::CpuRepacked);
+        assert_eq!(classify_tensor(&t("blk.3.ffn_down_exps.weight", GGML_TYPE_IQ4_NL), 42, false), Class::CpuExperts);
+        assert_eq!(classify_tensor(&t("blk.3.ffn_up_exps.weight", 18), 42, true), Class::CpuExperts);
+        assert_eq!(classify_tensor(&t("blk.45.ffn_down_exps.weight", GGML_TYPE_IQ4_NL), 42, true), Class::GpuExperts);
+        assert_eq!(Class::parse("cpu_repacked"), Some(Class::CpuRepacked));
+    }
+
+    /// The real Flash-Next IQ3_XXS header (header read only; skipped when the file is not on this host).
+    #[test]
+    fn flashnext_header_repacked_class() {
+        let p = std::path::Path::new("/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf");
+        if !p.exists() {
+            eprintln!("skip: {p:?} not present");
+            return;
+        }
+        let g = gguf::read(p).unwrap();
+        let on = class_ranges(&g, 42, true);
+        let off = class_ranges(&g, 42, false);
+        let sum = |m: &BTreeMap<Class, Vec<Range>>, c: Class| m.get(&c).map(|v| v.iter().map(|r| r.len).sum::<u64>()).unwrap_or(0);
+        let n_rep = on.get(&Class::CpuRepacked).map(Vec::len).unwrap_or(0);
+        let rep = sum(&on, Class::CpuRepacked);
+        eprintln!("flash-next ncm 42: {n_rep} repacked tensors, {:.2} GiB; cpu_experts {:.2} GiB", rep as f64 / (1u64 << 30) as f64,
+                  sum(&on, Class::CpuExperts) as f64 / (1u64 << 30) as f64);
+        // the split only moves bytes between cpu_experts and cpu_repacked
+        assert_eq!(sum(&on, Class::CpuExperts) + rep, sum(&off, Class::CpuExperts));
+        assert!(!off.contains_key(&Class::CpuRepacked));
+        for c in [Class::Dense, Class::GpuExperts, Class::CpuLookup] {
+            assert_eq!(sum(&on, c), sum(&off, c));
+        }
+        // every repacked tensor is an IQ4_NL (or other AVX2-repack type) expert below layer 42
+        for t in &g.tensors {
+            if classify_tensor(t, 42, true) == Class::CpuRepacked {
+                assert!(expert_layer(&t.name).unwrap() < 42 && repacked_on_avx2(t.ggml_type, &t.shape), "{}", t.name);
+            }
+        }
+        // 13 IQ4_NL ffn_down_exps below layer 42, 5.71 GiB (council r2 item 2; 18 IQ4_NL down layers in total)
+        assert_eq!(n_rep, 13);
+        assert!((5.6..5.8).contains(&(rep as f64 / (1u64 << 30) as f64)), "{rep}");
     }
 
     #[test]

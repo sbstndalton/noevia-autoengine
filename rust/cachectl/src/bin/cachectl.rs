@@ -10,6 +10,9 @@
 //!                      [--interval-s 5] --deadline-s S                    one JSON line per interval until S or exit
 //!   cachectl budget                                                       the S0.4 RAM budget from this process's view
 //! All output is one JSON object per line. --n-cpu-moe defaults to 42 (the Flash-Next default).
+//! On an AVX2 host the CPU experts that ggml-cpu repacks at load are their own class, cpu_repacked (prewarm skips
+//! them, cpu_experts residency excludes them); `--no-repack` (the launch has llama's --no-repack) keeps them in
+//! cpu_experts.
 
 use cachectl::{class_ranges, gguf, sys, Class, GB};
 use std::collections::BTreeMap;
@@ -67,16 +70,17 @@ fn die(e: impl std::fmt::Display) -> ! {
     std::process::exit(1)
 }
 
-fn load(a: &Args) -> (gguf::Gguf, u32) {
+/// GGUF, `--n-cpu-moe`, and whether the CPU experts are repacked (AVX2 host, no `--no-repack`).
+fn load(a: &Args) -> (gguf::Gguf, u32, bool) {
     let g = gguf::read(Path::new(a.req("gguf"))).unwrap_or_else(|e| die(format!("{}: {e}", a.req("gguf"))));
-    (g, a.num("n-cpu-moe", 42.0) as u32)
+    (g, a.num("n-cpu-moe", 42.0) as u32, cachectl::host_repacks() && a.get("no-repack").is_none())
 }
 
-fn residency_json(g: &gguf::Gguf, ncm: u32) -> String {
+fn residency_json(g: &gguf::Gguf, ncm: u32, rp: bool) -> String {
     let maps: Vec<sys::Map> = g.paths.iter().map(|p| sys::Map::open(p).unwrap_or_else(|e| die(format!("{p:?}: {e}")))).collect();
     let mut parts = Vec::new();
     let (mut tb, mut tr) = (0u64, 0u64);
-    for (c, rs) in class_ranges(g, ncm) {
+    for (c, rs) in class_ranges(g, ncm, rp) {
         let b: u64 = rs.iter().map(|r| r.len).sum();
         let r: u64 = rs.iter().map(|r| maps[r.shard].resident_bytes(r.off, r.len).unwrap_or(0).min(r.len)).sum();
         tb += b;
@@ -130,28 +134,28 @@ fn main() {
     let a = Args::parse(&v[1..]);
     match cmd.as_str() {
         "classes" => {
-            let (g, ncm) = load(&a);
-            let parts: Vec<String> = class_ranges(&g, ncm).iter()
+            let (g, ncm, rp) = load(&a);
+            let parts: Vec<String> = class_ranges(&g, ncm, rp).iter()
                 .map(|(c, rs)| format!("\"{}\":{}", c.name(), rs.iter().map(|r| r.len).sum::<u64>())).collect();
             println!("{{\"n_cpu_moe\":{ncm},\"bytes\":{{{}}},\"shards\":{}}}", parts.join(","), g.paths.len());
         }
         "residency" => {
-            let (g, ncm) = load(&a);
-            println!("{}", residency_json(&g, ncm));
+            let (g, ncm, rp) = load(&a);
+            println!("{}", residency_json(&g, ncm, rp));
         }
         "faults" => {
             let (src, n) = faults(&a);
             println!("{{\"at\":{:.1},\"source\":\"{src}\",\"majflt\":{n}}}", now());
         }
         "drop" => {
-            let (g, ncm) = load(&a);
+            let (g, ncm, rp) = load(&a);
             let want: Vec<Class> = match a.get("class") {
                 Some(s) => s.split(',').map(|x| Class::parse(x.trim()).unwrap_or_else(|| die(format!("unknown class {x}")))).collect(),
                 None => Class::ALL.to_vec(),
             };
             let files: Vec<File> = g.paths.iter().map(|p| File::open(p).unwrap_or_else(|e| die(e))).collect();
             let mut n = 0u64;
-            for (c, rs) in class_ranges(&g, ncm) {
+            for (c, rs) in class_ranges(&g, ncm, rp) {
                 if want.contains(&c) {
                     for r in rs {
                         sys::fadvise_dontneed(&files[r.shard], r.off, r.len).unwrap_or_else(|e| die(e));
@@ -162,13 +166,14 @@ fn main() {
             println!("{{\"dropped_advised\":{n},\"classes\":\"{}\"}}", want.iter().map(|c| c.name()).collect::<Vec<_>>().join(","));
         }
         "prewarm" => {
-            let (g, ncm) = load(&a);
+            let (g, ncm, rp) = load(&a);
             let rank = hot_experts::read_tsv(&std::fs::read_to_string(a.req("rank")).unwrap_or_else(|e| die(e)))
                 .unwrap_or_else(|e| die(e));
             let budget = (a.num("budget-gb", f64::INFINITY) * GB as f64) as u64;
             let mut by_layer: BTreeMap<u32, Vec<&gguf::Tensor>> = BTreeMap::new();
             for t in &g.tensors {
-                if cachectl::classify(&t.name, ncm) == Class::CpuExperts {
+                // repacked experts are copied out of the mapping at load: their file pages are dead weight
+                if cachectl::classify_tensor(t, ncm, rp) == Class::CpuExperts {
                     by_layer.entry(cachectl::expert_layer(&t.name).unwrap_or(u32::MAX)).or_default().push(t);
                 }
             }
@@ -194,7 +199,7 @@ fn main() {
             println!("{{\"prewarmed_bytes\":{done},\"experts\":{experts},\"secs\":{:.1}}}", t0.elapsed().as_secs_f64());
         }
         "sample" => {
-            let (g, ncm) = load(&a);
+            let (g, ncm, rp) = load(&a);
             let name = a.req("container").to_string();
             let out = a.req("out");
             let interval = a.num("interval-s", 5.0).max(0.5);
@@ -215,7 +220,7 @@ fn main() {
                 if dir.is_some() && mf.is_none() {
                     dir = None; // the container is gone: a later run reuses the name, look it up again
                 }
-                let r = residency_json(&g, ncm);
+                let r = residency_json(&g, ncm, rp);
                 let line = format!(
                     "{{\"container\":\"{name}\",\"majflt\":{},\"unevictable\":{},\"loadavg\":\"{}\",{}",
                     mf.map(|x| x.to_string()).unwrap_or_else(|| "null".into()),
