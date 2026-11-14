@@ -70,6 +70,7 @@ def docker_prefix(cfg: dict, name: str, extra_mounts: list[str] | None = None, p
         a.insert(2, "-d")
     for k, v in sorted((cfg.get("env") or {}).items()):
         a += ["-e", f"{k}={v}"]
+    a += [str(x) for x in (cfg.get("docker_args") or [])]      # extra docker run options (e.g. --ulimit memlock=-1:-1)
     for d in cfg["devices"]:
         a += ["--device", f"/dev/dri/{RENDER_BY_INDEX[d]}"]
     a += ["--group-add", render_gid()]

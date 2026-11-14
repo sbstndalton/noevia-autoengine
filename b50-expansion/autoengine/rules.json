@@ -225,7 +225,7 @@
  },
  "images": {
   "ae-llama": {
-   "ref": "autoengine-llama:deea01d-ring",
+   "ref": "autoengine-llama:5d5b093-hotx",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -272,7 +272,7 @@
    "src": "image C: 27% slower prefill than combo (newmodels/NOTES.md)"
   },
   "ae-llama-ssd": {
-   "ref": "autoengine-llama:deea01d-ring",
+   "ref": "autoengine-llama:5d5b093-hotx",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -1623,6 +1623,106 @@
     "pp": 1658.6
    },
    "src": "state/iterations/044c-27b-layer-dflash2"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "045a-flashnext-hotx-off:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-hotx",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2,
+    "bytes": 2786204800
+   },
+   "measured": {
+    "tg": 17.194007922170982,
+    "pp": 199.64653894118476
+   },
+   "ceiling": {
+    "tg": 8.003,
+    "pp": 154.6
+   },
+   "src": "state/iterations/045a-flashnext-hotx-off"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "045c-flashnext-hotx-on-margin:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-hotx",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2,
+    "bytes": 2786204800
+   },
+   "measured": {
+    "tg": 18.260730335979435,
+    "pp": 233.7165711491374
+   },
+   "ceiling": {
+    "tg": 8.003,
+    "pp": 154.6
+   },
+   "src": "state/iterations/045c-flashnext-hotx-on-margin"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "045d-flashnext-hotx-off-2:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-hotx",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2,
+    "bytes": 2786204800
+   },
+   "measured": {
+    "tg": 17.95509562111546,
+    "pp": 245.73971435099799
+   },
+   "ceiling": {
+    "tg": 8.003,
+    "pp": 154.6
+   },
+   "src": "state/iterations/045d-flashnext-hotx-off-2"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "045e-flashnext-hotx-on-2:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-hotx",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2,
+    "bytes": 2786204800
+   },
+   "measured": {
+    "tg": 17.880816338103642,
+    "pp": 222.37641154522612
+   },
+   "ceiling": {
+    "tg": 8.003,
+    "pp": 154.6
+   },
+   "src": "state/iterations/045e-flashnext-hotx-on-2"
   }
  ],
  "levers": [
@@ -2040,6 +2140,54 @@
    ],
    "source": "iteration",
    "src": "state/iterations/044c-27b-layer-dflash2: measured 10.6 / predicted 9.5"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 0.792,
+   "candidate_ids": [
+    "045a-flashnext-hotx-off:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/045a-flashnext-hotx-off: measured 17.2 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 0.842,
+   "candidate_ids": [
+    "045c-flashnext-hotx-on-margin:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/045c-flashnext-hotx-on-margin: measured 18.3 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 0.827,
+   "candidate_ids": [
+    "045d-flashnext-hotx-off-2:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/045d-flashnext-hotx-off-2: measured 18.0 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 0.824,
+   "candidate_ids": [
+    "045e-flashnext-hotx-on-2:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/045e-flashnext-hotx-on-2: measured 17.9 / predicted 21.7"
   }
  ],
  "buffers": [
@@ -2066,9 +2214,17 @@
    "compute_mib_max": 2211.0,
    "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
    "src": "alloc failure"
+  },
+  {
+   "candidate_id": "045b-flashnext-hotx-on:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "geom": "qwen4exp:48:512:1769",
+   "ubatch": 1024,
+   "compute_mib_max": 2305.7,
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T18:31:47Z",
+ "updated_at": "2026-11-13T20:30:40Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
@@ -2103,15 +2259,16 @@
     "env": {}
    },
    "measured": {
-    "tg": 17.38,
-    "tg_4k": 13.51,
-    "pp": 194.6,
+    "tg": 17.96,
+    "tg_4k": 19.33,
+    "pp": 245.7,
     "yardstick": "ae-speed-v1"
    },
-   "src": "043a-flashnext-ours-ncm",
+   "src": "045d-flashnext-hotx-off-2",
    "label": "ae-llama/measured-best",
-   "source": "seed",
-   "note": "ITERATIONS 043a: our build deea01d-ring, n-cpu-moe tiered -ts 26,22 ncm 42 + attached MTP head n=2 (17.38 short / 13.51 @4K / pp 194.6; physics predicted 104 t/s for the head-off tiered layout)"
+   "source": "learned",
+   "note": "state/iterations/045d-flashnext-hotx-off-2: beat 045c-flashnext-hotx-on-margin (hot-expert GPU pin, AE_HOT_EXPERTS, margin 4200 MiB) @4K 17.672125809471453 -> 19.33",
+   "unconfirmed": "one warm-cache run (page-cache swing 14.3-19.3 @4K, ITERATIONS 20:40Z); re-baseline under protocol C1 at G0"
   },
   "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
    "config": {
