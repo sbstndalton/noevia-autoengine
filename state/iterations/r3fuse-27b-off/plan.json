@@ -3,7 +3,7 @@
  "engine": "ae-llama-27bfuse",
  "feature": "r3-27bfuse",
  "note": "r3-27bfuse switches all 0 (control), measured_best env",
- "created": 1794683507.0267966,
+ "created": 1794685006.9834628,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -303,7 +303,8 @@
      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
      "GGML_SYCL_IQ4NL_NCOLS": "1",
-     "GGML_SYCL_IQ4_REORDER": "1"
+     "GGML_SYCL_IQ4_REORDER": "1",
+     "AE_LOAD_HYGIENE": "1"
     },
     "extra_args": []
    }

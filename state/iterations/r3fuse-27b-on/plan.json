@@ -3,7 +3,7 @@
  "engine": "ae-llama-27bfuse",
  "feature": "r3-27bfuse",
  "note": "r3-27bfuse: RESID2 + GATED_NORM + GDN_GATHER + RS_SLOT_INPUT all 1",
- "created": 1794683507.234106,
+ "created": 1794685007.356931,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -304,6 +304,7 @@
      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
      "GGML_SYCL_IQ4NL_NCOLS": "1",
      "GGML_SYCL_IQ4_REORDER": "1",
+     "AE_LOAD_HYGIENE": "1",
      "GGML_SYCL_FUSE_RESID2": "1",
      "GGML_SYCL_FUSE_GATED_NORM": "1",
      "GGML_SYCL_FUSE_GDN_GATHER": "1",
