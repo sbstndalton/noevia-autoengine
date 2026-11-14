@@ -152,6 +152,8 @@ pub fn preload_skips(t: &gguf::Tensor, n_cpu_moe: u32, repack: bool) -> bool {
         || (classify(&t.name, n_cpu_moe) == Class::CpuExperts && !(repack && preload_repacked(t.ggml_type, &t.shape)))
 }
 
+/// File order reads ahead of the loader only while it uploads its contexts in (lazy, buffer-type name) order
+/// (CPU_REPACK, SYCL0, SYCL1); tests/test_loader_order.py fails if the fork's loader changes that.
 pub fn preload_plan(g: &gguf::Gguf, n_cpu_moe: u32, repack: bool, extra_sizes: &[u64]) -> PreloadPlan {
     let main: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(t, n_cpu_moe, repack))
         .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();

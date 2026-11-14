@@ -522,6 +522,16 @@ def cold_from_log(text: str) -> dict:
     return out
 
 
+def load_order(parsed: dict) -> list[str]:
+    """Buffer types in the order the loader uploaded them (one AE_LOAD_TIMING upload line per load_all_data call, i.e.
+    per buffer context; the draft's lines come after the main model's). cachectl preload reads in file order and relies on
+    this being (lazy, buffer-type name) order, see tests/test_loader_order.py."""
+    out = []
+    for e in parsed.get("load_timing") or []:
+        out += [b for b in (e.get("per_buffer") or {}) if b not in out]
+    return out
+
+
 def cold_summary(parsed: dict, t_healthy_s: float | None = None, t_prewarm_s: float | None = None) -> dict:
     """ae-cold v1 record: request 1 vs the median of requests 3-5 (2 is skipped: it can still carry first-use cost)."""
     import statistics
