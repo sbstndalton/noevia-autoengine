@@ -14,4 +14,12 @@
 bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializer_list<enum ggml_op> ops,
                         std::initializer_list<enum ggml_unary_op> unary_ops);
 
+// GGML_SYCL_FUSE_RESID2: {ADD, RMS_NORM, MUL} at `node_idx` where the ADD also has consumers
+// outside the chain (the residual stream). Same kernel as the single-use match.
+bool ggml_sycl_can_fuse_add_rms_norm_mul_resid2(const ggml_cgraph * cgraph, int node_idx);
+
+// GGML_SYCL_FUSE_GATED_NORM: {RMS_NORM, MUL(w), UNARY(silu, z), MUL} from `node_idx`, with only views
+// between them. Fills `idxs` with the four node indices and returns the nodes to skip (0 = no match).
+int ggml_sycl_can_fuse_gated_norm(const ggml_cgraph * cgraph, int node_idx, int idxs[4]);
+
 #endif  // GGML_SYCL_FUSION_HPP

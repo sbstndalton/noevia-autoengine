@@ -124,6 +124,9 @@ int g_ggml_sycl_memtrace = 0;
 int g_ggml_sycl_memtrace_step = 64;
 int g_ggml_sycl_enable_vmm = 1;
 int g_ggml_sycl_enable_fusion = 1;
+int g_ggml_sycl_fuse_resid2 = 0;
+int g_ggml_sycl_fuse_gated_norm = 0;
+int g_ggml_sycl_fuse_gdn_gather = 0;
 int g_ggml_sycl_enable_esimd = 1;
 int g_ggml_sycl_mmvq_wide = 1;
 int g_ggml_sycl_enable_xmx_esimd = 1;
@@ -478,6 +481,9 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_memtrace_step = ggml_sycl_get_env("GGML_SYCL_MEMTRACE_STEP", 64);
         g_ggml_sycl_enable_vmm = ggml_sycl_get_env("GGML_SYCL_ENABLE_VMM", 1);
         g_ggml_sycl_enable_fusion = ggml_sycl_get_env("GGML_SYCL_ENABLE_FUSION", 1);
+        g_ggml_sycl_fuse_resid2 = ggml_sycl_get_env("GGML_SYCL_FUSE_RESID2", 0);
+        g_ggml_sycl_fuse_gated_norm = ggml_sycl_get_env("GGML_SYCL_FUSE_GATED_NORM", 0);
+        g_ggml_sycl_fuse_gdn_gather = ggml_sycl_get_env("GGML_SYCL_FUSE_GDN_GATHER", 0);
         g_ggml_sycl_enable_esimd = ggml_sycl_get_env("GGML_SYCL_ENABLE_ESIMD", 1);
         g_ggml_sycl_mmvq_wide = ggml_sycl_get_env("GGML_SYCL_MMVQ_WIDE", 1);
         g_ggml_sycl_enable_xmx_esimd = ggml_sycl_get_env("GGML_SYCL_ENABLE_XMX_ESIMD", 1);
@@ -631,6 +637,9 @@ static void ggml_check_sycl() try {
 #endif
 
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_FUSION: %d\n", g_ggml_sycl_enable_fusion);
+        GGML_LOG_INFO("  GGML_SYCL_FUSE_RESID2: %d\n", g_ggml_sycl_fuse_resid2);
+        GGML_LOG_INFO("  GGML_SYCL_FUSE_GATED_NORM: %d\n", g_ggml_sycl_fuse_gated_norm);
+        GGML_LOG_INFO("  GGML_SYCL_FUSE_GDN_GATHER: %d\n", g_ggml_sycl_fuse_gdn_gather);
         GGML_LOG_INFO("  GGML_SYCL_UPLOAD_STAGING_SLOTS: %d\n", g_ggml_sycl_upload_staging_slots);
 
 #if defined(__INTEL_LLVM_COMPILER)
@@ -6882,7 +6891,138 @@ static int ggml_sycl_try_gdn_cache_fusion(const ggml_cgraph * cgraph, int node_i
     return skip;
 }
 
+// GGML_SYCL_FUSE_GDN_GATHER: GET_ROWS(states, ids) whose only reader is a GATED_DELTA_NET state
+// (through views) is not run; the GDN kernel reads row ids[seq] of the cache itself. Bit-identical:
+// the kernel loads the same floats, it only skips the 1.5 MB copy per layer.
+struct ggml_sycl_gdn_gather_fold {
+    const ggml_tensor *                    get_rows;
+    const ggml_tensor *                    gdn;
+    ggml_sycl_gated_delta_net_state_gather gather;
+};
+
+static int32_t ggml_sycl_tensor_use_count(const ggml_cgraph * cgraph, const ggml_tensor * t) {
+    const size_t pos = ggml_hash_find(&cgraph->visited_hash_set, t);
+    if (pos == GGML_HASHSET_FULL || !ggml_bitset_get(cgraph->visited_hash_set.used, pos)) {
+        return 0;
+    }
+    return cgraph->use_counts[pos];
+}
+
+static const ggml_tensor * ggml_sycl_view_root(const ggml_tensor * t) {
+    while (t->view_src != nullptr) {
+        t = t->view_src;
+    }
+    return t;
+}
+
+static bool ggml_sycl_try_gdn_gather_fold(const ggml_cgraph * cgraph, int gdn_idx, ggml_sycl_gdn_gather_fold & fold) {
+    const ggml_tensor * gdn = cgraph->nodes[gdn_idx];
+    const ggml_tensor * v   = gdn->src[2];
+    const int64_t       S_v = v->ne[0];
+    const int64_t       H   = v->ne[1];
+    const int64_t       D   = S_v * S_v * H;
+    const int64_t n_seqs    = v->ne[3];
+
+    // src[5] = reshape(view(GET_ROWS)) in build_rs / build_recurrent_attn: walk the offset-0 views
+    // down to the gather; each one must be read by the next link only
+    const ggml_tensor * t = gdn->src[5];
+    if (t == nullptr || t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) || ggml_nelements(t) != D * n_seqs) {
+        return false;
+    }
+    const ggml_tensor * link = nullptr; // the view that reads the gather on the way to the gdn
+    while (t->op == GGML_OP_RESHAPE || t->op == GGML_OP_VIEW) {
+        link = t;
+        if (t->view_offs != 0 || !ggml_is_contiguous(t) || ggml_sycl_tensor_use_count(cgraph, t) != 1 ||
+            (t->flags & GGML_TENSOR_FLAG_OUTPUT)) {
+            return false;
+        }
+        t = t->src[0];
+    }
+    const ggml_tensor * gr = t;
+    if (link == nullptr || gr->op != GGML_OP_GET_ROWS || gr->type != GGML_TYPE_F32 || (gr->flags & GGML_TENSOR_FLAG_OUTPUT) ||
+        (gr->flags & GGML_TENSOR_FLAG_COMPUTE) == 0 || !ggml_is_contiguous(gr)) {
+        return false;
+    }
+    const ggml_tensor * states = gr->src[0];
+    const ggml_tensor * ids    = gr->src[1];
+    if (states->type != GGML_TYPE_F32 || states->ne[0] != D || states->nb[0] != sizeof(float) ||
+        states->ne[2] != 1 || states->ne[3] != 1 || states->data == nullptr ||
+        ids->type != GGML_TYPE_I32 || !ggml_is_contiguous(ids) || ids->ne[1] != 1 || ids->ne[2] != 1 ||
+        gr->ne[0] != D || gr->ne[1] < n_seqs || ids->ne[0] != gr->ne[1]) {
+        return false;
+    }
+
+    // every reader of the gathered rows is the chain above or reads nothing (the zero-sized
+    // "extra states" view of a one-sequence ubatch); readers sit between the gather and the gdn
+    int gr_idx = -1;
+    for (int j = gdn_idx - 1; j >= 0 && j >= gdn_idx - 1024; --j) {
+        if (cgraph->nodes[j] == gr) {
+            gr_idx = j;
+            break;
+        }
+    }
+    if (gr_idx < 0) {
+        return false;
+    }
+    const ggml_tensor * root  = ggml_sycl_view_root(states);
+    int                 found = 0;
+    for (int j = gr_idx + 1; j < gdn_idx; ++j) {
+        const ggml_tensor * n = cgraph->nodes[j];
+        for (int k = 0; k < GGML_MAX_SRC; ++k) {
+            if (n->src[k] == gr) {
+                ++found;
+                if (n != link && !ggml_is_empty(n)) {
+                    return false;
+                }
+            }
+        }
+        // the gdn must read the cache as the gather would have: nothing in between may write it
+        if (!ggml_is_empty(n) && n->op != GGML_OP_VIEW && n->op != GGML_OP_RESHAPE && n->op != GGML_OP_PERMUTE &&
+            n->op != GGML_OP_TRANSPOSE && n->op != GGML_OP_NONE && ggml_sycl_view_root(n) == root) {
+            return false;
+        }
+    }
+    if (found != ggml_sycl_tensor_use_count(cgraph, gr)) {
+        return false;
+    }
+
+    // a gdn that writes its snapshots into the cache could overwrite, from another sequence's work-group,
+    // a row this sequence still has to read; with one sequence every element is read and written by
+    // the same work-item, read first
+    ggml_sycl_gated_delta_net_fused_cache unused;
+    if (n_seqs != 1 && ggml_sycl_try_gdn_cache_fusion(cgraph, gdn_idx, unused) > 0) {
+        return false;
+    }
+
+    fold.get_rows = gr;
+    fold.gdn      = gdn;
+    fold.gather   = { (const float *) states->data, (const int32_t *) ids->data,
+                      (int64_t) (states->nb[1] / sizeof(float)) };
+    return true;
+}
+
 static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * sycl_ctx, ggml_cgraph * cgraph) {
+    // decided up front: the gather node comes before the gdn that reads in its place
+    std::vector<ggml_sycl_gdn_gather_fold> gdn_folds;
+    if (g_ggml_sycl_enable_fusion && g_ggml_sycl_fuse_gdn_gather) {
+        for (int i = 0; i < cgraph->n_nodes; i++) {
+            const ggml_tensor * n = cgraph->nodes[i];
+            ggml_sycl_gdn_gather_fold fold;
+            if (n->op == GGML_OP_GATED_DELTA_NET && (n->flags & GGML_TENSOR_FLAG_COMPUTE) &&
+                ggml_sycl_try_gdn_gather_fold(cgraph, i, fold)) {
+                gdn_folds.push_back(fold);
+            }
+        }
+    }
+    const auto find_gdn_fold = [&](const ggml_tensor * t, bool by_get_rows) -> const ggml_sycl_gdn_gather_fold * {
+        for (const auto & f : gdn_folds) {
+            if ((by_get_rows ? f.get_rows : f.gdn) == t) {
+                return &f;
+            }
+        }
+        return nullptr;
+    };
+
     for (int i = 0; i < cgraph->n_nodes; i++) {
         ggml_tensor * node = cgraph->nodes[i];
         if (ggml_sycl_is_view_or_noop(node)) {
@@ -6890,6 +7030,9 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         }
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
             continue;
+        }
+        if (node->op == GGML_OP_GET_ROWS && !gdn_folds.empty() && find_gdn_fold(node, true) != nullptr) {
+            continue; // read by the gdn kernel itself
         }
 
         ggml_sycl_op_prof_scope prof_scope(sycl_ctx->stream(), node, i, sycl_ctx->device); // GGML_SYCL_OP_PROFILE=1 only
@@ -6908,11 +7051,20 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
 #endif
         // gated_delta_net -> cpy: scatter recurrent-state snapshots into the cache
         if (node->op == GGML_OP_GATED_DELTA_NET) {
+            const ggml_sycl_gdn_gather_fold * fold = gdn_folds.empty() ? nullptr : find_gdn_fold(node, false);
             ggml_sycl_gated_delta_net_fused_cache fused_state_cpy;
             const int gdn_nodes_to_skip = ggml_sycl_try_gdn_cache_fusion(cgraph, i, fused_state_cpy);
             if (gdn_nodes_to_skip > 0) {
-                ggml_sycl_op_gated_delta_net_fused_cache(*sycl_ctx, node, fused_state_cpy);
+                if (fold != nullptr) {
+                    ggml_sycl_op_gated_delta_net_gather(*sycl_ctx, node, &fused_state_cpy, &fold->gather);
+                } else {
+                    ggml_sycl_op_gated_delta_net_fused_cache(*sycl_ctx, node, fused_state_cpy);
+                }
                 i += gdn_nodes_to_skip;
+                continue;
+            }
+            if (fold != nullptr) {
+                ggml_sycl_op_gated_delta_net_gather(*sycl_ctx, node, nullptr, &fold->gather);
                 continue;
             }
         }
@@ -6924,6 +7076,23 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
             ggml_sycl_op_add_rms_norm_mul_fused(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
             i += 2;
             continue;
+        }
+        // same chain on the residual stream, where the ADD also feeds the next residual add; the
+        // kernel writes the sum back to the ADD's tensor for that consumer (GGML_SYCL_FUSE_RESID2)
+        if (node->op == GGML_OP_ADD && ggml_sycl_can_fuse_add_rms_norm_mul_resid2(cgraph, i)) {
+            ggml_sycl_op_add_rms_norm_mul_fused(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
+            i += 2;
+            continue;
+        }
+        if (node->op == GGML_OP_RMS_NORM) {
+            int       gn_idxs[4];
+            const int gn_skip = ggml_sycl_can_fuse_gated_norm(cgraph, i, gn_idxs);
+            if (gn_skip > 0) {
+                ggml_sycl_op_rms_norm_mul_silu_gate_fused(*sycl_ctx, node, cgraph->nodes[gn_idxs[1]],
+                                                          cgraph->nodes[gn_idxs[2]], cgraph->nodes[gn_idxs[3]]);
+                i += gn_skip;
+                continue;
+            }
         }
         if (node->op == GGML_OP_RMS_NORM &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_ADD }, {})) {

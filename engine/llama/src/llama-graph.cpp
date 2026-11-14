@@ -496,8 +496,22 @@ void llm_graph_input_cls::set_input(const llama_ubatch * ubatch) {
     }
 }
 
+void llm_graph_input_rs::set_slot_rev() const {
+    if (s_slot_rev && s_slot_rev->buffer) {
+        GGML_ASSERT(ggml_backend_buffer_is_host(s_slot_rev->buffer));
+        int32_t * data = (int32_t *) s_slot_rev->data;
+
+        const int64_t K = s_slot_rev->ne[0];
+        for (int64_t i = 0; i < K; ++i) {
+            data[i] = (int32_t) (K - 1 - i);
+        }
+    }
+}
+
 void llm_graph_input_rs::set_input(const llama_ubatch * ubatch) {
     GGML_UNUSED(ubatch);
+
+    set_slot_rev();
 
     const int64_t n_rs = mctx->get_n_rs();
 
@@ -1215,6 +1229,8 @@ void llm_graph_input_mem_hybrid::set_input(const llama_ubatch * ubatch) {
 
     const int64_t n_rs = mctx->get_recr()->get_n_rs();
 
+    inp_rs->set_slot_rev();
+
     if (inp_rs->s_copy) {
         GGML_ASSERT(ggml_backend_buffer_is_host(inp_rs->s_copy->buffer));
         int32_t * data = (int32_t *) inp_rs->s_copy->data;
@@ -1260,6 +1276,8 @@ void llm_graph_input_mem_hybrid_k::set_input(const llama_ubatch * ubatch) {
     }
 
     const int64_t n_rs = mctx->get_recr()->get_n_rs();
+
+    inp_rs->set_slot_rev();
 
     if (inp_rs->s_copy) {
         GGML_ASSERT(ggml_backend_buffer_is_host(inp_rs->s_copy->buffer));
@@ -1317,6 +1335,8 @@ void llm_graph_input_mem_hybrid_iswa::set_input(const llama_ubatch * ubatch) {
     }
 
     const int64_t n_rs = mctx->get_recr()->get_n_rs();
+
+    inp_rs->set_slot_rev();
 
     if (inp_rs->s_copy) {
         GGML_ASSERT(ggml_backend_buffer_is_host(inp_rs->s_copy->buffer));
@@ -4343,11 +4363,28 @@ void llm_graph_context::build_conv_state_store(
     const int64_t Kw = std::min(n, K);
 
     // each conv layer builds its own slot order {K-1, ..., 0}, on the device of the layer, and takes its tail
-    // {Kw-1, ..., 0}; the size K never depends on the ubatch, so the reserved graph covers them all
-    ggml_tensor * s_slot_rev = ggml_arange(ctx0, 0.0f, (float) K, 1.0f);
-    s_slot_rev = ggml_scale_bias(ctx0, s_slot_rev, -1.0f, (float) (K - 1));
-    s_slot_rev = ggml_cast(ctx0, s_slot_rev, GGML_TYPE_I32);
-    cb(s_slot_rev, "s_slot_rev", -1);
+    // {Kw-1, ..., 0}; the size K never depends on the ubatch, so the reserved graph covers them all.
+    // LLAMA_RS_SLOT_INPUT=1 makes it one graph input instead, filled from the host (same values)
+    static const bool slot_input = [] {
+        const char * env = getenv("LLAMA_RS_SLOT_INPUT");
+        return env != nullptr && atoi(env) != 0;
+    }();
+
+    ggml_tensor * s_slot_rev = nullptr;
+    if (slot_input) {
+        if (inp->s_slot_rev == nullptr) {
+            inp->s_slot_rev = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, K);
+            ggml_set_input(inp->s_slot_rev);
+            ggml_set_name(inp->s_slot_rev, "rs_s_slot_rev");
+        }
+        GGML_ASSERT(inp->s_slot_rev->ne[0] == K);
+        s_slot_rev = inp->s_slot_rev;
+    } else {
+        s_slot_rev = ggml_arange(ctx0, 0.0f, (float) K, 1.0f);
+        s_slot_rev = ggml_scale_bias(ctx0, s_slot_rev, -1.0f, (float) (K - 1));
+        s_slot_rev = ggml_cast(ctx0, s_slot_rev, GGML_TYPE_I32);
+        cb(s_slot_rev, "s_slot_rev", -1);
+    }
 
     ggml_tensor * slot_order = ggml_view_1d(ctx0, s_slot_rev, Kw, ggml_row_size(GGML_TYPE_I32, K - Kw));
 

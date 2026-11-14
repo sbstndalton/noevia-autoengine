@@ -1,6 +1,7 @@
 #include "norm.hpp"
 #include "ggml-sycl/common.hpp"
 #include "ggml-sycl/presets.hpp"
+#include "ggml-sycl/element_wise.hpp"
 
 static void norm_f32(const float* x, float* dst, const int ncols,
     const int64_t src_stride_col, const int64_t src_stride_row, const int64_t src_stride_channel, const int64_t src_stride_sample,
@@ -152,7 +153,8 @@ static void group_norm_f32(const float* x, float* dst, const int group_size, con
 // store_pre_add: also write the raw per-row sum (x + add) into dst2 - the ADD
 // node's own output buffer. In pre-norm blocks that tensor is the residual stream consumed by
 // later nodes, so collapsing {ADD,RMS_NORM,MUL} into one launch must still materialize it.
-template <bool do_multiply = false, bool do_add = false, bool pre_add = false, bool store_pre_add = false>
+template <bool do_multiply = false, bool do_add = false, bool pre_add = false, bool store_pre_add = false,
+          bool gate_silu = false>
 static void rms_norm_f32(const float* x, float* dst, const int ncols,
     const int64_t src_stride_col, const int64_t src_stride_row, const int64_t src_stride_channel, const int64_t src_stride_sample,
     const int64_t dst_stride_col, const int64_t dst_stride_row, const int64_t dst_stride_channel, const int64_t dst_stride_sample,
@@ -163,9 +165,12 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
     const int64_t add_stride_sample = 0, const int add_nrows = 0, const int add_nchannels = 0, const int add_nsamples = 0,
     const float scale_mul = 1.0f,
     float* dst2 = nullptr, const int64_t dst2_stride_col = 0, const int64_t dst2_stride_row = 0,
-    const int64_t dst2_stride_channel = 0, const int64_t dst2_stride_sample = 0) {
+    const int64_t dst2_stride_channel = 0, const int64_t dst2_stride_sample = 0,
+    const float* gate = nullptr, const int64_t gate_stride_row = 0, const int64_t gate_stride_channel = 0,
+    const int64_t gate_stride_sample = 0) {
 
     static_assert(!do_add || do_multiply, "fusing add is not supported without multiplying");
+    static_assert(!gate_silu || (do_multiply && !do_add && !pre_add), "gate_silu fuses with multiply only");
     static_assert(!pre_add || (do_multiply && !do_add), "pre_add fuses with multiply only");
     static_assert(!store_pre_add || pre_add, "store_pre_add requires pre_add");
 
@@ -187,6 +192,9 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
         const auto dst2_offset = calculate_offset<3>({dst2_stride_sample, dst2_stride_channel, dst2_stride_row},
                                                      {sample, channel, row});
         dst2 += dst2_offset;
+    }
+    if constexpr (gate_silu) {
+        gate += calculate_offset<3>({gate_stride_sample, gate_stride_channel, gate_stride_row}, {sample, channel, row});
     }
 
     if constexpr (do_multiply) {
@@ -253,6 +261,11 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
                 dst2[col * dst2_stride_col] = s;
             }
             dst[col * dst_stride_col] = (scale * s) * mul[col];
+        } else if constexpr (do_multiply && gate_silu) {
+            // the rms_norm -> MUL value as the unfused kernel stores it, then the fused UNARY+MUL
+            // kernel's op(z) * other - bit-identical to the two-kernel chain
+            const float v = scale * x[col * src_stride_col] * mul[col];
+            dst[col * dst_stride_col] = op_silu(gate[col]) * v;
         } else if constexpr (do_multiply && do_add) {
             dst[col * dst_stride_col] = scale * x[col * src_stride_col] * mul[col] + add[col];
         } else if constexpr (do_multiply) {
@@ -519,6 +532,56 @@ static void rms_norm_mul_f32_sycl(const float* x, const float* mul, float* dst, 
                         dst_stride_col, dst_stride_row, dst_stride_channel, dst_stride_sample,
                         eps, item_ct1, get_pointer(s_sum_acc_ct1), work_group_size,
                         mul, mul_stride_row, mul_stride_channel, mul_stride_sample, mul_nrows, mul_nchannels, mul_nsamples);
+                });
+            });
+    }
+}
+
+// rms_norm -> MUL(weight) gated by silu(z): dst = silu(z) * (rsqrt(mean(x^2)+eps) * x * w).
+// Same launch shape as rms_norm_mul_f32_sycl, so the row reduction runs in the same order.
+static void rms_norm_mul_silu_gate_f32_sycl(const float* x, const float* mul, const float* gate, float* dst,
+        const int ncols, const int nrows, const int nchannels, const int nsamples,
+        const int64_t src_stride_col, const int64_t src_stride_row, const int64_t src_stride_channel, const int64_t src_stride_sample,
+        const int64_t dst_stride_col, const int64_t dst_stride_row, const int64_t dst_stride_channel, const int64_t dst_stride_sample,
+        const int64_t mul_stride_row, const int64_t mul_stride_channel, const int64_t mul_stride_sample,
+        const int mul_nrows, const int mul_nchannels, const int mul_nsamples,
+        const int64_t gate_stride_row, const int64_t gate_stride_channel, const int64_t gate_stride_sample,
+        const float eps, queue_ptr stream, int device) {
+    const sycl::range<3> global_dims(nsamples, nchannels, nrows);
+    if (ncols < 1024) {
+        const sycl::range<3> block_dims(1, 1, WARP_SIZE);
+        stream->submit([&](sycl::handler& cgh) {
+            cgh.parallel_for(
+                sycl::nd_range<3>(global_dims * block_dims, block_dims),
+                [=](sycl::nd_item<3> item_ct1)
+                [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
+                    rms_norm_f32<true, false, false, false, true>(x, dst, ncols,
+                        src_stride_col, src_stride_row, src_stride_channel, src_stride_sample,
+                        dst_stride_col, dst_stride_row, dst_stride_channel, dst_stride_sample,
+                        eps, item_ct1, nullptr, WARP_SIZE,
+                        mul, mul_stride_row, mul_stride_channel, mul_stride_sample, mul_nrows, mul_nchannels, mul_nsamples,
+                        nullptr, 0, 0, 0, 0, 0, 0, 1.0f, nullptr, 0, 0, 0, 0,
+                        gate, gate_stride_row, gate_stride_channel, gate_stride_sample);
+                });
+            });
+    }
+    else {
+        const int work_group_size = ggml_sycl_info().max_work_group_sizes[device];
+        assert(work_group_size % (WARP_SIZE * WARP_SIZE) == 0);
+        const sycl::range<3> block_dims(1, 1, work_group_size);
+        stream->submit([&](sycl::handler& cgh) {
+            sycl::local_accessor<float, 1> s_sum_acc_ct1(sycl::range<1>(work_group_size / WARP_SIZE), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(global_dims * block_dims, block_dims),
+                [=](sycl::nd_item<3> item_ct1)
+                [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
+                    rms_norm_f32<true, false, false, false, true>(x, dst, ncols,
+                        src_stride_col, src_stride_row, src_stride_channel, src_stride_sample,
+                        dst_stride_col, dst_stride_row, dst_stride_channel, dst_stride_sample,
+                        eps, item_ct1, get_pointer(s_sum_acc_ct1), work_group_size,
+                        mul, mul_stride_row, mul_stride_channel, mul_stride_sample, mul_nrows, mul_nchannels, mul_nsamples,
+                        nullptr, 0, 0, 0, 0, 0, 0, 1.0f, nullptr, 0, 0, 0, 0,
+                        gate, gate_stride_row, gate_stride_channel, gate_stride_sample);
                 });
             });
     }
@@ -1099,6 +1162,39 @@ void ggml_sycl_op_add_rms_norm_mul_fused(ggml_backend_sycl_context & ctx, ggml_t
         s00, s01, s02, s03, d00, d01, d02, d03, a00, a01, a02, a03,
         mul_s01, mul_s02, mul_s03, mul_nrows, mul_nchannels, mul_nsamples,
         add_s01, add_s02, add_s03, add_nrows, add_nchannels, add_nsamples, eps, main_stream, ctx.device);
+}
+
+// GGML_SYCL_FUSE_GATED_NORM: {RMS_NORM, MUL(w), UNARY(silu, z), MUL} -> one kernel writing the
+// last MUL. Preconditions come from ggml_sycl_can_fuse_gated_norm(); re-asserted here.
+void ggml_sycl_op_rms_norm_mul_silu_gate_fused(ggml_backend_sycl_context & ctx, ggml_tensor * rms_norm,
+                                               ggml_tensor * mul_tensor, ggml_tensor * unary, ggml_tensor * gate_mul) {
+    scope_op_debug_print scope_dbg_print(__func__, gate_mul, /*num_src=*/2);
+
+    const ggml_tensor * x = rms_norm->src[0];
+    const ggml_tensor * z = unary->src[0];
+    const ggml_tensor * w = (mul_tensor->src[0] == rms_norm) ? mul_tensor->src[1] : mul_tensor->src[0];
+
+    float eps = 0.0f;
+    memcpy(&eps, rms_norm->op_params, sizeof(float));
+
+    GGML_ASSERT(x->type == GGML_TYPE_F32 && z->type == GGML_TYPE_F32 && w->type == GGML_TYPE_F32);
+    GGML_ASSERT(gate_mul->type == GGML_TYPE_F32);
+    GGML_ASSERT(ggml_are_same_shape(x, z) && ggml_are_same_shape(x, gate_mul));
+    GGML_ASSERT(eps >= 0.0f);
+
+    dpct::queue_ptr main_stream = ctx.stream();
+    SYCL_CHECK(ggml_sycl_set_device(ctx.device));
+
+    const size_t ts = sizeof(float);
+    GGML_ASSERT(x->nb[0] == ts && z->nb[0] == ts && w->nb[0] == ts && gate_mul->nb[0] == ts);
+
+    rms_norm_mul_silu_gate_f32_sycl((const float *) x->data, (const float *) w->data, (const float *) z->data,
+        (float *) gate_mul->data, x->ne[0], x->ne[1], x->ne[2], x->ne[3],
+        1, x->nb[1] / ts, x->nb[2] / ts, x->nb[3] / ts,
+        1, gate_mul->nb[1] / ts, gate_mul->nb[2] / ts, gate_mul->nb[3] / ts,
+        w->nb[1] / ts, w->nb[2] / ts, w->nb[3] / ts, w->ne[1], w->ne[2], w->ne[3],
+        z->nb[1] / ts, z->nb[2] / ts, z->nb[3] / ts,
+        eps, main_stream, ctx.device);
 }
 
 void ggml_sycl_op_rms_norm_back(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {

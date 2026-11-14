@@ -69,6 +69,10 @@ void ggml_sycl_host_free(void* ptr);
 extern int g_ggml_sycl_debug;
 extern int g_ggml_sycl_enable_optimize;
 extern int g_ggml_sycl_enable_fusion;
+// default-off fusions (r3-27bfuse), each bit-identical to the unfused graph
+extern int g_ggml_sycl_fuse_resid2;      // ADD -> RMS_NORM -> MUL where the ADD has other consumers too
+extern int g_ggml_sycl_fuse_gated_norm;  // RMS_NORM -> MUL(w) and UNARY(silu) -> MUL in one kernel
+extern int g_ggml_sycl_fuse_gdn_gather;  // GET_ROWS of the recurrent state read inside GATED_DELTA_NET
 extern int g_ggml_sycl_enable_esimd;
 extern int g_ggml_sycl_mmvq_wide;
 extern int g_ggml_sycl_enable_xmx_esimd;

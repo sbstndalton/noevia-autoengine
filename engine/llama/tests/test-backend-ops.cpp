@@ -1582,6 +1582,18 @@ struct test_case {
             std::vector<float> f1 = tensor_to_float(t1);
             std::vector<float> f2 = tensor_to_float(t2);
 
+            // TEST_BACKEND_OPS_HASH=1: FNV-1a of backend1's bytes, so two runs (e.g. a fusion switch at 0
+            // and 1) can be compared for bit identity; only meaningful for cases with a fixed-seed init
+            static const bool print_hash = getenv("TEST_BACKEND_OPS_HASH") != nullptr;
+            if (print_hash) {
+                uint64_t h = 1469598103934665603ull;
+                const uint8_t * p = (const uint8_t *) f1.data();
+                for (size_t i = 0; i < f1.size() * sizeof(float); i++) {
+                    h = (h ^ p[i]) * 1099511628211ull;
+                }
+                printf("[hash %s %016llx] ", t1->name, (unsigned long long) h);
+            }
+
             for (size_t i = 0; i < f1.size(); i++) {
                 // check for nans
                 if (std::isnan(f1[i]) || std::isnan(f2[i])) {
@@ -5952,6 +5964,237 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
 };
 
 // GGML_OP_MUL_MAT_ID + GGML_OP_ADD or GGML_OP_MUL
+// fixed-seed F32 init for the r3-27bfuse cases, so TEST_BACKEND_OPS_HASH output is comparable across runs
+static void init_tensor_fixed_seed(ggml_tensor * t, uint32_t seed, float lo, float hi) {
+    GGML_ASSERT(t->type == GGML_TYPE_F32);
+    std::mt19937                          gen(seed);
+    std::uniform_real_distribution<float> dist(lo, hi);
+    std::vector<float>                    v(ggml_nelements(t));
+    for (float & x : v) {
+        x = dist(gen);
+    }
+    ggml_backend_tensor_set(t, v.data(), 0, ggml_nbytes(t));
+}
+
+// GGML_SYCL_FUSE_RESID2: ADD -> RMS_NORM -> MUL(w) where the ADD (the residual stream) also feeds the
+// next residual ADD, as in qwen35 attn_residual / post_ffn
+struct test_add_rms_norm_mul_resid2 : public test_case {
+    const std::array<int64_t, 4> ne;
+    const float eps;
+
+    ggml_tensor * add_node = nullptr;
+    ggml_tensor * mul_node = nullptr;
+    ggml_tensor * out_node = nullptr;
+
+    std::string op_desc(ggml_tensor * t) override {
+        GGML_UNUSED(t);
+        return "ADD_RMS_NORM_MUL_RESID2";
+    }
+
+    bool run_whole_graph() override { return true; }
+    std::vector<ggml_tensor *> fusion_test_nodes() override { return { add_node, mul_node, out_node }; }
+
+    std::string vars() override {
+        return VARS_TO_STR2(ne, eps);
+    }
+
+    test_add_rms_norm_mul_resid2(std::array<int64_t, 4> ne = {5120, 3, 1, 1}, float eps = 1e-6f)
+        : ne(ne), eps(eps) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * x   = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne.data()); // layer output
+        ggml_tensor * res = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne.data()); // residual
+        ggml_tensor * w   = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne[0]);
+        ggml_tensor * y   = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne.data()); // next layer output
+        ggml_set_name(x, "x");
+        ggml_set_name(res, "res");
+        ggml_set_name(w, "w");
+        ggml_set_name(y, "y");
+
+        add_node = ggml_add(ctx, x, res);
+        ggml_set_name(add_node, "resid");
+        ggml_tensor * norm = ggml_rms_norm(ctx, add_node, eps);
+        mul_node = ggml_mul(ctx, norm, w);
+        ggml_set_name(mul_node, "normed");
+
+        // second consumer of the residual sum: the next residual add (graph order puts it after the MUL)
+        ggml_tensor * next = ggml_add(ctx, ggml_scale(ctx, mul_node, 0.5f), add_node);
+        out_node = ggml_add(ctx, next, y);
+        ggml_set_name(out_node, "out");
+        return out_node;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        uint32_t seed = 1;
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != NULL; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->op == GGML_OP_NONE) {
+                init_tensor_fixed_seed(t, seed++, -10.f, 10.f);
+            }
+        }
+    }
+};
+
+// GGML_SYCL_FUSE_GATED_NORM: qwen35 build_norm_gated, RMS_NORM -> MUL(w) times silu(z), with z reshaped
+// in between as in the model graph
+struct test_rms_norm_mul_silu_gate : public test_case {
+    const std::array<int64_t, 4> ne; // head_dim, heads, tokens, seqs
+    const float eps;
+
+    std::string op_desc(ggml_tensor * t) override {
+        GGML_UNUSED(t);
+        return "RMS_NORM_MUL_SILU_GATE";
+    }
+
+    bool run_whole_graph() override { return true; }
+
+    std::string vars() override {
+        return VARS_TO_STR2(ne, eps);
+    }
+
+    test_rms_norm_mul_silu_gate(std::array<int64_t, 4> ne = {128, 24, 3, 1}, float eps = 1e-6f)
+        : ne(ne), eps(eps) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * x = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne.data());
+        ggml_tensor * w = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, ne[0]);
+        ggml_tensor * z = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, ne[0] * ne[1], ne[2] * ne[3]);
+        ggml_set_name(x, "x");
+        ggml_set_name(w, "w");
+        ggml_set_name(z, "z");
+
+        ggml_tensor * normed = ggml_mul(ctx, ggml_rms_norm(ctx, x, eps), w);
+        ggml_tensor * z4     = ggml_reshape_4d(ctx, z, ne[0], ne[1], ne[2], ne[3]);
+        ggml_tensor * out    = ggml_mul(ctx, normed, ggml_silu(ctx, z4));
+        ggml_set_name(out, "out");
+        return out;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        uint32_t seed = 11;
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != NULL; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->op == GGML_OP_NONE) {
+                init_tensor_fixed_seed(t, seed++, -4.f, 4.f);
+            }
+        }
+    }
+};
+
+// GGML_SYCL_FUSE_GDN_GATHER: build_rs gathers the recurrent state rows of the ubatch (GET_ROWS) and
+// GATED_DELTA_NET reads them; with the fold the kernel reads the cache rows itself. The cache holds
+// K rollback groups of M cells, and the state is optionally written back into the same tensor
+// (the cache fusion), so a row can be both read and written by the op.
+struct test_gated_delta_net_state_gather : public test_case {
+    const int64_t head_count;
+    const int64_t head_size;
+    const int64_t n_seq_tokens;
+    const int64_t n_seqs;
+    const int64_t K;          // rollback slots (1 = no snapshots)
+    const bool    write_back; // cpy the new state into the cache (the fused-cache path)
+    const int     row_offs;   // ids[s] = kv_head + s + row_offs * M (0 = identity, 1 = rollback slot 1)
+
+    static constexpr int64_t M       = 4; // cells per rollback group
+    static constexpr int64_t kv_head = 1;
+
+    ggml_tensor * ids      = nullptr;
+    ggml_tensor * check0   = nullptr;
+    ggml_tensor * check1   = nullptr;
+
+    std::string vars() override {
+        return VARS_TO_STR7(head_count, head_size, n_seq_tokens, n_seqs, K, write_back, row_offs);
+    }
+
+    test_gated_delta_net_state_gather(int64_t head_count = 4, int64_t head_size = 32, int64_t n_seq_tokens = 1,
+                                      int64_t n_seqs = 1, int64_t K = 4, bool write_back = true, int row_offs = 0)
+        : head_count(head_count), head_size(head_size), n_seq_tokens(n_seq_tokens), n_seqs(n_seqs), K(K),
+          write_back(write_back), row_offs(row_offs) {}
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        const int64_t S_v = head_size;
+        const int64_t H   = head_count;
+        const int64_t D   = S_v * S_v * H;
+
+        ggml_tensor * cache = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, D, M * K);
+        ggml_set_name(cache, "cache");
+        ids = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, n_seqs);
+        ggml_set_name(ids, "ids");
+
+        ggml_tensor * q    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_v, H, n_seq_tokens, n_seqs);
+        ggml_tensor * k    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_v, H, n_seq_tokens, n_seqs);
+        ggml_tensor * v    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, S_v, H, n_seq_tokens, n_seqs);
+        ggml_tensor * g    = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, H, n_seq_tokens, n_seqs);
+        ggml_tensor * beta = ggml_new_tensor_4d(ctx, GGML_TYPE_F32, 1, H, n_seq_tokens, n_seqs);
+        ggml_set_name(q, "q");
+        ggml_set_name(k, "k");
+        ggml_set_name(v, "v");
+        ggml_set_name(g, "g");
+        ggml_set_name(beta, "beta");
+
+        // build_rs: gather, view of the ubatch rows, reshape to the gdn state
+        ggml_tensor * rows  = ggml_get_rows(ctx, cache, ids);
+        ggml_tensor * state = ggml_view_2d(ctx, rows, D, n_seqs, rows->nb[1], 0);
+        state = ggml_reshape_4d(ctx, state, S_v, S_v, H, n_seqs);
+
+        q = ggml_l2_norm(ctx, q, 1e-6f);
+        k = ggml_l2_norm(ctx, k, 1e-6f);
+
+        ggml_tensor * gdn_out = ggml_gated_delta_net(ctx, q, k, v, g, beta, state, K);
+
+        ggml_tensor * attn = ggml_view_4d(ctx, gdn_out, S_v, H, n_seq_tokens, n_seqs,
+                ggml_row_size(GGML_TYPE_F32, S_v), ggml_row_size(GGML_TYPE_F32, S_v * H),
+                ggml_row_size(GGML_TYPE_F32, S_v * H * n_seq_tokens), 0);
+        check0 = ggml_cont(ctx, attn);
+        ggml_set_name(check0, "attn");
+
+        const int64_t n_written = std::min<int64_t>(n_seq_tokens, K);
+        ggml_tensor * snaps = ggml_view_3d(ctx, gdn_out, D, n_seqs, n_written,
+                ggml_row_size(GGML_TYPE_F32, D), ggml_row_size(GGML_TYPE_F32, D * n_seqs),
+                ggml_row_size(GGML_TYPE_F32, S_v * H * n_seq_tokens * n_seqs));
+        if (write_back) {
+            // build_recurrent_attn: snapshot slot i -> rollback group i of cells kv_head..
+            ggml_tensor * dst = ggml_view_3d(ctx, cache, D, n_seqs, n_written,
+                    cache->nb[1], (size_t) M * cache->nb[1], (size_t) kv_head * cache->nb[1]);
+            check1 = ggml_cpy(ctx, snaps, dst);
+        } else {
+            check1 = ggml_cont(ctx, snaps);
+        }
+        ggml_set_name(check1, "new_state");
+
+        return ggml_add(ctx, ggml_sum(ctx, check0), ggml_sum(ctx, check1));
+    }
+
+    std::string op_desc(ggml_tensor * t) override {
+        GGML_UNUSED(t);
+        return "GATED_DELTA_NET_STATE_GATHER";
+    }
+
+    bool run_whole_graph() override { return true; }
+    std::vector<ggml_tensor *> fusion_test_nodes() override { return { check0, check1 }; }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        uint32_t seed = 21;
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->op != GGML_OP_NONE) {
+                continue;
+            }
+            if (t == ids) {
+                std::vector<int32_t> v(n_seqs);
+                for (int64_t s = 0; s < n_seqs; s++) {
+                    v[s] = (int32_t) (kv_head + s + row_offs * M);
+                }
+                ggml_backend_tensor_set(t, v.data(), 0, ggml_nbytes(t));
+            } else if (strcmp(t->name, "g") == 0) {
+                init_tensor_fixed_seed(t, seed++, -2.0f, -1e-4f);
+            } else if (strcmp(t->name, "beta") == 0) {
+                init_tensor_fixed_seed(t, seed++, 0.0f, 1.0f);
+            } else if (strcmp(t->name, "cache") == 0) {
+                init_tensor_fixed_seed(t, seed++, -0.5f, 0.5f);
+            } else {
+                init_tensor_fixed_seed(t, seed++, -1.0f, 1.0f);
+            }
+        }
+    }
+};
+
 struct test_mul_mat_id_fusion : public test_case {
     const ggml_type type_a;
     const ggml_type type_b;
@@ -13332,6 +13575,27 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_gated_delta_net_cache_fusion(GGML_TYPE_F32, 4, 32,   4, 1, 4));
     test_cases.emplace_back(new test_gated_delta_net_cache_fusion(GGML_TYPE_F32, 8, 32,   4, 2, 4));
     test_cases.emplace_back(new test_gated_delta_net_cache_fusion(GGML_TYPE_F32, 4, 32,   8, 1, 4));
+
+    // r3-27bfuse: the 27B residual stream, gated norm and state gather fusions (switches default 0)
+    for (int64_t n : { 1, 3, 4 }) {
+        test_cases.emplace_back(new test_add_rms_norm_mul_resid2({ 5120, n, 1, 1 }));
+    }
+    test_cases.emplace_back(new test_add_rms_norm_mul_resid2({ 64, 5, 2, 1 }));
+    test_cases.emplace_back(new test_rms_norm_mul_silu_gate({ 128, 24, 3, 1 }));
+    test_cases.emplace_back(new test_rms_norm_mul_silu_gate({ 128, 24, 1, 1 }));
+    test_cases.emplace_back(new test_rms_norm_mul_silu_gate({ 2048, 3, 2, 1 })); // work-group reduction path
+    for (int64_t S_v : { 32, 128 }) {
+        for (int row_offs : { 0, 1 }) {
+            // decode/verify shapes with the cache write-back, one sequence (the fold applies)
+            test_cases.emplace_back(new test_gated_delta_net_state_gather(4, S_v, 1, 1, 4, true, row_offs));
+            test_cases.emplace_back(new test_gated_delta_net_state_gather(4, S_v, 3, 1, 4, true, row_offs));
+            // no snapshots, state to the op's own output
+            test_cases.emplace_back(new test_gated_delta_net_state_gather(4, S_v, 3, 1, 1, false, row_offs));
+            // two sequences: folded without the write-back, refused with it
+            test_cases.emplace_back(new test_gated_delta_net_state_gather(4, S_v, 3, 2, 4, false, row_offs));
+            test_cases.emplace_back(new test_gated_delta_net_state_gather(4, S_v, 3, 2, 4, true, row_offs));
+        }
+    }
 
 #if 0
     // these tests are disabled to save execution time, sbut they can be handy for debugging

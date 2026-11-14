@@ -88,6 +88,43 @@ static bool ggml_sycl_fused_unary_has_kernel(ggml_unary_op unary_op) {
            unary_op == GGML_UNARY_OP_SOFTPLUS;
 }
 
+// Tensor checks of the {ADD, RMS_NORM, MUL} kernel (add_rms_norm_mul_f32_sycl), shared by the
+// single-use match in ggml_sycl_can_fuse() and the GGML_SYCL_FUSE_RESID2 match below.
+static bool add_rms_norm_mul_kernel_ok(const ggml_tensor * add, const ggml_tensor * rms_norm,
+                                       const ggml_tensor * mul) {
+    GGML_ASSERT(rms_norm->src[0]->type == GGML_TYPE_F32);
+    GGML_ASSERT(rms_norm->type == GGML_TYPE_F32);
+
+    if (add->src[0]->type != GGML_TYPE_F32 || add->src[1]->type != GGML_TYPE_F32 ||
+        add->type != GGML_TYPE_F32) {
+        return false;
+    }
+
+    // the fused kernel indexes both addends as full rows and does not broadcast either
+    if (!ggml_are_same_shape(add->src[0], add) || !ggml_are_same_shape(add->src[1], add)) {
+        return false;
+    }
+
+    if (mul->src[0]->type != GGML_TYPE_F32 || mul->src[1]->type != GGML_TYPE_F32 ||
+        mul->type != GGML_TYPE_F32) {
+        return false;
+    }
+
+    const ggml_tensor * mul_w = (mul->src[0] == rms_norm) ? mul->src[1] : mul->src[0];
+    // the fused kernel indexes the weight as mul[col], so it must span ncols contiguously
+    if (mul_w->ne[0] != rms_norm->ne[0] || mul_w->nb[0] != ggml_type_size(mul_w->type)) {
+        return false;
+    }
+
+    if (!ggml_is_contiguous_rows(add) || !ggml_is_contiguous_rows(add->src[0]) ||
+        !ggml_is_contiguous_rows(add->src[1]) || !ggml_is_contiguous_rows(rms_norm) ||
+        !ggml_is_contiguous_rows(mul_w)) {
+        return false;
+    }
+
+    return true;
+}
+
 bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializer_list<enum ggml_op> ops,
                         std::initializer_list<enum ggml_unary_op> unary_ops) {
 #ifndef NDEBUG
@@ -195,33 +232,7 @@ bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializ
         const ggml_tensor * rms_norm = cgraph->nodes[node_idx + 1];
         const ggml_tensor * mul      = cgraph->nodes[node_idx + 2];
 
-        GGML_ASSERT(rms_norm->src[0]->type == GGML_TYPE_F32);
-        GGML_ASSERT(rms_norm->type == GGML_TYPE_F32);
-
-        if (add->src[0]->type != GGML_TYPE_F32 || add->src[1]->type != GGML_TYPE_F32 ||
-            add->type != GGML_TYPE_F32) {
-            return false;
-        }
-
-        // the fused kernel indexes both addends as full rows and does not broadcast either
-        if (!ggml_are_same_shape(add->src[0], add) || !ggml_are_same_shape(add->src[1], add)) {
-            return false;
-        }
-
-        if (mul->src[0]->type != GGML_TYPE_F32 || mul->src[1]->type != GGML_TYPE_F32 ||
-            mul->type != GGML_TYPE_F32) {
-            return false;
-        }
-
-        const ggml_tensor * mul_w = (mul->src[0] == rms_norm) ? mul->src[1] : mul->src[0];
-        // the fused kernel indexes the weight as mul[col], so it must span ncols contiguously
-        if (mul_w->ne[0] != rms_norm->ne[0] || mul_w->nb[0] != ggml_type_size(mul_w->type)) {
-            return false;
-        }
-
-        if (!ggml_is_contiguous_rows(add) || !ggml_is_contiguous_rows(add->src[0]) ||
-            !ggml_is_contiguous_rows(add->src[1]) || !ggml_is_contiguous_rows(rms_norm) ||
-            !ggml_is_contiguous_rows(mul_w)) {
+        if (!add_rms_norm_mul_kernel_ok(add, rms_norm, mul)) {
             return false;
         }
 
@@ -407,4 +418,107 @@ bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializ
         return true;
     }
     return false;
+}
+
+bool ggml_sycl_can_fuse_add_rms_norm_mul_resid2(const ggml_cgraph * cgraph, int node_idx) {
+    if (!g_ggml_sycl_enable_fusion || !g_ggml_sycl_fuse_resid2) {
+        return false;
+    }
+
+    // the ADD and the MUL are outputs of the subgraph (the kernel writes both), so the ADD may have
+    // consumers outside it - the residual stream feeds the norm and the next residual add. The
+    // RMS_NORM is not an output: the subgraph test pins its uses to the MUL.
+    if (!ggml_can_fuse_subgraph(cgraph, node_idx, { GGML_OP_ADD, GGML_OP_RMS_NORM, GGML_OP_MUL },
+                                { node_idx, node_idx + 2 })) {
+        return false;
+    }
+
+    const ggml_tensor * add      = cgraph->nodes[node_idx];
+    const ggml_tensor * rms_norm = cgraph->nodes[node_idx + 1];
+    const ggml_tensor * mul      = cgraph->nodes[node_idx + 2];
+
+    // the subgraph test checks uses, not the chain itself; an in-place ADD (a view) is left alone
+    if (add->view_src != nullptr || rms_norm->src[0] != add || rms_norm->src[1] != nullptr ||
+        (mul->src[0] != rms_norm && mul->src[1] != rms_norm) ||
+        !ggml_are_same_shape(add, rms_norm) || !ggml_are_same_shape(rms_norm, mul)) {
+        return false;
+    }
+
+    return add_rms_norm_mul_kernel_ok(add, rms_norm, mul);
+}
+
+// the nodes graph_compute steps over without running anything
+static bool gated_norm_skippable(const ggml_tensor * t) {
+    return ggml_is_empty(t) || t->op == GGML_OP_RESHAPE || t->op == GGML_OP_TRANSPOSE || t->op == GGML_OP_VIEW ||
+           t->op == GGML_OP_PERMUTE || t->op == GGML_OP_NONE;
+}
+
+int ggml_sycl_can_fuse_gated_norm(const ggml_cgraph * cgraph, int node_idx, int idxs[4]) {
+    if (!g_ggml_sycl_enable_fusion || !g_ggml_sycl_fuse_gated_norm) {
+        return 0;
+    }
+
+    // qwen35 build_norm_gated: RMS_NORM, MUL(w), UNARY(silu, z), MUL. The reshape of z sits between the
+    // first MUL and the UNARY, so take the next four computed nodes and allow only views between them.
+    static const enum ggml_op ops[4] = { GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_UNARY, GGML_OP_MUL };
+    idxs[0] = node_idx;
+    for (int k = 1, j = node_idx + 1; k < 4; ++j) {
+        if (j >= cgraph->n_nodes) {
+            return 0;
+        }
+        const ggml_tensor * n = cgraph->nodes[j];
+        if (n->op == ops[k] && !ggml_is_empty(n)) {
+            idxs[k++] = j;
+        } else if (!gated_norm_skippable(n)) {
+            return 0;
+        }
+    }
+
+    // only the last MUL is materialised; the others' uses must stay inside the chain
+    const int out = idxs[3];
+    if (!ggml_can_fuse_subgraph_ext(cgraph, idxs, 4, ops, &out, 1)) {
+        return 0;
+    }
+
+    const ggml_tensor * rms_norm = cgraph->nodes[idxs[0]];
+    const ggml_tensor * mul      = cgraph->nodes[idxs[1]];
+    const ggml_tensor * unary    = cgraph->nodes[idxs[2]];
+    const ggml_tensor * gate_mul = cgraph->nodes[idxs[3]];
+
+    if (ggml_get_unary_op(unary) != GGML_UNARY_OP_SILU || rms_norm->src[1] != nullptr) {
+        return 0;
+    }
+
+    // the chain itself: mul = rms_norm * w, gate_mul = mul * silu(z), in either operand order
+    if ((mul->src[0] != rms_norm && mul->src[1] != rms_norm) ||
+        !((gate_mul->src[0] == mul && gate_mul->src[1] == unary) ||
+          (gate_mul->src[0] == unary && gate_mul->src[1] == mul))) {
+        return 0;
+    }
+
+    const ggml_tensor * x = rms_norm->src[0];
+    const ggml_tensor * z = unary->src[0];
+    const ggml_tensor * w = (mul->src[0] == rms_norm) ? mul->src[1] : mul->src[0];
+
+    for (const ggml_tensor * t : { x, z, w, (const ggml_tensor *) rms_norm, mul, unary, gate_mul }) {
+        if (t->type != GGML_TYPE_F32) {
+            return 0;
+        }
+    }
+
+    // no broadcast except the weight's, which the kernel reads as w[col] per (broadcast) row
+    if (!ggml_are_same_shape(x, rms_norm) || !ggml_are_same_shape(x, mul) || !ggml_are_same_shape(x, z) ||
+        !ggml_are_same_shape(x, unary) || !ggml_are_same_shape(x, gate_mul)) {
+        return 0;
+    }
+    if (w->ne[0] != x->ne[0] || !ggml_can_repeat(w, x)) {
+        return 0;
+    }
+
+    if (!ggml_is_contiguous_rows(x) || !ggml_is_contiguous_rows(z) || !ggml_is_contiguous_rows(w) ||
+        !ggml_is_contiguous_rows(gate_mul)) {
+        return 0;
+    }
+
+    return idxs[3] - node_idx;
 }
