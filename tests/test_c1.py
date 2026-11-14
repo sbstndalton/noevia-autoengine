@@ -289,6 +289,10 @@ class TestRunAbab(unittest.TestCase):
         tiny_moe(os.path.join(self.ae, "models", self.G), n_layers=4, n_expert=8)
         self.addCleanup(lambda: setattr(iterate, "AE", old[0]) or setattr(iterate, "MODELS_ROOT", old[1]))
         self.rules_img = "ae-llama"
+        from ae import qgate                     # G2 taken as passed here; tests/test_qgate.py covers the gate
+        g = mock.patch.object(qgate, "g2_pass", return_value={"step": "qa", "cand": "qa"})
+        g.start()
+        self.addCleanup(g.stop)
         for step, ncm in (("s-a", 42), ("s-b", 30)):
             cfg = {"engine": "llamacpp", "image": "ae-llama", "gguf": self.G, "devices": [0, 1], "n_cpu_moe": ncm,
                    "split_mode": "layer", "spec": {"type": "draft-mtp", "n_max": 2}, "env": {}}
