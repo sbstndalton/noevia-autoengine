@@ -7214,7 +7214,8 @@ static ggml_status ggml_backend_sycl_graph_compute(ggml_backend_t backend, ggml_
     auto * sycl_ctx = static_cast<ggml_backend_sycl_context *>(backend->context);
 
     // b50-link: an earlier exchange of this context delivered no data, so its results (and the KV cache written
-    // from them) are invalid: fail this compute, the server then fails the request and clears the slot
+    // from them) are invalid: fail this compute, the server then fails the request and clears the slot. Normally
+    // ggml_backend_sycl_take_async_status already reported it after that pass's synchronize; this is the backstop.
     if (sycl_ctx->b50l_xrelay && ggml_sycl_b50link_xchg_take_failure(sycl_ctx->b50l_xrelay)) {
         return GGML_STATUS_FAILED;
     }
@@ -8492,6 +8493,14 @@ namespace ssd { namespace gpu { struct provider_v1; } }
 extern "C" const ssd::gpu::provider_v1 * ggml_backend_sycl_ssd_api_v1();
 #endif
 
+// ggml_backend_take_async_status: GGML_STATUS_FAILED once per b50-link relay failure (an exchange that delivered
+// zeros), checked after a synchronize so the pass that used it fails before its output is read
+static enum ggml_status ggml_backend_sycl_take_async_status(ggml_backend_t backend) {
+    auto * sycl_ctx = static_cast<ggml_backend_sycl_context *>(backend->context);
+    return sycl_ctx->b50l_xrelay && ggml_sycl_b50link_xchg_take_failure(sycl_ctx->b50l_xrelay) ? GGML_STATUS_FAILED
+                                                                                             : GGML_STATUS_SUCCESS;
+}
+
 static void *ggml_backend_sycl_reg_get_proc_address(ggml_backend_reg_t reg, const char *name) {
     GGML_UNUSED(reg);
 
@@ -8514,6 +8523,9 @@ static void *ggml_backend_sycl_reg_get_proc_address(ggml_backend_reg_t reg, cons
     }
     if (strcmp(name, "ggml_backend_comm_allreduce_tensor") == 0) {
         return (void *)ggml_backend_sycl_comm_allreduce_tensor;
+    }
+    if (strcmp(name, "ggml_backend_take_async_status") == 0) {
+        return (void *)ggml_backend_sycl_take_async_status;
     }
 
     // SYCL doesn't support registering host memory, left here for reference

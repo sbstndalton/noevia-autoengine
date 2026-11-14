@@ -9,14 +9,22 @@
 //!   card i: D2H out_i[slot] <- src_i; `post(slot, native D2H events)`; H2D dst_i <- in_i[slot] that waits
 //!   device-side on go_i[slot] (an event of card i's OWN context: no cross-device GPU wait).
 //! A relay thread polls the two D2H events, cross-copies out_1 -> in_0 and out_0 -> in_1 in pinned host memory,
-//! and host-signals both go events. A D2H that does not complete within the deadline (or whose event is null or
-//! reports an error) still gets its go events signalled (the GPUs must not wait forever), but its uploads carry
-//! ZEROS, not data: that exchange is invalid. The relay logs an ERROR, counts it (`timeouts`) and sets the error
-//! flag; the engine then fails the NEXT graph compute of this context (the request fails, the server clears the
-//! slot) and uses the legacy exchange for good. Known limit: the pass that hit the failure was enqueued before it
-//! and still returns its output (one token from invalid numbers reaches the client); if that was a request's last
-//! pass, the next request on this context fails instead, and the server's prompt cache may keep that slot's KV.
-//! Failing the same pass needs a status on the backend sync path (ggml_backend synchronize returns void).
+//! and host-signals both go events.
+//!
+//! Stalls (b50-linkstall): a D2H that is merely LATE (a GPU stall, a busy shared card) is waited for: the relay
+//! logs a WARN after `warn` (3 s) and keeps polling until the data is there, so the exchange stays exact. The
+//! legacy exchange host-waits without any limit; the relay gives up only at the hang limit (default 30 s,
+//! GGML_SYCL_B50LINK_HANG_MS), which guards against a lost event or a dead card. (Before b50-linkstall the
+//! relay gave up after 3 s, so a >3 s stall uploaded zeros into a healthy pass: the "one bad token" defect.)
+//!
+//! A D2H that does not complete before the hang limit (or whose event is null or reports an error) still gets
+//! its go events signalled (the GPUs must not wait forever), but its uploads carry ZEROS, not data: that
+//! exchange is invalid. The relay logs an ERROR, counts it (`timeouts`) and sets the error flag BEFORE it
+//! signals the go events. The pass that used the exchange cannot finish before that signal, so a status check
+//! after the pass's synchronize sees it: `take_failure` (C++: ggml_backend_take_async_status ->
+//! llama_synchronize_status) reports it exactly once, the server fails the request before it samples a token
+//! from that pass, and the engine uses the legacy exchange from then on. The start of the next graph compute
+//! takes it too (a backstop for passes without a status check, e.g. prompt chunks without outputs).
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ze::*;
@@ -27,7 +35,40 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-const RELAY_DEADLINE: Duration = Duration::from_secs(3);
+/// A D2H still running after this is a stall: WARN once, keep waiting (the data stays exact).
+const STALL_WARN: Duration = Duration::from_secs(3);
+/// A D2H still running after this is a hang (lost event, dead card): upload zeros, fail the pass.
+const HANG_LIMIT: Duration = Duration::from_secs(30);
+/// Polls back off to short sleeps once a wait is this long (a stalled card must not cost a busy core).
+const BACKOFF_AFTER: Duration = Duration::from_millis(50);
+
+/// The relay's time limits (env: GGML_SYCL_B50LINK_HANG_MS; tests set them directly).
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub warn: Duration,
+    pub hang: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { warn: STALL_WARN, hang: HANG_LIMIT }
+    }
+}
+
+impl Limits {
+    pub fn from_env() -> Self {
+        Self::parse(std::env::var("GGML_SYCL_B50LINK_HANG_MS").ok().as_deref())
+    }
+
+    fn parse(hang_ms: Option<&str>) -> Self {
+        let mut l = Limits::default();
+        if let Some(ms) = hang_ms.and_then(|v| v.trim().parse::<u64>().ok()) {
+            // never below the stall warning: a hang limit of 3 s would bring the stall defect back
+            l.hang = Duration::from_millis(ms).max(l.warn);
+        }
+        l
+    }
+}
 
 /// Error codes of `err()`: a relay failure (an exchange delivered zeros), an arm that never got its slot back
 /// (that exchange went legacy), a cancelled slot (no native D2H events: the exchange went legacy).
@@ -51,6 +92,8 @@ pub struct XStats {
     pub arm_waits: AtomicU64,
     pub relay_wait_ns: AtomicU64,
     pub copy_ns: AtomicU64,
+    pub stalls: AtomicU64,      // exchanges whose D2H took longer than `warn` but delivered real data
+    pub max_wait_ns: AtomicU64, // longest D2H wait of one exchange
 }
 
 #[repr(C)]
@@ -62,6 +105,8 @@ pub struct XchgStatsC {
     pub arm_waits: u64,
     pub relay_wait_us: u64,
     pub copy_us: u64,
+    pub stalls: u64,
+    pub max_wait_us: u64,
 }
 
 /// What the C++ side needs for one exchange.
@@ -84,9 +129,16 @@ struct Shared {
     err: AtomicU32,
     stop: AtomicBool,
     stats: XStats,
+    limits: Limits,
+    // relay failures already reported by take_failure (each one fails exactly one graph compute / request)
+    reported: AtomicU64,
     // test hook (GGML_SYCL_B50LINK_FAULT_AT=N): the relay treats its N-th job (1-based) as failed; jobs 1-3 are the
     // start-up self-test (N <= 3 makes the self-test fail), so a runtime fault needs N >= 4
     fault_at: AtomicU64,
+    // test hook (GGML_SYCL_B50LINK_STALL_AT=N, GGML_SYCL_B50LINK_STALL_MS, default 4000): the relay sees job N's D2H
+    // as still running for STALL_MS after it starts waiting, as in a GPU stall (both cards' uploads wait meanwhile)
+    stall_at: AtomicU64,
+    stall_ms: AtomicU64,
 }
 
 pub struct Xchg {
@@ -99,28 +151,46 @@ pub struct Xchg {
     relay: Option<std::thread::JoinHandle<()>>,
 }
 
-/// true when `ev` completed before the deadline; false at once for a null event or a query error (only
-/// NOT_READY keeps polling).
-fn query_until(ze: &Ze, ev: Handle, deadline: Instant) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    Done,
+    Failed, // null event or a query error: no data will come
+    Hung,   // still running at the hang limit
+}
+
+/// Wait for a native D2H event. Only NOT_READY keeps polling; `hold_until` makes it look running until then (the
+/// stall test hook). Calls `on_stall` once when the wait passes `warn`.
+fn wait_d2h(ze: &Ze, ev: Handle, t0: Instant, lim: Limits, hold_until: Option<Instant>, on_stall: &mut dyn FnMut()) -> Wait {
     if ev.is_null() {
-        return false;
+        return Wait::Failed;
     }
     let mut spins = 0u32;
+    let mut warned = false;
     loop {
-        // SAFETY: a live native event of the engine's D2H copy (kept alive by the C++ side until its H2D completes).
-        match unsafe { (ze.event_query_status)(ev) } {
-            ZE_RESULT_SUCCESS => return true,
-            ZE_RESULT_NOT_READY => {}
-            _ => return false,
+        let now = Instant::now();
+        if hold_until.is_none_or(|h| now >= h) {
+            // SAFETY: a live native event of the engine's D2H copy (kept alive by the C++ side until its H2D completes).
+            match unsafe { (ze.event_query_status)(ev) } {
+                ZE_RESULT_SUCCESS => return Wait::Done,
+                ZE_RESULT_NOT_READY => {}
+                _ => return Wait::Failed,
+            }
         }
-        if Instant::now() >= deadline {
-            return false;
+        let waited = now - t0;
+        if waited >= lim.hang {
+            return Wait::Hung;
+        }
+        if !warned && waited >= lim.warn {
+            warned = true;
+            on_stall();
         }
         spins += 1;
         if spins < 2000 {
             std::hint::spin_loop();
-        } else {
+        } else if waited < BACKOFF_AFTER {
             std::thread::yield_now();
+        } else {
+            std::thread::sleep(Duration::from_micros(200));
         }
     }
 }
@@ -140,14 +210,32 @@ fn relay_loop(sh: Arc<Shared>) {
             }
         };
         let t0 = Instant::now();
-        let deadline = t0 + RELAY_DEADLINE;
         let nth = sh.stats.relayed.load(Relaxed) + 1;
         let fault_at = sh.fault_at.load(Relaxed);
-        let ok = nth != fault_at
-            && query_until(&sh.ze, job.d2h[0], deadline)
-            && query_until(&sh.ze, job.d2h[1], deadline);
+        let hold = (nth == sh.stall_at.load(Relaxed)).then(|| t0 + Duration::from_millis(sh.stall_ms.load(Relaxed)));
+        let mut stalled = false;
+        let mut wait = if nth == fault_at { Wait::Failed } else { Wait::Done };
+        for card in 0..2 {
+            if wait != Wait::Done {
+                break;
+            }
+            let lim = sh.limits;
+            wait = wait_d2h(&sh.ze, job.d2h[card], t0, lim, hold, &mut || {
+                stalled = true;
+                eprintln!("b50link xchg WARN: exchange {nth} (slot {}): card {card} D2H not complete after {} ms \
+                           (GPU stall?): still waiting for the real data (hang limit {} ms)",
+                          job.slot, lim.warn.as_millis(), lim.hang.as_millis());
+            });
+        }
         let t1 = Instant::now();
-        if ok {
+        let waited = (t1 - t0).as_nanos() as u64;
+        sh.stats.max_wait_ns.fetch_max(waited, Relaxed);
+        if wait == Wait::Done {
+            if stalled {
+                sh.stats.stalls.fetch_add(1, Relaxed);
+                eprintln!("b50link xchg: exchange {nth} (slot {}) completed after {} ms: data exact",
+                          job.slot, waited / 1_000_000);
+            }
             // SAFETY: slot buffers are `bytes` long, nbytes <= bytes (checked in arm); the D2H writes are complete and
             // the previous H2D readers of in_* finished before arm (C++ guard).
             unsafe {
@@ -155,21 +243,23 @@ fn relay_loop(sh: Arc<Shared>) {
                 std::ptr::copy_nonoverlapping(sh.out[0][job.slot] as *const u8, sh.inp[1][job.slot] as *mut u8, job.nbytes);
             }
         } else {
-            // never upload stale staging data: zeros, and the engine fails this context's next graph compute.
+            // never upload stale staging data: zeros. The error flag is set BEFORE the go events below, so the pass
+            // that consumes this exchange cannot complete before take_failure can see it.
             // SAFETY: as above; the uploads of this slot wait on the go events signalled below, and a late D2H
             // writes out_*, not in_*.
             unsafe {
                 std::ptr::write_bytes(sh.inp[0][job.slot] as *mut u8, 0, job.nbytes);
                 std::ptr::write_bytes(sh.inp[1][job.slot] as *mut u8, 0, job.nbytes);
             }
-            sh.err.store(ERR_RELAY, Release);
-            let n = sh.stats.timeouts.fetch_add(1, Relaxed) + 1;
+            let n = sh.stats.timeouts.fetch_add(1, SeqCst) + 1;
+            sh.err.store(ERR_RELAY, SeqCst);
             eprintln!("b50link xchg ERROR: exchange {nth} (slot {}) has no data ({}), its uploads carry zeros: \
-                       failing the next graph compute, legacy exchange from now on (relay failures: {n})",
+                       failing the graph compute that used it, legacy exchange from now on (relay failures: {n})",
                       job.slot,
-                      if nth == fault_at { "injected by GGML_SYCL_B50LINK_FAULT_AT" }
-                      else if job.d2h[0].is_null() || job.d2h[1].is_null() { "null D2H event" }
-                      else { "D2H not complete within the deadline, or an event query error" });
+                      if nth == fault_at { "injected by GGML_SYCL_B50LINK_FAULT_AT".to_string() }
+                      else if job.d2h[0].is_null() || job.d2h[1].is_null() { "null D2H event".to_string() }
+                      else if wait == Wait::Hung { format!("D2H not complete within the {} ms hang limit", sh.limits.hang.as_millis()) }
+                      else { "event query error".to_string() });
         }
         // SAFETY: go events of this slot, created in new().
         unsafe {
@@ -178,13 +268,22 @@ fn relay_loop(sh: Arc<Shared>) {
         }
         sh.done[job.slot].store(true, Release);
         sh.stats.relayed.fetch_add(1, Relaxed);
-        sh.stats.relay_wait_ns.fetch_add((t1 - t0).as_nanos() as u64, Relaxed);
+        sh.stats.relay_wait_ns.fetch_add(waited, Relaxed);
         sh.stats.copy_ns.fetch_add(t1.elapsed().as_nanos() as u64, Relaxed);
     }
 }
 
 impl Xchg {
     pub fn new(ze: Ze, ctx: [Handle; 2], slots: usize, bytes: usize) -> Result<Box<Xchg>, &'static str> {
+        let x = Self::with_limits(ze, ctx, slots, bytes, Limits::from_env())?;
+        let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok());
+        x.sh.fault_at.store(env("GGML_SYCL_B50LINK_FAULT_AT").unwrap_or(0), Relaxed);
+        x.sh.stall_at.store(env("GGML_SYCL_B50LINK_STALL_AT").unwrap_or(0), Relaxed);
+        x.sh.stall_ms.store(env("GGML_SYCL_B50LINK_STALL_MS").unwrap_or(4000), Relaxed);
+        Ok(x)
+    }
+
+    pub fn with_limits(ze: Ze, ctx: [Handle; 2], slots: usize, bytes: usize, limits: Limits) -> Result<Box<Xchg>, &'static str> {
         if slots < 2 || bytes == 0 {
             return Err("b50link xchg: need slots >= 2 and bytes > 0");
         }
@@ -230,8 +329,11 @@ impl Xchg {
             err: AtomicU32::new(0),
             stop: AtomicBool::new(false),
             stats: XStats::default(),
-            fault_at: AtomicU64::new(
-                std::env::var("GGML_SYCL_B50LINK_FAULT_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(0)),
+            limits,
+            reported: AtomicU64::new(0),
+            fault_at: AtomicU64::new(0),
+            stall_at: AtomicU64::new(0),
+            stall_ms: AtomicU64::new(0),
         });
         let s2 = sh.clone();
         let relay = std::thread::Builder::new().name("b50l-relay".into()).spawn(move || relay_loop(s2))
@@ -253,7 +355,7 @@ impl Xchg {
         let s = self.next;
         if !self.sh.done[s].load(Acquire) {
             self.sh.stats.arm_waits.fetch_add(1, Relaxed);
-            let deadline = Instant::now() + RELAY_DEADLINE + Duration::from_secs(1);
+            let deadline = Instant::now() + self.sh.limits.hang + Duration::from_secs(1);
             while !self.sh.done[s].load(Acquire) {
                 if Instant::now() >= deadline {
                     let _ = self.sh.err.compare_exchange(0, ERR_ARM, AcqRel, Acquire);
@@ -302,7 +404,22 @@ impl Xchg {
 
     /// Exchanges that delivered zeros instead of data (relay failures).
     pub fn timeouts(&self) -> u64 {
-        self.sh.stats.timeouts.load(Acquire)
+        self.sh.stats.timeouts.load(SeqCst)
+    }
+
+    /// Relay failures not reported before (0 = none). Call it after the queues are synchronized: every exchange of
+    /// the work that completed is then settled, so a failure inside it is visible here. Each failure is returned
+    /// once, to whichever caller takes it first (the sync-path status or the next graph compute).
+    pub fn take_failure(&self) -> u64 {
+        let n = self.sh.stats.timeouts.load(SeqCst);
+        let mut seen = self.sh.reported.load(SeqCst);
+        while n > seen {
+            match self.sh.reported.compare_exchange(seen, n, SeqCst, SeqCst) {
+                Ok(_) => return n - seen,
+                Err(cur) => seen = cur,
+            }
+        }
+        0
     }
 
     pub fn stats(&self) -> XchgStatsC {
@@ -314,6 +431,8 @@ impl Xchg {
             arm_waits: s.arm_waits.load(Relaxed),
             relay_wait_us: s.relay_wait_ns.load(Relaxed) / 1000,
             copy_us: s.copy_ns.load(Relaxed) / 1000,
+            stalls: s.stalls.load(Relaxed),
+            max_wait_us: s.max_wait_ns.load(Relaxed) / 1000,
         }
     }
 }
@@ -405,19 +524,26 @@ pub unsafe extern "C" fn b50l_xchg_timeouts(x: *const Xchg) -> u64 {
     if x.is_null() { 0 } else { (*x).timeouts() }
 }
 
+/// New relay failures since the last call (0 = none); see `Xchg::take_failure`.
+#[no_mangle]
+pub unsafe extern "C" fn b50l_xchg_take_failure(x: *const Xchg) -> u64 {
+    if x.is_null() { 0 } else { (*x).take_failure() }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn b50l_xchg_free(x: *mut Xchg) {
     if x.is_null() {
         return;
     }
     let s = (*x).stats();
-    eprintln!("b50link xchg report: posted={} relayed={} timeouts={} arm_waits={} relay_wait_us={} copy_us={} err={}",
-              s.posted, s.relayed, s.timeouts, s.arm_waits, s.relay_wait_us, s.copy_us, (*x).err());
+    eprintln!("b50link xchg report: posted={} relayed={} timeouts={} stalls={} max_wait_us={} arm_waits={} relay_wait_us={} \
+               copy_us={} err={}",
+              s.posted, s.relayed, s.timeouts, s.stalls, s.max_wait_us, s.arm_waits, s.relay_wait_us, s.copy_us, (*x).err());
     drop(Box::from_raw(x));
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::OnceLock;
@@ -427,10 +553,10 @@ mod tests {
         static C: OnceLock<Mutex<HashMap<usize, Arc<AtomicU32>>>> = OnceLock::new();
         C.get_or_init(|| Mutex::new(HashMap::new()))
     }
-    fn cell(h: Handle) -> Arc<AtomicU32> {
+    pub(crate) fn cell(h: Handle) -> Arc<AtomicU32> {
         cells().lock().unwrap().get(&(h as usize)).unwrap().clone()
     }
-    fn new_cell(v: u32) -> Handle {
+    pub(crate) fn new_cell(v: u32) -> Handle {
         static NEXT: AtomicU64 = AtomicU64::new(0x10_0000);
         let h = NEXT.fetch_add(8, Relaxed) as usize;
         cells().lock().unwrap().insert(h, Arc::new(AtomicU32::new(v)));
@@ -444,7 +570,7 @@ mod tests {
         *out = new_cell(0);
         ZE_RESULT_SUCCESS
     }
-    unsafe extern "C" fn signal(e: Handle) -> ze_result_t {
+    pub(crate) unsafe extern "C" fn signal(e: Handle) -> ze_result_t {
         cell(e).store(1, Release);
         ZE_RESULT_SUCCESS
     }
@@ -480,7 +606,7 @@ mod tests {
     unsafe extern "C" fn clm(_a: Handle, _d: *mut c_void, _s: *const c_void, _n: usize, _e: Handle, _w: u32, _p: *mut Handle) -> ze_result_t {
         ZE_RESULT_SUCCESS
     }
-    fn mock() -> Ze {
+    pub(crate) fn mock() -> Ze {
         Ze {
             event_pool_create: pool_create, event_pool_destroy: ok1, event_create: ev_create, event_destroy: ok1,
             event_host_synchronize: sync, event_query_status: query, event_host_signal: signal, event_host_reset: reset,
@@ -488,7 +614,7 @@ mod tests {
             cl_append_event_reset: cl2, cl_create_immediate: clc, cl_append_memory_copy: clm, cl_destroy: ok1,
         }
     }
-    fn wait_signalled(e: Handle) -> bool {
+    pub(crate) fn wait_signalled(e: Handle) -> bool {
         let end = Instant::now() + Duration::from_secs(2);
         while Instant::now() < end {
             if cell(e).load(Acquire) == 1 {
@@ -546,13 +672,17 @@ mod tests {
         assert_eq!(cell(sl3.go[1]).load(Acquire), 0);
     }
 
+    fn short() -> Limits {
+        Limits { warn: Duration::from_millis(100), hang: Duration::from_millis(400) }
+    }
+
     #[test]
     fn stuck_d2h_times_out_signals_and_sets_err() {
-        let mut x = Xchg::new(mock(), [0x1 as Handle, 0x2 as Handle], 2, 8).unwrap();
+        let mut x = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 2, 8, short()).unwrap();
         let (s, sl) = x.arm(8).unwrap();
         let (d0, d1) = (new_cell(1), new_cell(0)); // card 1 never completes
         x.post(s, 8, [d0, d1]);
-        let end = Instant::now() + RELAY_DEADLINE + Duration::from_secs(2);
+        let end = Instant::now() + short().hang + Duration::from_secs(2);
         while x.err() == 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -561,6 +691,108 @@ mod tests {
         assert!(x.arm(8).is_none(), "after an error the engine goes back to legacy");
         assert_eq!(x.stats().timeouts, 1);
         assert_eq!(x.timeouts(), 1);
+    }
+
+    // b50-linkstall: the defect. A D2H that completes after the old 3 s deadline (a GPU stall, real default limits)
+    // must deliver its real data: no zeros, no error, the relay just waits. f205937 uploaded zeros here.
+    #[test]
+    fn stall_past_3s_delivers_real_data() {
+        let mut x = Xchg::new(mock(), [0x1 as Handle, 0x2 as Handle], 2, 8).unwrap();
+        assert!(x.sh.limits.hang > Duration::from_secs(4), "default hang limit must outlast a 4 s stall");
+        let (s, sl) = x.arm(8).unwrap();
+        unsafe {
+            std::ptr::write_bytes(sl.out[0] as *mut u8, 0x21, 8);
+            std::ptr::write_bytes(sl.out[1] as *mut u8, 0x43, 8);
+        }
+        let (d0, d1) = (new_cell(1), new_cell(0));
+        x.post(s, 8, [d0, d1]);
+        let t = Instant::now();
+        let d1u = d1 as usize;
+        let stall = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(4000)); // card 1 stalls 4 s, then its D2H completes
+            unsafe { signal(d1u as Handle) };
+        });
+        std::thread::sleep(Duration::from_millis(3300));
+        assert_eq!(cell(sl.go[0]).load(Acquire), 0, "past 3 s the relay still waits for the data");
+        assert_eq!(x.err(), 0);
+        stall.join().unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        while !(cell(sl.go[0]).load(Acquire) == 1 && cell(sl.go[1]).load(Acquire) == 1) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(t.elapsed() >= Duration::from_millis(4000));
+        unsafe {
+            assert_eq!(*(sl.inp[0] as *const u8).add(7), 0x43);
+            assert_eq!(*(sl.inp[1] as *const u8).add(7), 0x21);
+        }
+        let st = x.stats();
+        assert_eq!((x.err(), st.timeouts, st.stalls, x.take_failure()), (0, 0, 1, 0));
+        assert!(st.max_wait_us >= 3_900_000);
+        assert!(x.arm(8).is_some(), "a stall is not a failure: the relay stays on");
+    }
+
+    // the GGML_SYCL_B50LINK_STALL_AT hook (the GPU check's injected stall) behaves like a real stall
+    #[test]
+    fn stall_hook_holds_then_delivers() {
+        let mut x = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 4, 8, short()).unwrap();
+        x.sh.stall_at.store(2, Relaxed);
+        x.sh.stall_ms.store(250, Relaxed); // > warn, < hang
+        for k in 1..=3u8 {
+            let (s, sl) = x.arm(8).unwrap();
+            unsafe { std::ptr::write_bytes(sl.out[1] as *mut u8, 0x50 + k, 8) };
+            let t = Instant::now();
+            x.post(s, 8, [new_cell(1), new_cell(1)]);
+            assert!(wait_signalled(sl.go[0]) && wait_signalled(sl.go[1]));
+            if k == 2 {
+                assert!(t.elapsed() >= Duration::from_millis(250), "exchange 2 is held");
+            }
+            assert_eq!(unsafe { *(sl.inp[0] as *const u8) }, 0x50 + k, "exchange {k}");
+        }
+        assert_eq!((x.err(), x.timeouts(), x.stats().stalls), (0, 0, 1));
+    }
+
+    // a held D2H longer than the hang limit fails like a dead card
+    #[test]
+    fn stall_hook_past_hang_limit_fails() {
+        let mut x = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 4, 8, short()).unwrap();
+        x.sh.stall_at.store(1, Relaxed);
+        x.sh.stall_ms.store(5000, Relaxed);
+        let (s, sl) = x.arm(8).unwrap();
+        unsafe { std::ptr::write_bytes(sl.out[1] as *mut u8, 0x77, 8) };
+        let t = Instant::now();
+        x.post(s, 8, [new_cell(1), new_cell(1)]);
+        assert!(wait_signalled(sl.go[0]) && wait_signalled(sl.go[1]));
+        assert!(t.elapsed() < Duration::from_secs(2), "gives up at the hang limit, not the hold");
+        assert_eq!(unsafe { *(sl.inp[0] as *const u8) }, 0);
+        assert_eq!((x.err(), x.timeouts()), (ERR_RELAY, 1));
+    }
+
+    #[test]
+    fn hang_limit_env_never_below_warn() {
+        assert_eq!(Limits::parse(Some("1000")).hang, STALL_WARN);
+        assert_eq!(Limits::parse(Some("90000")).hang, Duration::from_secs(90));
+        assert_eq!(Limits::parse(Some("junk")).hang, HANG_LIMIT);
+        assert_eq!(Limits::parse(None).hang, HANG_LIMIT);
+    }
+
+    // each relay failure is taken exactly once, by whichever check comes first
+    #[test]
+    fn take_failure_reports_each_failure_once() {
+        let mut x = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 4, 8, short()).unwrap();
+        assert_eq!(x.take_failure(), 0);
+        x.sh.fault_at.store(1, Relaxed);
+        let (s, sl) = x.arm(8).unwrap();
+        x.post(s, 8, [new_cell(1), new_cell(1)]);
+        assert!(wait_signalled(sl.go[0]) && wait_signalled(sl.go[1]));
+        let takers: Vec<_> = (0..4).map(|_| {
+            let p = &*x as *const Xchg as usize;
+            std::thread::spawn(move || unsafe { (*(p as *const Xchg)).take_failure() })
+        }).collect();
+        let got: u64 = takers.into_iter().map(|h| h.join().unwrap()).sum();
+        assert_eq!(got, 1);
+        assert_eq!(x.take_failure(), 0);
+        assert_eq!(unsafe { b50l_xchg_take_failure(&*x) }, 0);
+        assert_eq!(unsafe { b50l_xchg_take_failure(std::ptr::null()) }, 0);
     }
 
     // li72 (1): a failed relay must never upload the slot's previous (stale) data
@@ -591,11 +823,12 @@ mod tests {
         }
         let ze = mock();
         let t = Instant::now();
-        assert!(!query_until(&ze, std::ptr::null_mut(), t + RELAY_DEADLINE));
+        let lim = Limits::default();
+        assert_eq!(wait_d2h(&ze, std::ptr::null_mut(), t, lim, None, &mut || {}), Wait::Failed);
         let lost = Ze { event_query_status: query_lost, ..mock() };
-        assert!(!query_until(&lost, new_cell(0), t + RELAY_DEADLINE));
+        assert_eq!(wait_d2h(&lost, new_cell(0), t, lim, None, &mut || {}), Wait::Failed);
         assert!(t.elapsed() < Duration::from_millis(500));
-        assert!(query_until(&ze, new_cell(1), t + RELAY_DEADLINE));
+        assert_eq!(wait_d2h(&ze, new_cell(1), t, lim, None, &mut || {}), Wait::Done);
     }
 
     #[test]
