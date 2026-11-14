@@ -352,6 +352,21 @@
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
   },
+  "ae-llama-iq4glu": {
+   "ref": "autoengine-llama:b609a41-iq4glu",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch iq4glu b609a41 = iq4reorder caa0608 + reordered fused gate+up for same-type IQ4_XS (council r1 item 4, under GGML_SYCL_IQ4_REORDER); tbo MUL_MAT_VEC_FUSION iq4_xs 22/22 + MUL_MAT iq4 138/138 both cards at 0/1 (0530)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
   "ae-llama-mtpmerge": {
    "ref": "autoengine-llama:028c3ed-mtpmerge",
    "engine": "llamacpp",
