@@ -33,6 +33,7 @@ RANK = os.path.join(WT, "state", "hotx", "flashnext-0300-hot.tsv")
 TTFT_LENGTHS = [24, 32, 40, 48, 64, 96, 128, 192]
 TTFT_REPS = 3
 LONG_LENGTHS = [32000, 63000]
+ARM: dict = {}                     # the arm being measured (per-arm long_lengths / n_predict)
 
 
 def base_config() -> tuple[dict, dict]:
@@ -136,9 +137,9 @@ def measure_long(base_url: str, log=print, tiered: bool = False, slow: bool = Fa
     for i in range(2):
         c.chat_stream(bench.synth_text(40, 900 + i), 32, ignore_eos=True)
     res["long"] = []
-    for L in LONG_LENGTHS:
+    for L in ARM.get("long_lengths", LONG_LENGTHS):
         ids = _token_pool(c, L, 31000 + L)
-        body = {"prompt": ids, "n_predict": 64, "temperature": 0.0, "top_k": 1, "seed": 42,
+        body = {"prompt": ids, "n_predict": int(ARM.get("n_predict", 64)), "temperature": 0.0, "top_k": 1, "seed": 42,
                 "cache_prompt": False, "stream": False, "n_probs": 1, "post_sampling_probs": False, "ignore_eos": True}
         t0 = time.time()
         r = c._req("/completion", body, timeout=3600)
@@ -154,7 +155,22 @@ def measure_long(base_url: str, log=print, tiered: bool = False, slow: bool = Fa
     return res
 
 
-MEASURES = {"speed": None, "ttft": measure_ttft, "long": measure_long}
+def measure_layout(base_url: str, log=print, tiered: bool = False, slow: bool = False, quick: bool = False) -> dict:
+    """ae-speed v1 (decode short / @4K, pp @3.6K, G2, smoke) plus one prefill of a 16K-token prompt (council r3 item 4)."""
+    res = ORIG_MEASURE(base_url, log=log, tiered=tiered, slow=slow, quick=quick)
+    c = bench.OpenAIClient(base_url, timeout=1800)
+    ids = _token_pool(c, 16384, 41000)
+    r = c._req("/completion", {"prompt": ids, "n_predict": 1, "temperature": 0.0, "top_k": 1, "seed": 42,
+                               "cache_prompt": False, "stream": False}, timeout=1800)
+    t = r.get("timings") or {}
+    res["pp_16k"] = t.get("prompt_per_second")
+    res["pp_16k_tokens"] = t.get("prompt_n")
+    log(f"prefill 16K: {t.get('prompt_n')} tok at {t.get('prompt_per_second')} t/s")
+    return res
+
+
+ORIG_MEASURE = bench.measure_openai
+MEASURES = {"speed": None, "ttft": measure_ttft, "long": measure_long, "layout": measure_layout}
 
 
 def run(spec_path: str) -> None:
@@ -188,6 +204,8 @@ def run(spec_path: str) -> None:
             runner.log(f"fnsweep {spec['name']} {tag}: drop rc {pre['drop']['rc']} prewarm rc {pre['prewarm']['rc']} "
                        f"{pre['prewarm']['s']} s; env {arm.get('env')} set {arm.get('set')} extra {arm.get('extra')}")
             fn = MEASURES[arm.get("measure", "speed")]
+            ARM.clear()
+            ARM.update(arm)
             bench.measure_openai = fn or orig
             try:
                 res = runner.run_server_candidate(cfg, images, cdir, tiered=True)
@@ -197,9 +215,9 @@ def run(spec_path: str) -> None:
             with open(os.path.join(cdir, "server.log"), errors="replace") as f:
                 slog = f.read()
             res["log_counts"] = {k: slog.count(k) for k in ("MTP draft head trimmed to", "[FA-SPARSE]", "OVERFLOW",
-                                                            "failed to allocate")}
+                                                            "failed to allocate", "GGML_ASSERT")}
             res["log_lines"] = [ln[:240] for ln in slog.splitlines()
-                                if any(k in ln for k in ("trimmed to", "compute buffer size", "failed to allocate",
+                                if any(k in ln for k in ("trimmed to", "compute buffer size", "failed to allocate", "GGML_ASSERT", "model buffer size",
                                                          "OVERFLOW", "n_threads", "CPU_Mapped model buffer"))][:60]
             with open(out, "w") as f:
                 json.dump(res, f, indent=1, default=str)
@@ -250,7 +268,7 @@ def report(spec_path: str) -> str:
             c1 = x.get("c1") or {}
             ld = max([v for v in ((x.get("loadavg_start") or [0])[0], (x.get("loadavg_end") or [0])[0]) if v] or [0])
             L.append(("  NOISY (load > 6) " if ld > 6 else "") + f"- {a['id']} r{r}: err {str(x.get('error'))[:80] if x.get('error') else 'none'}; tg {_f(x.get('tg'))} "
-                     f"@4K {_f(x.get('tg_4k'))} pp {_f(x.get('pp'), 1)} acc {_f(x.get('draft_acceptance'), 3)} "
+                     f"@4K {_f(x.get('tg_4k'))} pp {_f(x.get('pp'), 1)} pp16k {_f(x.get('pp_16k'), 1)} vram {x.get('vram_gib')} acc {_f(x.get('draft_acceptance'), 3)} "
                      f"smoke {(x.get('smoke') or {}).get('score')} load {_f((x.get('loadavg_start') or [None])[0], 1)} "
                      f"cache_unstable {c1.get('cache_unstable')} swap {x.get('swap_in_mb')} logs {x.get('log_counts')}{q}")
             if x.get("ttft_median_ms"):
@@ -263,7 +281,7 @@ def report(spec_path: str) -> str:
         vs = a.get("vs", base_id)
         if a["id"] == vs or a["id"] == base_id:
             continue
-        for metric in ("tg_4k", "tg", "pp", "draft_acceptance"):
+        for metric in ("tg_4k", "tg", "pp", "pp_16k", "draft_acceptance"):
             pairs = []
             for r in range(1, R + 1):
                 x, b = runs.get((a["id"], r)), runs.get((vs, r))

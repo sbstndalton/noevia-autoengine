@@ -1,0 +1,10 @@
+{"name": "r3-layout", "rounds": 2,
+ "note": "council r3 item 4 (a)(b)(d) at 4K: -ts 42,7 puts layers 0-41 (all CPU-expert layers) on SYCL0 (llama-model.cpp:1782: il/49 < 42/49); draft head on SYCL0 on that layout; last, one -sm tensor load. Frozen layout + draft SYCL0 skipped (decides nothing if (a) passes; job 2 runs it if (a) fails).",
+ "arms": [
+  {"id": "frozen", "measure": "layout"},
+  {"id": "ts42", "measure": "layout", "set": {"tensor_split": [42, 7]}},
+  {"id": "ts42-d0", "measure": "layout", "set": {"tensor_split": [42, 7]}, "extra": ["--spec-draft-device", "SYCL0"]},
+  {"id": "smtensor", "measure": "speed", "rounds": [2], "vs": "frozen",
+   "set": {"split_mode": "tensor", "tensor_split": null, "ctx": 4096},
+   "env": {"SYCL_ENABLE_DEFAULT_CONTEXTS": "0", "GGML_SYCL_DEV2DEV_MEMCPY": "2"}}
+ ]}
