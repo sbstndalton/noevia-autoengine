@@ -220,7 +220,7 @@ def mode_run(out, ctxs):
 # ------------------------------------------------------------------ analyze (no GPU)
 STOP = {"sycl", "_V1", "V1", "queue", "handler", "nd_item", "detail", "props_kernel", "lauch_kernel", "launch_kernel",
         "RoundedRangeKernel", "item", "vec", "half_impl", "half", "dpct", "dim3", "ggml_sycl_detail", "oneapi", "mkl",
-        "gpu", "ggml_backend_sycl_context", "ggml_tensor", "access", "mode", "usmMem_t", "kernel_impl", "LEVEL1_API"}
+        "gpu", "ggml_sycl_esimd", "ggml_backend_sycl_context", "ggml_tensor", "access", "mode", "usmMem_t", "kernel_impl", "LEVEL1_API"}
 
 
 def short_name(raw):
@@ -245,7 +245,7 @@ def short_name(raw):
     if not toks:
         return raw[:60]
     name = toks[0]
-    extra = [t for t in toks[1:] if t.startswith("op_") or t.endswith("_policy")]
+    extra = [t for t in toks[1:] if t.startswith("op_") or t.endswith("_policy") or t.startswith("xmx_traits_")]
     m = re.search(r"block_(iq\d_(?:xxs|xs|nl|s|m)|q\d_(?:K|0|1)|mxfp4)", raw)
     if "mul_mat_vec" in name and m:
         extra.append(m.group(1))
@@ -253,7 +253,7 @@ def short_name(raw):
 
 
 QUANT = re.compile(r"^quantize_|_quantize_row|^quantize")          # activation quantise (not dequantize_)
-MATVEC = re.compile(r"mul_mat_vec|dmmv|esimd_launch|mmvq|gemm|mul_mat_q|dequantize_mul_mat|matmul|gemv", re.I)
+MATVEC = re.compile(r"mul_mat_vec|xmx_mul_mat|dmmv|esimd_launch|mmvq|gemm|mul_mat_q|dequantize_mul_mat|matmul|gemv", re.I)
 
 
 def op_class(name, purpose):
@@ -345,14 +345,41 @@ def synced_0533(ctx):
 def analyze(vdir, prof_ctx=None):
     run = json.load(open(os.path.join(vdir, "run.json")))
     passes = (run.get("decode") or {}).get("passes")
-    k, gpu, host = load_db(os.path.join(vdir, "vt", "sqlite-db", "dicer.db"))
+    k_marker, gpu, host = load_db(os.path.join(vdir, "vt", "sqlite-db", "dicer.db"))
     if not gpu:
         raise SystemExit("no GPU task instances in the result")
+    # 0614 finding: -start-paused does not stop the Level Zero task tracing (load, warm-up and prefill are in the
+    # result too), and the stored timestamps do not run at dd_marker_info.sys_frequency (1e9): the decode request's
+    # cluster lasts 10x its server time at 1 ns/tick. So pick the tick rate and the decode window together: split the
+    # timeline at gaps > 0.5 s with both cards idle, and take the (rate, cluster) whose length best matches the
+    # decode request's server time (prompt_ms + predicted_ms).
+    dec = run.get("decode") or {}
+    want_ms = (dec.get("predicted_ms") or 0) + (dec.get("prompt_ms") or 0)
+    _, allm0 = union([(g[0], g[1]) for g in gpu])
+    best = None
+    for hz in (1e9, 1e10, 3.072e9, 1e8):
+        kk = 1000.0 / hz
+        cl = [[allm0[0][0], allm0[0][1]]]
+        for s0, e0 in allm0[1:]:
+            if (s0 - cl[-1][1]) * kk > 500:
+                cl.append([s0, e0])
+            else:
+                cl[-1][1] = e0
+        for c0, c1 in cl:
+            err = abs((c1 - c0) * kk / want_ms - 1) if want_ms else 0
+            if best is None or err < best[0]:
+                best = (err, hz, c0, c1)
+    err, hz, w0, w1 = best
+    k = 1000.0 / hz
+    gpu = [g for g in gpu if g[0] >= w0 and g[1] <= w1]
+    host = [h for h in host if h[0] >= w0 and h[1] <= w1]
     devs = sorted({g[2] for g in gpu if g[2] is not None})
-    t0, t1 = min(g[0] for g in gpu), max(g[1] for g in gpu)
+    t0, t1 = w0, w1
     win = (t1 - t0) * k
     P = passes or 1
-    A = {"vdir": vdir, "ctx": run.get("ctx"), "window_ms": round(win, 1), "passes": passes,
+    A = {"vdir": vdir, "ctx": run.get("ctx"), "tick_hz": hz, "marker_hz": 1000.0 / k_marker,
+         "window_vs_server_err_pct": round(100 * err, 2), "server_decode_ms": round(want_ms, 1),
+         "window_ms": round(win, 1), "passes": passes,
          "pass_ms_server": (run.get("decode") or {}).get("pass_ms"), "pass_ms_window": round(win / P, 3),
          "decode": run.get("decode"), "n_gpu_instances": len(gpu), "n_host_calls": len(host)}
     # ---- busy share per card
@@ -407,7 +434,7 @@ def analyze(vdir, prof_ctx=None):
     A["copies"]["by_kind"] = {kk: {"per_pass": round(v[0] / P, 2), "ms_per_pass": round(v[1] / P, 3)}
                               for kk, v in sorted(A["copies"]["by_kind"].items(), key=lambda kv: -kv[1][1])}
     hw = defaultdict(lambda: [0, 0.0])
-    hin = [h for h in host if h[1] >= t0 and h[0] <= t1]
+    hin = host
     for s, e, name in hin:
         hw[name][0] += 1
         hw[name][1] += (e - s) * k
@@ -557,7 +584,8 @@ def mode_report(out):
         d = A.get("decode") or {}
         print(f"### 27B {ctx}: {d.get('predicted_n')} tokens, {A['passes']} target passes, drafts "
               f"{d.get('draft_n_accepted')}/{d.get('draft_n')}; server {A['pass_ms_server']} ms/pass under VTune, "
-              f"GPU window {A['pass_ms_window']} ms/pass\n")
+              f"GPU window {A['pass_ms_window']} ms/pass (window = the decode request's cluster: "
+              f"{A['window_ms']} ms vs server {A['server_decode_ms']} ms, tick rate {A['tick_hz']:.3g} Hz)\n")
         print("| card | busy % | busy ms/pass | kernels ms | copies ms | idle ms/pass | instances/pass |")
         print("|---|---|---|---|---|---|---|")
         for dv, c in A["cards"].items():
