@@ -187,7 +187,7 @@ def _chat(c, msgs: list, max_tokens: int, ignore_eos: bool = False) -> dict:
 
 def measure_needle(base_url: str, log=print, tiered: bool = False, slow: bool = False, quick: bool = False) -> dict:
     """Per length: one 3-needle prefill (recall), then the cached conversation continues with a 192-token
-    ignore_eos story = decode at depth (tg, draft acceptance, greedy text for A/B agreement)."""
+    ignore_eos story (ARM story_tokens, default 192) = decode at depth (tg, draft acceptance, greedy text for A/B agreement)."""
     import live_test as lt
     res: dict = {}
     if ARM.get("with_speed"):
@@ -211,7 +211,7 @@ def measure_needle(base_url: str, log=print, tiered: bool = False, slow: bool = 
         a = _chat(c, msgs, 96)
         rec, missed = lt.needle_recall(a["text"], exp)
         msgs += [{"role": "assistant", "content": a["text"]}, {"role": "user", "content": STORY}]
-        d = _chat(c, msgs, 192, ignore_eos=True)
+        d = _chat(c, msgs, int(ARM.get("story_tokens", 192)), ignore_eos=True)
         t = d["timings"]
         row = {"len": L, "prompt_tokens": got, "recall": rec, "missed": missed, "answer": a["text"][:200],
                "prompt_ms": a["timings"].get("prompt_ms"), "prompt_n": a["timings"].get("prompt_n"),
