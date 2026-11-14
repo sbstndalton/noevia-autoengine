@@ -12,6 +12,8 @@ research/LIVE-TEST-RUNBOOK.md section 0a; example tools/live_plans/frozen.exampl
 Watchdog (every 60 s while a step runs after production was stopped) aborts = `docker rm -f ae-live` then
 `docker start noevia-inference-llama-1` when: production is running again, new xe/drm/GPU kernel errors, MemAvailable <
 18 GB, ae-live exited/OOM-killed, 2 consecutive failed health checks, or the clock passes 12:45Z.
+After each model's checks ae-live stays up for the owner's chat until 11:15Z (27B) / 12:40Z (Flash-Next) or until
+`touch state/live/<date>/NEXT`; --no-hold skips that. ae-live is never started before 10:00Z.
 All host access goes through the Host class so tests inject fakes (tests/test_live_run.py never calls real docker).
 """
 from __future__ import annotations
@@ -46,6 +48,8 @@ MEM_FLOOR_GB = 18.0
 DF_FLOOR_GB = 20.0
 WATCHDOG_SCREEN = "prod-restore-watchdog"
 DEADLINE_HHMM = "12:45"                              # watchdog aborts after this
+WINDOW_START = "10:00"                               # no ae-live before this (run-* waits from 09:50Z, refuses earlier)
+HOLD_UNTIL = {"27b": "11:15", "flashnext": "12:40"}  # owner chat on ae-live until the slot end (li71 item 6, li75 B)
 STOP_EARLIEST_HHMM = "09:55"                         # cross-session hold starts 09:55Z
 BAN = ("09:00", "09:30")                             # evalq bans GPU work here
 SLOTS = {"27b": ("10:00", "11:15"), "flashnext": ("11:25", "12:40")}
@@ -64,7 +68,9 @@ NEEDLE_DEPTHS = (0.25, 0.5, 0.75)
 NEEDLE_VAULTS = (11, 23, 58)
 FALLBACK_CTX = 32768
 BENIGN_LOG = re.compile(r"/health|GET /models|GET /v1/models")
-GPU_ERR = re.compile(r"(\bxe \d|\[drm\]|\bdrm\b|i915).*(error|hang|reset|fail|timeout|wedged|gpu)", re.I)
+# xe/drm error lines; whole words only ("changed" in the vgaarb probe line is not a hang)
+GPU_ERR = re.compile(r"(\bxe \d|\[drm\]|\bdrm\b|i915).*(\*ERROR\*|\b(errors?|hang|hung|reset|fail(ed|ure)?|timeout|timed out|wedged)\b)",
+                     re.I)
 MODEL_KEYS = {"27b", "flashnext"}
 
 
@@ -228,6 +234,21 @@ def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE,
     return a
 
 
+def prewarm_for(argv: list[str], m: dict) -> list[str]:
+    """cachectl prewarm/residency argv with --gguf and --n-cpu-moe taken from the frozen model entry (li73: expert
+    ranges of the config that actually runs, e.g. ncm 34 if that wins)."""
+    a = list(argv)
+    vals = {"--gguf": f"{MODELS_DIR}/{m['gguf']}"}
+    fl = m.get("flags") or []
+    for opt in ("--n-cpu-moe", "-ncmoe"):
+        if opt in fl:
+            vals["--n-cpu-moe"] = fl[fl.index(opt) + 1]
+    for k, v in vals.items():
+        if k in a:
+            a[a.index(k) + 1] = v
+    return a
+
+
 # ------------------------------------------------------------------ needle blocks
 def build_haystack(target_tokens: int, depths, vaults, tok_per_sentence: float, filler: list[str]):
     import random
@@ -339,7 +360,8 @@ def needle_block(c, model: str, cap_s: float, filler: list[str], log, sleep=time
 # ------------------------------------------------------------------ runner
 class Runner:
     def __init__(self, host: Host, state_dir: str, frozen_path: str, ignore_window: bool = False,
-                 watchdog_interval: float = 60.0, make_client=None, checks_fn=None, filler=None, gid: str | None = None):
+                 watchdog_interval: float = 60.0, make_client=None, checks_fn=None, filler=None, gid: str | None = None,
+                 hold: bool = True):
         self.h = host
         self.state_dir = state_dir
         self.frozen_path = frozen_path
@@ -349,6 +371,8 @@ class Runner:
         self.checks_fn = checks_fn
         self.filler = filler
         self.gid = gid
+        self.hold = hold and not ignore_window
+        self.next_flag = os.path.join(state_dir, "NEXT")
         self.lock = threading.RLock()
         self.abort = threading.Event()
         self.abort_reason = ""
@@ -357,6 +381,7 @@ class Runner:
         self.healthy_once = False
         self.health_fails = 0
         self.arm_iso = ""
+        self.journal_since = ""
         self.prod_stop_attempted = False
         self.restored = False
         self.restored_at = None
@@ -425,32 +450,33 @@ class Runner:
                 self.h.sleep(gap)
         return s
 
-    def kernel_gpu_errors(self, since_iso: str) -> int | None:
-        rc, out = self.h.run(["journalctl", "-k", "--no-pager", "-o", "cat", "--since", since_iso], 30)
+    def kernel_gpu_errors(self, since: str) -> tuple[int | None, list[str]]:
+        """(count, first lines) of xe/drm error lines in the kernel journal since `since` (UTC, "%Y-%m-%d %H:%M:%S")."""
+        rc, out = self.h.run(["journalctl", "-k", "--no-pager", "-o", "cat", "--since", since + " UTC"], 30)
         if rc != 0:
-            return None
-        return sum(1 for ln in out.splitlines() if GPU_ERR.search(ln))
+            return None, []
+        hits = [ln for ln in out.splitlines() if GPU_ERR.search(ln)]
+        return len(hits), hits[:3]
+
+    def gpu_containers(self, skip: tuple = ()) -> list[str]:
+        """Running containers (other than `skip`) with any /dev/dri device mapped (read-only docker ps/inspect)."""
+        rc, ps = self.h.run(["docker", "ps", "--format", "{{.Names}}"], 30)
+        out = []
+        for name in ps.split() if rc == 0 else []:
+            if name in skip:
+                continue
+            rc2, devs = self.h.run(["docker", "inspect", name, "--format", "{{json .HostConfig.Devices}}"], 20)
+            if rc2 == 0 and "/dev/dri" in devs:
+                out.append(name)
+        return out
 
     def vram_users(self) -> tuple[list[str], int]:
-        """(users with resident VRAM on GPU0, number of unreadable sources). Host /proc fdinfo scan plus a read-only
-        fdinfo scan inside every RUNNING noevia-* container that has /dev/dri mapped (processes of root containers are
-        not readable from the host)."""
-        link = self.h.readlink(f"/sys/class/drm/{CARDS[0]}/device") or ""
-        pdev0 = os.path.basename(link)
+        """(possible GPU0 VRAM users, unreadable /proc entries). li71 asks for "no drm-resident-vram0 > 0 in any noevia
+        process"; root containers' fdinfo is not readable from the host (and we never docker exec into noevia-*), so the
+        closest safe check is: no running container has /dev/dri mapped, no readable host process holds GPU0 VRAM, and
+        (in stop_prod) GPU0 idle_status reaches gt-c6."""
+        pdev0 = os.path.basename(self.h.readlink(f"/sys/class/drm/{CARDS[0]}/device") or "")
         users, unread = [], 0
-
-        def parse(txt: str, who: str):
-            pdev = None
-            for line in txt.splitlines():
-                k, _, v = line.partition(":")
-                if k == "drm-pdev":
-                    pdev = v.strip()
-                elif k == "drm-resident-vram0" and pdev == pdev0:
-                    try:
-                        if int(v.split()[0]) > 0 and who not in users:
-                            users.append(who)
-                    except (ValueError, IndexError):
-                        pass
         for pid in self.h.listdir("/proc") or []:
             if not pid.isdigit():
                 continue
@@ -459,20 +485,23 @@ class Runner:
                 unread += 1
                 continue
             for fd in fds:
-                t = self.h.read(f"/proc/{pid}/fdinfo/{fd}")
-                if t and "drm-resident-vram0" in t:
-                    parse(t, f"host pid {pid} ({(self.h.read(f'/proc/{pid}/comm') or '?').strip()})")
-        rc, ps = self.h.run(["docker", "ps", "--format", "{{.Names}}"], 30)
-        for name in [n for n in ps.split() if n.startswith("noevia-")] if rc == 0 else []:
-            rc, devs = self.h.run(["docker", "inspect", name, "--format", "{{json .HostConfig.Devices}}"], 20)
-            if rc != 0 or "/dev/dri" not in devs:
-                continue
-            rc, txt = self.h.run(["docker", "exec", name, "sh", "-c",
-                                  "for f in /proc/*/fdinfo/*; do grep -E 'drm-pdev|drm-resident-vram0' $f 2>/dev/null; done"], 60)
-            if rc != 0:
-                unread += 1
-            else:
-                parse(txt, f"container {name}")
+                t = self.h.read(f"/proc/{pid}/fdinfo/{fd}") or ""
+                if "drm-resident-vram0" not in t:
+                    continue
+                pdev, vram = None, 0
+                for line in t.splitlines():
+                    k, _, v = line.partition(":")
+                    if k == "drm-pdev":
+                        pdev = v.strip()
+                    elif k == "drm-resident-vram0":
+                        try:
+                            vram = int(v.split()[0])
+                        except (ValueError, IndexError):
+                            pass
+                who = f"host pid {pid} ({(self.h.read(f'/proc/{pid}/comm') or '?').strip()})"
+                if pdev == pdev0 and vram > 0 and who not in users:
+                    users.append(who)
+        users += [f"container {n} (has /dev/dri mapped)" for n in self.gpu_containers()]
         return users, unread
 
     # ---- guards
@@ -501,6 +530,9 @@ class Runner:
                 fails.append(f"container {n} already exists")
         if rc == 0 and PROD not in names:
             fails.append(f"production container {PROD} is not running (start state must be production up)")
+        others = self.gpu_containers(skip=(PROD,))
+        if others:
+            fails.append(f"containers other than production hold /dev/dri (evalq ae-run left over?): {others}")
         try:
             os.makedirs(SLOTS_DIR, exist_ok=True)
         except OSError as e:
@@ -596,23 +628,26 @@ class Runner:
             return self.verdict("stop-prod", False, "production still running after docker stop")
         self.arm()
         users: list[str] = []
-        unread = 0
-        for _ in range(5):
+        unread, idle = 0, []
+        end = self.h.now() + dt.timedelta(seconds=60)      # the driver may need a few seconds to release the context
+        while True:
             users, unread = self.vram_users()
-            if not users:
+            idle = self.gpu_idle_samples(3, 2.0)[CARDS[0]]
+            if not users and idle.count("gt-c6") >= 2:
                 break
-            self.h.sleep(2)
+            if self.h.now() >= end:
+                break
+            self.h.sleep(5)
         if users:
             return self.verdict("stop-prod", False, f"GPU0 still has VRAM users: {users}")
-        idle = self.gpu_idle_samples(3, 2.0)[CARDS[0]]
-        note = f" ({unread} fdinfo sources unreadable; GPU0 idle_status {idle})" if unread else ""
-        if unread and "gt-c6" not in idle:
-            return self.verdict("stop-prod", False, f"cannot read all fdinfo and GPU0 is not idle: {idle}")
-        return self.verdict("stop-prod", True, f"production stopped, GPU0 has no resident VRAM user{note}")
+        if idle.count("gt-c6") < 2:
+            return self.verdict("stop-prod", False, f"GPU0 not idle 60 s after the stop: {idle}")
+        return self.verdict("stop-prod", True, "production stopped; GPU0: no container with /dev/dri, no readable host process with "
+                                               f"resident VRAM ({unread} root /proc entries unreadable), idle_status {idle}")
 
     # ---- watchdog
     def arm(self) -> None:
-        self.arm_iso = self.h.now().strftime("%Y-%m-%d %H:%M:%S")
+        self.arm_iso = self.journal_since = self.h.now().strftime("%Y-%m-%d %H:%M:%S")
         self.armed = True
 
     def watchdog_check(self) -> str | None:
@@ -621,9 +656,14 @@ class Runner:
             return None
         if self.prod_running():
             return "production container is running again"
-        n = self.kernel_gpu_errors(self.arm_iso)
+        nxt = (self.h.now() - dt.timedelta(seconds=5)).strftime("%Y-%m-%d %H:%M:%S")   # 5 s overlap between passes
+        n, lines = self.kernel_gpu_errors(self.journal_since)
         if n:
-            return f"{n} new xe/drm/GPU kernel error line(s)"
+            return f"{n} new xe/drm/GPU kernel error line(s): {' | '.join(lines)[:300]}"
+        if n is not None:
+            self.journal_since = nxt
+        else:
+            self.log("WARN watchdog: journalctl -k unreadable this pass")
         mem = self.h.mem_available_gb()
         if mem is not None and mem < MEM_FLOOR_GB:
             return f"MemAvailable {mem:.1f} GB < {MEM_FLOOR_GB}"
@@ -726,6 +766,7 @@ class Runner:
         tries = [None] + ([RETRY_CTX] if model == "27b" else [])
         for i, ctx in enumerate(tries):
             self.expect_live = False        # a start-up exit is handled here, not by the watchdog
+            self.check_abort()              # never (re)create ae-live after the watchdog restored production
             rc, out = self.docker("run", *build_run_argv(frozen, model, self.gid or _gid(), ctx=ctx)[2:], timeout=120)
             if rc != 0:
                 res["error"] = f"docker run failed: {out.strip()[:200]}"
@@ -750,8 +791,12 @@ class Runner:
         now = self.h.now()
         if not bad and not self.ignore_window and now > hhmm_today(now, end) - dt.timedelta(minutes=10):
             bad = f"{now:%H:%M}Z is too close to the end of the {model} slot ({end}Z)"
+        if not bad and not self.ignore_window and now < hhmm_today(now, WINDOW_START) - dt.timedelta(minutes=10):
+            bad = f"{now:%H:%M}Z is more than 10 min before the {WINDOW_START}Z window start"
         if not bad and model not in frozen["models"]:
             bad = f"{model} missing from frozen.json"
+        if not bad and self.abort.is_set():
+            bad = f"run already aborted ({self.abort_reason})"
         if bad:
             return self.verdict(step, False, "skipped: " + bad)
         if self.prod_running() is not False:
@@ -767,13 +812,19 @@ class Runner:
         if not self.armed:
             self.arm()
         self.start_watchdog()
+        start_dt = hhmm_today(self.h.now(), WINDOW_START)
+        if not self.ignore_window and self.h.now() < start_dt:
+            self.log(f"waiting for {WINDOW_START}Z before starting ae-live (watchdog running)")
+            while self.h.now() < start_dt:
+                self.check_abort()
+                self.h.sleep(min(10.0, (start_dt - self.h.now()).total_seconds()))
         m = frozen["models"][model]
         res: dict = {"model": model, "image": frozen["image"], "started": self.h.now().isoformat()}
         try:
             res["cache_label"] = self.cache_label(m["gguf"])
             if model == "flashnext":
                 import live_launch
-                pre, resid = live_launch.warmup_cmds()
+                pre, resid = (prewarm_for(x, m) for x in live_launch.warmup_cmds())
                 rc, out = self.h.run(pre, 900)
                 self.log(f"cachectl prewarm rc {rc}: {out.strip()[-200:]}")
                 rc2, out2 = self.h.run(resid, 120)
@@ -819,6 +870,8 @@ class Runner:
                 live_test.write_record(r, self.state_dir)
             res["accept"] = self.draft_acceptance()
             res["overall"] = r.get("overall")
+            self.save(f"{model}.json", res)
+            self.hold_for_chat(model)
             return self._finish_model(model, res, res["overall"] == "PASS")
         except Aborted:
             res["error"] = f"aborted: {self.abort_reason}"
@@ -827,6 +880,27 @@ class Runner:
         except Exception as e:  # noqa: BLE001
             res["error"] = f"{type(e).__name__}: {e}"
             return self._finish_model(model, res, False)
+
+    def hold_for_chat(self, model: str) -> None:
+        """li75 B: keep ae-live up for the owner's chat until HOLD_UNTIL[model] (watchdog stays on). `touch <state>/NEXT`
+        ends the hold early; Ctrl-C ends the whole run with a restore."""
+        if not self.hold:
+            return
+        until = hhmm_today(self.h.now(), HOLD_UNTIL[model])
+        if self.h.now() >= until:
+            return
+        self.log(f"READY FOR CHAT: {model} on ae-live until {HOLD_UNTIL[model]}Z (end early: touch {self.next_flag})")
+        while self.h.now() < until:
+            self.check_abort()
+            if self.h.exists(self.next_flag):
+                try:
+                    os.remove(self.next_flag)
+                except OSError:
+                    pass
+                self.log("hold ended early (NEXT flag)")
+                return
+            self.h.sleep(min(10.0, max(1.0, (until - self.h.now()).total_seconds())))
+        self.log(f"hold ended at {HOLD_UNTIL[model]}Z")
 
     def draft_acceptance(self) -> float | None:
         """Best effort: accepted/drafted from the server's /metrics counters (None if the names are not there)."""
@@ -862,13 +936,28 @@ class Runner:
 
     # ---- restore
     def restore(self) -> int:
+        """Ctrl-C / SIGTERM / SIGHUP are ignored while restoring, so a second interrupt cannot leave production stopped."""
+        old = {}
+        if threading.current_thread() is threading.main_thread():
+            for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                old[sg] = signal.signal(sg, signal.SIG_IGN)
+        try:
+            return self._restore()
+        finally:
+            for sg, hd in old.items():
+                signal.signal(sg, hd)
+
+    def _restore(self) -> int:
         self.log("restore: removing ae-live, starting production")
         self.docker("rm", "-f", LIVE, timeout=120)
         self.expect_live = False
         pre = None
         txt = self.h.read(os.path.join(self.state_dir, "prod.json"))
         if txt:
-            pre = json.loads(txt)
+            try:
+                pre = json.loads(txt)
+            except ValueError:
+                self.log("WARN prod.json unreadable")
         info = self.prod_info()
         if info and not info["running"]:
             self.docker("start", PROD, timeout=120)
@@ -963,6 +1052,7 @@ class Runner:
     def _all_inner_models(self, fz: dict, skip_27b: bool = False) -> int:
         rc = 0
         for model in ("27b", "flashnext"):
+            self.check_abort()
             if model == "27b" and skip_27b:
                 continue
             if model == "flashnext":
@@ -982,7 +1072,7 @@ class Runner:
             raise
         finally:
             self.stop_watchdog()
-            if self.prod_stop_attempted:
+            if self.prod_stop_attempted or self.abort.is_set():
                 rrc = self.restore()
         return result or rrc
 
@@ -1011,12 +1101,13 @@ def main(argv=None) -> int:
     ap.add_argument("--frozen", default=os.path.join(ROOT, "state", "live", "frozen.json"))
     ap.add_argument("--state-dir", help="default state/live/<UTC date>")
     ap.add_argument("--ignore-window", action="store_true", help="drill only: skip the 09:55Z / slot / ban time guards")
+    ap.add_argument("--no-hold", action="store_true", help="stop ae-live right after the checks (no owner-chat hold)")
     a = ap.parse_args(argv)
     host = Host()
     sd = a.state_dir or os.path.join(ROOT, "state", "live", host.now().strftime("%Y-%m-%d"))
     from live_test import LC_FILLER
     r = Runner(host, sd, a.frozen, a.ignore_window, make_client=_default_client, checks_fn=_default_checks,
-               filler=LC_FILLER)
+               filler=LC_FILLER, hold=not a.no_hold)
 
     def on_signal(signum, _frame):
         raise KeyboardInterrupt(f"signal {signum}")

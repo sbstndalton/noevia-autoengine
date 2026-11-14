@@ -1,6 +1,6 @@
 # Live test runbook (window 2026-11-14 10:00-13:00Z; never 09:00-09:30Z)
 
-Status: written by b50-sonnet-live, 0a/frozen.json/live_run.py/run order by b50-sonnet-live2 (second MR, li73-li75). Nothing here has
+Status: written by b50-sonnet-live, 0a/frozen.json/live_run.py/run order by b50-sonnet-live2 (li73-li75), reviewed and fixed by b50-opus-live (li76). Nothing here has
 been run against production. Image, flags and env come ONLY from `state/live/frozen.json` (autoengine writes it at the 08:00Z freeze;
 image `autoengine-llama:51da580-live`). Quote only the claim sheet below; "128K not run (unstable)" for Flash-Next 128K.
 
@@ -38,8 +38,10 @@ inbox, ack by 09:30Z (no ack = NO-GO). The script re-checks every 60 s that prod
 was started by someone else.
 **Restore is required on ANY abort and at the end**, not only at 12:50Z. Abort = `docker rm -f ae-live` then
 `docker start noevia-inference-llama-1`. Triggers (watchdog, every 60 s): production running again; new xe/drm/GPU kernel errors
-(journalctl -k; dmesg is not readable here); MemAvailable < 18 GB; ae-live exited or OOM-killed; 2 consecutive failed health
-checks; clock past 12:45Z. The `finally` also covers Ctrl-C / SIGTERM / SIGHUP. The 12:50Z screen watchdog is only the backstop.
+(journalctl -k since the last pass, whole-word error/hang/reset/fail/timeout/wedged or `*ERROR*`; dmesg is not readable here); MemAvailable < 18 GB;
+ae-live exited or OOM-killed; 2 consecutive failed health checks; clock past 12:45Z. The `finally` also covers Ctrl-C / SIGTERM / SIGHUP, and
+signals are ignored WHILE the restore runs (a second Ctrl-C cannot leave production stopped). After an abort no step re-creates ae-live.
+The 12:50Z screen watchdog is only the backstop.
 
 Commands (b50-lead types these, from the master checkout; run `all` inside a screen: `screen -S b50-live-run`):
 ```
@@ -54,16 +56,25 @@ python3 tools/live_run.py run-27b
 python3 tools/live_run.py run-flashnext
 python3 tools/live_run.py restore          # always safe to run; idempotent
 tail -f state/live/$(date -u +%F)/run.log  # in a second window
+touch state/live/$(date -u +%F)/NEXT       # end the current owner-chat hold early (go to the next model / restore)
 ```
+**Owner-chat hold:** after each model's checks and needle blocks the run logs `READY FOR CHAT: <model> on ae-live until <HH:MM>Z` and keeps
+ae-live up (watchdog on) until 11:15Z (27B) / 12:40Z (Flash-Next), or until `touch state/live/<date>/NEXT`. Ctrl-C ends the whole run with a
+restore. `--no-hold` skips the hold (drills; `--ignore-window` also skips it). `run-*` never starts ae-live before 10:00Z: from 09:50Z it waits
+(watchdog on), earlier it refuses.
 Every step appends to `state/live/<UTC date>/run.log` and prints one `VERDICT <step>: PASS|FAIL - ...` line; `all` exits 0/1/2
 (2 = aborted). Results: `state/live/<date>/{27b,flashnext}.json` (+ the usual `<UTC>-<model>/record.md`), `prod.json`
 (device mapping + memory limit recorded at stop-prod), `run.log` (the restore EVIDENCE line for the ledger).
-- **stop-prod** = `docker stop noevia-inference-llama-1`, then confirms GPU0 has no resident VRAM user: a `/proc/*/fdinfo` scan for
-  `drm-resident-vram0 > 0` on GPU0's pdev, plus the same read-only scan inside any running noevia-* container with /dev/dri mapped
-  (root containers' fdinfo is not readable from the host). If nothing is readable it falls back to GPU0 `idle_status` = gt-c6 and says
-  so in the verdict. Records the device mapping and memory limit for the restore check. Refuses before 09:55Z and in 09:00-09:30Z.
+- **stop-prod** = `docker stop noevia-inference-llama-1`, then confirms GPU0 has no VRAM user. li71's literal check (no
+  `drm-resident-vram0 > 0` in any noevia process's fdinfo) cannot be done from the host: production runs as root and its `/proc/<pid>/fdinfo`
+  is unreadable to sebastian (checked 04:35Z), and we do not `docker exec` into noevia-* containers. Closest safe check, for up to 60 s:
+  (1) no running container has `/dev/dri` mapped (docker inspect; production was the only noevia-* one with a GPU), (2) no readable host
+  process holds `drm-resident-vram0 > 0` on GPU0's pdev, (3) GPU0 gt0 `idle_status` = gt-c6 in >= 2 of 3 samples. Fails (and restores
+  production) otherwise. Records the device mapping and memory limit for the restore check. Refuses before 09:55Z and in 09:00-09:30Z.
+  `preflight` also fails if any container other than production has `/dev/dri` mapped (e.g. a left-over evalq `ae-run`).
 - **run-27b / run-flashnext** (order, retry and kill times: section 1) launch `ae-live` from `state/live/frozen.json` with `--cache-ram 2048`
-  (Flash-Next: `--memory`/`docker_args` from frozen.json, `cachectl prewarm` first, residency recorded), run chat + speed + tools, then **1 needle @32K**,
+  (Flash-Next: `--memory`/`docker_args` from frozen.json, `cachectl prewarm` first with `--gguf`/`--n-cpu-moe` taken from frozen.json, residency
+  recorded), run chat + speed + tools, then **1 needle @32K**,
   then the long block: ONE prompt with 3 needles at 25/50/75 % (27B ~130K, cap 600 s, killed 11:00Z; Flash-Next ~60K, cap 1000 s, killed 12:30Z), prefilled
   once, then 3 questions that reuse the prompt cache, then a >= 128-token decode at depth. No fallback (the 32K needle already ran); a timeout or the kill time
   records "128K not measured in window". Speeds are labelled "cold cache" when the model file was not resident at the start (`fincore`). The container is created
@@ -106,11 +117,11 @@ The 27B 128K fit probe passed (`state/fit128k/result.json`, `-c 135168 -ub 1024`
 | 09:55 | `docker stop noevia-inference-llama-1` (stop-prod; only it) |
 | 10:00 | start the 27B from frozen.json (`-sm tensor ... -c 135168 -np 1 --spec-type draft-mtp --spec-draft-n-max 2`); not healthy in **10 min** or exited -> retry ONCE at `-c 34816` (long block then "not measured in window"), else skip the model |
 | ~10:12 | chat + speed + tools, then **1 needle @32K**, then the 128K 3-needle block (one ~130K prompt, cold-prefill cap 600 s) **killed at 11:00Z**: "128K not measured in window" |
-| 10:25-11:25 | owner chats (section "Owner connection") |
-| 11:30 | stop ae-live; if the 27B block overran **11:40Z skip Flash-Next**; else wait up to 5 min for MemAvailable >= 44 GB (else Flash-Next is aborted, production restored); `cachectl prewarm` (expert ranges only), then Flash-Next from frozen.json (`-c 65536`, `--memory 50g` - read from frozen.json, may become 56g -, `--memory-reservation 44g`, swappiness 0, memlock unlimited); no retry |
+| ~10:30-11:15 | owner chats (section "Owner connection") after `READY FOR CHAT` in run.log; hold ends 11:15Z or `touch .../NEXT` |
+| 11:15 | stop ae-live; if the 27B block overran **11:40Z skip Flash-Next**; else wait up to 5 min for MemAvailable >= 44 GB (else Flash-Next is aborted, production restored); `cachectl prewarm` (expert ranges only), then Flash-Next from frozen.json (`-c 65536`, `--memory 50g` - read from frozen.json, may become 56g -, `--memory-reservation 44g`, swappiness 0, memlock unlimited); no retry |
 | ~11:47 | chat + speed + tools, 1 needle @32K, then 3 needles @~60K (prefill cap 1000 s, killed 12:30Z) |
-| to 12:45 | owner chats; 12:45 watchdog abort |
-| 12:45-12:50 | stop ae-live, **b50-lead runs** `docker start noevia-inference-llama-1` (restore does it; the owner does not), rm live slots |
+| to 12:40 | owner chats (hold ends 12:40Z or NEXT); 12:45 watchdog abort as the backstop |
+| 12:40-12:45 | stop ae-live, restore runs `docker start noevia-inference-llama-1` (b50-lead's script, not the owner), rm live slots |
 | 12:50-13:05 | verify production healthy + one synthetic chat + clean journal; restore prints the 5-line report + ledger line |
 Decision tree: container exits -> docker logs tail (logged), retry once at -c 34816, else skip that model. Health not OK in 10 min -> stop (27B retry at
 32K; Flash-Next skip). GPU error in the journal -> abort, restore production, window over. MemAvailable < 18 GB -> abort now. OOMKilled -> abort

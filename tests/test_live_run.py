@@ -50,6 +50,8 @@ class FakeHost:
         self.healthy_only_with = None   # substring of the docker run argv; the server is healthy only for such a run
         self.live_args = ""
         self.live_dies = False          # the container exits right after `docker run`
+        self.extra_gpu = []             # other running containers with /dev/dri mapped (e.g. a left-over ae-run)
+        self.files = set()              # extra paths that exist (e.g. the NEXT flag)
 
     # ---- clock
     def now(self):
@@ -66,7 +68,7 @@ class FakeHost:
         return self.disk_gb
 
     def exists(self, path):
-        return path.endswith("queue/PAUSE") and self.pause
+        return (path.endswith("queue/PAUSE") and self.pause) or path in self.files
 
     def listdir(self, path):
         if path.endswith("evals/running"):
@@ -128,11 +130,13 @@ class FakeHost:
 
     def docker(self, a):
         if a[0] == "ps":
-            names = ["noevia-inference-embed-1"]
+            names = ["noevia-inference-embed-1"] + list(self.extra_gpu)
             if self.prod_running:
                 names.append(lr.PROD)
             if self.live_exists:
                 names.append(lr.LIVE)
+            if "|" not in " ".join(a):                 # --format {{.Names}}
+                return 0, "\n".join(names)
             return 0, "\n".join(f"{n}|Up 5 hours" for n in names)
         if a[0] == "inspect":
             tgt = a[1] if a[1] != "-f" else a[3]
@@ -150,6 +154,8 @@ class FakeHost:
                 return 0, f"{'true' if self.live_running else 'false'}|{'true' if self.live_oom else 'false'}|0"
             if tgt == "noevia-inference-embed-1":
                 return 0, "[]"
+            if tgt in self.extra_gpu:
+                return 0, json.dumps(DEV)
         if a[0] == "image":
             return (0, "sha256:x") if self.image_ok else (1, "No such image")
         if a[0] == "stop" and a[1] == lr.PROD:
@@ -680,7 +686,7 @@ class AllTests(unittest.TestCase):
         self.assertEqual(r.all(), 0)
         rep = open(os.path.join(r.state_dir, "report.txt")).read()
         self.assertIn("LEDGER: 2026-11-14 live test | image autoengine-llama:51da580-live | 27b tg4k 27.0/acc n/a", rep)
-        self.assertIn("prod restored 09:58Z", rep)
+        self.assertIn("prod restored 12:40Z", rep)          # owner-chat hold ran to the Flash-Next slot end
         self.assertEqual(len([ln for ln in rep.splitlines() if ln[:2] in ("1.", "2.", "3.", "4.", "5.")]), 5)
 
     def test_model_slot_start_guard(self):
@@ -761,3 +767,171 @@ class RestoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixTests(unittest.TestCase):
+    """b50-opus-live review fixes: journal regex, uninterruptible restore, abort races, 10:00Z start, chat hold,
+    prewarm from frozen.json, GPU0 user check without docker exec."""
+
+    def test_gpu_err_regex(self):
+        bad = ["xe 0000:04:00.0: [drm] Tile0: GT0: Engine reset: engine_class=ccs, logical_mask: 0x1, guc_id=2",
+               "xe 0000:08:00.0: [drm] Tile0: GT0: Engine memory CAT error [18]: class=bcs",
+               "xe 0000:04:00.0: [drm] *ERROR* GT0: timed out waiting for GuC", "xe 0000:04:00.0: [drm] GT0: device wedged"]
+        ok = ["xe 0000:04:00.0: vgaarb: VGA decodes changed: olddecodes=io+mem,decodes=none:owns=none",
+              "xe 0000:04:00.0: [drm] Using GuC firmware from xe/bmg_guc_70.bin version 70.44.1",
+              "audit: type=1400 apparmor=ALLOWED operation=open error=-13 name=/tmp/x"]
+        for ln in bad:
+            self.assertTrue(lr.GPU_ERR.search(ln), ln)
+        for ln in ok:
+            self.assertFalse(lr.GPU_ERR.search(ln), ln)
+
+    def test_journal_query_is_utc_and_incremental(self):
+        h = FakeHost("2026-11-14T10:30:00")
+        h.prod_running = False
+        r = make_runner(h)
+        r.arm()
+        r.watchdog_check()
+        h.sleep(60)
+        r.watchdog_check()
+        js = [c for c in h.cmds if c[0] == "journalctl"]
+        self.assertEqual(js[0][-1], "2026-11-14 10:30:00 UTC")
+        self.assertEqual(js[1][-1], "2026-11-14 10:29:55 UTC")      # moved forward, 5 s overlap
+        h.journal = "xe 0000:04:00.0: [drm] Tile0: GT0: Engine reset: engine_class=ccs\n"
+        self.assertIn("Engine reset", r.watchdog_check())
+
+    def test_restore_ignores_signals_and_puts_handlers_back(self):
+        import signal
+        h = FakeHost("2026-11-14T12:40:00")
+        h.prod_running = False
+        r = make_runner(h)
+        seen = []
+        orig = h.run
+        h.run = lambda argv, timeout=60: (seen.append(signal.getsignal(signal.SIGTERM)), orig(argv, timeout))[1]
+        before = signal.getsignal(signal.SIGTERM)
+        self.assertEqual(r.restore(), 0)
+        self.assertTrue(seen and all(x == signal.SIG_IGN for x in seen))
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before)
+        self.assertTrue(h.prod_running)
+
+    def test_no_docker_run_after_abort(self):
+        h = FakeHost("2026-11-14T10:05:00")
+        h.prod_running = False
+        r = make_runner(h)
+        r.abort.set()
+        r.abort_reason = "test"
+        with self.assertRaises(lr.Aborted):
+            r.launch_healthy("27b", lr.load_frozen(EXAMPLE, h), {})
+        self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 1)
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+
+    def test_abort_during_27b_stops_before_flashnext(self):
+        h = FakeHost("2026-11-14T10:05:00")
+        h.prod_running = False
+        r = make_runner(h)
+        r.prod_stop_attempted = True
+        r.armed = True
+
+        def checks_abort(c, model, log):
+            r.abort_restore("ae-live exited unexpectedly")
+            return checks_ok(c, model, log)
+        r.checks_fn = checks_abort
+        with self.assertRaises(lr.Aborted):
+            r._all_inner_models(lr.load_frozen(EXAMPLE, h))
+        runs = [c for c in docker_cmds(h) if c.startswith("run")]
+        self.assertEqual(len(runs), 1)                              # the 27B only; Flash-Next never launched
+        self.assertFalse(any("prewarm" in " ".join(c) for c in h.cmds))
+
+    def test_waits_for_window_start(self):
+        h = FakeHost("2026-11-14T09:56:00")
+        h.prod_running = False
+        r = make_runner(h, hold=False)
+        times = []
+        orig = h.run
+        h.run = lambda argv, timeout=60: (times.append(h.t) if argv[:2] == ["docker", "run"] else None, orig(argv, timeout))[1]
+        self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 0, open(r.log_path).read())
+        self.assertGreaterEqual(times[0].strftime("%H:%M"), "10:00")
+
+    def test_refuses_long_before_window_start(self):
+        h = FakeHost("2026-11-14T09:40:00")
+        h.prod_running = False
+        r = make_runner(h)
+        self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 1)
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+
+    def test_hold_until_slot_end_and_next_flag(self):
+        h = FakeHost("2026-11-14T10:05:00")
+        h.prod_running = False
+        r = make_runner(h)
+        self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 0)
+        log = open(r.log_path).read()
+        self.assertIn("READY FOR CHAT: 27b on ae-live until 11:15Z", log)
+        stop = next(i for i, c in enumerate(log.splitlines()) if f"docker stop -t 30 {lr.LIVE}" in c)
+        self.assertTrue(log.splitlines()[stop].startswith("2026-11-14T11:15"))
+        h2 = FakeHost("2026-11-14T10:05:00")
+        h2.prod_running = False
+        r2 = make_runner(h2)
+        h2.files.add(r2.next_flag)
+        self.assertEqual(r2.run_model("27b", lr.load_frozen(EXAMPLE, h2)), 0)
+        self.assertIn("hold ended early", open(r2.log_path).read())
+        self.assertLess(h2.t.strftime("%H:%M"), "10:30")
+
+    def test_abort_during_hold(self):
+        h = FakeHost("2026-11-14T10:05:00")
+        h.prod_running = False
+        r = make_runner(h)
+        orig = h.sleep
+
+        def sleep(s):
+            orig(s)
+            if h.t.strftime("%H:%M") >= "10:40" and not r.abort.is_set() and r.expect_live:
+                r.abort_restore("MemAvailable 12.0 GB < 18.0")
+        h.sleep = sleep
+        with self.assertRaises(lr.Aborted):
+            r.run_model("27b", lr.load_frozen(EXAMPLE, h))
+        self.assertTrue(h.prod_running)
+        self.assertFalse(h.live_exists)
+
+    def test_ignore_window_or_no_hold_skips_hold(self):
+        for kw in (dict(ignore_window=True), dict(hold=False)):
+            with self.subTest(kw):
+                h = FakeHost("2026-11-14T10:05:00")
+                h.prod_running = False
+                r = make_runner(h, **kw)
+                self.assertEqual(r.run_model("27b", lr.load_frozen(EXAMPLE, h)), 0)
+                self.assertNotIn("READY FOR CHAT", open(r.log_path).read())
+
+    def test_prewarm_uses_frozen_gguf_and_ncm(self):
+        fz = lr.load_frozen(EXAMPLE, FakeHost())
+        m = json.loads(json.dumps(fz["models"]["flashnext"]))
+        fl = m["flags"]
+        fl[fl.index("--n-cpu-moe") + 1] = "34"
+        pre = lr.prewarm_for(["cachectl", "prewarm", "--gguf", "/old.gguf", "--rank", "r.tsv", "--n-cpu-moe", "42"], m)
+        self.assertEqual(pre[pre.index("--n-cpu-moe") + 1], "34")
+        self.assertEqual(pre[pre.index("--gguf") + 1], f"{lr.MODELS_DIR}/{m['gguf']}")
+        self.assertEqual(pre[pre.index("--rank") + 1], "r.tsv")
+
+    def test_preflight_fails_on_leftover_gpu_container(self):
+        h = FakeHost()
+        h.extra_gpu = ["ae-run"]
+        r = make_runner(h)
+        self.assertEqual(r.preflight(), 1)
+        self.assertIn("ae-run", open(r.log_path).read())
+
+    def test_stop_prod_gpu_container_and_no_exec(self):
+        h = FakeHost()
+        h.extra_gpu = ["ae-run"]
+        r = make_runner(h)
+        self.assertEqual(r.stop_prod(), 1)
+        self.assertIn("container ae-run", open(r.log_path).read())
+        self.assertFalse([c for c in docker_cmds(h) if c.startswith("exec")])
+
+    def test_stop_prod_waits_for_gpu0_idle(self):
+        h = FakeHost()
+        seq = iter(["gt-c0"] * 6 + ["gt-c6"] * 100)
+        h.read = lambda p, _o=h.read: (next(seq) + "\n") if p.endswith("idle_status") else _o(p)
+        self.assertEqual(make_runner(h).stop_prod(), 0)
+        h2 = FakeHost()
+        h2.idle = "gt-c0"
+        r2 = make_runner(h2)
+        self.assertEqual(r2.stop_prod(), 1)
+        self.assertIn("not idle 60 s", open(r2.log_path).read())
