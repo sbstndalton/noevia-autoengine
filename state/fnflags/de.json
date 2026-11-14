@@ -1,0 +1,26 @@
+{
+ "name": "de",
+ "rounds": 2,
+ "note": "item 1(d) LLAMA_MTP_DRAFT_VOCAB=98304 load check + speed, (e) -ub 4096 -b 4096 prefill; ae-speed v1 per launch",
+ "arms": [
+  {
+   "id": "base",
+   "measure": "speed"
+  },
+  {
+   "id": "ub4096",
+   "measure": "speed",
+   "set": {
+    "ubatch": 4096,
+    "batch": 4096
+   }
+  },
+  {
+   "id": "vocab98k",
+   "measure": "speed",
+   "env": {
+    "LLAMA_MTP_DRAFT_VOCAB": 98304
+   }
+  }
+ ]
+}

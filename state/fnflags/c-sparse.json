@@ -1,0 +1,27 @@
+{
+ "name": "c-sparse",
+ "rounds": 1,
+ "baseline": "long-off",
+ "note": "item 1(c): GGML_SYCL_SPARSE_FA=1 + DEBUG=1 vs off at 32K and 63K prompts, greedy 64 tokens; count [FA-SPARSE] / OVERFLOW lines",
+ "arms": [
+  {
+   "id": "long-off",
+   "measure": "long",
+   "rounds": [
+    1
+   ]
+  },
+  {
+   "id": "long-sparse",
+   "measure": "long",
+   "rounds": [
+    1
+   ],
+   "vs": "long-off",
+   "env": {
+    "GGML_SYCL_SPARSE_FA": 1,
+    "GGML_SYCL_SPARSE_FA_DEBUG": 1
+   }
+  }
+ ]
+}
