@@ -1139,6 +1139,11 @@ extern "C" {
     // and is not necessary to call it explicitly in most cases
     LLAMA_API void llama_synchronize(struct llama_context * ctx);
 
+    // llama_synchronize, then 0, or -3 when a backend found that the work just completed ran on invalid data
+    // (ggml_backend_take_async_status; b50-link relay failure): the outputs of the last llama_decode/llama_process
+    // must not be used (treat it like a -3 from llama_decode). Each failure is reported once.
+    LLAMA_API int32_t llama_synchronize_status(struct llama_context * ctx);
+
     // Token logits obtained from the last call to llama_decode()
     // The logits for which llama_batch.logits[i] != 0 are stored contiguously
     // in the order they have appeared in the batch.

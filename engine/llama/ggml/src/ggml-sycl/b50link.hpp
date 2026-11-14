@@ -86,9 +86,11 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
 // true: both H2D copies enqueued, completion events in out[0], out[1]; false: use the legacy exchange
 bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
                                      const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]);
-// true once per new relay failure (an exchange whose uploads carried zeros instead of data): the caller fails its
-// graph compute so the request fails rather than continuing on invalid numbers; x is legacy-only afterwards.
-// This is the next compute after the failure: the pass that hit it still returns its (invalid) output.
+// true once per new relay failure (an exchange whose uploads carried zeros instead of data; the relay waits out
+// stalls and fails only at its hang limit, 30 s by default): the caller fails, so the request fails rather than
+// continuing on invalid numbers; x is legacy-only afterwards. Two callers: the backend's async status right after a
+// synchronize (ggml_backend_take_async_status -> llama_synchronize_status: the pass that used the exchange fails
+// before its output is read) and the start of the next graph compute (a backstop).
 bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x);
 // caller has drained both queues
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);
