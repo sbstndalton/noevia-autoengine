@@ -336,6 +336,21 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-kvonce": {
+   "ref": "autoengine-llama:372971e-kvonce",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch r1-kv-once 372971e = master e99f69b + GGML_SYCL_FA_GQA_PAD (tile FA: GQA ratio 6 padded to an 8-wide tile, one block per KV head; default off); council r1 item 6",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
