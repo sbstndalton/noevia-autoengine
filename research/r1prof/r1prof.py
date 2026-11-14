@@ -67,6 +67,8 @@ FLAG_CELLS = {"ub2048": {"-ub": "2048", "-b": "2048"},
 EXTRA_CELLS = {"p75": ["--spec-draft-p-min", "0.75"], "p60": ["--spec-draft-p-min", "0.6"]}
 for _c in ("n2", "n3", "n4", "p75", "p60"):
     CELLS[_c] = {}
+# lead 21:40Z: r1 #11 trimmed draft head under tensor split (branch trimts), image via R1P_IMAGE
+CELLS["trim"] = {"LLAMA_MTP_DRAFT_VOCAB": "98304"}
 
 
 def cell_flags(spec):
@@ -161,6 +163,8 @@ def frozen():
         assert fz["models"]["27b"]["gguf"] == mb["gguf"]
         fz["image"] = rules["images"][mb["image"]]["ref"]
         fz["models"]["27b"]["env"] = dict(mb.get("env") or {})
+    if os.environ.get("R1P_IMAGE"):
+        fz["image"] = os.environ["R1P_IMAGE"]
     return fz
 
 
@@ -590,6 +594,35 @@ def mode_mtp(out, cells):
         mtp_arm(out, f"ab{i}-{c}", c, quality=i < 2)
 
 
+def mode_trim(out):
+    """ABAB n2 vs n2+trim on one image (R1P_IMAGE): load log line, greedy 3 x 512 identity, acceptance, smoke"""
+    os.makedirs(out, exist_ok=True)
+    arms = []
+    for i, c in enumerate(["n2", "trim", "n2", "trim"]):
+        r = mtp_arm(out, f"ab{i}-{c}", c, quality=i < 2)
+        try:
+            lg = open(os.path.join(out, f"ab{i}-{c}", "server.log")).read()
+            r["trim_lines"] = [l for l in lg.splitlines() if "trimmed to" in l or "requantized" in l][:4]
+        except OSError:
+            r["trim_lines"] = None
+        arms.append(r)
+        log("trim", i, c, "trim lines", r["trim_lines"])
+    try:
+        a, b = (json.load(open(os.path.join(out, f"ab{i}-{c}", "greedy.json"))) for i, c in ((0, "n2"), (1, "trim")))
+        first_diff = []
+        for x, y in zip(a, b):
+            tx, ty = x.get("tokens") or [], y.get("tokens") or []
+            d = next((k for k, (u, v) in enumerate(zip(tx, ty)) if u != v), None)
+            first_diff.append(d if d is not None else (None if len(tx) == len(ty) else min(len(tx), len(ty))))
+        summ = {"greedy_first_diff": first_diff, "greedy_identical": all(d is None for d in first_diff)}
+    except Exception as e:
+        summ = {"greedy_error": repr(e)[:200]}
+    summ["arms"] = [{k: r.get(k) for k in ("arm", "tps_mean", "acc_prose", "acc_code", "smoke10", "trim_lines",
+                                           "error")} for r in arms]
+    append(os.path.join(out, "summary.jsonl"), summ)
+    log("trim summary", summ)
+
+
 # ------------------------------------------------------------------ env winner ABAB
 def mode_ab(out, a, b):
     os.makedirs(out, exist_ok=True)
@@ -638,6 +671,8 @@ def main():
         mode_dio(out)
     elif mode == "mtp":
         mode_mtp(os.path.join(out, "mtp"), sys.argv[3].split(","))
+    elif mode == "trim":
+        mode_trim(os.path.join(out, "trim"))
     elif mode == "ab":
         mode_ab(os.path.join(out, f"{sys.argv[3]}-vs-{sys.argv[4]}"), sys.argv[3], sys.argv[4])
     else:
