@@ -2971,6 +2971,81 @@ void ggml_vec_dot_iq2_xxs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const 
 #endif
 }
 
+#if defined(__AVX2__)
+// Multi-row dot (GGML_CPU_MMID_MULTIROW): one weight row against nr (1..4) q8_K activation rows. The grid and sign
+// decode of each 64-value step is done once and shared by the rows; every row keeps its own int32 sum per 256-block
+// and its own float accumulator in the same order as ggml_vec_dot_iq2_xxs_q8_K, so s[r] is bitwise equal to the
+// single-row call (integer sums are exact, so sumi1 + sumi2 folded into one register changes nothing).
+static inline __attribute__((always_inline)) void ggml_vec_dot_iq2_xxs_q8_K_mr_n(int n, float * GGML_RESTRICT s,
+        const void * GGML_RESTRICT vx, const void * const * vy, const int nr) {
+    const block_iq2_xxs * GGML_RESTRICT x = vx;
+    const block_q8_K * y[4];
+    for (int r = 0; r < nr; ++r) {
+        y[r] = (const block_q8_K *) vy[r];
+    }
+
+    const int nb = n / QK_K;
+
+    const uint64_t * signs64 = (const uint64_t *)keven_signs_q2xs;
+
+    uint32_t aux32[4];
+    const uint8_t * aux8 = (const uint8_t *)aux32;
+
+    __m256 accumf[4];
+    for (int r = 0; r < nr; ++r) {
+        accumf[r] = _mm256_setzero_ps();
+    }
+    for (int i = 0; i < nb; ++i) {
+        const float dx = GGML_CPU_FP16_TO_FP32(x[i].d);
+        const uint16_t * GGML_RESTRICT q2 = x[i].qs;
+        __m256i sumi[4];
+        for (int r = 0; r < nr; ++r) {
+            sumi[r] = _mm256_setzero_si256();
+        }
+        for (int ib32 = 0; ib32 < QK_K/32; ib32 += 2) {
+            memcpy(aux32, q2, 4*sizeof(uint32_t)); q2 += 8;
+            const __m256i q2_1 = _mm256_set_epi64x(iq2xxs_grid[aux8[ 3]], iq2xxs_grid[aux8[ 2]], iq2xxs_grid[aux8[1]], iq2xxs_grid[aux8[0]]);
+            const __m256i q2_2 = _mm256_set_epi64x(iq2xxs_grid[aux8[11]], iq2xxs_grid[aux8[10]], iq2xxs_grid[aux8[9]], iq2xxs_grid[aux8[8]]);
+            const __m256i s2_1 = _mm256_set_epi64x(signs64[(aux32[1] >> 21) & 127], signs64[(aux32[1] >> 14) & 127],
+                                                   signs64[(aux32[1] >>  7) & 127], signs64[(aux32[1] >>  0) & 127]);
+            const __m256i s2_2 = _mm256_set_epi64x(signs64[(aux32[3] >> 21) & 127], signs64[(aux32[3] >> 14) & 127],
+                                                   signs64[(aux32[3] >>  7) & 127], signs64[(aux32[3] >>  0) & 127]);
+            const uint16_t ls1 = aux32[1] >> 28;
+            const uint16_t ls2 = aux32[3] >> 28;
+            const __m256i sc1 = _mm256_set1_epi16(2*ls1+1);
+            const __m256i sc2 = _mm256_set1_epi16(2*ls2+1);
+            for (int r = 0; r < nr; ++r) {
+                const int8_t * GGML_RESTRICT q8 = y[r][i].qs + 32*ib32;
+                const __m256i q8_1 = _mm256_loadu_si256((const __m256i *)q8);
+                const __m256i q8_2 = _mm256_loadu_si256((const __m256i *)(q8 + 32));
+                const __m256i dot1 = _mm256_maddubs_epi16(q2_1, _mm256_sign_epi8(q8_1, s2_1));
+                const __m256i dot2 = _mm256_maddubs_epi16(q2_2, _mm256_sign_epi8(q8_2, s2_2));
+                sumi[r] = _mm256_add_epi32(sumi[r], _mm256_add_epi32(_mm256_madd_epi16(dot1, sc1), _mm256_madd_epi16(dot2, sc2)));
+            }
+        }
+        for (int r = 0; r < nr; ++r) {
+            const float d = dx * y[r][i].d;
+            accumf[r] = _mm256_fmadd_ps(_mm256_set1_ps(d), _mm256_cvtepi32_ps(sumi[r]), accumf[r]);
+        }
+    }
+
+    for (int r = 0; r < nr; ++r) {
+        s[r] = 0.125f * hsum_float_8(accumf[r]);
+    }
+}
+
+void ggml_vec_dot_iq2_xxs_q8_K_mr(int n, float * GGML_RESTRICT s, const void * GGML_RESTRICT vx, const void * const * vy, int nr) {
+    assert(n % QK_K == 0);
+    switch (nr) {
+        case 1: ggml_vec_dot_iq2_xxs_q8_K_mr_n(n, s, vx, vy, 1); break;
+        case 2: ggml_vec_dot_iq2_xxs_q8_K_mr_n(n, s, vx, vy, 2); break;
+        case 3: ggml_vec_dot_iq2_xxs_q8_K_mr_n(n, s, vx, vy, 3); break;
+        case 4: ggml_vec_dot_iq2_xxs_q8_K_mr_n(n, s, vx, vy, 4); break;
+        default: GGML_ABORT("nr %d", nr);
+    }
+}
+#endif
+
 void ggml_vec_dot_iq2_xs_q8_K(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
     assert(n % QK_K == 0);
     assert(nrc == 1);
