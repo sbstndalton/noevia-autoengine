@@ -1,0 +1,13 @@
+{
+ "name": "ab2",
+ "rounds": 2,
+ "baseline": "speed-off",
+ "note": "r2 item 1 pass 2: 0559 showed no loader lines (verbosity 3 hides them) and all speed arms NOISY. Same image; -lv 4 on every arm so 'LLAMA_ALIAS_MERGE: aliased' is visible; ident head off with GGML_SYCL_ENABLE_DNN=0 (b50-prefetch E1: oneDNN is Flash-Next's run-to-run noise; DNN=0 is bit-identical across launches); speed head on, two interleaved C1 pairs",
+ "images": {"ae-llama-fnalias": {"ref": "autoengine-llama:fd57248-fnalias", "tool": "/app/llama-server"}},
+ "arms": [
+  {"id": "ident-off", "measure": "ident", "rounds": [1], "set": {"image": "ae-llama-fnalias", "spec": null}, "env": {"LLAMA_ALIAS_MERGE": 0, "GGML_SYCL_ENABLE_DNN": 0}, "extra": ["-lv", "4"]},
+  {"id": "ident-on", "measure": "ident", "rounds": [1], "vs": "ident-off", "set": {"image": "ae-llama-fnalias", "spec": null}, "env": {"LLAMA_ALIAS_MERGE": 1, "GGML_SYCL_ENABLE_DNN": 0}, "extra": ["-lv", "4"]},
+  {"id": "speed-off", "measure": "speed", "set": {"image": "ae-llama-fnalias"}, "env": {"LLAMA_ALIAS_MERGE": 0}, "extra": ["-lv", "4"]},
+  {"id": "speed-on", "measure": "speed", "vs": "speed-off", "set": {"image": "ae-llama-fnalias"}, "env": {"LLAMA_ALIAS_MERGE": 1}, "extra": ["-lv", "4"]}
+ ]
+}
