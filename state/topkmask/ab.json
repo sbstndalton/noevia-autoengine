@@ -1,0 +1,16 @@
+{
+ "name": "ab",
+ "rounds": 2,
+ "baseline": "speed-off",
+ "long_lengths": [63000],
+ "note": "r2 item 3: GGML_SYCL_TOP_K_MASK 0 vs 1 on the frozen Flash-Next config (ctx 65536, ub 1024), same image 06452ba-topkmask; fit arms at -c 135168 -lv 4 for the compute buffer lines; C1 drop + prewarm per launch",
+ "images": {"ae-llama-topkmask": {"ref": "autoengine-llama:06452ba-topkmask", "tool": "/app/llama-server"}},
+ "arms": [
+  {"id": "fit-off", "measure": "fit", "rounds": [1], "set": {"image": "ae-llama-topkmask", "ctx": 135168}, "extra": ["-lv", "4"], "env": {"GGML_SYCL_TOP_K_MASK": 0}},
+  {"id": "fit-on", "measure": "fit", "rounds": [1], "vs": "fit-off", "set": {"image": "ae-llama-topkmask", "ctx": 135168}, "extra": ["-lv", "4"], "env": {"GGML_SYCL_TOP_K_MASK": 1}},
+  {"id": "speed-off", "measure": "speed", "set": {"image": "ae-llama-topkmask"}, "env": {"GGML_SYCL_TOP_K_MASK": 0}},
+  {"id": "speed-on", "measure": "speed", "vs": "speed-off", "set": {"image": "ae-llama-topkmask"}, "env": {"GGML_SYCL_TOP_K_MASK": 1}},
+  {"id": "long-off", "measure": "long", "set": {"image": "ae-llama-topkmask"}, "env": {"GGML_SYCL_TOP_K_MASK": 0}},
+  {"id": "long-on", "measure": "long", "vs": "long-off", "set": {"image": "ae-llama-topkmask"}, "env": {"GGML_SYCL_TOP_K_MASK": 1}}
+ ]
+}
