@@ -252,10 +252,6 @@ def run(spec_path: str) -> None:
             if not ok:
                 runner.log(f"fnsweep {tag}: preflight failed: {why}; stopping")
                 return
-            t_wait = time.time()                     # lead 10:37Z: speed taken at 1-min load > 6 is noisy
-            while os.getloadavg()[0] > 6 and time.time() - t_wait < 900:
-                runner.log(f"fnsweep {tag}: load {os.getloadavg()[0]:.1f} > 6, waiting")
-                time.sleep(30)
             pre = pre_run(os.path.join(cdir, "pre.json"))
             runner.log(f"fnsweep {spec['name']} {tag}: drop rc {pre['drop']['rc']} prewarm rc {pre['prewarm']['rc']} "
                        f"{pre['prewarm']['s']} s; env {arm.get('env')} set {arm.get('set')} extra {arm.get('extra')}")
