@@ -1,0 +1,81 @@
+{
+ "step": "abab-051a-flashnext-bf16nc-off-vs-051b-flashnext-bf16nc-on",
+ "a": "051a-flashnext-bf16nc-off",
+ "b": "051b-flashnext-bf16nc-on",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    17.789829407782904,
+    14.746594976014645
+   ],
+   "b": [
+    6.655911921918781,
+    15.064165353262123
+   ],
+   "pair_diffs": [
+    -0.6259,
+    0.0215
+   ],
+   "mean_diff": -0.3022,
+   "pairs_agree": false,
+   "secondary_mean_diff": {
+    "tg": 0.0106,
+    "pp": -0.1112
+   },
+   "regressions": [
+    "pp"
+   ],
+   "verdict": "cache-unstable",
+   "reason": "major faults in a measured window; rerun under C1",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 15.863384521263882,
+     "tg_4k": 17.789829407782904,
+     "pp": 221.79407861034787,
+     "smoke": 8,
+     "load": 2.38671875,
+     "c1": "majflt 240937 | MemAvail 47.24->35.27 GB | load 2.39->17.7 | resident 0.8842 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": 16.070117229564566,
+     "tg_4k": 6.655911921918781,
+     "pp": 187.8975326173,
+     "smoke": 8,
+     "load": 19.46142578125,
+     "c1": "majflt 350371 | MemAvail 40.8->36.18 GB | load 19.46->19.64 | resident 0.9157 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "A2",
+     "tg": 18.24921515651893,
+     "tg_4k": 14.746594976014645,
+     "pp": 223.77227198694476,
+     "smoke": 8,
+     "load": 12.41796875,
+     "c1": "majflt 339895 | MemAvail 47.07->38.53 GB | load 12.42->10.46 | resident 0.8419 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B2",
+     "tg": 18.39854863145651,
+     "tg_4k": 15.064165353262123,
+     "pp": 208.21698009327537,
+     "smoke": 8,
+     "load": 8.75732421875,
+     "c1": "majflt 280357 | MemAvail 46.56->36.39 GB | load 8.76->11.26 | resident 0.9203 | CACHE-UNSTABLE"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": null,
+  "B": null
+ },
+ "at": "2026-11-14T10:06Z"
+}

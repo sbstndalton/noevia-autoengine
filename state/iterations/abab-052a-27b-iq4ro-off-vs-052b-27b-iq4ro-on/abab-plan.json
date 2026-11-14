@@ -1,0 +1,12 @@
+{
+ "step": "abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on",
+ "a": "052a-27b-iq4ro-off",
+ "b": "052b-27b-iq4ro-on",
+ "metric": "tg_4k",
+ "slots": [
+  "dense"
+ ],
+ "created": 1794651371.7812228,
+ "pre_a": null,
+ "pre_b": null
+}

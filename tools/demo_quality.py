@@ -36,7 +36,10 @@ BASE = f"http://127.0.0.1:{PORT}"
 N_PROMPTS, N_TOK, N_PROBS = 8, 256, 10
 NEAR_TIE = 0.1
 LIVE_IMAGE = "autoengine-llama:51da580-live"
-IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"}}
+IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"},
+          # post-demo candidates (autoengine 2026-11-14): #31998 IQ4 reorder port, and its fused iq4_xs gate+up child
+          "iq4ro": {"ref": "autoengine-llama:caa0608-iq4ro", "tool": "/app/llama-server"},
+          "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"}}
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FN_GGUF = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 FN_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")
@@ -77,6 +80,13 @@ ARMS.update({
                         "set": {"spec": None}},
     "fn-flags2": {"base": "fn", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1"}},      # A/A floor for fn-flags
 })
+# job3: GGML_SYCL_IQ4_REORDER quality (0539: +11.3 % @4K) and the fused iq4_xs child (council r1 item 4), each vs the
+# same image with the switch off; 27B frozen config (IQ4NL_NCOLS=1, B50LINK unset)
+ARMS.update({
+    "27b-ro-off": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "0"}, "set": {"image": "iq4ro"}},
+    "27b-ro-on": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "iq4ro"}},
+    "27b-glu-on": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "iq4glu"}},
+})
 # b50-prefetch E1 (research/FLASHNEXT-NONDETERMINISM.md): is the Flash-Next run-to-run noise oneDNN? fn-flags/fn-flags2 are
 # the DNN-on cross-launch floor; fn-rep repeats G2 inside one server; fn-dnn0 / fn-dnn0-2 = mat-mul oneDNN off, twice
 FN_ON = {"GGML_SYCL_IQ4NL_NCOLS": "1"}
@@ -86,7 +96,8 @@ ARMS.update({
     "fn-dnn0-2": {"base": "fn", "env": {**FN_ON, "GGML_SYCL_ENABLE_DNN": "0"}, "prefill_probe": True},
 })
 TIMING_KEYS = ("prompt_n", "prompt_per_second", "predicted_n", "predicted_per_second", "draft_n", "draft_n_accepted")
-JOBS = {"job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
+JOBS = {"job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
+        "job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
         "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"],
         "e1": ["fn-rep", "fn-dnn0", "fn-dnn0-2"]}
 
@@ -294,6 +305,8 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("5 Flash-Next ncm34 -ts 41,8 vs ncm42", "fn-flags", "fn-ncm34", "ncm34"),
     ("3b 27B IQ4NL alone vs off, 3 x 512, MTP on", "27b-ref512", "27b-nl512", "identity"),
     ("3b 27B IQ4NL alone vs off, 3 x 512, MTP off", "27b-ref512-nomtp", "27b-nl512-nomtp", "identity"),
+    ("6 27B IQ4_REORDER=1 vs 0 (iq4ro image)", "27b-ro-off", "27b-ro-on", "iq4nl"),
+    ("6 27B fused iq4_xs (iq4glu, reorder on) vs iq4ro off", "27b-ro-off", "27b-glu-on", "iq4nl"),
 ]
 
 

@@ -1118,6 +1118,19 @@ void llama_context::sched_reserve() {
             __func__, (t_end_us - t_start_us)/1000.0, ggml_backend_sched_get_n_copies(sched.get()));
 }
 
+ggml_status llama_context::synchronize_status() {
+    synchronize();
+    ggml_status st = GGML_STATUS_SUCCESS;
+    for (auto & backend : backends) {
+        if (ggml_backend_take_async_status(backend.get()) != GGML_STATUS_SUCCESS) {
+            LLAMA_LOG_ERROR("%s: backend %s: the last compute ran on invalid data, its outputs are discarded\n",
+                __func__, ggml_backend_name(backend.get()));
+            st = GGML_STATUS_FAILED;
+        }
+    }
+    return st;
+}
+
 void llama_context::synchronize() {
     if (!sched) {
         return;
@@ -5432,6 +5445,10 @@ void llama_set_warmup(llama_context * ctx, bool warmup) {
 
 void llama_synchronize(llama_context * ctx) {
     ctx->synchronize();
+}
+
+int32_t llama_synchronize_status(llama_context * ctx) {
+    return ctx->synchronize_status() == GGML_STATUS_SUCCESS ? 0 : -3;
 }
 
 float * llama_get_logits(llama_context * ctx) {

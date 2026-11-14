@@ -329,6 +329,7 @@ struct xchg_api {
     uint32_t (*err)(const void *);
     void (*cancel)(const void *, uint32_t);
     uint64_t (*timeouts)(const void *);
+    uint64_t (*take_failure)(const void *);
     void (*free_)(void *);
 };
 }  // namespace
@@ -347,7 +348,6 @@ struct ggml_sycl_b50link_xchg {
     // after the self-test, `busy` catches concurrent calls; a violation logs an ERROR and goes legacy for good
     std::atomic<bool> busy{ false };
     std::thread::id owner;
-    std::atomic<uint64_t> failures_reported{ 0 };
     ggml_sycl_b50link_xchg(const sycl::context & a, const sycl::context & b) : ctx{ a, b } {}
 };
 
@@ -370,12 +370,11 @@ void * native_event(const sycl::event & e) {
 
 bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x) {
     if (!x || !x->x) return false;
-    const uint64_t n = x->api.timeouts(x->x);
-    uint64_t seen = x->failures_reported.load();
-    if (n <= seen || !x->failures_reported.compare_exchange_strong(seen, n)) return false;
+    const uint64_t n = x->api.take_failure(x->x);   // each relay failure once (Rust: Xchg::take_failure)
+    if (n == 0) return false;
     x->disabled = true;
-    GGML_LOG_ERROR("b50link xchg: %llu exchange(s) delivered no data (relay failure): failing this graph compute so "
-                   "the request fails instead of continuing on invalid numbers; legacy exchange from now on\n",
+    GGML_LOG_ERROR("b50link xchg: %llu exchange(s) delivered no data (relay failure): failing this compute so the "
+                   "request fails instead of using invalid numbers; legacy exchange from now on\n",
                    (unsigned long long) n);
     return true;
 }
@@ -460,6 +459,7 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
         x->api.err       = (decltype(x->api.err)) sym("b50l_xchg_err");
         x->api.cancel    = (decltype(x->api.cancel)) sym("b50l_xchg_cancel");
         x->api.timeouts  = (decltype(x->api.timeouts)) sym("b50l_xchg_timeouts");
+        x->api.take_failure = (decltype(x->api.take_failure)) sym("b50l_xchg_take_failure");
         x->api.free_     = (decltype(x->api.free_)) sym("b50l_xchg_free");
         if (miss) break;
         x->slots = env_u32("GGML_SYCL_B50LINK_SLOTS", 192);
