@@ -57,8 +57,8 @@ def env(out):
     bm = statistics.mean(base) if base else None
     print("### (c) runtime env matrix, frozen 27B, 4K probe (128 tokens) x 3, pass ms\n")
     print(f"base (both base runs pooled): {bm:.2f} ms, CV {cv(base):.1f} %\n" if bm else "")
-    print("| cell | env | pass ms (3) | mean | CV % | vs base | t/s | load s | note |")
-    print("|---|---|---|---|---|---|---|---|---|")
+    print("| cell | env | pass ms (3) | mean | CV % | vs base | t/s | prefill t/s | P-core noise max | load s | note |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         pm = r.get("pass_ms") or []
         m = r.get("pass_ms_mean")
@@ -69,8 +69,9 @@ def env(out):
         if r.get("error_lines"):
             note += " ERR: " + r["error_lines"][0][:120]
         envs = ",".join(f"{k}={v}" for k, v in (r.get("env") or {}).items())
+        nz = [x.get("noise_cores") for x in r.get("k4") or [] if x.get("noise_cores") is not None]
         print(f"| {r['cell']} | {envs} | {pm} | {m or '-'} | {r.get('cv_pct', '-')} | {d} | {r.get('tps', '-')} | "
-              f"{r.get('load_s', '-')} | {note} |")
+              f"{r.get('prefill_tps', '-')} | {max(nz) if nz else '-'} | {r.get('load_s', '-')} | {note} |")
     print()
 
 
@@ -166,7 +167,8 @@ def ab(out):
             continue
         print(f"### ABAB {os.path.basename(d)}\n")
         for r in rows:
-            print(f"- {r['arm']}: pass ms {r.get('pass_ms')} t/s {r.get('tps')} smoke10 {r.get('smoke10', '-')} {r.get('error', '')}")
+            nz = [x.get("noise_cores") for x in r.get("k4") or []]
+            print(f"- {r['arm']}: noise {nz} pass ms {r.get('pass_ms')} t/s {r.get('tps')} smoke10 {r.get('smoke10', '-')} {r.get('error', '')}")
         g = {}
         for r in rows[:2]:
             p = os.path.join(d, r["arm"], "greedy.json")
