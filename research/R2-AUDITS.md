@@ -28,7 +28,7 @@ benchmark, no model). Section 5 holds them once that job has run.
   `make_engine(q)`. The SSD tier's upload ring (b50-link) uses its own L0 immediate list (in-order flag) on the copy
   ordinal. b50link.cpp and the `-sm tensor` exchange use the two devices' default queues.
 - Frozen env: `SYCL_ENABLE_DEFAULT_CONTEXTS=0` and nothing else UR-related, so the adapter is the runtime's
-  default. Section 5 runs the benchmark under `SYCL_UR_USE_LEVEL_ZERO_V2` default, 0 and 1.
+  default. Section 5 benchmarks that default only.
 
 ### 1.2 Events that are kept
 | Site | What is kept | Waited? |
@@ -156,7 +156,7 @@ current lineup). `ggml_mul_mat_q3_K_q8_1` (MMQ) spills 3.8-4 KB but is not on ou
 ## 5. GPU results (job 0042-0543)
 
 Pending: the job is queued behind the r1 jobs. It runs `b50-qgroups` once, then `launchbench` (20k launches × 3 modes
-× 2 reps × 2 devices) under the adapter default, `SYCL_UR_USE_LEVEL_ZERO_V2=0` and `=1`. Outputs land in
+× 2 reps × 2 devices) under the frozen runtime's default adapter (the v2=0/1 arms were dropped under the lead's queue rule li86). Outputs land in
 `autoengine/state/tmp/r2-audits/{qgroups.json,launchbench-v2-*.jsonl}`.
 
 ## 6. Hand-offs
