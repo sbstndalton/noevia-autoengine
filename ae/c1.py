@@ -40,10 +40,82 @@ def meminfo(path: str = "/proc/meminfo") -> dict:
     return out
 
 
-# a measured window whose 1-min load average went above this is NOISY: it supports no speed claim (lead 2026-11-14
-# 10:37Z; image builds on the P-cores spoiled 0526/0528). AE_NOISY_LOAD overrides; AE_LOAD_SAMPLE_S the sampling period.
-NOISY_LOAD = float(os.environ.get("AE_NOISY_LOAD", "6"))
+# Host noise in a measured window (lead 2026-11-14 11:51Z): CPU time on the P-cores (NOISE_CPUS, 0-15) used by
+# anything OTHER than the measured server's container = busy jiffies on those CPUs minus the container cgroup's
+# usage_usec over the same interval, in cores. Above NOISY_CORES averaged over the window the run is NOISY (no speed
+# claim). E-core builds (16-23) do not count; Flash-Next's own -t 16 does not count. The container's own time on
+# E-cores is subtracted too, so noise can only be under-, never over-counted; it is clamped at 0.
+# The 1-min load average is still sampled (every LOAD_SAMPLE_S) and logged next to it, for reference only.
+NOISE_CPUS = os.environ.get("AE_NOISE_CPUS", "0-15")
+NOISY_CORES = float(os.environ.get("AE_NOISY_CORES", "1.5"))
 LOAD_SAMPLE_S = float(os.environ.get("AE_LOAD_SAMPLE_S", "5"))
+
+
+def cpu_list(spec: str) -> list[int]:
+    out: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-")
+            out.extend(range(int(a), int(b) + 1))
+        elif part:
+            out.append(int(part))
+    return out
+
+
+def cpu_busy_jiffies(cpus: list[int], path: str = "/proc/stat") -> tuple[int, int] | None:
+    """(busy, total) jiffies summed over `cpus`; busy = total - idle - iowait."""
+    want, busy, total, seen = set(cpus), 0, 0, 0
+    try:
+        with open(path) as f:
+            for line in f:
+                if not line.startswith("cpu") or line.startswith("cpu "):
+                    continue
+                name, *vals = line.split()
+                n = int(name[3:])
+                if n not in want:
+                    continue
+                v = [int(x) for x in vals]
+                t = sum(v[:8])                              # user..steal (guest is inside user)
+                busy += t - v[3] - v[4]
+                total += t
+                seen += 1
+    except (OSError, ValueError):
+        return None
+    return (busy, total) if seen == len(want) else None
+
+
+def container_cpu_usec(container: str, docker=None) -> int | None:
+    """usage_usec of the container's cgroup (all its processes, any CPU)."""
+    docker = docker or _docker
+    try:
+        cid = docker("inspect", "-f", "{{.Id}}", container).split()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not cid:
+        return None
+    try:
+        with open(f"/sys/fs/cgroup/system.slice/docker-{cid[0]}.scope/cpu.stat") as f:
+            for line in f:
+                k, _, v = line.partition(" ")
+                if k == "usage_usec":
+                    return int(v)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def noise_cores(b0: tuple[int, int] | None, b1: tuple[int, int] | None, u0: int | None, u1: int | None,
+                dt: float, ncpus: int, hz: int | None = None) -> float | None:
+    """Busy cores on the noise CPUs minus the container's cores over dt seconds; None if unmeasurable."""
+    if not b0 or not b1 or dt <= 0:
+        return None
+    hz = hz or os.sysconf("SC_CLK_TCK")
+    busy = (b1[0] - b0[0]) / hz / dt
+    own = (u1 - u0) / 1e6 / dt if isinstance(u0, int) and isinstance(u1, int) else 0.0
+    return round(max(0.0, min(float(ncpus), busy - own)), 2)
+
+
 
 
 def loadavg(path: str = "/proc/loadavg") -> list[float] | None:
@@ -217,41 +289,21 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
         os.close(fd)
 
 
-# ggml types that ggml-cpu repacks on an AVX2 host when ne[1] % 8 == 0: Q4_0, Q4_K, IQ4_NL, MXFP4 (rust/cachectl
-# repacked_on_avx2, mirroring ggml-cpu/repack.cpp)
-REPACK_AVX2_TYPES = (2, 12, 20, 39)
-
-
-def host_repacks() -> bool:
-    """AVX2 host: llama's CPU experts of the repack types are copied into CPU_REPACK (anonymous) memory at load."""
-    try:
-        with open("/proc/cpuinfo") as f:
-            return " avx2" in f.read(1 << 16)
-    except OSError:
-        return False
-
-
-def class_ranges(gguf_path: str, n_cpu_moe: int | None = None, repack: bool | None = None) -> dict:
+def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
     """shard path -> {tensor class -> [(file offset, bytes)]} from the GGUF tensor tables (header only). Routed experts
     of the first n_cpu_moe blocks are `cpu_experts`, the rest `gpu_experts`; without n_cpu_moe all are `cpu_experts`.
-    With repack (default: an AVX2 host), CPU experts that ggml-cpu repacks at load are `cpu_repacked`.
-    Class names follow rust/cachectl: dense, gpu_experts, cpu_experts, cpu_lookup, cpu_repacked (plus mtp)."""
+    Class names follow rust/cachectl: dense, gpu_experts, cpu_experts, cpu_lookup (plus mtp)."""
     from .gguf import read_gguf
     from .model import classify
     g = read_gguf(gguf_path)
     n_blocks = int(g.get("block_count", 0))
     n_mtp = int(g.get("nextn_predict_layers", 0) or 0)
     mtp_from = n_blocks - n_mtp if n_mtp else None
-    if repack is None:
-        repack = host_repacks()
     out: dict = {}
     for t in g.tensors:
         cls, layer = classify(t.name, mtp_from)
         if cls == "experts":
             cls = "cpu_experts" if (not n_cpu_moe or (layer is not None and layer < n_cpu_moe)) else "gpu_experts"
-            if (cls == "cpu_experts" and repack and t.ggml_type in REPACK_AVX2_TYPES and len(t.shape) > 1
-                    and t.shape[1] % 8 == 0):
-                cls = "cpu_repacked"
         elif cls == "embed":
             cls = "cpu_lookup"      # token_embd / per_layer_token_embd: host-side row lookups (new token ids fault rows in)
         else:
@@ -350,6 +402,9 @@ class RunRecord:
 
     def window_start(self) -> None:
         self.rec["window_start"] = _snap(self.gguf, self.container, True, self.ncm)
+        self._cpus = cpu_list(NOISE_CPUS)
+        self._t0, self._b0 = time.time(), cpu_busy_jiffies(self._cpus)
+        self._u0 = container_cpu_usec(self.container) if self.container else None
         # 1-min load sampled through the measured window (every run, in scope or not: host load is noise for all)
         self._loads: list[float] = []
         self._stop = threading.Event()
@@ -373,7 +428,14 @@ class RunRecord:
             if snap.get("loadavg"):
                 seen.append(snap["loadavg"][0])
         self.rec["load_max_window"] = max(seen) if seen else None
-        self.rec["noisy"] = bool(seen) and max(seen) > NOISY_LOAD
+        if getattr(self, "_t0", None) is not None:
+            b1 = cpu_busy_jiffies(self._cpus)
+            u1 = container_cpu_usec(self.container) if self.container else None
+            self.rec["noise_cores"] = noise_cores(self._b0, b1, self._u0, u1, time.time() - self._t0, len(self._cpus))
+            self.rec["noise_cpus"] = NOISE_CPUS
+            self.rec["own_cpu_measured"] = isinstance(self._u0, int) and isinstance(u1, int)
+        nc = self.rec.get("noise_cores")
+        self.rec["noisy"] = isinstance(nc, (int, float)) and nc > NOISY_CORES
         w0 = (self.rec.get("window_start") or {}).get("majflt")
         w1 = end.get("majflt")
         self.rec["majflt_window"] = (w1 - w0) if isinstance(w0, int) and isinstance(w1, int) else None
@@ -393,5 +455,6 @@ def summary_line(rec: dict | None) -> str:
     fr = ((we.get("residency") or {}).get("classes") or {}).get("cpu_experts") or (we.get("residency") or {}).get("file") or {}
     return (f"majflt {rec.get('majflt_window')} | MemAvail {ws.get('MemAvailable_gb')}->{we.get('MemAvailable_gb')} GB | "
             f"load {(ws.get('loadavg') or [None])[0]}->{(we.get('loadavg') or [None])[0]} | "
-            f"resident {fr.get('fraction')}" + (f" | load max {rec['load_max_window']}" if rec.get("load_max_window") is not None else "")
+            f"resident {fr.get('fraction')}" + (f" | noise {rec['noise_cores']} cores" if rec.get("noise_cores") is not None else "")
+            + (f" | load max {rec['load_max_window']}" if rec.get("load_max_window") is not None else "")
             + (" | CACHE-UNSTABLE" if rec.get("cache_unstable") else "") + (" | NOISY" if rec.get("noisy") else ""))
