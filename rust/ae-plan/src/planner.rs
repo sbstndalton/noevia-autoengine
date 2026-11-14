@@ -46,12 +46,20 @@ pub fn config_id(cfg: &Value) -> String {
 /// `env` starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
 /// after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts).
 pub fn base_config(_m: &ModelProfile, gguf_rel: &str, ctx: i64, rules: &Rules) -> Value {
-    json!({
+    let mut cfg = json!({
         "engine": "llamacpp", "image": rules.fact_s("baseline_image", "prod"), "gguf": gguf_rel,
         "devices": [0], "split_mode": "none", "tensor_split": null, "n_cpu_moe": 0,
         "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": true, "kv_type": "f16", "kv_offload": true,
         "spec": null, "threads": null, "no_warmup": false, "mem_limit_gb": null, "env": {"AE_LOAD_HYGIENE": "1"}
-    })
+    });
+    // council r5 item 3: --spec-draft-n-ubatch for the draft context, per model (rules facts.draft_ubatch_by_model);
+    // absent = today's argv and plans. Only meaningful with a separate-file draft: enumerate_variants drops it otherwise.
+    let by_model = rules.fact("draft_ubatch_by_model", json!({}));
+    let dub = get(&by_model, &model_key(gguf_rel));
+    if truthy(dub) {
+        set(&mut cfg, "draft_ubatch", json!(as_int(dub).unwrap_or(0)));
+    }
+    cfg
 }
 
 fn set(c: &mut Value, k: &str, v: Value) {
@@ -179,6 +187,23 @@ pub struct Fit {
     pub ram_budget: i64,
     pub nvme_bytes: i64,
     pub reasons: Vec<String>,
+}
+
+/// The draft context's ubatch when it is set and a separate-file draft (a head GGUF) runs, else 0.
+fn draft_ubatch_of(cfg: &Value) -> i64 {
+    if truthy(get(get(cfg, "spec"), "model")) { as_int(get(cfg, "draft_ubatch")).unwrap_or(0) } else { 0 }
+}
+
+/// Compute term of the draft card with `draft_ubatch` set (council r5 item 3; see ae/planner.py draft_compute_bytes).
+/// Without `draft_ubatch` the term is `cb` unchanged.
+fn draft_compute_bytes(rules: &Rules, cfg: &Value, ubatch: i64, cb: i64) -> i64 {
+    let dub = draft_ubatch_of(cfg);
+    if dub == 0 {
+        return cb;
+    }
+    let per = rules.fact_f("draft_compute_mib_per_ubatch_token", 1.31);
+    let mib = (1u64 << 20) as f64;
+    (cb + (per * (dub - ubatch) as f64 * mib) as i64).max((per * dub as f64 * mib) as i64)
 }
 
 pub fn compute_buffer_bytes(rules: &Rules, ubatch: i64, geom: Option<&str>) -> i64 {
@@ -335,11 +360,13 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
     let mut fit = Fit { ok: true, cpu_expert_bytes: cpu_exp, ram_budget: ram_budget(rules, hw), ..Default::default() };
     let ubatch = as_int(get(cfg, "ubatch")).unwrap_or(0);
     let cb = compute_buffer_bytes(rules, ubatch, Some(&m.geometry()));
+    let cbd = draft_compute_bytes(rules, cfg, ubatch, cb);
     for d in 0..n {
         let gi = devs[d];
-        let tot = w[d] + kv[d] + if !(gpu0w && d == 0) { cb } else { 0 };
+        let cbg = if d == dd { cbd } else { cb };
+        let tot = w[d] + kv[d] + if !(gpu0w && d == 0) { cbg } else { 0 };
         let u = usable_vram(rules, hw, gi, ncm != 0 || ssd);
-        fit.per_gpu.push(PerGpu { gpu: gi, weights: w[d], experts: ew[d], kv: kv[d], compute: cb, total: tot, usable: u });
+        fit.per_gpu.push(PerGpu { gpu: gi, weights: w[d], experts: ew[d], kv: kv[d], compute: cbg, total: tot, usable: u });
         if tot > u {
             fit.ok = false;
             fit.reasons.push(format!("gpu{} needs {:.2} GiB > usable {:.2} GiB", gi, tot as f64 / GIB, u as f64 / GIB));
@@ -863,6 +890,9 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
     }
     out.extend(strata_variants(m, hw, gguf_rel, ctx, rules));
     for v in out.iter_mut() {
+        if get(v, "draft_ubatch") != &Value::Null && !truthy(get(get(v, "spec"), "model")) {
+            v.as_object_mut().unwrap().remove("draft_ubatch");     // no separate draft file runs: nothing for the flag to size
+        }
         let p = predict(m, hw, v, rules);
         set(v, "predicted", p.value);
     }

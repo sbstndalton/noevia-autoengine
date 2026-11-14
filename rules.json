@@ -2454,7 +2454,8 @@
     "no_warmup": true,
     "mem_limit_gb": 50,
     "env": {
-     "AE_LOAD_HYGIENE": "1"
+     "AE_LOAD_HYGIENE": "1",
+     "GGML_OP_OFFLOAD_MIN_BATCH": "128"
     }
    },
    "measured": {

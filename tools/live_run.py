@@ -215,6 +215,9 @@ def load_frozen(path: str, host: Host | None = None) -> dict:
                 if x.split("=")[0] in ("--privileged", "--name", "-p", "--publish", "-v", "--volume", "--network", "--device",
                                        "-e", "--env", "--entrypoint"):
                     bad.append(f"models.{k}.docker_args must not contain {x} (live_run sets it; env goes in models.{k}.env)")
+        du = m.get("draft_ubatch")
+        if du is not None and not (isinstance(du, int) and not isinstance(du, bool) and du > 0):
+            bad.append(f"models.{k}.draft_ubatch must be a positive integer or absent (--spec-draft-n-ubatch)")
         mg = m.get("memory_gb")
         if mg is not None and not (isinstance(mg, int) and mg > 0):
             bad.append(f"models.{k}.memory_gb must be a positive integer or null")
@@ -239,6 +242,8 @@ def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE,
     flags = with_ctx(m["flags"], ctx) if ctx else list(m["flags"])
     if "--cache-ram" not in flags:
         flags += ["--cache-ram", "2048"]
+    if m.get("draft_ubatch") and "--model-draft" in flags and "--spec-draft-n-ubatch" not in flags:
+        flags += ["--spec-draft-n-ubatch", str(m["draft_ubatch"])]     # council r5 item 3 (smaller draft-context ubatch)
     a = ["docker", "run", "-d", "--name", name]
     for k, v in sorted((m.get("env") or {}).items()):
         a += ["-e", f"{k}={v}"]

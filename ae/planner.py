@@ -83,13 +83,19 @@ def config_id(cfg: dict) -> str:
 def base_config(m: ModelProfile, gguf_rel: str, ctx: int, rules: Rules) -> dict:
     """env starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
     after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts)."""
-    return {
+    cfg = {
         "engine": "llamacpp", "image": rules.fact("baseline_image", "prod"), "gguf": gguf_rel,
         "devices": [0], "split_mode": "none", "tensor_split": None, "n_cpu_moe": 0,
         "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": True, "kv_type": "f16", "kv_offload": True,
         "spec": None, "threads": None, "no_warmup": False, "mem_limit_gb": None,
         "env": {"AE_LOAD_HYGIENE": "1"},
     }
+    # council r5 item 3: --spec-draft-n-ubatch for the draft context, per model (rules facts.draft_ubatch_by_model);
+    # absent = today's argv and plans. Only meaningful with a separate-file draft: enumerate_variants drops it otherwise.
+    dub = (rules.fact("draft_ubatch_by_model", {}) or {}).get(model_key(gguf_rel))
+    if dub:
+        cfg["draft_ubatch"] = int(dub)
+    return cfg
 
 
 # ------------------------------------------------------------------ placement / fit
@@ -102,6 +108,26 @@ class Fit:
     ram_budget: int = 0
     nvme_bytes: int = 0
     reasons: list = field(default_factory=list)
+
+
+def draft_ubatch_of(cfg: dict) -> int:
+    """The draft context's ubatch when it is set and a separate-file draft (a head GGUF) runs, else 0."""
+    sp = cfg.get("spec") or {}
+    return int(cfg["draft_ubatch"]) if cfg.get("draft_ubatch") and sp.get("model") else 0
+
+
+def draft_compute_bytes(rules: Rules, cfg: dict, cb: int) -> int:
+    """Compute term of the draft card with `draft_ubatch` set (council r5 item 3). The learned compute_mib_max is the max
+    over every SYCL*.compute line of a run (ae/loop.py), so at the main ubatch it already carries the draft context's
+    buffer (job 0613: 1340.7 MiB at 1024, 674.4 at 512, 345.7 at 256: linear, `draft_compute_mib_per_ubatch_token`
+    1.31). Setting the draft ubatch moves that share by per x (draft_ub - ub); the term never goes below the draft
+    buffer itself. Without `draft_ubatch` the term is `cb` unchanged."""
+    dub = draft_ubatch_of(cfg)
+    if not dub:
+        return cb
+    per = rules.fact("draft_compute_mib_per_ubatch_token", 1.31)
+    mib = float(1 << 20)
+    return max(cb + int(per * (dub - cfg["ubatch"]) * mib), int(per * dub * mib))
 
 
 def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | None = None) -> int:
@@ -216,11 +242,13 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
                    kv_bytes=sum(kv), parallel=(mode == "tensor"), gpu_unread_bytes=unread)
     fit = Fit(ok=True, cpu_expert_bytes=cpu_exp, ram_budget=ram_budget(rules, hw))
     cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe, m.geometry)
+    cbd = draft_compute_bytes(rules, cfg, cb)
     for d in range(n):
         gi = devs[d]
-        tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
+        cbg = cbd if d == dd else cb
+        tot = w[d] + kv[d] + (cbg if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
         u = usable_vram(rules, hw, gi, tiered=bool(cfg.get("n_cpu_moe")) or ssd)
-        fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
+        fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cbg,
                             "total": tot, "usable": u})
         if tot > u:
             fit.ok = False
@@ -573,6 +601,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     break
     out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
+        if "draft_ubatch" in v and not (v.get("spec") or {}).get("model"):
+            del v["draft_ubatch"]                       # no separate draft file runs: nothing for the flag to size
         v["predicted"] = predict(m, hw, v, rules)
     _rank_after_ssd(m, out, rules)
     return out
