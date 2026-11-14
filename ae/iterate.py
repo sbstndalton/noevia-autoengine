@@ -614,7 +614,9 @@ def run_abab(a: str, b: str, step: str | None = None, metric: str = ABAB_METRIC)
             os.makedirs(os.path.join(d, mk, tag), exist_ok=True)
             res = runner.run_server_candidate(cfg, images, os.path.join(d, mk, tag),
                                               tiered=bool(cfg.get("n_cpu_moe") or cfg.get("tiered_by")),
-                                              predicted_tg=(xa if lab == "A" else xb).get("predicted_tg"))
+                                              predicted_tg=(xa if lab == "A" else xb).get("predicted_tg"),
+                                              # AE_ABAB_G1=1: also the 4 x 512 greedy G1 text, for identity checks
+                                              want_text=os.environ.get("AE_ABAB_G1") == "1")
             res["model_bytes"] = m.file_bytes
             res["abab_run"] = tag
             if pre_out is not None:
