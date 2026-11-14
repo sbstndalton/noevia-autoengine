@@ -3087,7 +3087,25 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                 float * embd_nextn_out = embd_nextn.data + offset*n_embd;
 
                 GGML_ASSERT((offset + n_rows)*n_embd <= (int64_t) embd_nextn.size);
-                ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn_out, 0, n_rows*n_embd*sizeof(float));
+                // autoengine (r2-mtpmerge): with LLAMA_MTP_MERGED_CATCHUP a masked draft batch has non-output rows in
+                // front of its output row, and a graph whose h_nextn keeps every row (qwen35 MTP) would hand back the
+                // first rows; take the output rows instead. Unset, or a graph that crops h_nextn: today's copy.
+                static const bool mtp_merged = [] {
+                    const char * e = getenv("LLAMA_MTP_MERGED_CATCHUP");
+                    return e && atoi(e) != 0;
+                }();
+                if (mtp_merged && masked && n_rows < (int64_t) ubatch.n_tokens && t_h_nextn->ne[1] == (int64_t) ubatch.n_tokens) {
+                    int64_t k = 0;
+                    for (int64_t i = 0; i < (int64_t) ubatch.n_tokens && k < n_rows; ++i) {
+                        if (ubatch.output[i]) {
+                            ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn_out + k*n_embd,
+                                    i*t_h_nextn->nb[1], n_embd*sizeof(float));
+                            k++;
+                        }
+                    }
+                } else {
+                    ggml_backend_tensor_get_async(backend_h, t_h_nextn, embd_nextn_out, 0, n_rows*n_embd*sizeof(float));
+                }
                 extract_all_idxs = extract_all_idxs || !masked;
             }
         }
