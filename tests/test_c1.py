@@ -561,6 +561,10 @@ class ColdStartLog(unittest.TestCase):
         self.assertEqual(sorted(p["load_timing"][1]["per_buffer"]), ["CPU_Mapped", "CPU_REPACK", "SYCL0", "SYCL1"])
         self.assertEqual(p["load_timing"][2], {"loop_s": 0.7, "tensor_set_s": 0.69, "staging_wait_s": 0.0, "file_read_s": 0.0})
         self.assertEqual(c1.cold_summary(p)["load_timing"], p["load_timing"])
+        # tensor split (the 27B): one meta buffer over both cards, as job 0612 logged it
+        meta = ("0.07.684.428 I load_all_data: AE_LOAD_TIMING upload loop 7.191 s (tensor_set 6.671 s, staging waits 0.000 s, "
+                "file reads 0.000 s), 865 tensors of a 16.44 GiB model (1 files), in place 0.00 GiB, per buffer: Meta() 7.189 s 15.77 GiB\n")
+        self.assertEqual(c1.cold_from_log(meta)["load_timing"][0]["per_buffer"], {"Meta()": {"s": 7.189, "gib": 15.77}})
 
 
 _g0spec = importlib.util.spec_from_file_location("g0_report", os.path.join(ROOT, "tools", "g0_report.py"))

@@ -468,7 +468,7 @@ _EVAL = re.compile(r"\|\s+eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
 _T_MMAP = re.compile(r"AE_LOAD_TIMING mmap setup ([\d.]+) s")
 _T_LOOP = re.compile(r"AE_LOAD_TIMING upload loop ([\d.]+) s \(tensor_set ([\d.]+) s, staging waits ([\d.]+) s, "
                      r"file reads ([\d.]+) s\)(?:, \d+ tensors of a ([\d.]+) GiB model)?")
-_T_BUF = re.compile(r"([\w.\-]+) ([\d.]+) s ([\d.]+) GiB")
+_T_BUF = re.compile(r"([^\s,]+) ([\d.]+) s ([\d.]+) GiB")     # names include "Meta()" (tensor split)
 
 
 def log_secs(stamp: str) -> float:
