@@ -127,6 +127,34 @@ pub fn prewarm_plan(tensors: &[gguf::Tensor], n_cpu_moe: u32, rank: &[(u32, u32,
     p
 }
 
+/// What `cachectl preload` reads (council r2 item 4): the bytes the load itself reads, in file order. That is every
+/// tensor of the main GGUF except the CPU experts (read later by `prewarm`, needed only at the first request) and the
+/// per-layer embedding table (a lazy range, never read at load), then each extra file (the `--model-draft` GGUF) whole.
+/// `token_embd` stays in: today's load reads it too (MAP_POPULATE on the 27B, WILLNEED on Flash-Next).
+/// Extra file `i` is shard `n_main_shards + i` in `ranges`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PreloadPlan {
+    pub ranges: Vec<Range>,
+    pub main_bytes: u64,
+    pub extra_bytes: u64,
+}
+
+pub fn preload_skips(name: &str, n_cpu_moe: u32) -> bool {
+    name == "per_layer_token_embd.weight" || classify(name, n_cpu_moe) == Class::CpuExperts
+}
+
+pub fn preload_plan(g: &gguf::Gguf, n_cpu_moe: u32, extra_sizes: &[u64]) -> PreloadPlan {
+    let main: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(&t.name, n_cpu_moe))
+        .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();
+    let mut ranges = merge_ranges(&main);
+    let main_bytes = ranges.iter().map(|r| r.len).sum();
+    let n = g.paths.len();
+    let extra: Vec<Range> = extra_sizes.iter().enumerate().filter(|(_, l)| **l > 0)
+        .map(|(i, l)| Range { shard: n + i, off: 0, len: *l }).collect();
+    ranges.extend(extra.iter().copied());
+    PreloadPlan { ranges, main_bytes, extra_bytes: extra.iter().map(|r| r.len).sum() }
+}
+
 /// Sort by (shard, offset) and merge overlapping or touching ranges; empty ranges are dropped.
 pub fn merge_ranges(rs: &[Range]) -> Vec<Range> {
     let mut v: Vec<Range> = rs.iter().copied().filter(|r| r.len > 0).collect();
@@ -681,6 +709,90 @@ mod tests {
         }
         assert_eq!(p.ranges, merge_ranges(&want));
         assert_eq!(p.experts, 48);
+    }
+
+    /// Bitmap of the bytes `rs` cover per shard; panics if a byte is covered twice.
+    fn cover_once(rs: &[Range], shard_len: &[u64]) -> Vec<Vec<bool>> {
+        let mut bm: Vec<Vec<bool>> = shard_len.iter().map(|l| vec![false; *l as usize]).collect();
+        for r in rs {
+            for b in r.off..r.off + r.len {
+                assert!(!bm[r.shard][b as usize], "byte {b} of shard {} covered twice", r.shard);
+                bm[r.shard][b as usize] = true;
+            }
+        }
+        bm
+    }
+
+    #[test]
+    fn preload_plan_fake_model() {
+        let mut ts = fake_tensors(3);
+        let (o0, o1) = (ts.iter().filter(|t| t.shard == 0).map(|t| t.offset + t.nbytes).max().unwrap(),
+                        ts.iter().filter(|t| t.shard == 1).map(|t| t.offset + t.nbytes).max().unwrap());
+        ts.push(gguf::Tensor { name: "per_layer_token_embd.weight".into(), shape: vec![4, 9], ggml_type: 0, shard: 1, offset: o1, nbytes: 77 });
+        let g = gguf::Gguf { paths: vec!["a".into(), "b".into()], tensors: ts.clone() };
+        let p = preload_plan(&g, 4, &[500, 0]);
+        let bm = cover_once(&p.ranges, &[o0, o1 + 77, 500]);
+        for t in &ts {
+            let want = !preload_skips(&t.name, 4);
+            assert!(bm[t.shard][t.offset as usize..(t.offset + t.nbytes) as usize].iter().all(|x| *x == want), "{}", t.name);
+        }
+        assert!(bm[2].iter().all(|x| *x), "the draft file is read whole");
+        assert_eq!(p.extra_bytes, 500);
+        assert_eq!(p.main_bytes + p.extra_bytes, p.ranges.iter().map(|r| r.len).sum::<u64>());
+        // the draft comes after the main model, the main model in file order
+        assert_eq!(p.ranges.last().unwrap().shard, 2);
+        assert!(p.ranges.windows(2).all(|w| (w[0].shard, w[0].off) < (w[1].shard, w[1].off)));
+        // no CPU experts at ncm 0: the main part is the whole data section minus the PLE table, in one range per shard
+        let p0 = preload_plan(&g, 0, &[]);
+        assert_eq!(p0.ranges.len(), 2);
+        assert_eq!(p0.ranges[1], Range { shard: 1, off: 32, len: o1 - 32 });
+    }
+
+    /// The real headers (header-only read, no weights); skipped when the models are not on this host.
+    const M: &str = "/srv/noevia-models/candidates/hf-downloads";
+
+    #[test]
+    fn preload_plan_flashnext_header() {
+        let p = format!("{M}/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf");
+        let d = format!("{M}/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf");
+        let (Ok(g), Ok(dm)) = (gguf::read(std::path::Path::new(&p)), std::fs::metadata(&d)) else {
+            eprintln!("skip: no Flash-Next GGUF here");
+            return;
+        };
+        let plan = preload_plan(&g, 42, &[dm.len()]);
+        // every planned byte is a tensor byte of a preloaded tensor (or the draft), each once; nothing of the skipped
+        let mut want: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(&t.name, 42))
+            .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();
+        want.push(Range { shard: g.paths.len(), off: 0, len: dm.len() });
+        assert_eq!(plan.ranges, merge_ranges(&want));
+        let skipped: Vec<Range> = g.tensors.iter().filter(|t| preload_skips(&t.name, 42))
+            .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();
+        for s in &skipped {
+            for r in plan.ranges.iter().filter(|r| r.shard == s.shard) {
+                assert!(r.off + r.len <= s.off || s.off + s.len <= r.off, "{s:?} overlaps {r:?}");
+            }
+        }
+        let n_tensor: u64 = want.iter().map(|r| r.len).sum();
+        assert_eq!(plan.main_bytes + plan.extra_bytes, n_tensor, "no byte twice (tensor ranges are disjoint)");
+        let cpu: u64 = g.tensors.iter().filter(|t| classify(&t.name, 42) == Class::CpuExperts).map(|t| t.nbytes).sum();
+        let ple = g.tensors.iter().find(|t| t.name == "per_layer_token_embd.weight").expect("PLE table").nbytes;
+        assert!(cpu > 30 * GB && ple > 10 * GB, "cpu {cpu} ple {ple}");
+        eprintln!("flash-next preload: main {:.2} GB + draft {:.2} GB in {} ranges; skipped cpu_experts {:.2} GB, PLE {:.2} GB",
+                  plan.main_bytes as f64 / 1e9, plan.extra_bytes as f64 / 1e9, plan.ranges.len(), cpu as f64 / 1e9, ple as f64 / 1e9);
+    }
+
+    #[test]
+    fn preload_plan_27b_header_is_the_whole_data_section() {
+        let p = format!("{M}/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf");
+        let Ok(g) = gguf::read(std::path::Path::new(&p)) else {
+            eprintln!("skip: no 27B GGUF here");
+            return;
+        };
+        let len = std::fs::metadata(&p).unwrap().len();
+        let start = g.tensors.iter().map(|t| t.offset).min().unwrap();
+        let plan = preload_plan(&g, 0, &[]);
+        assert_eq!(plan.ranges, vec![Range { shard: 0, off: start, len: len - start }]);
+        assert_eq!(plan.extra_bytes, 0);
     }
 
     #[test]

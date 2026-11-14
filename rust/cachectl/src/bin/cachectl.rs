@@ -9,6 +9,10 @@
 //!                      [--max-mbps M]                                      read-rate cap over all readers (default none)
 //!                                                                          read the ranked CPU experts (pread); threads > 1:
 //!                                                                          sorted + merged ranges on N readers; 1: rank order
+//!   cachectl preload   --gguf FIRST_SHARD [--n-cpu-moe N] [--draft DRAFT.gguf] [--threads 8] [--chunk-mib 8] [--max-mbps M] [--dry-run]
+//!                                                                          read what the load reads (all but the CPU experts
+//!                                                                          and the PLE table, then the draft whole), file
+//!                                                                          order, <= 8 readers, idle I/O class (council r2 item 4)
 //!   cachectl sample    --gguf FIRST_SHARD [--n-cpu-moe N] --container NAME --out FILE.jsonl
 //!                      [--interval-s 5] --deadline-s S                    one JSON line per interval until S or exit
 //!   cachectl budget                                                       the S0.4 RAM budget from this process's view
@@ -21,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 fn usage() -> ! {
-    eprintln!("usage: cachectl classes|residency|faults|drop|prewarm|sample|budget [options] (see the source header)");
+    eprintln!("usage: cachectl classes|residency|faults|drop|prewarm|preload|sample|budget [options] (see the source header)");
     std::process::exit(2)
 }
 
@@ -222,6 +226,33 @@ fn main() {
                 plan.experts, threads.max(1), if threads <= 1 { plan.legacy.len() } else { plan.ranges.len() }, plan.bytes,
                 done as f64 / GB as f64 / secs.max(1e-6),
                 max_mbps.map(|m| m.to_string()).unwrap_or_else(|| "null".into())
+            );
+        }
+        "preload" => {
+            let (g, ncm) = load(&a);
+            let draft = a.get("draft").map(PathBuf::from);
+            let draft_len = draft.as_ref().map(|d| std::fs::metadata(d).unwrap_or_else(|e| die(format!("{d:?}: {e}"))).len());
+            let plan = cachectl::preload_plan(&g, ncm, draft_len.as_slice());
+            let threads = (a.num("threads", 8.0) as usize).clamp(1, 8);
+            let chunk = (a.num("chunk-mib", 8.0) * (1u64 << 20) as f64) as u64;
+            if a.get("dry-run").is_some() {
+                println!("{{\"dry_run\":true,\"main_bytes\":{},\"draft_bytes\":{},\"ranges\":{}}}", plan.main_bytes, plan.extra_bytes, plan.ranges.len());
+                return;
+            }
+            let ionice = sys::ioprio_idle().is_ok();
+            let mut files: Vec<File> = g.paths.iter().map(|p| File::open(p).unwrap_or_else(|e| die(e))).collect();
+            if let Some(d) = &draft {
+                files.push(File::open(d).unwrap_or_else(|e| die(format!("{d:?}: {e}"))));
+            }
+            let max_mbps = a.get("max-mbps").map(|v| v.parse::<f64>().unwrap_or_else(|_| usage()));
+            let pacer = cachectl::Pacer::new(max_mbps);
+            let t0 = Instant::now();
+            let done = cachectl::prewarm_read(&files, &plan.ranges, threads, chunk, &pacer).unwrap_or_else(|x| die(x));
+            let secs = t0.elapsed().as_secs_f64();
+            println!(
+                "{{\"preloaded_bytes\":{done},\"main_bytes\":{},\"draft_bytes\":{},\"secs\":{secs:.2},\"threads\":{threads},\"ranges\":{},\"gb_per_s\":{:.2},\"ionice_idle\":{ionice},\"max_mbps\":{},\"t_start\":{:.2},\"t_end\":{:.2}}}",
+                plan.main_bytes, plan.extra_bytes, plan.ranges.len(), done as f64 / GB as f64 / secs.max(1e-6),
+                max_mbps.map(|m| m.to_string()).unwrap_or_else(|| "null".into()), now() - secs, now()
             );
         }
         "sample" => {
