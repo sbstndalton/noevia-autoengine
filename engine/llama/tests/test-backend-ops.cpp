@@ -14208,7 +14208,7 @@ static std::vector<rowinv_case> rowinv_cases(std::vector<ggml_tensor *> & w) {
 
     // MUL_MAT_ID: experts [K, M, E], b [K, 1 or n_used, n], ids [n_used, n]; token 0 always uses experts 0..n_used-1
     // and token t uses (7t + j) % E, so later tokens share experts with it. Gate/up broadcast b, down does not.
-    const int64_t E = 16, n_used = 10;
+    static constexpr int64_t E = 16, n_used = 10;
     struct mmid_shape { ggml_type type; int64_t K, M; bool bcast; };
     const mmid_shape mmid[] = {
         { GGML_TYPE_IQ2_XXS, 2560, 640, true }, { GGML_TYPE_IQ2_XS, 2560, 640, true }, { GGML_TYPE_IQ2_S, 2560, 640, true },
@@ -14221,16 +14221,16 @@ static std::vector<rowinv_case> rowinv_cases(std::vector<ggml_tensor *> & w) {
         rowinv_case c;
         c.name = std::string("MUL_MAT_ID type=") + ggml_type_name(s.type) + " K=" + std::to_string(s.K) + " M=" + std::to_string(s.M) +
             " E=" + std::to_string(E) + " used=" + std::to_string(n_used) + (s.bcast ? " b=bcast" : " b=per-expert");
-        c.make_weights = [&w, wi, s, E](ggml_context * ctx) { w[wi] = ggml_new_tensor_3d(ctx, s.type, s.K, s.M, E); };
+        c.make_weights = [&w, wi, s](ggml_context * ctx) { w[wi] = ggml_new_tensor_3d(ctx, s.type, s.K, s.M, E); };
         c.set_weights  = [&w, wi]() { rowinv_set(w[wi], [](int64_t i) { return rowinv_val(3, i); }); };
-        c.build = [&w, wi, s, n_used](ggml_context * ctx, int n) {
+        c.build = [&w, wi, s](ggml_context * ctx, int n) {
             ggml_tensor * b   = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, s.K, s.bcast ? 1 : n_used, n);
             ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, n);
             ggml_set_name(b, "b");
             ggml_set_name(ids, "ids");
             return ggml_mul_mat_id(ctx, w[wi], b, ids);
         };
-        c.set_inputs = [find, E, n_used](ggml_context * ctx, int n) {
+        c.set_inputs = [find](ggml_context * ctx, int n) {
             rowinv_set(find(ctx, "b"), [](int64_t i) { return rowinv_val(4, i); });
             std::vector<int32_t> ids(n_used*n);
             for (int t = 0; t < n; t++) {
