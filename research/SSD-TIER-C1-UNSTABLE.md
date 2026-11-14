@@ -28,3 +28,4 @@ No speed change to the SSD-tier path can pass a C1 ABAB as configured. Every SSD
    measured window has 0 major faults.
 3. Or teach C1 to count only faults that come from other processes (the noise C1 is meant to catch), as was done for
    CPU use in c4e22a6.
+- 2026-11-14 dn1: the live Flash-Next config (51da580-live, ncm42) was also C1 cache-unstable in all 4 runs, so this is not specific to the SSD tier.

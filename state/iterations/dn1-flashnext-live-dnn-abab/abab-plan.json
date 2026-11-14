@@ -1,0 +1,12 @@
+{
+ "step": "dn1-flashnext-live-dnn-abab",
+ "a": "dn1a-flashnext-live-dnn-on",
+ "b": "dn1b-flashnext-live-dnn0",
+ "metric": "tg_4k",
+ "slots": [
+  "big MoE (SSD tier, draft head)"
+ ],
+ "created": 1794680989.142389,
+ "pre_a": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf; timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine-prefetch/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42",
+ "pre_b": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf; timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine-prefetch/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42"
+}
