@@ -366,6 +366,21 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-master": {
+   "ref": "autoengine-llama:ad04263-master",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "master ad04263 (linkstall ad49a5d + iq4reorder caa0608 merged; first compile of the merged tree 0552: tbo MUL_MAT iq4 138/138 + GET_ROWS 17/17 both cards, IQ4_REORDER=1)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
@@ -2391,7 +2406,7 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-14T13:31:36Z",
+ "updated_at": "2026-11-14T17:08:24Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
@@ -2479,8 +2494,8 @@
    },
    "src": "abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on",
    "label": "ae-llama-iq4ro/measured-best",
-   "source": "learned",
-   "note": "two confirming runs abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B1 + abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B2 (@4K 26.49, 25.63): beat 048c @4K 24.3"
+   "source": "confirmed",
+   "note": "two confirming runs abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B1 + abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B2 (@4K 26.49, 25.63): beat 048c @4K 24.3. Quality 0550 (demo_quality job3): top-1 0.9949, KL 1.1e-4, smoke 9 = 9, acceptance 0.73 = 0.73; one near-tie flip at gap 0.153 (> 0.1) accepted by the lead 15:50Z as numeric noise of the reordered summation. iq4glu (fused iq4_xs) was +1.9 % @4K over this in 0551 (< +2.5 % gate): not shipped. B50LINK unset; frozen.json (demo) unchanged."
   }
  },
  "measured_best_pending": {}

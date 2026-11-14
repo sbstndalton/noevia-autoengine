@@ -507,6 +507,12 @@ class TestLearnMeasuredBest(unittest.TestCase):
         self.addCleanup(lambda: setattr(iterate, "AE", old[0]) or setattr(iterate, "probe", old[1])
                         or setattr(iterate, "MODELS_ROOT", old[2]))
         self.n = 0
+        # speed-path tests: the G2 gate is taken as passed here (tests/test_qgate.py covers it)
+        from unittest import mock
+        from ae import qgate
+        g = mock.patch.object(qgate, "g2_pass", return_value={"step": "qa", "cand": "qa"})
+        g.start()
+        self.addCleanup(g.stop)
 
     def rules(self):
         return Rules.load(os.path.join(self.ae, "rules.json"))
