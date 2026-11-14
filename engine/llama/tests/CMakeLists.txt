@@ -472,3 +472,11 @@ if (TARGET ggml-sycl AND GGML_SYCL_SSD_TIER)
     target_link_options(test-ae-tier-iq-decode PRIVATE -fsycl)
     target_link_libraries(test-ae-tier-iq-decode PRIVATE ggml-sycl ggml-base Threads::Threads)
 endif()
+
+# autoengine: GGML_SYCL_GET_2D (batched get_tensor_2d through the staging ring) byte-equal to the per-row loop on every
+# SYCL device; no model. Needs a SYCL GPU (exit 77 without one). On request only.
+if (TARGET ggml-sycl)
+    add_executable(test-sycl-get2d EXCLUDE_FROM_ALL test-sycl-get2d.cpp)
+    target_compile_features(test-sycl-get2d PRIVATE cxx_std_17)
+    target_link_libraries(test-sycl-get2d PRIVATE ggml)
+endif()
