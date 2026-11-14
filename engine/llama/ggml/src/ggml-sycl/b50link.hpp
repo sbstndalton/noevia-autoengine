@@ -94,3 +94,21 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
 bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x);
 // caller has drained both queues
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);
+
+// ---- council r1 item 5: chunked large-message exchange (GGML_SYCL_XCHG_CHUNKS=N, default off; rust/b50-link xpipe.rs) --
+// For today's separate-context exchange: a message of at least GGML_SYCL_XCHG_MIN_BYTES (1 MiB) goes in N chunks, the
+// host waits per D2H chunk, copies both directions at once and uploads each chunk on a second in-order queue per card,
+// so D2H, host copies and H2D overlap. Same bytes as today, so the output is bit-identical.
+struct ggml_sycl_b50link_xpipe;
+// null when off, or when libb50link.so, the second queues or the Rust init fail (reason logged)
+ggml_sycl_b50link_xpipe * ggml_sycl_b50link_xpipe_init(sycl::queue * q0, sycl::queue * q1);
+// dst0 <- src1 and dst1 <- src0 through the staging (card i: D2H src_i -> out_i on q_i, H2D in_i -> dst_i on card i's
+// second queue; every staging buffer at least nbytes, in card i's context). true: enqueued, ev[i] = card i's last H2D:
+// the caller's adds MUST depend on it (that also orders the staging reuse); false: not taken and nothing pending,
+// the caller uses today's exchange
+bool ggml_sycl_b50link_xpipe_exchange(ggml_sycl_b50link_xpipe * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
+                                      const void * src1, void * dst1, const void * src0, size_t nbytes, void * out0,
+                                      void * out1, void * in0, void * in1, sycl::event ev[2]);
+// waits both second queues (before the staging is freed or reallocated)
+void ggml_sycl_b50link_xpipe_drain(ggml_sycl_b50link_xpipe * x);
+void ggml_sycl_b50link_xpipe_free(ggml_sycl_b50link_xpipe * x);

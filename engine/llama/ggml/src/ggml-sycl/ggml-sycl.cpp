@@ -8117,6 +8117,7 @@ struct ggml_backend_sycl_comm_context {
     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
     ggml_sycl_b50link_devring * devring = nullptr; // b50-link device ring (GGML_SYCL_B50LINK=1), else null
     ggml_sycl_b50link_xchg *    xrelay  = nullptr; // b50-link S2.1 event-ordered exchange (GGML_SYCL_B50LINK=2), else null
+    ggml_sycl_b50link_xpipe *   xpipe   = nullptr; // council r1 item 5 chunked large exchange (GGML_SYCL_XCHG_CHUNKS), else null
     bool null_xchg = false; // GGML_SYCL_B50LINK_NULL=1: skip every allreduce (timing ceiling only, OUTPUT INVALID)
 
     void free_host() {
@@ -8218,6 +8219,7 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
     if (comm->host_bytes < nbytes) {
         q0->wait();
         q1->wait();
+        ggml_sycl_b50link_xpipe_drain(comm->xpipe); // its H2D chunks read host_in from a second queue
         comm->free_host();
         // single pair only: this path's host waits below already serialize reuse, so the fast-path
         // ring is not needed here (and would waste 4x pinned memory on Windows)
@@ -8227,6 +8229,16 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
         comm->host_in[1]     = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
         GGML_ASSERT(comm->host_out[0][0] && comm->host_in[0] && comm->host_out[1][0] && comm->host_in[1]);
         comm->host_bytes = nbytes;
+    }
+
+    // council r1 item 5 (GGML_SYCL_XCHG_CHUNKS, default off): a large message goes in chunks through the same
+    // staging, its H2D on a second queue per card; the add kernels depend on the returned events (fast = 1)
+    if (comm->xpipe) {
+        sycl::event ev[2];
+        if (ggml_sycl_b50link_xpipe_exchange(comm->xpipe, q0, q1, dst0, src1, dst1, src0, nbytes, comm->host_out[0][0],
+                                             comm->host_out[1][0], comm->host_in[0], comm->host_in[1], ev)) {
+            return { { ev[0], ev[1] }, 1 };
+        }
     }
 
     sycl::event e0 = q0->memcpy(comm->host_out[0][0], src0, nbytes); // q0 ctx -> q0-ctx buffer
@@ -8285,6 +8297,7 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
 #endif
     ctx->devring = ggml_sycl_b50link_devring_init(sctx0->stream(), sctx1->stream());
     if (ctx->comm_exchange == ggml_sycl_comm_exchange) {
+        ctx->xpipe = ggml_sycl_b50link_xpipe_init(sctx0->stream(), sctx1->stream()); // also behind B50LINK=2 (large messages)
         ctx->xrelay = ggml_sycl_b50link_xchg_init(sctx0->stream(), sctx1->stream());
         if (ctx->xrelay) {
             ctx->comm_exchange = ggml_sycl_comm_exchange_b50l;
@@ -8319,6 +8332,8 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
             sctx0->b50l_xrelay = sctx1->b50l_xrelay = nullptr;
             ggml_sycl_b50link_xchg_free(comm_ctx->xrelay);
             comm_ctx->xrelay = nullptr;
+            ggml_sycl_b50link_xpipe_free(comm_ctx->xpipe); // drains its second queues before the staging goes
+            comm_ctx->xpipe = nullptr;
             comm_ctx->free_host();
         } catch (...) { /* best effort during shutdown */ }
     }
