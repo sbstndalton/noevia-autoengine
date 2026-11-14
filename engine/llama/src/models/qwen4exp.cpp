@@ -660,7 +660,14 @@ llama_model_qwen4exp::graph_mtp::graph_mtp(const llm_graph_params & params) :
     cb(cur, "result_norm", -1);
     res->t_embd = cur;
 
-    cur = build_lora_mm(model.output, cur, model.output_s);
+    if (model.mtp_head_trim) {
+        // logits for the kept token ids only; the rest of the vocabulary is -inf (LLAMA_MTP_DRAFT_VOCAB)
+        cur = build_lora_mm(model.mtp_head_trim, cur, nullptr);
+        cur = ggml_pad(ctx0, cur, (int) (model.mtp_head_trim_mask->ne[0] - cur->ne[0]), 0, 0, 0);
+        cur = ggml_add(ctx0, cur, model.mtp_head_trim_mask);
+    } else {
+        cur = build_lora_mm(model.output, cur, model.output_s);
+    }
     cb(cur, "result_output", -1);
     res->t_logits = cur;
 }
