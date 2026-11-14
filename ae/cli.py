@@ -180,6 +180,9 @@ def main(argv=None):
     s = sub.add_parser("iter-abab", help="protocol C1: A,B,A,B in ONE evalq job with the paired verdict")
     s.add_argument("a"); s.add_argument("b"); s.add_argument("--step"); s.add_argument("--metric", default="tg_4k")
     s.add_argument("--enqueue", action="store_true"); s.add_argument("--run", action="store_true")
+    s.add_argument("--pre-a", help="host shell before every A run (C1 rule 7: drop / prewarm); stored in abab-plan.json")
+    s.add_argument("--pre-b", help="host shell before every B run")
+    s.add_argument("--pre", help="host shell before every run (sets both --pre-a and --pre-b unless given)")
     a = ap.parse_args(argv)
 
     if a.cmd == "probe":
@@ -285,7 +288,7 @@ def main(argv=None):
         if a.run:
             print(format_abab(run_abab(a.a, a.b, a.step, a.metric)))
         else:
-            print("abab plan", plan_abab(a.a, a.b, a.step, a.metric))
+            print("abab plan", plan_abab(a.a, a.b, a.step, a.metric, a.pre_a or a.pre, a.pre_b or a.pre))
             if a.enqueue:
                 name = "ae-abab-" + re.sub(r"[^a-z0-9]+", "-", step.lower())[:40]
                 out = subprocess.run([EVALQ, "add", name, "--timeout", "7200", "--est", "60", "--idle", "1800",
@@ -295,7 +298,7 @@ def main(argv=None):
                                      capture_output=True, text=True, timeout=60)
                 src = re.search(r"queued (\S+)", out.stdout).group(1)
                 src = src if os.path.isabs(src) else os.path.join(os.path.expanduser("~/noevia-work/evals"), src)
-                dst = os.path.join(os.path.dirname(src), f"0042-{max(shared_counter(), 500):04d}-b50-sonnet-harness-{name[3:]}.job")
+                dst = os.path.join(os.path.dirname(src), f"0042-{shared_counter():04d}-autoengine-{name[3:]}.job")
                 shutil.move(src, dst)
                 print("queued", dst)
     elif a.cmd == "probe-measure":

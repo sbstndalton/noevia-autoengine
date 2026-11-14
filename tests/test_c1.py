@@ -292,6 +292,18 @@ class TestRunAbab(unittest.TestCase):
         _, calls = self.run_it([])                                                  # all four saved: no server launched
         self.assertEqual(calls, [])
 
+    def test_pre_commands_run_before_each_run_and_are_recorded(self):
+        log = os.path.join(self.ae, "pre.log")
+        iterate.plan_abab("s-a", "s-b", pre_a=f"echo A >> {log}; echo warmA", pre_b=f"echo B >> {log}; exit 3")
+        rep, _ = self.run_it([10.0, 11.0, 10.1, 11.2])
+        self.assertEqual(open(log).read().split(), ["A", "B", "A", "B"])           # one pre per run, in run order
+        d = os.path.join(self.ae, "state", "iterations", iterate.abab_step_name("s-a", "s-b"))
+        a1 = json.load(open(os.path.join(d, f"{model_key(self.G)}.A1.json")))
+        b1 = json.load(open(os.path.join(d, f"{model_key(self.G)}.B1.json")))
+        self.assertEqual((a1["pre_state"]["rc"], a1["pre_state"]["out"].strip()), (0, "warmA"))
+        self.assertEqual(b1["pre_state"]["rc"], 3)                                  # a failed pre is recorded, not fatal
+        self.assertEqual(rep["models"][0]["verdict"], "better")
+
     def test_plan_requires_a_shared_model(self):
         p = iterate.plan_abab("s-a", "s-b")
         self.assertEqual(json.load(open(p))["slots"], ["qa"])
