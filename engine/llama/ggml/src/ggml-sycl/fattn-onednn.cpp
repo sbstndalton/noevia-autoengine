@@ -1,6 +1,8 @@
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <optional>
@@ -371,7 +373,15 @@ void ggml_sycl_flash_attn_ext_onednn(ggml_backend_sycl_context & ctx, ggml_tenso
              (long long) v_str[0], (long long) v_str[1], (long long) v_str[3]);
     auto it = cache.find(keyb);
     if (it == cache.end()) {
+        // GGML_SYCL_FA_ONEDNN_LOG=1 (AE, log only): one line per compile, so the compile cost per card can be measured
+        static const bool log_compile = getenv("GGML_SYCL_FA_ONEDNN_LOG") != nullptr && atoi(getenv("GGML_SYCL_FA_ONEDNN_LOG")) != 0;
+        const auto t0 = std::chrono::steady_clock::now();
         it = cache.emplace(keyb, build_sdpa(eng, (int) H, (int) Hkv, (int) q, (int) seq, (int) d, k_str, v_str)).first;
+        if (log_compile) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            GGML_LOG_INFO("fa-onednn compile: dev %d key %s ms %.1f ok %d cache %zu\n", ggml_sycl_get_device(), keyb, ms,
+                          (int) it->second.ok, cache.size());
+        }
     }
     sdpa_partition & E = it->second;
     if (!E.ok) {

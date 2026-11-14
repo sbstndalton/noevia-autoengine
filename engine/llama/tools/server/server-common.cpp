@@ -891,6 +891,19 @@ common_chat_msg_spans server_tokens::find_message_spans(const common_chat_msg_de
     return delims.split(tokens, skips);
 }
 
+int server_checkpoint_tail_offset(const server_tokens & tokens, const std::function<bool(llama_token)> & is_eog) {
+    const int n = (int) tokens.size();
+    // tail + 1 <= 64, so only the last 63 tokens can hold the end-of-generation token
+    for (int i = n - 1; i >= 0 && n - i <= 63; --i) {
+        const llama_token tok = tokens[i];
+        if (tok != LLAMA_TOKEN_NULL && is_eog(tok)) {
+            const int offset = n - i + 1;
+            return offset >= 4 ? offset : 4;
+        }
+    }
+    return 4;
+}
+
 bool server_tokens::validate(const struct llama_context * ctx) const {
     const llama_model * model = llama_get_model(ctx);
     const llama_vocab * vocab = llama_model_get_vocab(model);

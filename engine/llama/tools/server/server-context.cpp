@@ -4547,6 +4547,11 @@ private:
                     const auto & spans = slot.task->params.message_spans;
                     const auto last_user_pos = spans.last_user_message_pos();
 
+                    // autoengine --ctx-checkpoint-tail: the near-end checkpoint sits before the template tail
+                    const int tail_offset = params_base.ctx_checkpoint_tail
+                        ? server_checkpoint_tail_offset(input_tokens, [this](llama_token tok) { return llama_vocab_is_eog(vocab, tok); })
+                        : 4;
+
                     const int32_t n_decision_first = slot.task->type == SERVER_TASK_TYPE_DECISION ? slot.task->decision.pos_first() : -1;
 
                     // add prompt tokens for processing in the current batch
@@ -4601,10 +4606,10 @@ private:
                         // process the last few tokens of the prompt separately in order to allow for a checkpoint to be created.
                         // create checkpoints that many tokens before the end of the prompt:
                         //  - 4 + n_ubatch
-                        //  - 4
+                        //  - 4, or tail + 1 with --ctx-checkpoint-tail (see server_checkpoint_tail_offset)
                         // ref: https://github.com/ggml-org/llama.cpp/pull/20288
                         if (do_checkpoint) {
-                            static const int checkpoint_offsets[] = {4 + n_ubatch, 4};
+                            const int checkpoint_offsets[] = {4 + n_ubatch, tail_offset};
 
                             bool should_break = false;
                             for (int offset : checkpoint_offsets) {

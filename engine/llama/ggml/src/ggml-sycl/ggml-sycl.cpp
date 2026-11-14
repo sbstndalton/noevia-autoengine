@@ -167,6 +167,7 @@ int g_ggml_sycl_bmg_vram_check = 1;
 int g_ggml_sycl_enable_host_pinned_mem = 1;
 int g_ggml_sycl_host_pinned_mem_2g = 0;
 int g_ggml_sycl_upload_staging_slots = 4;
+int g_ggml_sycl_get_2d = 0;            // GGML_SYCL_GET_2D: batched get_tensor_2d through the staging ring (AE, default off)
 int g_ggml_sycl_get_mem_api = MEMORY_API_TYPE_LEVEL_ZERO;
 int g_ggml_sycl_enable_sparse_fa = 0;
 int g_ggml_sycl_top_k_mask = 0;        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
@@ -522,6 +523,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_host_pinned_mem_2g =
             ggml_sycl_get_env("GGML_SYCL_HOST_PINNED_MEM_2G", 0) & g_ggml_sycl_enable_host_pinned_mem;
         g_ggml_sycl_upload_staging_slots = std::max(0, ggml_sycl_get_env("GGML_SYCL_UPLOAD_STAGING_SLOTS", 4));
+        g_ggml_sycl_get_2d = ggml_sycl_get_env("GGML_SYCL_GET_2D", 0);
 
         g_ggml_sycl_enable_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA", 0);
         g_ggml_sycl_top_k_mask = ggml_sycl_get_env("GGML_SYCL_TOP_K_MASK", 0);
@@ -632,6 +634,7 @@ static void ggml_check_sycl() try {
 
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_FUSION: %d\n", g_ggml_sycl_enable_fusion);
         GGML_LOG_INFO("  GGML_SYCL_UPLOAD_STAGING_SLOTS: %d\n", g_ggml_sycl_upload_staging_slots);
+        GGML_LOG_INFO("  GGML_SYCL_GET_2D: %d\n", g_ggml_sycl_get_2d);
 
 #if defined(__INTEL_LLVM_COMPILER)
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_ESIMD: %d\n", g_ggml_sycl_enable_esimd);
@@ -1034,6 +1037,77 @@ catch (sycl::exception const &exc) {
   std::exit(1);
 }
 
+// Read n_copies rows in one call. -sm tensor state saves read every split KV/recurrent tensor this way; the generic
+// fallback does one blocking get_tensor per row (about 234,000 1 KiB copies for a 3.6K-token 27B state).
+// GGML_SYCL_GET_2D=1: when the src rows are contiguous, one D2H memcpy per staging slot, then the rows are scattered on the host.
+static void ggml_backend_sycl_buffer_get_tensor_2d(ggml_backend_buffer_t buffer, const ggml_tensor * tensor,
+                                                   void * data, size_t offset, size_t size,
+                                                   size_t n_copies, size_t stride_tensor,
+                                                   size_t stride_data) try {
+    ggml_backend_sycl_buffer_context * ctx = (ggml_backend_sycl_buffer_context *) buffer->context;
+    char * dst = (char *) data;
+    ggml_sycl_set_device(ctx->device);
+
+    if (!g_ggml_sycl_get_2d || stride_tensor != size || size > ctx->staging_slot_size || !ggml_sycl_buffer_init_staging(ctx)) {
+        // switch off, src rows not contiguous, row larger than a staging slot, or no staging: same as the generic fallback
+        for (size_t i = 0; i < n_copies; ++i) {
+            ggml_backend_sycl_buffer_get_tensor(buffer, tensor, dst + i * stride_data, offset + i * stride_tensor, size);
+        }
+        return;
+    }
+
+    // the ring is shared with the upload path: let queued uploads drain before its slots receive reads
+    const int n_slots = (int) ctx->staging.submitted.size();
+    for (int slot = 0; slot < n_slots; ++slot) {
+        if (ctx->staging.submitted[slot]) {
+            ctx->staging.events[slot].wait_and_throw();
+            ctx->staging.submitted[slot] = false;
+        }
+    }
+
+    // chunk c (rows_per_slot rows) goes to slot c % n_slots; up to n_slots copies are in flight on the in-order queue
+    // (so they run after every queued write to the tensor), and the host scatters the oldest while the rest transfer
+    queue_ptr    stream        = ctx->stream;
+    const char * src           = (const char *) tensor->data + offset;
+    const size_t rows_per_slot = ctx->staging_slot_size / size;
+    const size_t n_chunks      = (n_copies + rows_per_slot - 1) / rows_per_slot;
+    auto submit = [&](size_t c) {
+        const int    slot = (int) (c % n_slots);
+        const size_t i0   = c * rows_per_slot;
+        const size_t n    = std::min(rows_per_slot, n_copies - i0);
+        char *       stage = (char *) ctx->staging.data + slot * ctx->staging_slot_size;
+        ctx->staging.events[slot] = stream->memcpy(stage, src + i0 * size, n * size);
+    };
+
+    size_t c_next = 0;
+    for (; c_next < n_chunks && c_next < (size_t) n_slots; ++c_next) {
+        submit(c_next);
+    }
+    for (size_t c = 0; c < n_chunks; ++c) {
+        const int    slot  = (int) (c % n_slots);
+        const size_t i0    = c * rows_per_slot;
+        const size_t n     = std::min(rows_per_slot, n_copies - i0);
+        const char * stage = (const char *) ctx->staging.data + slot * ctx->staging_slot_size;
+        ctx->staging.events[slot].wait_and_throw();
+        if (stride_data == size) {
+            memcpy(dst + i0 * size, stage, n * size);
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                memcpy(dst + (i0 + i) * stride_data, stage + i * size, size);
+            }
+        }
+        // c_next == c + n_slots here, so the next chunk reuses the slot that was just scattered
+        if (c_next < n_chunks) {
+            submit(c_next++);
+        }
+    }
+}
+catch (sycl::exception const &exc) {
+  std::cerr << exc.what() << "Exception caught at file:" << __FILE__
+            << ", line:" << __LINE__ << std::endl;
+  std::exit(1);
+}
+
 #ifdef GGML_SYCL_SUPPORT_LEVEL_ZERO_API
 static bool ggml_sycl_is_l0_discrete_gpu(int device) {
     return ggml_sycl_info().devices[device].l0_discrete_gpu;
@@ -1231,7 +1305,7 @@ static const ggml_backend_buffer_i ggml_backend_sycl_buffer_interface = {
     /* .set_tensor      = */ ggml_backend_sycl_buffer_set_tensor,
     /* .get_tensor      = */ ggml_backend_sycl_buffer_get_tensor,
     /* .set_tensor_2d   = */ ggml_backend_sycl_buffer_set_tensor_2d,
-    /* .get_tensor_2d   = */ NULL,
+    /* .get_tensor_2d   = */ ggml_backend_sycl_buffer_get_tensor_2d,
     /* .cpy_tensor      = */ ggml_backend_sycl_buffer_cpy_tensor,
     /* .clear           = */ ggml_backend_sycl_buffer_clear,
     /* .reset           = */ ggml_backend_sycl_buffer_reset,
