@@ -306,6 +306,21 @@
     "GGML_SYCL_B50LINK_RING": "1"
    },
    "src": "our engine/llama vbatch build (combo + ported InferSSD sink + SYCL expert tier + verify batches); ITERATIONS 020a (13.9 t/s head off, UD-Q4), 025c (IQ3_XXS head off 13.37 @4K), 025d (IQ3_XXS + MTP n=2, union verify, 13.96 @4K = goal 1); ref is a placeholder until the final tag is set; Phase 1 goal 3 default build = autoengine-llama:bf05bb7-ring (master 6cc0ad0 engine); b50-link ring default (026c/d + 026e/f: @4K +10 % / +8 %, short level, quality same)"
+  },
+  "ae-llama-live": {
+   "ref": "autoengine-llama:51da580-live",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "frozen-image candidate for live-20261114: master 51da580 (engine/build-live-image.sh): combo tree + SSD sink/tier + verify batches + hotx pin + S0 hooks (off) + IQ4_NL ncols (default on) + b50-link S2.1 exchange (GGML_SYCL_B50LINK=2 opt-in) + libcachectl/libb50link",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
