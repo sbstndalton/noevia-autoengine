@@ -40,9 +40,9 @@ same VRAM, since the KV size is set by `-c`. Noevia's chats and agents stay unde
   numerics. If it differs, run the demo quality gate (tools/demo_quality.py) on that arm before anything is kept.
 - **Keep rule:** aggregate t/s at N = 2 is at least 1.4x d1a, and per-stream t/s stays at or above 0.6x d1a. If d1d
   beats d1c on aggregate, MTP is costing throughput at N = 4, and the planner turns the head off for N > 2.
-- **Tooling:** add `--parallel N` to tools/live_test.py (or a small `tools/multislot.py` using the same client) that
-  fires N requests at once and writes `state/multislot/<arm>.json`. That is code-only and can be written before
-  13:05Z.
+- **Tooling (done 08:21Z):** `tools/multislot.py parallel --n N --arm <arm>` (tests/test_multislot.py, 4 tests) that
+  fires N requests at once and writes `state/multislot/<arm>.json`; `multislot.py prefix` runs D2 (d2a/d2b/d2d; d2c also
+  needs the `/slots` save, a server restart and a restore around it).
 - **Flash-Next:** the CPU experts run per row (n-cpu-moe 42). Expect a smaller gain than on the 27B, because the
   CPU expert cost grows with the rows. Run d1a/d1b only, and d1c if d1b passes.
 - About 4 GPU-min per arm per model, so ~40 GPU-min in total.
