@@ -302,7 +302,10 @@ def report(spec_path: str) -> str:
                     (f"; 32-120 tok ({len(sel)}): top1 {gs['top1']:.3f} kl {gs['kl_mean']:.4f}" if gs else "")
             c1 = x.get("c1") or {}
             ld = max([v for v in ((x.get("loadavg_start") or [0])[0], (x.get("loadavg_end") or [0])[0]) if v] or [0])
-            L.append(("  NOISY (load > 6) " if ld > 6 else "") + f"- {a['id']} r{r}: err {str(x.get('error'))[:80] if x.get('error') else 'none'}; tg {_f(x.get('tg'))} "
+            # master c4e22a6: c1 judges noise by non-job CPU on cores 0-15; the loadavg rule only for older records
+            noisy = c1["noisy"] if "noisy" in c1 else ld > 6
+            why = f"noise {c1.get('noise_cores')} cores" if "noisy" in c1 else "load > 6"
+            L.append((f"  NOISY ({why}) " if noisy else "") + f"- {a['id']} r{r}: err {str(x.get('error'))[:80] if x.get('error') else 'none'}; tg {_f(x.get('tg'))} "
                      f"@4K {_f(x.get('tg_4k'))} pp {_f(x.get('pp'), 1)} acc {_f(x.get('draft_acceptance'), 3)} "
                      f"smoke {(x.get('smoke') or {}).get('score')} load {_f((x.get('loadavg_start') or [None])[0], 1)} "
                      f"cache_unstable {c1.get('cache_unstable')} swap {x.get('swap_in_mb')} logs {x.get('log_counts')}{q}")
