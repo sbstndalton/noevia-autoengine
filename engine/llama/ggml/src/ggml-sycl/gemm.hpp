@@ -17,6 +17,8 @@
 
 #if GGML_SYCL_DNNL
 
+#include <cstdlib>
+
 #include "dnnl.hpp"
 #include "dnnl_sycl.hpp"
 
@@ -56,6 +58,15 @@ public:
         const auto c_md    = dnnl::memory::desc(c_dims, ct, c_strides);
         dnnl::primitive_attr primitive_attr;
         primitive_attr.set_scratchpad_mode(dnnl::scratchpad_mode::user);
+        // autoengine (b50-prefetch, research/FLASHNEXT-NONDETERMINISM.md): GGML_SYCL_DNN_DETERMINISTIC=1 asks oneDNN
+        // (>= 3.4) for a fixed reduction order, so a mat-mul gives the same bits every run. Unset/0: unchanged.
+        static const bool deterministic = [] {
+            const char * e = std::getenv("GGML_SYCL_DNN_DETERMINISTIC");
+            return e != nullptr && std::atoi(e) != 0;
+        }();
+        if (deterministic) {
+            primitive_attr.set_deterministic(true);
+        }
 
 #ifdef GGML_SYCL_F16
         primitive_attr.set_fpmath_mode(dnnl::fpmath_mode::f16);
