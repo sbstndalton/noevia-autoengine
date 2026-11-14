@@ -139,6 +139,15 @@ struct Shared {
     // as still running for STALL_MS after it starts waiting, as in a GPU stall (both cards' uploads wait meanwhile)
     stall_at: AtomicU64,
     stall_ms: AtomicU64,
+    // 1-based creation index of this relay in the process (the target context's is 1, an MTP draft context's 2)
+    id: u32,
+}
+
+static RELAYS: AtomicU32 = AtomicU32::new(0);
+
+/// GGML_SYCL_B50LINK_HOOK_RELAY: unset or 0 = the test hooks apply to every relay, k = only to relay k.
+fn hooks_apply(hook_relay: Option<u64>, id: u32) -> bool {
+    hook_relay.is_none_or(|k| k == 0 || k == id as u64)
 }
 
 pub struct Xchg {
@@ -222,9 +231,9 @@ fn relay_loop(sh: Arc<Shared>) {
             let lim = sh.limits;
             wait = wait_d2h(&sh.ze, job.d2h[card], t0, lim, hold, &mut || {
                 stalled = true;
-                eprintln!("b50link xchg WARN: exchange {nth} (slot {}): card {card} D2H not complete after {} ms \
+                eprintln!("b50link xchg WARN: relay {} exchange {nth} (slot {}): card {card} D2H not complete after {} ms \
                            (GPU stall?): still waiting for the real data (hang limit {} ms)",
-                          job.slot, lim.warn.as_millis(), lim.hang.as_millis());
+                          sh.id, job.slot, lim.warn.as_millis(), lim.hang.as_millis());
             });
         }
         let t1 = Instant::now();
@@ -233,8 +242,8 @@ fn relay_loop(sh: Arc<Shared>) {
         if wait == Wait::Done {
             if stalled {
                 sh.stats.stalls.fetch_add(1, Relaxed);
-                eprintln!("b50link xchg: exchange {nth} (slot {}) completed after {} ms: data exact",
-                          job.slot, waited / 1_000_000);
+                eprintln!("b50link xchg: relay {} exchange {nth} (slot {}) completed after {} ms: data exact",
+                          sh.id, job.slot, waited / 1_000_000);
             }
             // SAFETY: slot buffers are `bytes` long, nbytes <= bytes (checked in arm); the D2H writes are complete and
             // the previous H2D readers of in_* finished before arm (C++ guard).
@@ -253,9 +262,9 @@ fn relay_loop(sh: Arc<Shared>) {
             }
             let n = sh.stats.timeouts.fetch_add(1, SeqCst) + 1;
             sh.err.store(ERR_RELAY, SeqCst);
-            eprintln!("b50link xchg ERROR: exchange {nth} (slot {}) has no data ({}), its uploads carry zeros: \
+            eprintln!("b50link xchg ERROR: relay {} exchange {nth} (slot {}) has no data ({}), its uploads carry zeros: \
                        failing the graph compute that used it, legacy exchange from now on (relay failures: {n})",
-                      job.slot,
+                      sh.id, job.slot,
                       if nth == fault_at { "injected by GGML_SYCL_B50LINK_FAULT_AT".to_string() }
                       else if job.d2h[0].is_null() || job.d2h[1].is_null() { "null D2H event".to_string() }
                       else if wait == Wait::Hung { format!("D2H not complete within the {} ms hang limit", sh.limits.hang.as_millis()) }
@@ -277,9 +286,12 @@ impl Xchg {
     pub fn new(ze: Ze, ctx: [Handle; 2], slots: usize, bytes: usize) -> Result<Box<Xchg>, &'static str> {
         let x = Self::with_limits(ze, ctx, slots, bytes, Limits::from_env())?;
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok());
-        x.sh.fault_at.store(env("GGML_SYCL_B50LINK_FAULT_AT").unwrap_or(0), Relaxed);
-        x.sh.stall_at.store(env("GGML_SYCL_B50LINK_STALL_AT").unwrap_or(0), Relaxed);
-        x.sh.stall_ms.store(env("GGML_SYCL_B50LINK_STALL_MS").unwrap_or(4000), Relaxed);
+        // test hooks apply to every relay, or only to relay GGML_SYCL_B50LINK_HOOK_RELAY=k (1 = the target context)
+        if hooks_apply(env("GGML_SYCL_B50LINK_HOOK_RELAY"), x.sh.id) {
+            x.sh.fault_at.store(env("GGML_SYCL_B50LINK_FAULT_AT").unwrap_or(0), Relaxed);
+            x.sh.stall_at.store(env("GGML_SYCL_B50LINK_STALL_AT").unwrap_or(0), Relaxed);
+            x.sh.stall_ms.store(env("GGML_SYCL_B50LINK_STALL_MS").unwrap_or(4000), Relaxed);
+        }
         Ok(x)
     }
 
@@ -334,6 +346,7 @@ impl Xchg {
             fault_at: AtomicU64::new(0),
             stall_at: AtomicU64::new(0),
             stall_ms: AtomicU64::new(0),
+            id: RELAYS.fetch_add(1, Relaxed) + 1,
         });
         let s2 = sh.clone();
         let relay = std::thread::Builder::new().name("b50l-relay".into()).spawn(move || relay_loop(s2))
@@ -765,6 +778,15 @@ pub(crate) mod tests {
         assert!(t.elapsed() < Duration::from_secs(2), "gives up at the hang limit, not the hold");
         assert_eq!(unsafe { *(sl.inp[0] as *const u8) }, 0);
         assert_eq!((x.err(), x.timeouts()), (ERR_RELAY, 1));
+    }
+
+    #[test]
+    fn hooks_target_one_relay() {
+        assert!(hooks_apply(None, 2) && hooks_apply(Some(0), 2));
+        assert!(hooks_apply(Some(1), 1) && !hooks_apply(Some(1), 2));
+        let a = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 2, 8, short()).unwrap();
+        let b = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 2, 8, short()).unwrap();
+        assert!(b.sh.id > a.sh.id, "relays are numbered in creation order");
     }
 
     #[test]
