@@ -1,4 +1,4 @@
-# li75 D1 / D2: several chats at once, and the system-prompt prefix cache (plan, 2026-11-14 08:40Z)
+# li75 D1 / D2: several chats at once, and the system-prompt prefix cache (plan, 2026-11-14 08:13Z)
 
 Both are post-demo work: nothing here runs before 13:05Z. All runs use the frozen image
 `autoengine-llama:51da580-live` and the frozen flags from `state/live/frozen.json`, so the only change is the one

@@ -1,4 +1,4 @@
-# Next-layer expert predictor: design (2026-11-14 ~08:30Z, code-only; GPU steps after 13:05Z)
+# Next-layer expert predictor: design (2026-11-14 08:15Z, code-only; GPU steps after 13:05Z)
 
 ## Why this is needed
 - The MoE router is exact for its own layer. A predictor only adds lead time: it guesses layer l+1's experts before
