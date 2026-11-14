@@ -12863,6 +12863,22 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // F16 K/V decode and small batches: the SYCL XMX kernel takes them with GGML_SYCL_FA_DPAS_F16=1
+    // (run with GGML_SYCL_FA_DPAS_F16_MIN_KV=0 so the short caches take it too)
+    for (int hs : { 128, 256, }) {
+        for (int nh : { 1, 2, 4, }) {
+            for (int nr2 : { 1, 4, 6, 8, }) {
+                for (int nb : { 1, 2, 3, 4, 8, 31, }) {
+                    for (int kv : { 256, 1024, 4096, 32768, 131072, }) {
+                        for (bool sinks : { false, true, }) {
+                            test_cases.emplace_back(new test_flash_attn_ext(hs, hs, nh, {nr2, 1}, kv, nb, true, sinks, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // KV-head counts that do not divide the device count
     for (int hs : { 128, 256, 512, }) {
         for (int nh : { 1, 2, 6, }) {
