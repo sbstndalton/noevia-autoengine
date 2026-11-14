@@ -1786,6 +1786,21 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
         return nullptr;
     }
 
+#ifdef LLAMA_AE_PROMPT_SPILL
+    // a spilled state already starts with this prompt: skip the state readback, spill_put would drop it
+    if (over_limit) {
+        const llama_tokens & toks = prompt.tokens.get_tokens();
+        std::vector<spill_entry> entries(spill_list(disk, toks.data(), toks.size(), nullptr, 0));
+        entries.resize(std::min<size_t>(entries.size(), spill_list(disk, toks.data(), toks.size(), entries.data(), entries.size())));
+        for (const auto & e : entries) {
+            if (e.lcp == toks.size()) {
+                SRV_INF("%s", " - prompt is already in the cache disk tier, skipping\n");
+                return nullptr;
+            }
+        }
+    }
+#endif
+
     // remove any cached prompts that are fully contained in the current prompt
     for (auto it = states.begin(); it != states.end();) {
         const int len = it->prompt.tokens.get_common_prefix(prompt.tokens);

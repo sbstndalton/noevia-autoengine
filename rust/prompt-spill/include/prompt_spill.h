@@ -38,8 +38,9 @@ spill_cache * spill_open(const char * dir, uint64_t budget_bytes, const char * c
 void          spill_close(spill_cache * c); // finishes queued writes
 
 // 0 = queued: done(user, ok) runs exactly once on the spill thread (possibly before spill_put returns) and the
-// section memory must stay valid until then. 1 = covered by an existing entry, 2 = no room, -1 = bad args: done is
-// not called. Superseded entries (whose tokens are a prefix of these) are removed.
+// section memory must stay valid until then. 1 = covered by an existing entry, 2 = no room (budget, or 4 GiB of
+// writes already queued), -1 = bad args: done is not called. Superseded entries (whose tokens are a prefix of these)
+// are removed.
 int32_t spill_put(const spill_cache * c, const int32_t * tokens, uint64_t n_tokens,
                   const spill_section * sections, uint32_t n_sections,
                   spill_done_fn done, void * user, uint64_t * id_out);

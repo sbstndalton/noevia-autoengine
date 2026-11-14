@@ -40,6 +40,9 @@ const MAX_SECTIONS: usize = 4096;
 const MAX_HEADER: usize = 1 << 20;
 /// How long `get` waits for an entry that is still being written.
 const PENDING_WAIT: Duration = Duration::from_secs(60);
+/// Default bytes of queued writes beyond which a put is refused (the caller frees the state, as without a disk tier):
+/// each queued state is held in RAM until written. One state is always accepted.
+pub const MAX_PENDING: u64 = 4 << 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SectionInfo {
@@ -63,7 +66,8 @@ pub enum PutOutcome {
     Queued(u64),
     /// An entry (stored or in flight) already starts with these tokens. `done` is not called.
     Covered,
-    /// Larger than the whole budget, or the budget cannot be freed (in-flight writes). `done` is not called.
+    /// Larger than the whole budget, the budget cannot be freed (in-flight writes), or MAX_PENDING bytes are already
+    /// queued. `done` is not called.
     NoRoom,
 }
 
@@ -115,6 +119,7 @@ struct Index {
 struct Inner {
     dir: PathBuf,
     budget: u64,
+    max_pending: std::sync::atomic::AtomicU64,
     compat: Vec<u8>,
     index: Mutex<Index>,
     written: Condvar,
@@ -389,6 +394,7 @@ impl Cache {
         let inner = Arc::new(Inner {
             dir: dir.to_path_buf(),
             budget,
+            max_pending: std::sync::atomic::AtomicU64::new(MAX_PENDING),
             compat: compat.to_vec(),
             index: Mutex::new(index),
             written: Condvar::new(),
@@ -440,6 +446,10 @@ impl Cache {
         }
         if ix.entries.contains_key(&id) {
             // the same tokens are still in flight after a remove(): let that write end first
+            return PutOutcome::NoRoom;
+        }
+        let in_flight: u64 = ix.entries.values().filter(|e| e.state == State::Pending).map(|e| e.file_len).sum();
+        if in_flight > 0 && in_flight + need > self.inner.max_pending.load(std::sync::atomic::Ordering::Relaxed) {
             return PutOutcome::NoRoom;
         }
         let pending: Vec<u64> = superseded.iter().copied().filter(|id| ix.entries[id].state == State::Pending).collect();
@@ -608,6 +618,11 @@ impl Cache {
                 true
             }
         }
+    }
+
+    /// Change the queued-bytes cap (default MAX_PENDING).
+    pub fn set_max_pending(&self, bytes: u64) {
+        self.inner.max_pending.store(bytes, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Bytes on disk or reserved for in-flight writes (all compat strings).

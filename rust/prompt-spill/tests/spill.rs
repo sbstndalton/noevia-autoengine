@@ -298,6 +298,23 @@ fn done_runs_once_after_write() {
 }
 
 #[test]
+fn queued_bytes_are_capped() {
+    let d = dir("pending");
+    let c = Cache::open(&d, 1 << 30, C).unwrap();
+    // 2 x 24 MiB queued back to back: the second put is decided long before the first write ends
+    c.set_max_pending(40 << 20);
+    let big = blob(1, 24 << 20);
+    put(&c, &toks(0, 10), &[&big]);
+    assert_eq!(c.put(&toks(100, 10), vec![(big.clone(), [0; 4])]), PutOutcome::NoRoom, "24 + 24 MiB > cap");
+    // one state is always accepted, even above the cap
+    assert!(c.flush(T));
+    c.set_max_pending(1 << 20);
+    put(&c, &toks(100, 10), &[&big]);
+    assert!(c.flush(T));
+    assert_eq!(c.len(), 2);
+}
+
+#[test]
 fn remove_in_flight() {
     let d = dir("remove");
     let c = Cache::open(&d, 1 << 30, C).unwrap();

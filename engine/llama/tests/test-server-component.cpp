@@ -827,6 +827,7 @@ static void test_prompt_spill(testing & t) {
         t.assert_true("disk_open", cache.disk_open(dir, 64, "compat-A"));
         t.assert_true("over-limit state kept for the disk tier", spill_save(cache, spill_prompt(1000, 3000, 2), n_main, n_drft, 5));
         t.assert_equal("update moved it out of RAM", (size_t) 0, cache.states.size());
+        t.assert_true("covered by the disk tier: no readback", cache.alloc(spill_prompt(1000, 2000, 0), n_main, 0) == nullptr);
 
         // two small states: the second evicts the first from RAM to disk
         t.assert_true("small B saved", spill_save(cache, spill_prompt(50000, 100, 0), 600 << 10, 0, 7));
