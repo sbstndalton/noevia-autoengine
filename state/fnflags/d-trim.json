@@ -1,26 +1,15 @@
 {
- "name": "de",
+ "name": "d-trim",
  "rounds": 2,
- "note": "item 1(e) -ub 4096 -b 4096 on the frozen image; item 1(d) LLAMA_MTP_DRAFT_VOCAB=98304 (+ DRAFT_TYPE=q4_0) on image 5f7a396-trim (qwen4exp port) against the same image unset; ae-speed v1 per launch",
+ "baseline": "trim-base",
  "images": {
   "ae-llama-trim": {
    "ref": "autoengine-llama:5f7a396-trim",
    "tool": "/app/llama-server"
   }
  },
+ "note": "item 1(d): LLAMA_MTP_DRAFT_VOCAB on image 5f7a396-trim vs unset",
  "arms": [
-  {
-   "id": "base",
-   "measure": "speed"
-  },
-  {
-   "id": "ub4096",
-   "measure": "speed",
-   "set": {
-    "ubatch": 4096,
-    "batch": 4096
-   }
-  },
   {
    "id": "trim-base",
    "measure": "speed",

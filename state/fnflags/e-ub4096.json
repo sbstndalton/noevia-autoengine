@@ -1,0 +1,19 @@
+{
+ "name": "e-ub4096",
+ "rounds": 2,
+ "note": "item 1(e): -ub 4096 -b 4096 vs frozen 1024",
+ "arms": [
+  {
+   "id": "base",
+   "measure": "speed"
+  },
+  {
+   "id": "ub4096",
+   "measure": "speed",
+   "set": {
+    "ubatch": 4096,
+    "batch": 4096
+   }
+  }
+ ]
+}

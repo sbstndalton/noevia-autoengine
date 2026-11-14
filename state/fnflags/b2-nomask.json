@@ -1,0 +1,25 @@
+{
+ "name": "b2-nomask",
+ "rounds": 2,
+ "note": "item 1(b) part 2: -t 8/12 no mask vs -t 16",
+ "arms": [
+  {
+   "id": "t16",
+   "measure": "speed"
+  },
+  {
+   "id": "t8",
+   "measure": "speed",
+   "set": {
+    "threads": 8
+   }
+  },
+  {
+   "id": "t12",
+   "measure": "speed",
+   "set": {
+    "threads": 12
+   }
+  }
+ ]
+}
