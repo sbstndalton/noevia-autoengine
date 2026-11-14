@@ -8,6 +8,8 @@ usage: r1prof.py OUTDIR MODE [ARGS]
                            after the decode (prompt cached), so the TSV diffs split prefill and decode
   trace                    frozen 27B base vs B50LINK_TRACE shim: per-pass host time split (d), 4K probe x 3
   dio                      cold load mmap vs --load-mode dio (drop the page cache first), ABAB, greedy 3 x 512 each
+  mtp CELL[,CELL...]       27B MTP draft sweep (cells n2, n3, n4, +p75, +p60; R1P_BASE=mb = rules measured_best image
+                           and env): screen 3 x 4K probe + code prompt per cell, ABAB n2 vs the best if >= +1 %
   ab A B                   27B ABAB of two env cells at 4K (C1 style: interleaved A B A B), greedy 3 x 512 per arm
 The frozen config is state/live/frozen.json (image + flags + env), launched through tools/live_run.build_run_argv
 so the command is the one the live test runs. Containers r1p27-run (port 18298) and r1p27-tbo. Every wait has a
@@ -24,6 +26,7 @@ import live_run                              # noqa: E402
 import live_launch                           # noqa: E402
 
 FROZEN = os.path.expanduser("~/noevia-work/autoengine/state/live/frozen.json")
+MB27 = "Qwen3.8-27B-UD-Q4_K_XL-048b85"
 NAME, PORT, TBO = "r1p27-run", 18298, "r1p27-tbo"
 MODELS = "/srv/noevia-models"
 SW = os.path.expanduser("~/noevia-work/evals/bin/swapchk.sh")
@@ -58,7 +61,12 @@ CELLS = {
     "ub2048": {},
 }
 # cells that change llama-server flags instead of env (council r2 item 12: prefill at -ub 2048 -b 2048)
-FLAG_CELLS = {"ub2048": {"-ub": "2048", "-b": "2048"}}
+FLAG_CELLS = {"ub2048": {"-ub": "2048", "-b": "2048"},
+              # lead 20:45Z: MTP n=3 and p-min re-sweep on the current 27B default (measured_best, IQ4_REORDER=1)
+              "n2": {}, "n3": {"--spec-draft-n-max": "3"}, "n4": {"--spec-draft-n-max": "4"}}
+EXTRA_CELLS = {"p75": ["--spec-draft-p-min", "0.75"], "p60": ["--spec-draft-p-min", "0.6"]}
+for _c in ("n2", "n3", "n4", "p75", "p60"):
+    CELLS[_c] = {}
 
 
 def cell_flags(spec):
@@ -66,6 +74,13 @@ def cell_flags(spec):
     for c in spec.split("+"):
         f.update(FLAG_CELLS.get(re.sub(r"\.\d+$", "", c), {}))
     return f
+
+
+def cell_extra(spec):
+    x = []
+    for c in spec.split("+"):
+        x += EXTRA_CELLS.get(re.sub(r"\.\d+$", "", c), [])
+    return x
 
 
 def cell_env(spec):
@@ -139,7 +154,14 @@ def stats(r):
 
 
 def frozen():
-    return json.load(open(FROZEN))
+    fz = json.load(open(FROZEN))
+    if os.environ.get("R1P_BASE") == "mb":
+        rules = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(FROZEN))), "rules.json")))
+        mb = rules["measured_best"][MB27]["config"]
+        assert fz["models"]["27b"]["gguf"] == mb["gguf"]
+        fz["image"] = rules["images"][mb["image"]]["ref"]
+        fz["models"]["27b"]["env"] = dict(mb.get("env") or {})
+    return fz
 
 
 def argv_for(model, env=None, mounts=(), extra=(), ctx=None, flags=None):
@@ -504,6 +526,70 @@ def mode_dio(out):
             append(os.path.join(out, "results.jsonl"), res)
 
 
+# ------------------------------------------------------------------ MTP n / p-min re-sweep (lead 20:45Z)
+CODE_PROMPT = "Write a Python function that merges two sorted lists, with a docstring and tests."
+
+
+def _kcode():
+    r = post("/v1/chat/completions", {
+        "model": "ae-candidate", "messages": [{"role": "user", "content": CODE_PROMPT}], "max_tokens": 256,
+        "ignore_eos": True, "temperature": 0.0, "top_k": 1, "seed": 42, "top_p": 1.0, "min_p": 0.0,
+        "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}}, 900)
+    return stats(r)
+
+
+def mtp_arm(out, tag, cell, quality=False):
+    fz_env = frozen()["models"]["27b"]["env"]
+    vdir = os.path.join(out, tag)
+    os.makedirs(vdir, exist_ok=True)
+    res = {"arm": tag, "cell": cell, "flags": cell_flags(cell), "extra": cell_extra(cell), "image": frozen()["image"]}
+    try:
+        ok, res["load_s"] = start(vdir, "27b", dict(fz_env, **cell_env(cell)), extra=cell_extra(cell),
+                                  flags=cell_flags(cell))
+        if not ok:
+            res["error"] = "not healthy"
+            return res
+        warm()
+        res["k4"] = [k4() for _ in range(3)]
+        res["tps"] = [round(x["predicted_per_second"], 2) for x in res["k4"]]
+        res["noisy"] = [x.get("noisy") for x in res["k4"]]
+        clean = [x["predicted_per_second"] for x in res["k4"] if not x.get("noisy")]
+        res["tps_mean"] = round(statistics.mean(clean), 3) if clean else None
+        res["acc_prose"] = [round(x["draft_n_accepted"] / x["draft_n"], 3) if x.get("draft_n") else None
+                            for x in res["k4"]]
+        c = _kcode()
+        res["code"] = c
+        res["acc_code"] = round(c["draft_n_accepted"] / c["draft_n"], 3) if c.get("draft_n") else None
+        if quality:
+            res["greedy_n"] = [x["n"] for x in greedy(vdir)]
+            res["smoke10"] = smoke10()
+        log("mtp", tag, "t/s", res["tps"], "noisy", res["noisy"], "acc", res["acc_prose"], res["acc_code"],
+            "smoke", res.get("smoke10"))
+    except Exception as e:
+        res["error"] = repr(e)[:400]
+        log("ERROR mtp", tag, res["error"])
+    finally:
+        stop(vdir, res)
+        append(os.path.join(out, "results.jsonl"), res)
+    return res
+
+
+def mode_mtp(out, cells):
+    """screen every cell once (3 x 4K probe + a code prompt), then ABAB n2 vs the best cell if it is >= +1 % in the
+    screen (ship gate: >= +2 % @4K in both pairs, then G2 + smoke)"""
+    os.makedirs(out, exist_ok=True)
+    scr = {c: mtp_arm(out, f"screen-{c}", c) for c in cells}
+    base = (scr.get("n2") or {}).get("tps_mean")
+    cand = [(r["tps_mean"] / base - 1, c) for c, r in scr.items() if c != "n2" and r.get("tps_mean") and base]
+    log("mtp screen", {c: r.get("tps_mean") for c, r in scr.items()}, "gains", cand)
+    if not cand or max(cand)[0] < 0.01:
+        log("mtp: no cell >= +1 % over n2 in the screen, ABAB skipped")
+        return
+    best = max(cand)[1]
+    for i, c in enumerate(["n2", best, "n2", best]):
+        mtp_arm(out, f"ab{i}-{c}", c, quality=i < 2)
+
+
 # ------------------------------------------------------------------ env winner ABAB
 def mode_ab(out, a, b):
     os.makedirs(out, exist_ok=True)
@@ -550,6 +636,8 @@ def main():
         mode_trace(out)
     elif mode == "dio":
         mode_dio(out)
+    elif mode == "mtp":
+        mode_mtp(os.path.join(out, "mtp"), sys.argv[3].split(","))
     elif mode == "ab":
         mode_ab(os.path.join(out, f"{sys.argv[3]}-vs-{sys.argv[4]}"), sys.argv[3], sys.argv[4])
     else:
