@@ -10,7 +10,8 @@ C1 drop + prewarm of the whole GGUF: an emptied driver cache, the kept cache, no
 "model loaded" (server clock) and to /health, then request 1 = the 58-token prompt of the 0565 logs (synth_text(40, 900),
 32 greedy tokens) with its prompt ms and wall seconds, then the same request again. Writes OUT_DIR/startup-ab.json.
 Gates (the plan): (a) device lines identical, median first-line time lower by >= 0.2 s with the selector;
-(b) request 1 with the kept cache <= 0.4x of the no-cache start, greedy text identical across the three starts.
+(b) the first-request extra cost (request 1 - request 2 prompt ms; lead 20:45Z) with the kept cache <= 0.4x of the
+no-cache start, greedy text identical across the three starts.
 """
 from __future__ import annotations
 
@@ -160,11 +161,17 @@ def part_flashnext(frozen: dict, gid: str, kcache: str, cachectl: str, rank: str
     by = {s["label"]: s for s in starts}
     out = {"cleared_first": cleared, "starts": starts}
     try:
-        kept, nov = by["kept-cache"]["req1"]["prompt_ms"], by["no-cache"]["req1"]["prompt_ms"]
-        texts = {s["req1"]["text"] for s in starts}
-        out["req1_ratio_kept_vs_none"] = round(kept / nov, 3)
+        # first-request extra cost = request 1 - request 2 (lead 20:45Z, council r5: hygiene cut request 1 to ~3 s)
+        for st in starts:
+            st["req1_extra_ms"] = round(st["req1"]["prompt_ms"] - st["req2"]["prompt_ms"], 1)
+            st["req1_extra_wall_s"] = round(st["req1"]["wall_s"] - st["req2"]["wall_s"], 3)
+        kept, nov = by["kept-cache"]["req1_extra_ms"], by["no-cache"]["req1_extra_ms"]
+        texts = {s["req1"]["text"] for s in starts} | {s["req2"]["text"] for s in starts}
+        out["req1_ratio_kept_vs_none"] = round(by["kept-cache"]["req1"]["prompt_ms"] / by["no-cache"]["req1"]["prompt_ms"], 3)
+        out["extra_ms"] = {s["label"]: s["req1_extra_ms"] for s in starts}
+        out["extra_ratio_kept_vs_none"] = round(kept / nov, 3) if nov > 0 else None
         out["greedy_identical"] = len(texts) == 1
-        out["gate_b"] = bool(kept <= 0.4 * nov and len(texts) == 1)
+        out["gate_b"] = bool(nov > 0 and kept <= 0.4 * nov and len(texts) == 1)
     except (KeyError, TypeError, ZeroDivisionError) as e:
         out["gate_b"] = False
         out["error"] = f"incomplete: {type(e).__name__}: {e}"
@@ -200,7 +207,7 @@ def main(argv=None) -> int:
         json.dump(res, open(path, "w"), indent=1)
     d, f = res.get("devices") or {}, res.get("flashnext") or {}
     print(json.dumps({"median_first_line_s": d.get("median_first_line_s"), "device_lines_identical": d.get("device_lines_identical"),
-                      "gate_a": d.get("gate_a"), "req1_ratio_kept_vs_none": f.get("req1_ratio_kept_vs_none"),
+                      "gate_a": d.get("gate_a"), "extra_ms": f.get("extra_ms"), "extra_ratio_kept_vs_none": f.get("extra_ratio_kept_vs_none"),
                       "greedy_identical": f.get("greedy_identical"), "gate_b": f.get("gate_b")}))
     return 0
 
