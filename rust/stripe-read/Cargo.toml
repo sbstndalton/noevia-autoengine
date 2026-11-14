@@ -1,0 +1,28 @@
+[package]
+name = "stripe-read"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine b50-ssd (li78): two-NVMe striped expert reads. The source GGUF stays whole on the models disk; a dense side file on a second disk holds every unit the layout assigns to it, so reads split across both disks. Opt-in via AE_SSD_STRIPE=<manifest>."
+license = "MIT"
+
+[lib]
+name = "stripe_read"
+
+[[bin]]
+name = "ssd-matrix"
+path = "src/bin/ssd-matrix.rs"
+
+[[bin]]
+name = "stripe-copy"
+path = "src/bin/stripe-copy.rs"
+
+[[bin]]
+name = "stripe-verify"
+path = "src/bin/stripe-verify.rs"
+
+[dependencies]
+io-uring = "0.7"
+libc = "0.2"
+
+[profile.release]
+debug = false
