@@ -1,0 +1,16 @@
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":524288,"depth":4,"gbs":4.400,"reads":25180,"errors":0,"p50_us":465,"p99_us":909,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":524288,"depth":4,"gbs":3.328,"reads":19042,"errors":0,"p50_us":524,"p99_us":3236,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":524288,"depth":8,"gbs":4.476,"reads":25620,"errors":0,"p50_us":921,"p99_us":1574,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":524288,"depth":8,"gbs":2.316,"reads":13266,"errors":0,"p50_us":1191,"p99_us":7241,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":524288,"depth":16,"gbs":4.476,"reads":25625,"errors":0,"p50_us":1845,"p99_us":2571,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":524288,"depth":16,"gbs":2.513,"reads":14400,"errors":0,"p50_us":3244,"p99_us":9482,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":524288,"depth":32,"gbs":4.470,"reads":25609,"errors":0,"p50_us":3689,"p99_us":4623,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":524288,"depth":32,"gbs":2.979,"reads":17084,"errors":0,"p50_us":5765,"p99_us":12880,"secs":3.01,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":1048576,"depth":4,"gbs":4.482,"reads":12827,"errors":0,"p50_us":921,"p99_us":1572,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":1048576,"depth":4,"gbs":4.201,"reads":12021,"errors":0,"p50_us":817,"p99_us":6195,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":1048576,"depth":8,"gbs":4.478,"reads":12819,"errors":0,"p50_us":1843,"p99_us":2536,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":1048576,"depth":8,"gbs":2.684,"reads":7686,"errors":0,"p50_us":2749,"p99_us":8776,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":1048576,"depth":16,"gbs":4.471,"reads":12808,"errors":0,"p50_us":3687,"p99_us":4767,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":1048576,"depth":16,"gbs":2.935,"reads":8407,"errors":0,"p50_us":5425,"p99_us":10496,"secs":3.00,"unit":131072}
+{"tag":"s0c-r51","kind":"plain","target":"000001","mode":"uring","size":1048576,"depth":32,"gbs":4.461,"reads":12794,"errors":0,"p50_us":7374,"p99_us":10868,"secs":3.01,"unit":131072}
+{"tag":"s0c-r51","kind":"striped","target":"000001","mode":"uring","size":1048576,"depth":32,"gbs":3.939,"reads":11303,"errors":0,"p50_us":8096,"p99_us":14434,"secs":3.01,"unit":131072}

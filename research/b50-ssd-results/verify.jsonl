@@ -1,0 +1,2 @@
+{"verify":"sampled","manifest_src":"/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf","windows":3000,"bytes":25227292032,"secs":78.1,"ok":true}
+{"verify":"sampled","manifest_src":"/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf","windows":1500,"bytes":12498857344,"secs":19.9,"ok":true}
