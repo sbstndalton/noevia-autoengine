@@ -19,6 +19,7 @@ WT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WT)
 sys.path.insert(0, os.path.join(WT, "tools"))
 from ae.bench import synth_text, g2_prompts  # noqa: E402
+from ae import c1                            # noqa: E402
 import live_run                              # noqa: E402
 import live_launch                           # noqa: E402
 
@@ -192,6 +193,17 @@ def warm():
 
 
 def k4():
+    """the 4K decode probe; adds noise_cores (other work on P-cores 0-15 during the request, ae.c1 rule c4e22a6)"""
+    cpus = c1.cpu_list(c1.NOISE_CPUS)
+    b0, u0, t0 = c1.cpu_busy_jiffies(cpus), c1.container_cpu_usec(NAME), time.time()
+    s = _k4()
+    s["noise_cores"] = c1.noise_cores(b0, c1.cpu_busy_jiffies(cpus), u0, c1.container_cpu_usec(NAME),
+                                      time.time() - t0, len(cpus))
+    s["noisy"] = s["noise_cores"] is None or s["noise_cores"] > c1.NOISY_CORES
+    return s
+
+
+def _k4():
     r = post("/v1/chat/completions", {
         "model": "ae-candidate", "messages": [{"role": "user", "content": synth_text(3100, 9100) +
                                                "\nContinue this text in the same style."}],
