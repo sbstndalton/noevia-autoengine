@@ -162,6 +162,7 @@ def report(spec_path: str) -> str:
                      f"err {(b or {}).get('error')} | load {ld}")
             L.append("    27B log: " + "; ".join(a.get("log_lines") or [])[:400])
     txt = "\n".join(L)
+    os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "report.md"), "w") as f:
         f.write(txt + "\n")
     return txt
