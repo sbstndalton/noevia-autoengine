@@ -1,0 +1,308 @@
+{
+ "step": "r2mm-27b-merged-on",
+ "engine": "ae-llama-mtpmerge",
+ "feature": "mtp-merged-catchup",
+ "note": "r2-mtpmerge ABAB: 27B frozen config, LLAMA_MTP_MERGED_CATCHUP=1, image 1ad49a2-mtpmerge",
+ "created": 1794656034.4921744,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:5d5b093-hotx",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-0c24": {
+   "ref": "autoengine-llama:0c24adf-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4b": {
+   "ref": "autoengine-sycl:2a69613-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-unsloth": {
+   "ref": "autoengine-unsloth:d1331fad-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4c": {
+   "ref": "autoengine-sycl:a7b90c0-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-check": {
+   "ref": "autoengine-sycl:49472d7-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:5d5b093-hotx",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-vbatch": {
+   "ref": "autoengine-llama:f3e72d7-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-vbatch3": {
+   "ref": "autoengine-llama:7143f8b-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-vbatch4": {
+   "ref": "autoengine-llama:be61f4c-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-vbatch5": {
+   "ref": "autoengine-llama:877f31c-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-vbatch6": {
+   "ref": "autoengine-llama:bf05bb7-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-ring": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-live": {
+   "ref": "autoengine-llama:51da580-live",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-bf16nc": {
+   "ref": "autoengine-llama:f653d76-bf16nc",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-iq4ro": {
+   "ref": "autoengine-llama:caa0608-iq4ro",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-mtpmerge": {
+   "ref": "autoengine-llama:1ad49a2-mtpmerge",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "dense",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "predicted_tg": 22.0,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-mtpmerge",
+    "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 2
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
+     "GGML_SYCL_IQ4NL_NCOLS": "1",
+     "LLAMA_MTP_MERGED_CATCHUP": "1"
+    },
+    "extra_args": []
+   }
+  }
+ ],
+ "from_best": true,
+ "overrides": {
+  "env.LLAMA_MTP_MERGED_CATCHUP": 1
+ }
+}

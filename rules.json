@@ -351,6 +351,20 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-mtpmerge": {
+   "ref": "autoengine-llama:1ad49a2-mtpmerge",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true
+   },
+   "src": "branch r2-mtpmerge 1ad49a2 = master 7715483 + LLAMA_MTP_MERGED_CATCHUP (MTP catch-up decode merged with draft step 1, 3 -> 2 draft decodes per spec round; default off); council r2 item 5",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
