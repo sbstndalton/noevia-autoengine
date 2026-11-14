@@ -12854,6 +12854,23 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // GQA ratios that 8 does not divide (27B: hs 256, 2 KV heads per device, ratio 6): with GGML_SYCL_FA_GQA_PAD=1
+    // the SYCL tile kernel pads them to an 8-wide tile; run once with the switch at 0 and once at 1.
+    for (int kv : { 512, 4096, 32768, }) {
+        for (int nb : { 1, 2, 3, 4, 8, }) {
+            test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {6, 1}, kv, nb, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
+        }
+    }
+    for (int hs : { 128, 256, }) {
+        for (int nr2 : { 5, 6, 7, 12, }) {
+            for (int nb : { 1, 3, 8, }) {
+                for (bool sinks : { false, true, }) {
+                    test_cases.emplace_back(new test_flash_attn_ext(hs, hs, 2, {nr2, 1}, 512, nb, true, sinks, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
+                }
+            }
+        }
+    }
+
     // KV-head counts that do not divide the device count
     for (int hs : { 128, 256, 512, }) {
         for (int nh : { 1, 2, 6, }) {
@@ -13741,6 +13758,10 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
     test_cases.emplace_back(new test_flash_attn_ext(256, 256, 4, {6, 1}, 65536, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
     test_cases.emplace_back(new test_flash_attn_ext(256, 256, 4, {6, 1}, 131072, 1, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
     test_cases.emplace_back(new test_flash_attn_ext(256, 256, 4, {6, 1}, 131072, 512, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
+    // 27B verify pass at 128K: 2 KV heads per device, ratio 6, 3 rows (MTP n=2); A/B with GGML_SYCL_FA_GQA_PAD
+    for (int nb : { 1, 3, }) {
+        test_cases.emplace_back(new test_flash_attn_ext(256, 256, 2, {6, 1}, 131072, nb, true, false, 0, 0, GGML_PREC_F32, GGML_TYPE_F16, GGML_TYPE_F16));
+    }
 
     for (int kv : { 4096, 8192, 16384,32768, 65536, }) {
         for (int hs : { 64, 128, 256, 512, 576, }) {
