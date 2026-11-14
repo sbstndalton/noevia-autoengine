@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -47,6 +48,7 @@ MODEL_KEYS = {"27b": "Qwen3.8-27B-UD-Q4_K_XL-048b85", "flashnext": "Qwen3.8-Flas
 MODEL_KEY = MODEL_KEYS["27b"]
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 SPILL_DIR = ""          # --spill-dir (phase 4; host side, mounted at /spill)
+P4_ARMS = ["ram2048", "ram8192", "disk"]   # --p4-arms
 HEALTH_DEADLINE = 900
 REQ_TIMEOUT = 1800
 MIN_MEM_GB = 30
@@ -363,12 +365,15 @@ def phase4(cfg, images, outdir):
                 "-c", "rm -rf /spill/* /spill/.lock"], 120)
         shutil.rmtree(spill, ignore_errors=True)
 
-    arms = [
-        ("ram2048", ["--cache-ram", "2048"], False),
-        ("ram8192", ["--cache-ram", "8192"], False),
-        ("disk", ["--cache-ram", "2048", "--cache-disk-dir", "/spill", "--cache-disk-mib", "16384"], True),
-    ]
-    res = {"mem_before_gb": memavail_gb(), "spill_dir": spill}
+    all_arms = {
+        "ram2048": (["--cache-ram", "2048"], False),
+        "ram8192": (["--cache-ram", "8192"], False),
+        "disk": (["--cache-ram", "2048", "--cache-disk-dir", "/spill", "--cache-disk-mib", "16384"], True),
+        # b50-lead 20:45Z: the RAM alternative from r4-plancache (bigger cache, fewer checkpoints)
+        "ram12288ck4": (["--cache-ram", "12288", "--ctx-checkpoints", "4"], False),
+    }
+    arms = [(n, *all_arms[n]) for n in P4_ARMS]
+    res = {"mem_before_gb": memavail_gb(), "spill_dir": spill, "arms": P4_ARMS}
     texts = {}
     for name, flags, disk in arms:
         clean_spill()
@@ -379,6 +384,15 @@ def phase4(cfg, images, outdir):
             mounts = [f"{spill}:/spill"]
         srv = Server(cfg, images, flags, os.path.join(outdir, f"server-p4-{name}.log"), mounts)
         r = {"flags": " ".join(flags)}
+        stop = threading.Event()
+        mem_min = [memavail_gb()]
+
+        def sample_mem():
+            while not stop.wait(2):
+                mem_min[0] = min(mem_min[0], memavail_gb())
+
+        sampler = threading.Thread(target=sample_mem, daemon=True)
+        sampler.start()
         try:
             r["health_s"] = srv.start()
             chat("Say hi.", 4)
@@ -415,6 +429,9 @@ def phase4(cfg, images, outdir):
             r["mem_end_gb"] = memavail_gb()
         finally:
             srv.stop()
+            stop.set()
+            sampler.join(10)
+            r["mem_min_gb"] = mem_min[0]
         res[name] = r
     clean_spill()
 
@@ -425,11 +442,19 @@ def phase4(cfg, images, outdir):
         c = res.get(arm, {}).get(k)
         return c.get("frac") if isinstance(c, dict) else None
 
-    v = {}
-    if ttft("ram2048") and ttft("disk"):
-        v["ttft_ratio_disk_vs_2048"] = round(ttft("disk") / ttft("ram2048"), 4)
-    v["text_identical_disk_vs_8192"] = (res["disk"].get("A_return", {}).get("text") ==
-                                        res["ram8192"].get("A_return", {}).get("text"))
+    def text(arm):
+        return (res.get(arm, {}).get("A_return") or {}).get("text")
+
+    v = {"mem_min_gb": {arm: res[arm].get("mem_min_gb") for arm, _, _ in arms}}
+    # ram2048 re-prefills A: its return text is the fresh-prefill reference
+    for arm in ("disk", "ram8192", "ram12288ck4"):
+        if arm in res and ttft("ram2048") and ttft(arm):
+            v[f"ttft_ratio_{arm}_vs_2048"] = round(ttft(arm) / ttft("ram2048"), 4)
+            v[f"text_identical_{arm}_vs_fresh"] = text(arm) == text("ram2048")
+    if "disk" not in res:
+        res["verdict"] = v
+        return res
+    v["text_identical_disk_vs_8192"] = text("disk") == text("ram8192")
     files = res["disk"].get("spill_files") or []
     v["spill_written"] = bool(files)
     v["spill_resident_pages_after_write"] = sum(f["resident_pages"] for f in files)
@@ -437,7 +462,8 @@ def phase4(cfg, images, outdir):
     v["disk_read_logged"] = any("disk tier: read" in ln for ln in res["disk"].get("log_cache_lines", []))
     if frac("disk", "cpu_experts_end") is not None:
         v["cpu_experts_frac"] = {arm: [frac(arm, "cpu_experts_start"), frac(arm, "cpu_experts_end")] for arm, _, _ in arms}
-        v["cpu_experts_end_disk_minus_8192"] = round(frac("disk", "cpu_experts_end") - frac("ram8192", "cpu_experts_end"), 4)
+        if frac("ram8192", "cpu_experts_end") is not None:
+            v["cpu_experts_end_disk_minus_8192"] = round(frac("disk", "cpu_experts_end") - frac("ram8192", "cpu_experts_end"), 4)
     v["smoke_disk"] = (res["disk"].get("smoke") or {}).get("score")
     res["verdict"] = v
     return res
@@ -505,11 +531,13 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=8)
     ap.add_argument("--model", choices=sorted(MODEL_KEYS), default="27b", help="measured-best config to run")
     ap.add_argument("--spill-dir", default="", help="phase 4: host directory for the disk tier (default OUTDIR/spill)")
+    ap.add_argument("--p4-arms", default="ram2048,ram8192,disk", help="phase 4 arms (ram2048,ram8192,disk,ram12288ck4)")
     a = ap.parse_args()
-    global MAX_TOKENS, MODEL_KEY, SPILL_DIR
+    global MAX_TOKENS, MODEL_KEY, SPILL_DIR, P4_ARMS
     MAX_TOKENS = a.max_tokens
     MODEL_KEY = MODEL_KEYS[a.model]
     SPILL_DIR = a.spill_dir
+    P4_ARMS = a.p4_arms.split(",")
     EXTRA[:] = a.extra.split()
     os.makedirs(a.outdir, exist_ok=True)
     rules = Rules.load(os.path.join(ROOT, "rules.json"))
