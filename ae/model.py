@@ -71,6 +71,8 @@ class ModelProfile:
     layer_bytes: dict = field(default_factory=dict)              # layer -> all non-MTP bytes of that block
     quant_mix: dict = field(default_factory=dict)                # ggml type -> bytes
     fingerprint: str = ""
+    recurrent_state_bytes: int = 0  # one sequence's recurrent state = the bytes of one context checkpoint (0: no recurrent layers)
+    n_embd_out: int = 0             # width of the hidden row an MTP head carries between steps (n_embd x hyper-connections)
 
     @property
     def geometry(self) -> str:
@@ -169,6 +171,7 @@ def profile_from_gguf(g: GGUF, name: str | None = None) -> ModelProfile:
     v_dim: dict[int, int] = {}
     attn_k_layers: set[int] = set()
     mla_layers: set[int] = set()
+    recr_layers: set[int] = set()
     for t in g.tensors:
         cls, layer = classify(t.name, mtp_from)
         bytes_by_class[cls] = bytes_by_class.get(cls, 0) + t.nbytes
@@ -188,6 +191,8 @@ def profile_from_gguf(g: GGUF, name: str | None = None) -> ModelProfile:
                 v_dim[layer] = t.shape[1] if len(t.shape) > 1 else t.shape[0]
             if rest.startswith("attn_kv_a_mqa"):
                 mla_layers.add(layer)
+            if rest == "ssm_conv1d.weight":
+                recr_layers.add(layer)
     n_layers = n_blocks - n_mtp
     n_head = int(_first(g.get("attention.head_count", 0)))
     n_head_kv = int(_first(g.get("attention.head_count_kv", n_head))) or n_head
@@ -214,6 +219,7 @@ def profile_from_gguf(g: GGUF, name: str | None = None) -> ModelProfile:
     if mla_layers:
         mla_dim = int(g.get("attention.kv_lora_rank", 512)) + int(g.get("rope.dimension_count", 64))
         kv_layers = len(mla_layers)
+    hc = int(g.get("hyper_connection.count", 0) or 0)
     return ModelProfile(
         path=g.paths[0], name=name or str(g.kv.get("general.name") or os.path.basename(g.paths[0])),
         arch=g.arch, file_bytes=g.file_bytes, n_layers=n_layers, n_mtp_layers=n_mtp, n_params=n_params,
@@ -224,7 +230,26 @@ def profile_from_gguf(g: GGUF, name: str | None = None) -> ModelProfile:
         params_by_class=params_by_class, kv_elems_per_layer=kv_elems,
         tied_output=not any(t.name == "output.weight" for t in g.tensors),
         expert_bytes_per_layer=exp_layer, layer_bytes=layer_bytes, quant_mix=quant,
-        fingerprint=model_fingerprint(g))
+        fingerprint=model_fingerprint(g), recurrent_state_bytes=recurrent_state_bytes(g, len(recr_layers), n_embd),
+        n_embd_out=n_embd * hc if hc > 1 else n_embd)
+
+
+def recurrent_state_bytes(g: GGUF, n_recr: int, n_embd: int) -> int:
+    """f32 recurrent rows of one sequence, as llama.cpp allocates them (llama-hparams.cpp n_embd_r / n_embd_s /
+    ple_conv_state): per delta-net / Mamba layer (d_conv - 1) x (d_inner + 2 x n_group x d_state) conv history plus
+    d_state x d_inner state, and the PLE conv history row of each PLE layer. Flash-Next IQ3_XXS: 36 layers x 817,152 +
+    92,160 floats = 112.57 MiB (server log: R 4.22 + S 108.00 + P 0.35 MiB per rs_seq)."""
+    if not n_recr:
+        return 0
+    def gi(k):
+        return int(g.get(k, 0) or 0)
+    d_conv, d_inner, d_state, n_group = gi("ssm.conv_kernel"), gi("ssm.inner_size"), gi("ssm.state_size"), gi("ssm.group_count")
+    per_layer = max(d_conv - 1, 0) * (d_inner + 2 * n_group * d_state) + d_state * d_inner
+    ple_layers = g.get("ple.layers") or []
+    ple_k, ngram, heads = gi("ple.conv_kernel"), gi("ple.ngram_size"), gi("ple.heads_per_ngram")
+    ple = (ple_k - 1) * ngram * gi("hyper_connection.count") * n_embd if ple_k and (ngram - 1) * heads else 0
+    n_ple = len(ple_layers) if isinstance(ple_layers, list) else 1
+    return 4 * (n_recr * per_layer + n_ple * ple)
 
 
 def load_profile(path: str, name: str | None = None) -> ModelProfile:

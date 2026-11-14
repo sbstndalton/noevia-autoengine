@@ -63,7 +63,16 @@ fn server_args(c: &Value, alias: Option<&str>) -> Vec<String> {
             if let Some(m) = sp.get("size_m") { a.push("--spec-ngram-simple-size-m".into()); a.push(s(m)); }
         }
     }
-    if let Some(x) = c["extra_args"].as_array() { for e in x { a.push(s(e)); } }
+    let extra: Vec<String> = c["extra_args"].as_array().map(|x| x.iter().map(s).collect()).unwrap_or_default();
+    // planner-owned host caches (council r4 item 4); an explicit flag in extra_args (the SSD tier's --cache-ram 0) wins
+    let has = |names: &[&str]| extra.iter().any(|e| names.contains(&e.as_str()));
+    if !c["cache_ram_mib"].is_null() && !has(&["--cache-ram", "-cram"]) {
+        a.push("--cache-ram".into()); a.push(s(&c["cache_ram_mib"]));
+    }
+    if !c["ctx_checkpoints"].is_null() && !has(&["--ctx-checkpoints", "-ctxcp", "--swa-checkpoints"]) {
+        a.push("--ctx-checkpoints".into()); a.push(s(&c["ctx_checkpoints"]));
+    }
+    a.extend(extra);
     if let Some(al) = alias { a.push("--alias".into()); a.push(al.into()); }
     a
 }

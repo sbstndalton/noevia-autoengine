@@ -57,7 +57,13 @@ def server_args(cfg: dict, alias: str | None = None) -> list[str]:
             a += ["--spec-draft-n-max", str(sp.get("n_max", 3))]
         if sp["type"] == "ngram-simple" and sp.get("size_m"):
             a += ["--spec-ngram-simple-size-m", str(sp["size_m"])]
-    a += [str(x) for x in cfg.get("extra_args") or []]      # engine-specific flags (e.g. the SSD tier's)
+    extra = [str(x) for x in cfg.get("extra_args") or []]
+    # planner-owned host caches (council r4 item 4); an explicit flag in extra_args (the SSD tier's --cache-ram 0) wins
+    if cfg.get("cache_ram_mib") is not None and not {"--cache-ram", "-cram"} & set(extra):
+        a += ["--cache-ram", str(cfg["cache_ram_mib"])]
+    if cfg.get("ctx_checkpoints") is not None and not {"--ctx-checkpoints", "-ctxcp", "--swa-checkpoints"} & set(extra):
+        a += ["--ctx-checkpoints", str(cfg["ctx_checkpoints"])]
+    a += extra                                               # engine-specific flags (e.g. the SSD tier's)
     if alias:
         a += ["--alias", alias]
     return a

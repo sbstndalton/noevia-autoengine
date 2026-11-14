@@ -72,6 +72,10 @@ pub struct ModelProfile {
     pub layer_bytes: BTreeMap<i64, i64>,
     pub quant_mix: BTreeMap<String, i64>,
     pub fingerprint: String,
+    /// one sequence's recurrent state = the bytes of one context checkpoint (0: no recurrent layers)
+    pub recurrent_state_bytes: i64,
+    /// width of the hidden row an MTP head carries between steps (n_embd x hyper-connections)
+    pub n_embd_out: i64,
 }
 
 impl ModelProfile {
@@ -90,6 +94,7 @@ impl ModelProfile {
             "kv_elems_per_layer": Value::Object(self.kv_elems_per_layer.iter().map(|(k, (e, s))| (k.to_string(), serde_json::json!([e, s]))).collect()),
             "tied_output": self.tied_output, "expert_bytes_per_layer": mp(&self.expert_bytes_per_layer),
             "layer_bytes": mp(&self.layer_bytes), "quant_mix": bc(&self.quant_mix), "fingerprint": self.fingerprint,
+            "recurrent_state_bytes": self.recurrent_state_bytes, "n_embd_out": self.n_embd_out,
         })
     }
     pub fn bc(&self, k: &str) -> i64 {
@@ -194,6 +199,7 @@ pub fn profile_from_gguf(g: &Gguf, name: Option<&str>) -> ModelProfile {
     let mut v_dim: BTreeMap<i64, i64> = BTreeMap::new();
     let mut attn_k_layers: BTreeSet<i64> = BTreeSet::new();
     let mut mla_layers: BTreeSet<i64> = BTreeSet::new();
+    let mut recr_layers: BTreeSet<i64> = BTreeSet::new();
     for t in &g.tensors {
         let (cls, layer) = classify(&t.name, mtp_from);
         *bytes_by_class.entry(cls.into()).or_insert(0) += t.nbytes;
@@ -217,6 +223,9 @@ pub fn profile_from_gguf(g: &Gguf, name: Option<&str>) -> ModelProfile {
             }
             if rest.starts_with("attn_kv_a_mqa") {
                 mla_layers.insert(layer);
+            }
+            if rest == "ssm_conv1d.weight" {
+                recr_layers.insert(layer);
             }
         }
     }
@@ -274,6 +283,7 @@ pub fn profile_from_gguf(g: &Gguf, name: Option<&str>) -> ModelProfile {
     }
     let fallback_name = std::path::Path::new(&g.paths[0]).file_name().unwrap().to_string_lossy().into_owned();
     let gen_name = g.kv.get("general.name").filter(|v| truthy(v)).map(py_str);
+    let hc = geti(g, "hyper_connection.count", 0);
     ModelProfile {
         path: g.paths[0].clone(),
         name: name.map(|s| s.to_string()).unwrap_or_else(|| gen_name.unwrap_or(fallback_name)),
@@ -302,7 +312,30 @@ pub fn profile_from_gguf(g: &Gguf, name: Option<&str>) -> ModelProfile {
         layer_bytes,
         quant_mix: quant,
         fingerprint: model_fingerprint(g),
+        recurrent_state_bytes: recurrent_state_bytes(g, recr_layers.len() as i64, n_embd),
+        n_embd_out: if hc > 1 { n_embd * hc } else { n_embd },
     }
+}
+
+/// f32 recurrent rows of one sequence, as llama.cpp allocates them (llama-hparams.cpp n_embd_r / n_embd_s /
+/// ple_conv_state): per delta-net / Mamba layer (d_conv - 1) x (d_inner + 2 x n_group x d_state) conv history plus
+/// d_state x d_inner state, and the PLE conv history row of each PLE layer. Flash-Next IQ3_XXS: 36 layers x 817,152 +
+/// 92,160 floats = 112.57 MiB (server log: R 4.22 + S 108.00 + P 0.35 MiB per rs_seq).
+pub fn recurrent_state_bytes(g: &Gguf, n_recr: i64, n_embd: i64) -> i64 {
+    if n_recr == 0 {
+        return 0;
+    }
+    let gi = |k: &str| geti(g, k, 0);
+    let (d_conv, d_inner, d_state, n_group) = (gi("ssm.conv_kernel"), gi("ssm.inner_size"), gi("ssm.state_size"), gi("ssm.group_count"));
+    let per_layer = (d_conv - 1).max(0) * (d_inner + 2 * n_group * d_state) + d_state * d_inner;
+    let (ple_k, ngram, heads) = (gi("ple.conv_kernel"), gi("ple.ngram_size"), gi("ple.heads_per_ngram"));
+    let ple = if ple_k != 0 && (ngram - 1) * heads != 0 { (ple_k - 1) * ngram * gi("hyper_connection.count") * n_embd } else { 0 };
+    let n_ple = match g.get("ple.layers") {
+        None => 0,
+        Some(Value::Array(a)) => a.len() as i64,
+        Some(v) => if truthy(v) { 1 } else { 0 },
+    };
+    4 * (n_recr * per_layer + n_ple * ple)
 }
 
 pub fn load_profile(path: &str, name: Option<&str>) -> Result<ModelProfile, String> {

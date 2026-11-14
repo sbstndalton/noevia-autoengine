@@ -255,7 +255,35 @@ class FrozenTests(unittest.TestCase):
         fz = lr.load_frozen(EXAMPLE)
         i = fz["models"]["27b"]["flags"].index("--cache-ram")
         del fz["models"]["27b"]["flags"][i:i + 2]
-        self.assertIn("--cache-ram 2048", " ".join(lr.build_run_argv(fz, "27b")))
+        a = lr.build_run_argv(fz, "27b", cache_flags=lambda m: ["--cache-ram", "12288", "--ctx-checkpoints", "4"])
+        self.assertIn("--cache-ram 12288 --ctx-checkpoints 4 --host", " ".join(a))
+
+    def test_plan_cache_flags_from_the_planner(self):
+        """council r4 item 4: build_run_argv takes --cache-ram / --ctx-checkpoints from the planner's budget on the real
+        GGUF headers; the frozen entry's own flags win; an unreadable header falls back to the old --cache-ram 2048."""
+        fz = lr.load_frozen(EXAMPLE)
+        for k in ("27b", "flashnext"):
+            if not os.path.exists(os.path.join(lr.MODELS_DIR, fz["models"][k]["gguf"])):
+                self.skipTest(f"{k} GGUF not on disk")
+        rules = json.load(open(os.path.join(lr.ROOT, "rules.json")))
+        rules["facts"]["cache_ram_max_mib"]["value"] = 12288
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(rules, f)
+        self.addCleanup(os.unlink, f.name)
+        for k, want in (("27b", ["--cache-ram", "12288", "--ctx-checkpoints", "4"]),
+                        ("flashnext", ["--cache-ram", "2048", "--ctx-checkpoints", "6"])):
+            m = fz["models"][k]
+            self.assertEqual(lr.plan_cache_flags(m, f.name), want[2:], k)          # frozen --cache-ram 2048 kept
+            i = m["flags"].index("--cache-ram")
+            bare = dict(m, flags=m["flags"][:i] + m["flags"][i + 2:])
+            self.assertEqual(lr.plan_cache_flags(bare, f.name), want, k)
+            own = dict(m, flags=m["flags"] + ["--ctx-checkpoints", "32"])
+            self.assertEqual(lr.plan_cache_flags(own, f.name), [], k)
+        gone = dict(fz["models"]["27b"], gguf="qa-missing/none.gguf", flags=["-c", "4096"])
+        self.assertEqual(lr.plan_cache_flags(gone, f.name), ["--cache-ram", "2048"])
+        a = lr.build_run_argv(fz, "flashnext", cache_flags=lambda m: lr.plan_cache_flags(m, f.name))
+        self.assertEqual(a.count("--cache-ram"), 1)
+        self.assertIn("--cache-ram 2048 --ctx-checkpoints 6 --host", " ".join(a))
 
     def _bad(self, mutate):
         fz = json.load(open(EXAMPLE))

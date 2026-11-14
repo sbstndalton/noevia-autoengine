@@ -102,6 +102,7 @@ class Fit:
     ram_budget: int = 0
     nvme_bytes: int = 0
     reasons: list = field(default_factory=list)
+    host_cache_bytes: int = 0                        # prompt cache + context checkpoints (anonymous host memory)
 
 
 def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | None = None) -> int:
@@ -131,6 +132,71 @@ def ram_budget(rules: Rules, hw: Hardware) -> int:
     resident = rules.fact("resident_services_gb", 13) * 1e9
     cap = rules.fact("ram_tier_cap_gb", 31) * 1e9
     return int(max(0, min(cap, hw.ram_total - reserve - resident)))
+
+
+MIB = 1 << 20
+CKPT_HEADER_BYTES = 1024          # state headers of one checkpoint (cell meta + per-layer type/row size), rounded up
+
+
+def _arg(cfg: dict, *names: str):
+    """Value of an explicit server flag in extra_args (the SSD tier's `--cache-ram 0`), else None."""
+    a = [str(x) for x in cfg.get("extra_args") or []]
+    for i, x in enumerate(a[:-1]):
+        if x in names:
+            return a[i + 1]
+    return None
+
+
+def checkpoint_bytes(m: ModelProfile, cfg: dict) -> int:
+    """One context checkpoint = the target's recurrent state (attention KV is not in a partial state) + the draft's
+    partial state + the speculative state. An MTP head's speculative state is one n_embd_out f32 row; an attached MTP
+    GGUF runs with n_rs_seq 0, so its own partial state is empty (fit-off.r1 server.log: 0.00 MiB). Flash-Next IQ3_XXS
+    + MTP: 112.570 + 0.039 + 0.001 = 112.610 MiB, the logged size."""
+    if not m.recurrent_state_bytes:
+        return 0
+    sp = cfg.get("spec") or {}
+    return m.recurrent_state_bytes + CKPT_HEADER_BYTES + (4 * m.n_embd_out if sp.get("type") == "draft-mtp" else 0)
+
+
+def host_cache(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules, cpu_exp: int) -> dict:
+    """Planner-owned host RAM for llama-server's own caches (council r4 item 4), counted in the RAM budget:
+    --ctx-checkpoints N = clamp(ckpt_ram_gb / checkpoint size, ckpt_min, ckpt_max) on recurrent models (llama.cpp
+    keeps 32 per slot, 2.6-5.4 GB nobody budgets); --cache-ram = what the RAM budget leaves after the CPU experts and
+    the checkpoints, between cache_ram_min_mib and cache_ram_max_mib (a model fully in VRAM gets the maximum, a model
+    whose RAM is its expert cache gets the minimum). Explicit flags in extra_args win. Only anonymous memory is counted:
+    with AE_LOAD_HYGIENE=1 (base_config, r2 item 2) the GPU weights' file pages are dropped after the upload, and file
+    pages are reclaimable anyway."""
+    if cfg.get("engine", "llamacpp") != "llamacpp":
+        return {"cache_ram_mib": None, "ctx_checkpoints": None, "ckpt_bytes": 0, "bytes": 0}
+    ck = checkpoint_bytes(m, cfg)
+    n = cfg.get("ctx_checkpoints")
+    x = _arg(cfg, "--ctx-checkpoints", "-ctxcp", "--swa-checkpoints")
+    if x is not None:
+        n = int(x)
+    elif n is None and ck:
+        n = int(min(rules.fact("ckpt_max", 8), max(rules.fact("ckpt_min", 2), rules.fact("ckpt_ram_gb", 0.75) * 1e9 // ck)))
+    ckpt = (n or 0) * ck
+    mib = cfg.get("cache_ram_mib")
+    x = _arg(cfg, "--cache-ram", "-cram")
+    if x is not None:
+        mib = int(x)
+    elif mib is None:
+        free = ram_budget(rules, hw) - cpu_exp - ckpt
+        lo, hi = int(rules.fact("cache_ram_min_mib", 2048)), int(rules.fact("cache_ram_max_mib", 12288))
+        mib = int(min(hi, max(lo, free // MIB // 256 * 256)))
+    return {"cache_ram_mib": mib, "ctx_checkpoints": n, "ckpt_bytes": ck, "bytes": max(mib, 0) * MIB + ckpt}
+
+
+def with_host_cache(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
+    """cfg with cache_ram_mib / ctx_checkpoints set from the plan (llamacpp only; already set or explicit values kept)."""
+    if cfg.get("engine", "llamacpp") != "llamacpp":
+        return cfg
+    pl, _ = placement(m, hw, cfg, rules)
+    h = host_cache(m, hw, cfg, rules, pl.cpu_expert_bytes + pl.nvme_expert_bytes)
+    out = dict(cfg, cache_ram_mib=h["cache_ram_mib"])
+    if h["ctx_checkpoints"] is not None:
+        out["ctx_checkpoints"] = h["ctx_checkpoints"]
+    return out
 
 
 def layer_device(i: int, n_layers: int, ts: list | None, n_dev: int) -> int:
@@ -214,7 +280,9 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
         kv = [0] * n
     pl = Placement(gpu_bytes=w, gpu_expert_bytes=ew, cpu_expert_bytes=cpu_exp, kv_tier=kv_tier,
                    kv_bytes=sum(kv), parallel=(mode == "tensor"), gpu_unread_bytes=unread)
-    fit = Fit(ok=True, cpu_expert_bytes=cpu_exp, ram_budget=ram_budget(rules, hw))
+    hc = host_cache(m, hw, cfg, rules, cpu_exp)
+    fit = Fit(ok=True, cpu_expert_bytes=cpu_exp, ram_budget=max(0, ram_budget(rules, hw) - hc["bytes"]),
+              host_cache_bytes=hc["bytes"])
     cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe, m.geometry)
     for d in range(n):
         gi = devs[d]
@@ -524,8 +592,9 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             if t:
                 _, fit = placement(m, hw, t, rules)
                 host = m.bytes_by_class.get("embed", 0)        # token / per-layer embedding tables stay mmapped on host
-                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (fit.cpu_expert_bytes + host) / 1e9
-                                            + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
+                # the prompt cache and the checkpoints are anonymous memory charged to the same cgroup (r4 item 4)
+                t["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (fit.cpu_expert_bytes + host
+                                            + fit.host_cache_bytes) / 1e9 + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
                 layouts.append(("tiered", t))
         for name, lay in layouts:
             for sp in specs:
@@ -541,7 +610,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                         continue
                     _, f2 = placement(m, hw, v2, rules)
                     v2["mem_limit_gb"] = int(min(rules.fact("ram_tier_cap_gb", 31), (f2.cpu_expert_bytes
-                                                 + m.bytes_by_class.get("embed", 0)) / 1e9
+                                                 + m.bytes_by_class.get("embed", 0) + f2.host_cache_bytes) / 1e9
                                                  + rules.fact("ram_tier_headroom_gb", 3)) + 0.999)
                     v = v2
                 if sp:
@@ -572,6 +641,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     out.append(v)
                     break
     out += strata_variants(m, hw, gguf_rel, ctx, rules)
+    out = [with_host_cache(m, hw, v, rules) for v in out]
     for v in out:
         v["predicted"] = predict(m, hw, v, rules)
     _rank_after_ssd(m, out, rules)
@@ -657,6 +727,7 @@ def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int
     cfg = base_config(m, gguf_rel, src["ctx"], rules)
     cfg.update({k: copy.deepcopy(v) for k, v in src.items() if k not in MEASURED_BEST_VOLATILE})
     cfg["label"] = f"{img}/measured-best"
+    cfg = with_host_cache(m, hw, cfg, rules)
     phys = predict(m, hw, cfg, rules)
     wl = rules.fact("workload", {"prompt": 4096, "gen": 512})
     pred = dict(phys)

@@ -151,6 +151,8 @@ RULE_OVERRIDES = (
     # nothing fits a card: the KV fallback tries kv-f16-ram, then kv-q8_0 (which cannot fit where f16-ram did not:
     # KV in RAM leaves only weights + compute on the card), and the plan ends up empty or SSD-tiered only
     ("nothing-fits", {"vram_usable_gib": 1.0}),
+    # r4 item 4 after the r3-statepath gate: 12288 MiB for models fully in VRAM, a small checkpoint budget (N hits ckpt_min)
+    ("host-cache", {"cache_ram_max_mib": 12288, "ckpt_ram_gb": 0.2}),
 )
 
 
@@ -356,8 +358,12 @@ class TestRustPlan(unittest.TestCase):
         pr = best["predicted"]
         self.assertEqual(pr["cls"], "moe-ssd-tiered")
         self.assertEqual(pr["eff"]["tg_basis"], "same model")
-        self.assertAlmostEqual(pr["tg"], 13.96, delta=0.05)              # 025d: 13.96 t/s @4K with the head on
-        self.assertAlmostEqual(pr["pp"], 50.3, delta=0.5)
+        # 025d measured 13.96 t/s @4K with the head on and unbudgeted checkpoints; the plan now reserves its 6 x 112.6
+        # MiB of checkpoints in the RAM budget (council r4 item 4), so physics reads 0.7 GB more from NVMe (025d: tg
+        # 13.96, pp 50.3)
+        self.assertAlmostEqual(pr["tg"], 13.27, delta=0.05)
+        self.assertEqual((best["cache_ram_mib"], best["ctx_checkpoints"]), (0, 6))   # the tier's own --cache-ram 0 wins
+        self.assertAlmostEqual(pr["pp"], 47.9, delta=0.5)                # 025d 50.3, same reason
         print(f"\nssd-tier variant: {best['label']} tg {pr['tg']} pp {pr['pp']}")
 
     def test_ssd_tier_rule_variants_match(self):
@@ -686,6 +692,33 @@ class TestRustPlan(unittest.TestCase):
             self.assertEqual(diffs(py, rs), [], g)
             n += 1
         self.assertGreater(n, 5)
+
+    def test_host_cache_golden_real_headers(self):
+        """council r4 item 4 on the real headers: one Flash-Next IQ3_XXS + MTP checkpoint is the logged 112.610 MiB
+        (fit-off.r1 server.log:643), so 0.75 GB gives --ctx-checkpoints 6; the 27B (fully in VRAM) gets cache_ram_max_mib
+        (12288 once the gate passes), Flash-Next (RAM = its expert cache) the 2048 floor; Python and Rust agree."""
+        from ae.planner import checkpoint_bytes
+        for g in (FNIQ3, Q27V31):
+            if not os.path.exists(os.path.join(MODELS_ROOT, g)):
+                self.skipTest(f"{g} not on disk")
+        fn, q27 = load_profile(os.path.join(MODELS_ROOT, FNIQ3)), load_profile(os.path.join(MODELS_ROOT, Q27V31))
+        self.assertEqual(fn.recurrent_state_bytes, 4 * (36 * (3 * (6144 + 2 * 16 * 128) + 128 * 6144) + 3 * 3 * 4 * 2560))
+        self.assertAlmostEqual(checkpoint_bytes(fn, {"spec": {"type": "draft-mtp"}}) / 2**20, 112.610, delta=0.0005)
+        self.assertEqual(q27.recurrent_state_bytes, 4 * 48 * (3 * (6144 + 2 * 16 * 128) + 128 * 6144))   # 149.6 MiB
+        rules = overridden_rules(self.rules, {"cache_ram_max_mib": 12288})
+        rf = os.path.join(self.tmp, "rules-host-cache-golden.json")
+        with open(rf, "w") as fh:
+            json.dump(rules.data, fh)
+        hname, hwf, hw = self.hws[0]
+        for g, want in ((FNIQ3, (2048, 6)), (Q27V31, (12288, 4))):
+            py, rs = self.plan_pair(g, None, True, hwf, hw, rules, rf)
+            self.assertEqual(diffs(py, rs), [], g)
+            c = py["candidates"][1]                     # the measured-best config (candidate 0 is the reference)
+            self.assertEqual(c["label"].split("/")[1], "measured-best", g)
+            self.assertEqual((c["cache_ram_mib"], c["ctx_checkpoints"]), want, g)
+            # every llama.cpp variant but the SSD tier (its own --cache-ram 0) plans the same pair, head on or off
+            self.assertEqual({(v["cache_ram_mib"], v.get("ctx_checkpoints")) for v in py["variants"]
+                              if v["engine"] == "llamacpp" and not v.get("tiered_by")}, {want}, g)
 
     def test_gguf_reader_rejects_junk(self):
         f = os.path.join(self.tmp, "junk.gguf")

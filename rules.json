@@ -44,6 +44,26 @@
    "value": 31,
    "src": "bigmodel/REPORT.md: --memory=31g RAM tier (Ornith Q3 fits, Q4 thrashes)"
   },
+  "ckpt_ram_gb": {
+   "value": 0.75,
+   "src": "council r4 item 4: host RAM for one slot's context checkpoints; --ctx-checkpoints = clamp(this / checkpoint size, ckpt_min, ckpt_max) on recurrent models (Flash-Next IQ3_XXS + MTP 112.61 MiB -> 6, 27B 149.6 MiB -> 4; llama.cpp default 32)"
+  },
+  "ckpt_min": {
+   "value": 2,
+   "src": "council r4 item 4: at least the pre-decode and the near-end checkpoint of one turn"
+  },
+  "ckpt_max": {
+   "value": 8,
+   "src": "council r4 item 4"
+  },
+  "cache_ram_min_mib": {
+   "value": 2048,
+   "src": "council r4 item 4: --cache-ram floor where the CPU experts take the RAM budget (Flash-Next; the old live_run default)"
+  },
+  "cache_ram_max_mib": {
+   "value": 8192,
+   "src": "council r4 item 4: --cache-ram for a model fully in VRAM (what the budget leaves after CPU experts and checkpoints, capped here). 8192 = the engine default these paths had before; raise to 12288 (a 31K 27B chat, ~2.4 GiB, cached) once r3-statepath 1(a) passes (job 0710), else the 31K save costs ~16 s on the next chat's first token"
+  },
   "resident_services_gb": {
    "value": 13,
    "src": "MemTotal 61.5 GiB vs idle MemAvailable 48-53 GB with Kev/Laya/embeddings up (research/measured.md 5)"

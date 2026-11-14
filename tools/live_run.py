@@ -232,12 +232,51 @@ def with_ctx(flags: list[str], ctx: int) -> list[str]:
     return f
 
 
+def _flag(flags: list[str], *names: str) -> str | None:
+    for i, x in enumerate(flags[:-1]):
+        if x in names:
+            return flags[i + 1]
+    return None
+
+
+def plan_cache_flags(m: dict, rules_path: str = os.path.join(ROOT, "rules.json")) -> list[str]:
+    """--cache-ram / --ctx-checkpoints for a frozen model entry, from the planner's host-cache budget (council r4 item
+    4: ae.planner.host_cache on the GGUF header, the entry's --n-cpu-moe and --spec-type, rules.json). Only the flags
+    the entry does not set itself; frozen flags win. If the header or rules cannot be read: the old --cache-ram 2048."""
+    fl = m.get("flags") or []
+    want_ram = _flag(fl, "--cache-ram", "-cram") is None
+    want_ckpt = _flag(fl, "--ctx-checkpoints", "-ctxcp", "--swa-checkpoints") is None
+    if not (want_ram or want_ckpt):
+        return []
+    try:
+        from types import SimpleNamespace
+        from ae.model import load_profile
+        from ae.planner import host_cache
+        from ae.rules import Rules
+        prof = load_profile(os.path.join(MODELS_DIR, m["gguf"]))
+        rules = Rules.load(rules_path)
+        with open("/proc/meminfo") as f:
+            ram_total = int(next(x for x in f if x.startswith("MemTotal:")).split()[1]) * 1024
+        ncm = int(_flag(fl, "--n-cpu-moe", "-ncmoe") or 0)
+        cpu_exp = sum(b for i, b in prof.expert_bytes_per_layer.items() if int(i) < ncm)
+        sp = _flag(fl, "--spec-type")
+        cfg = {"engine": "llamacpp", "spec": {"type": sp} if sp else None, "env": dict(m.get("env") or {})}
+        h = host_cache(prof, SimpleNamespace(ram_total=ram_total), cfg, rules, cpu_exp)
+    except (OSError, ValueError, KeyError, StopIteration):
+        return ["--cache-ram", "2048"] if want_ram else []
+    out = []
+    if want_ram and h["cache_ram_mib"] is not None:
+        out += ["--cache-ram", str(h["cache_ram_mib"])]
+    if want_ckpt and h["ctx_checkpoints"] is not None:
+        out += ["--ctx-checkpoints", str(h["ctx_checkpoints"])]
+    return out
+
+
 def build_run_argv(frozen: dict, model: str, gid: str = "993", name: str = LIVE, port: int = PORT,
-                   ctx: int | None = None) -> list[str]:
+                   ctx: int | None = None, cache_flags=plan_cache_flags) -> list[str]:
     m = frozen["models"][model]
     flags = with_ctx(m["flags"], ctx) if ctx else list(m["flags"])
-    if "--cache-ram" not in flags:
-        flags += ["--cache-ram", "2048"]
+    flags += cache_flags(m)
     a = ["docker", "run", "-d", "--name", name]
     for k, v in sorted((m.get("env") or {}).items()):
         a += ["-e", f"{k}={v}"]

@@ -179,6 +179,8 @@ pub struct Fit {
     pub ram_budget: i64,
     pub nvme_bytes: i64,
     pub reasons: Vec<String>,
+    /// prompt cache + context checkpoints (anonymous host memory)
+    pub host_cache_bytes: i64,
 }
 
 pub fn compute_buffer_bytes(rules: &Rules, ubatch: i64, geom: Option<&str>) -> i64 {
@@ -218,6 +220,84 @@ pub fn ram_budget(rules: &Rules, hw: &Hardware) -> i64 {
     let resident = rules.fact_f("resident_services_gb", 13.0) * 1e9;
     let cap = rules.fact_f("ram_tier_cap_gb", 31.0) * 1e9;
     (cap.min(hw.ram_total as f64 - reserve - resident)).max(0.0) as i64
+}
+
+pub const MIB: i64 = 1 << 20;
+/// state headers of one checkpoint (cell meta + per-layer type/row size), rounded up
+pub const CKPT_HEADER_BYTES: i64 = 1024;
+
+/// Value of an explicit server flag in extra_args (the SSD tier's `--cache-ram 0`), else None.
+fn extra_arg(cfg: &Value, names: &[&str]) -> Option<String> {
+    let a: Vec<String> = get(cfg, "extra_args").as_array().map(|a| a.iter().map(crate::pyutil::py_str).collect()).unwrap_or_default();
+    (0..a.len().saturating_sub(1)).find(|&i| names.contains(&a[i].as_str())).map(|i| a[i + 1].clone())
+}
+
+/// One context checkpoint = the target's recurrent state (attention KV is not in a partial state) + the draft's
+/// partial state + the speculative state. An MTP head's speculative state is one n_embd_out f32 row; an attached MTP
+/// GGUF runs with n_rs_seq 0, so its own partial state is empty (fit-off.r1 server.log: 0.00 MiB). Flash-Next IQ3_XXS
+/// + MTP: 112.570 + 0.039 + 0.001 = 112.610 MiB, the logged size.
+pub fn checkpoint_bytes(m: &ModelProfile, cfg: &Value) -> i64 {
+    if m.recurrent_state_bytes == 0 {
+        return 0;
+    }
+    let mtp = get(get(cfg, "spec"), "type").as_str() == Some("draft-mtp");
+    m.recurrent_state_bytes + CKPT_HEADER_BYTES + if mtp { 4 * m.n_embd_out } else { 0 }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HostCache {
+    pub cache_ram_mib: Option<i64>,
+    pub ctx_checkpoints: Option<i64>,
+    pub ckpt_bytes: i64,
+    pub bytes: i64,
+}
+
+/// Planner-owned host RAM for llama-server's own caches (council r4 item 4), counted in the RAM budget:
+/// --ctx-checkpoints N = clamp(ckpt_ram_gb / checkpoint size, ckpt_min, ckpt_max) on recurrent models (llama.cpp
+/// keeps 32 per slot, 2.6-5.4 GB nobody budgets); --cache-ram = what the RAM budget leaves after the CPU experts and
+/// the checkpoints, between cache_ram_min_mib and cache_ram_max_mib (a model fully in VRAM gets the maximum, a model
+/// whose RAM is its expert cache gets the minimum). Explicit flags in extra_args win. Only anonymous memory is counted:
+/// with AE_LOAD_HYGIENE=1 (base_config, r2 item 2) the GPU weights' file pages are dropped after the upload, and file
+/// pages are reclaimable anyway.
+pub fn host_cache(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules, cpu_exp: i64) -> HostCache {
+    let engine = match get(cfg, "engine") { Value::Null => "llamacpp", v => v.as_str().unwrap_or("") };
+    if engine != "llamacpp" {
+        return HostCache::default();
+    }
+    let ck = checkpoint_bytes(m, cfg);
+    let mut n = as_int(get(cfg, "ctx_checkpoints"));
+    if let Some(x) = extra_arg(cfg, &["--ctx-checkpoints", "-ctxcp", "--swa-checkpoints"]) {
+        n = x.parse::<i64>().ok();
+    } else if n.is_none() && ck != 0 {
+        let per = (rules.fact_f("ckpt_ram_gb", 0.75) * 1e9 / ck as f64).floor();
+        n = Some(rules.fact_f("ckpt_max", 8.0).min(rules.fact_f("ckpt_min", 2.0).max(per)) as i64);
+    }
+    let ckpt = n.unwrap_or(0) * ck;
+    let mut mib = as_int(get(cfg, "cache_ram_mib"));
+    if let Some(x) = extra_arg(cfg, &["--cache-ram", "-cram"]) {
+        mib = x.parse::<i64>().ok();
+    } else if mib.is_none() {
+        let free = ram_budget(rules, hw) - cpu_exp - ckpt;
+        let (lo, hi) = (rules.fact_i("cache_ram_min_mib", 2048), rules.fact_i("cache_ram_max_mib", 12288));
+        mib = Some(hi.min(lo.max(free.div_euclid(MIB).div_euclid(256) * 256)));
+    }
+    let bytes = mib.unwrap_or(0).max(0) * MIB + ckpt;
+    HostCache { cache_ram_mib: mib, ctx_checkpoints: n, ckpt_bytes: ck, bytes }
+}
+
+/// cfg with cache_ram_mib / ctx_checkpoints set from the plan (llamacpp only; already set or explicit values kept).
+pub fn with_host_cache(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) -> Value {
+    let engine = match get(cfg, "engine") { Value::Null => "llamacpp", v => v.as_str().unwrap_or("") };
+    if engine != "llamacpp" {
+        return cfg.clone();
+    }
+    let (pl, _) = placement(m, hw, cfg, rules);
+    let h = host_cache(m, hw, cfg, rules, pl.cpu_expert_bytes + pl.nvme_expert_bytes);
+    let mut out = with(cfg, vec![("cache_ram_mib", h.cache_ram_mib.map_or(Value::Null, int))]);
+    if let Some(n) = h.ctx_checkpoints {
+        set(&mut out, "ctx_checkpoints", int(n));
+    }
+    out
 }
 
 /// llama.cpp -sm layer: block i goes to the first device whose cumulative split share reaches i/(n_layers+1).
@@ -332,7 +412,9 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
         parallel: tensor_mode,
         gpu_unread_bytes: unread,
     };
-    let mut fit = Fit { ok: true, cpu_expert_bytes: cpu_exp, ram_budget: ram_budget(rules, hw), ..Default::default() };
+    let hc = host_cache(m, hw, cfg, rules, cpu_exp);
+    let mut fit = Fit { ok: true, cpu_expert_bytes: cpu_exp, ram_budget: (ram_budget(rules, hw) - hc.bytes).max(0),
+        host_cache_bytes: hc.bytes, ..Default::default() };
     let ubatch = as_int(get(cfg, "ubatch")).unwrap_or(0);
     let cb = compute_buffer_bytes(rules, ubatch, Some(&m.geometry()));
     for d in 0..n {
@@ -633,6 +715,7 @@ fn normalize_path(p: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
+/// `host` = the embedding tables plus the prompt cache and the checkpoints (anonymous memory in the same cgroup).
 fn mem_limit(rules: &Rules, cpu_expert_bytes: i64, host: i64) -> Value {
     let cap = rules.fact_f("ram_tier_cap_gb", 31.0);
     let head = rules.fact_f("ram_tier_headroom_gb", 3.0);
@@ -800,7 +883,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                 ("threads", rules.fact("tiered_threads", json!(16)))]);
             if let Some(mut t) = tiered_layout(m, hw, &tb, rules) {
                 let (_, fit) = placement(m, hw, &t, rules);
-                let host = m.bc("embed");
+                let host = m.bc("embed") + fit.host_cache_bytes;
                 set(&mut t, "mem_limit_gb", mem_limit(rules, fit.cpu_expert_bytes, host));
                 layouts.push(("tiered", t));
             }
@@ -817,7 +900,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                     let tb2 = with(lay, vec![("spec", sp.clone()), ("tensor_split", Value::Null), ("n_cpu_moe", json!(0))]);
                     let Some(mut v2) = tiered_layout(m, hw, &tb2, rules) else { continue };
                     let (_, f2) = placement(m, hw, &v2, rules);
-                    set(&mut v2, "mem_limit_gb", mem_limit(rules, f2.cpu_expert_bytes, m.bc("embed")));
+                    set(&mut v2, "mem_limit_gb", mem_limit(rules, f2.cpu_expert_bytes, m.bc("embed") + f2.host_cache_bytes));
                     v = v2;
                 }
                 if has_sp && !placement(m, hw, &v, rules).1.ok {
@@ -862,6 +945,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
         }
     }
     out.extend(strata_variants(m, hw, gguf_rel, ctx, rules));
+    let mut out: Vec<Value> = out.iter().map(|v| with_host_cache(m, hw, v, rules)).collect();
     for v in out.iter_mut() {
         let p = predict(m, hw, v, rules);
         set(v, "predicted", p.value);
@@ -975,6 +1059,7 @@ pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ct
         }
     }
     set(&mut cfg, "label", json!(format!("{}/measured-best", img)));
+    let mut cfg = with_host_cache(m, hw, &cfg, rules);
     let phys = predict(m, hw, &cfg, rules).value;
     let wl = rules.fact("workload", json!({"prompt": 4096, "gen": 512}));
     let latency = as_f64(get(&wl, "prompt")).unwrap() / pp.max(1e-9) + as_f64(get(&wl, "gen")).unwrap() / tg.max(1e-9);
