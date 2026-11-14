@@ -54,7 +54,9 @@ fn server_args(c: &Value, alias: Option<&str>) -> Vec<String> {
     if let Some(sp) = c["spec"].as_object() {
         let ty = sp.get("type").map(s).unwrap_or_default();
         a.push("--spec-type".into()); a.push(ty.clone());
-        if let Some(m) = sp.get("model") { a.extend(["--model-draft".into(), format!("/m/{}", s(m)), "--spec-draft-ngl".into(), "99".into()]); }
+        if let Some(m) = sp.get("model") { a.extend(["--model-draft".into(), format!("/m/{}", s(m)), "--spec-draft-ngl".into(), "99".into()]);
+            if let Some(u) = c["draft_ubatch"].as_i64() { if u > 0 { a.push("--spec-draft-n-ubatch".into()); a.push(u.to_string()); } }
+        }
         if ty.starts_with("draft-") {
             a.push("--spec-draft-n-max".into());
             a.push(sp.get("n_max").map(s).unwrap_or_else(|| "3".into()));
