@@ -1,0 +1,12 @@
+{
+ "drop": {
+  "rc": 0,
+  "s": 1.2,
+  "tail": "{\"dropped_advised\":75828974080,\"classes\":\"dense,gpu_experts,cpu_experts,cpu_lookup\"}\n"
+ },
+ "prewarm": {
+  "rc": 0,
+  "s": 37.1,
+  "tail": "{\"prewarmed_bytes\":34639616000,\"experts\":20378,\"secs\":37.1}\n"
+ }
+}

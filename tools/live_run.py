@@ -266,6 +266,13 @@ def prewarm_for(argv: list[str], m: dict) -> list[str]:
     return a
 
 
+def drop_gpu_pages_argv(cachectl: str, m: dict) -> list[str]:
+    """cachectl drop of the GPU-class file pages (dense, gpu_experts) of a model whose container just exited (council r2
+    item 2): they were only read to upload the weights, and a 27B session left 17.7 GB of them in the page cache over
+    Flash-Next's CPU experts. CPU experts and lookup tables stay cached."""
+    return prewarm_for([cachectl, "drop", "--gguf", "", "--n-cpu-moe", "0", "--class", "dense,gpu_experts"], m)
+
+
 # ------------------------------------------------------------------ needle blocks
 def build_haystack(target_tokens: int, depths, vaults, tok_per_sentence: float, filler: list[str]):
     import random
@@ -400,6 +407,7 @@ class Runner:
         self.arm_iso = ""
         self.journal_since = ""
         self.prod_stop_attempted = False
+        self.frozen_models: dict = {}       # frozen.json models of the run in progress (page drop at container exit)
         self.restored = False
         self.restored_at = None
         self._wd: threading.Thread | None = None
@@ -854,6 +862,7 @@ class Runner:
                 self.check_abort()
                 self.h.sleep(min(10.0, (start_dt - self.h.now()).total_seconds()))
         m = frozen["models"][model]
+        self.frozen_models = frozen["models"]
         res: dict = {"model": model, "image": frozen["image"], "started": self.h.now().isoformat()}
         try:
             res["cache_label"] = self.cache_label(m["gguf"])
@@ -958,6 +967,10 @@ class Runner:
         if not self.abort.is_set():
             rc, _ = self.docker("stop", "-t", "30", LIVE, timeout=120)
             self.docker("rm", "-f", LIVE, timeout=60)
+            if model in self.frozen_models:
+                import live_launch
+                rc, out = self.h.run(drop_gpu_pages_argv(live_launch.CACHECTL, self.frozen_models[model]), 120)
+                self.log(f"cachectl drop dense,gpu_experts rc {rc}: {out.strip()[-200:]}")
         self.save(f"{model}.json", res)
         self.results[model] = res
         nd = (res.get("needles") or {}).get("long") or {}
