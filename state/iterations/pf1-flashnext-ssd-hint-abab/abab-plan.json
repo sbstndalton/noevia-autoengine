@@ -1,0 +1,12 @@
+{
+ "step": "pf1-flashnext-ssd-hint-abab",
+ "a": "pf1a-flashnext-ssd-hint-on",
+ "b": "pf1b-flashnext-ssd-hint-off",
+ "metric": "tg_4k",
+ "slots": [
+  "default"
+ ],
+ "created": 1794652860.3622513,
+ "pre_a": null,
+ "pre_b": null
+}

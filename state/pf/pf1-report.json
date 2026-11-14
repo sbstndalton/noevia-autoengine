@@ -1,0 +1,175 @@
+{
+ "rows": [
+  {
+   "tag": "A1",
+   "tg": 16.037005196028723,
+   "tg_4k": 14.56783186428017,
+   "tg_cold": [
+    9.305944266056777,
+    12.607713003063415
+   ],
+   "pp": 50.23379757525633,
+   "acc": 0.6441441441441441,
+   "smoke": 8,
+   "error": null,
+   "issued": 31694,
+   "hits": 11766,
+   "unused": 18913,
+   "reader_bytes": 53499125760,
+   "spill_us": 250937,
+   "width": 30,
+   "novel_routed": 8877,
+   "novel": 34598,
+   "cache_hits": 225199,
+   "cache_misses": 13531
+  },
+  {
+   "tag": "B1",
+   "tg": 9.431205170698552,
+   "tg_4k": 12.3576726659428,
+   "tg_cold": [
+    9.544584947422427,
+    9.229095980102626
+   ],
+   "pp": 37.59540143574063,
+   "acc": 0.592274678111588,
+   "smoke": 8,
+   "error": null,
+   "issued": 0,
+   "hits": 0,
+   "unused": 0,
+   "reader_bytes": 0,
+   "spill_us": 0,
+   "width": 0,
+   "cache_hits": 154774,
+   "cache_misses": 33113
+  },
+  {
+   "tag": "A2",
+   "tg": 14.119107991354447,
+   "tg_4k": 11.623463432914825,
+   "tg_cold": [
+    10.169222124441237,
+    10.091131845030953
+   ],
+   "pp": 41.16779382199297,
+   "acc": 0.6167400881057269,
+   "smoke": 8,
+   "error": null,
+   "issued": 34085,
+   "hits": 19107,
+   "unused": 13796,
+   "reader_bytes": 58468384768,
+   "spill_us": 334416,
+   "width": 30,
+   "novel_routed": 12875,
+   "novel": 35163,
+   "cache_hits": 132650,
+   "cache_misses": 16960
+  },
+  {
+   "tag": "B2",
+   "tg": 11.428122536170992,
+   "tg_4k": 13.745066793941362,
+   "tg_cold": [
+    8.014176677192433,
+    9.950089054224515
+   ],
+   "pp": 42.672414128052495,
+   "acc": 0.592274678111588,
+   "smoke": 8,
+   "error": null,
+   "issued": 0,
+   "hits": 0,
+   "unused": 0,
+   "reader_bytes": 0,
+   "spill_us": 0,
+   "width": 0,
+   "cache_hits": 114341,
+   "cache_misses": 31257
+  }
+ ],
+ "quality": {
+  "A1-A2": {
+   "positions": 651,
+   "top1": 0.9907834101382489,
+   "kl_mean": 0.001063650699878528,
+   "kl_p99": 0.01356463990798509,
+   "kl_max": 0.03819666584683319,
+   "mean_prefix": 26.875,
+   "exact_prompts": 18,
+   "prompts": 24
+  },
+  "B1-B2": {
+   "positions": 668,
+   "top1": 0.9925149700598802,
+   "kl_mean": 0.0007548773492473566,
+   "kl_p99": 0.009173578043817757,
+   "kl_max": 0.0197320292400731,
+   "mean_prefix": 27.625,
+   "exact_prompts": 19,
+   "prompts": 24
+  },
+  "A1-B1": {
+   "positions": 680,
+   "top1": 0.9926470588235294,
+   "kl_mean": 0.0009254718796860977,
+   "kl_p99": 0.00929620372336598,
+   "kl_max": 0.03445283691937487,
+   "mean_prefix": 28.125,
+   "exact_prompts": 19,
+   "prompts": 24
+  },
+  "A2-B2": {
+   "positions": 624,
+   "top1": 0.9871794871794872,
+   "kl_mean": 0.0007896130244923171,
+   "kl_p99": 0.008324231712335203,
+   "kl_max": 0.036986587510414684,
+   "mean_prefix": 25.666666666666668,
+   "exact_prompts": 16,
+   "prompts": 24
+  }
+ },
+ "gate": {
+  "floor_top1": 0.9907834101382489,
+  "ab_top1_min": 0.9871794871794872,
+  "smokes": [
+   8,
+   8,
+   8,
+   8
+  ],
+  "pass": true
+ },
+ "abab": {
+  "slot": "default",
+  "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+  "metric": "tg_4k",
+  "gate": 0.03,
+  "a": [
+   14.56783186428017,
+   11.623463432914825
+  ],
+  "b": [
+   12.3576726659428,
+   13.745066793941362
+  ],
+  "pair_diffs": [
+   -0.1517,
+   0.1825
+  ],
+  "mean_diff": 0.0154,
+  "pairs_agree": false,
+  "secondary_mean_diff": {
+   "tg": -0.3013,
+   "pp": -0.1075
+  },
+  "regressions": [
+   "tg",
+   "pp"
+  ],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ }
+}
