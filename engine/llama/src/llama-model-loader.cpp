@@ -1803,6 +1803,8 @@ bool llama_model_loader::load_all_data(
 
     // staging buffer for non-host buffers without async uploads, reused because a fresh allocation per tensor page faults on every load
     std::vector<no_init<uint8_t>> read_buf;
+    const bool hygiene = ae_env_on("AE_LOAD_HYGIENE");
+    size_t n_repack = 0, repack_bytes = 0; // AE_LOAD_HYGIENE: tensors copied into CPU_REPACK (anonymous) memory
     for (struct ggml_tensor * cur : tensors) {
         const auto * weight = get_weight(ggml_get_name(cur));
         if (weight == nullptr) {
@@ -1860,8 +1862,17 @@ bool llama_model_loader::load_all_data(
                 }
             } else {
                 ggml_backend_tensor_set(cur, data, 0, n_size);
-                if (ae_env_on("AE_LOAD_HYGIENE") && cur->buffer && !ggml_backend_buffer_is_host(cur->buffer)) {
-                    mapping->dontneed_fragment(weight->offs, weight->offs + n_size); // on a GPU now: drop its file pages
+                // AE_LOAD_HYGIENE: the tensor was copied out of the mapping (to a GPU, a host buffer or a CPU_REPACK
+                // buffer), so its file pages are dead: drop them. Never when the destination is the mapping itself.
+                const uint8_t * map_base = (const uint8_t *) mapping->addr();
+                const bool dst_in_map = (const uint8_t *) cur->data >= map_base &&
+                                        (const uint8_t *) cur->data < map_base + mapping->size();
+                if (hygiene && cur->buffer && !dst_in_map) {
+                    mapping->dontneed_fragment(weight->offs, weight->offs + n_size);
+                    if (strcmp(ggml_backend_buft_name(ggml_backend_buffer_get_type(cur->buffer)), "CPU_REPACK") == 0) {
+                        n_repack++;
+                        repack_bytes += ggml_backend_buft_get_alloc_size(ggml_backend_buffer_get_type(cur->buffer), cur);
+                    }
                 }
             }
         } else {
@@ -1957,6 +1968,11 @@ bool llama_model_loader::load_all_data(
         }
 
         size_done += n_size;
+    }
+
+    if (n_repack > 0) {
+        LLAMA_LOG_INFO("%s: repack: %zu tensors, %.2f GiB anonymous (file pages dropped)\n", __func__, n_repack,
+                       repack_bytes / (1024.0 * 1024.0 * 1024.0));
     }
 
     // free temporary resources used for async uploads
