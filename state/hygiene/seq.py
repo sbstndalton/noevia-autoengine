@@ -7,7 +7,7 @@ Per round, per arm (hyg0, hyg1; ABAB):
   1. cachectl drop of the whole 27B file (its load is cold), C1 drop + prewarm of Flash-Next (hysweep.pre_run).
   2. 27B (rules measured_best config, ctx 32768) with AE_LOAD_HYGIENE=arm: load_s = cold load, then greedy 3 x 512
      (/completion, temperature 0, ignore_eos, token ids) for (c).
-  3. After the 27B exits: `cachectl residency` of Flash-Next (this branch's binary: cpu_repacked split out) for (b).
+  3. After the 27B exits: `cachectl residency` of Flash-Next for (b).
   4. Flash-Next (frozen config, AE_LOAD_HYGIENE=1) WITHOUT a new prewarm: the speed measurement (@4K) for (b).
 Results: state/hygiene/<name>/<arm>.r<n>.{27b,fn}.json (a re-queued job resumes).
 """
@@ -27,7 +27,7 @@ from hysweep import WT, FN  # noqa: E402
 
 from ae import bench, runner  # noqa: E402
 
-CACHECTL_NEW = "/srv/noevia-models/cargo-targets/autoengine-r2-hygiene/release/cachectl"
+CACHECTL_NEW = hysweep.CACHECTL   # master's cachectl (the repack class was dropped)
 M27 = "/srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf"
 N_TOK, N_PROMPTS = 512, 3
 
@@ -88,10 +88,6 @@ def run(spec_path: str) -> None:
             if not ok:
                 runner.log(f"seq {tag}: preflight failed: {why}; stopping")
                 return
-            t_wait = time.time()
-            while os.getloadavg()[0] > 6 and time.time() - t_wait < 900:
-                runner.log(f"seq {tag}: load {os.getloadavg()[0]:.1f} > 6, waiting")
-                time.sleep(30)
             cdir = os.path.join(out_dir, tag)
             os.makedirs(cdir, exist_ok=True)
             pre = {"drop27b": sh([CACHECTL_NEW, "drop", "--gguf", M27, "--n-cpu-moe", "0"], 300)}
@@ -157,9 +153,9 @@ def report(spec_path: str) -> str:
             L.append(f"- {tag}: 27B load_s {a.get('load_s')} err {a.get('error')} greedy identical to first run "
                      f"{sum(same)}/{len(same)} tg {[x.get('tg') for x in g]} | FN cpu_experts resident "
                      f"{(c0.get('cpu_experts') or {}).get('frac')} -> {(cl.get('cpu_experts') or {}).get('frac')} "
-                     f"(cpu_repacked {(cl.get('cpu_repacked') or {}).get('frac')}) | FN no-prewarm "
+                     f"| FN no-prewarm "
                      f"tg {(b or {}).get('tg')} @4K {(b or {}).get('tg_4k')} majflt {((b or {}).get('c1') or {}).get('majflt_window')} "
-                     f"err {(b or {}).get('error')} | load {ld}")
+                     f"noisy {((b or {}).get('c1') or {}).get('noisy')} err {(b or {}).get('error')} | load {ld}")
             L.append("    27B log: " + "; ".join(a.get("log_lines") or [])[:400])
     txt = "\n".join(L)
     os.makedirs(out_dir, exist_ok=True)

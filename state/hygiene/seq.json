@@ -5,10 +5,10 @@
   0,
   1
  ],
- "note": "r2 item 2 (b)+(c): cold 27B (hyg arm) greedy 3x512 + load_s, then Flash-Next residency and hyg1 speed with no new prewarm; ABAB",
+ "note": "r2 item 2 (b)+(c): cold 27B (hyg arm) greedy 3x512 + load_s, then Flash-Next residency and hyg1 speed with no new prewarm; ABAB; image 51da580-live",
  "images": {
   "ae-llama-hygiene": {
-   "ref": "autoengine-llama:f24220c-hygiene",
+   "ref": "autoengine-llama:51da580-live",
    "tool": "/app/llama-server"
   }
  }
