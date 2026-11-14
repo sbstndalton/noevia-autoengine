@@ -169,10 +169,12 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
     kv = [0] * n
     cpu_exp = 0
     ssd = is_ssd_tier(cfg)
+    # council r5 item 6: expert layers below n_cpu_moe that follow their layer onto its card (launch: -ot, ae/launch.py)
+    gpu_exp = set(cfg.get("expert_gpu_layers") or ())
     for i in range(L):
         lb = m.layer_bytes.get(i, 0)
         eb = m.expert_bytes_per_layer.get(i, 0)
-        on_cpu = ssd or i < cfg.get("n_cpu_moe", 0)      # the SSD sink owns every routed expert
+        on_cpu = ssd or (i < cfg.get("n_cpu_moe", 0) and i not in gpu_exp)      # the SSD sink owns every routed expert
         if on_cpu:
             cpu_exp += eb
             lb -= eb

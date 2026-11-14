@@ -22,6 +22,27 @@ def render_gid() -> str:
         return "render"
 
 
+# llama.cpp's own --n-cpu-moe pattern (common.h LLM_FFN_EXPS_REGEX), so -ot matches exactly the same tensors per layer
+FFN_EXPS_REGEX = r"\.ffn_(up|down|gate|gate_up)_(ch|)exps"
+
+
+def cpu_expert_layers(cfg: dict) -> list[int]:
+    """Layers whose routed experts stay in host memory: 0..n_cpu_moe-1 minus expert_gpu_layers (council r5 item 6)."""
+    gpu = set(cfg.get("expert_gpu_layers") or ())
+    return [i for i in range(int(cfg.get("n_cpu_moe") or 0)) if i not in gpu]
+
+
+def cpu_moe_args(cfg: dict) -> list[str]:
+    """--n-cpu-moe N, or with expert_gpu_layers one -ot that keeps only the remaining layers' experts on the CPU
+    (the other expert layers then follow their layer onto its card, no -ts change)."""
+    if not cfg.get("n_cpu_moe"):
+        return []
+    if not cfg.get("expert_gpu_layers"):
+        return ["--n-cpu-moe", str(cfg["n_cpu_moe"])]
+    keep = cpu_expert_layers(cfg)
+    return ["-ot", "blk\\.(" + "|".join(str(i) for i in keep) + ")" + FFN_EXPS_REGEX + "=CPU"] if keep else []
+
+
 def model_args(cfg: dict) -> list[str]:
     """Placement/numerics flags shared by llama-server and llama perplexity."""
     a = ["-m", "/m/" + cfg["gguf"], "-ngl", "99", "-ub", str(cfg["ubatch"]), "-b", str(cfg["batch"]),
@@ -30,8 +51,7 @@ def model_args(cfg: dict) -> list[str]:
         a += ["-sm", cfg["split_mode"]]
         if cfg.get("tensor_split"):
             a += ["-ts", ",".join(str(x) for x in cfg["tensor_split"])]
-    if cfg.get("n_cpu_moe"):
-        a += ["--n-cpu-moe", str(cfg["n_cpu_moe"])]
+    a += cpu_moe_args(cfg)
     for ot in cfg.get("override_tensor") or []:
         a += ["-ot", ot]
     kv = cfg.get("kv_type", "f16")

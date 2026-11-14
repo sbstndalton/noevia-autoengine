@@ -86,6 +86,11 @@ fn n_cpu_moe(c: &Value) -> i64 {
     as_int(get(c, "n_cpu_moe")).unwrap_or(0)
 }
 
+/// Council r5 item 6: expert layers below n_cpu_moe that follow their layer onto its card (launch: -ot, ae-launch).
+fn expert_gpu_layers(c: &Value) -> HashSet<i64> {
+    get(c, "expert_gpu_layers").as_array().map(|a| a.iter().filter_map(as_int).collect()).unwrap_or_default()
+}
+
 // SSD expert tier (our llama.cpp build with the ported InferSSD sink, ITERATIONS 020a/025c/025d): every routed expert
 // lives on the host (RAM page cache + NVMe) and the tier caches hot experts in the VRAM left after the dense weights.
 pub const SSD_SINK: &str = "inferssd-sink";
@@ -259,10 +264,11 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
     let mut kv = vec![0i64; n];
     let mut cpu_exp = 0i64;
     let ssd = is_ssd_tier(cfg);
+    let gpu_exp = expert_gpu_layers(cfg);
     for i in 0..l {
         let mut lb = m.layer_bytes.get(&i).copied().unwrap_or(0);
         let mut eb = m.expert_bytes_per_layer.get(&i).copied().unwrap_or(0);
-        if ssd || i < ncm {
+        if ssd || (i < ncm && !gpu_exp.contains(&i)) {
             cpu_exp += eb;
             lb -= eb;
             eb = 0;

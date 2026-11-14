@@ -1,0 +1,14 @@
+{
+ "name": "ab1",
+ "rounds": 2,
+ "baseline": "frozen",
+ "note": "council r5 item 6: Flash-Next frozen (--n-cpu-moe 42) vs cell (expert_gpu_layers 1,3,5,6,7,9,10,11,13,14,16,19,25 -> one -ot for the other 29 CPU layers); both on the r3-mmidq2 image with GGML_SYCL_MMID_Q2_0=1; C1 ABAB, drop + prewarm of each arm's CPU layers; pp @4K + @16K, decode short + @4K, G2, smoke, per-card VRAM peak at -c 65536",
+ "ctx": 65536,
+ "env": {"GGML_SYCL_MMID_Q2_0": 1},
+ "images": {"ae-llama-mmidq2": {"ref": "autoengine-llama:7d7d5e2-mmidq2", "tool": "/app/llama-server"}},
+ "arms": [
+  {"id": "frozen", "measure": "speed16", "set": {"image": "ae-llama-mmidq2"}, "rounds": [1, 2]},
+  {"id": "cell", "measure": "speed16", "vs": "frozen",
+   "set": {"image": "ae-llama-mmidq2", "expert_gpu_layers": [1, 3, 5, 6, 7, 9, 10, 11, 13, 14, 16, 19, 25]}, "rounds": [1, 2]}
+ ]
+}

@@ -1,7 +1,8 @@
 //! Page-cache control for mmap'd GGUF weights (autoengine, MIT; INTEGRATION-PLAN.md S0.1, S0.3, S0.4).
 //!
 //! * `gguf`: the tensor table (byte ranges per tensor, per shard).
-//! * [`classify`]: tensor class from the placement (`--n-cpu-moe N`): dense (uploaded to a GPU), GPU experts,
+//! * [`classify`]: tensor class from the placement ([`CpuLayers`]: `--n-cpu-moe N` or an explicit CPU-expert layer
+//!   set, `--cpu-expert-layers`): dense (uploaded to a GPU), GPU experts,
 //!   CPU experts (read through the mmap on every decode token), CPU lookups (token / per-layer embedding tables,
 //!   sparse get_rows on the host).
 //! * `sys`: mincore residency, major-fault counters (pid or cgroup), `posix_fadvise(DONTNEED)`, /proc/meminfo.
@@ -14,7 +15,7 @@
 pub mod gguf;
 pub mod sys;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub const GB: u64 = 1_000_000_000;
 
@@ -50,11 +51,65 @@ pub fn expert_layer(name: &str) -> Option<u32> {
     is.then_some(l)
 }
 
-/// Class of a tensor for llama.cpp's `--n-cpu-moe N` (routed experts of layers 0..N-1 stay in host memory; every
-/// other weight is uploaded to a GPU with `-ngl 99`, except the embedding lookup tables, which stay on the host).
-pub fn classify(name: &str, n_cpu_moe: u32) -> Class {
+/// The layers whose routed experts stay in host memory. `--n-cpu-moe N` keeps layers 0..N-1 there; an explicit set
+/// is what an `-ot "blk\.(<set>)\.ffn_..._exps=CPU"` launch keeps (council r5 item 6: the small expert layers of GPU0's
+/// range follow their layer onto GPU0, so prewarm, residency, drop and hygiene must count them as GPU experts).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CpuLayers(BTreeSet<u32>);
+
+impl CpuLayers {
+    /// `--n-cpu-moe n`
+    pub fn first(n: u32) -> CpuLayers {
+        CpuLayers((0..n).collect())
+    }
+    /// `"0,2,4-8"`: comma-separated layers and inclusive ranges; empty = no CPU experts.
+    pub fn parse(s: &str) -> Result<CpuLayers, String> {
+        let mut set = BTreeSet::new();
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let num = |x: &str| x.trim().parse::<u32>().map_err(|_| format!("bad layer {x:?} in {s:?}"));
+            match part.split_once('-') {
+                Some((a, b)) => {
+                    let (a, b) = (num(a)?, num(b)?);
+                    if a > b {
+                        return Err(format!("bad range {part:?} in {s:?}"));
+                    }
+                    set.extend(a..=b);
+                }
+                None => {
+                    set.insert(num(part)?);
+                }
+            }
+        }
+        Ok(CpuLayers(set))
+    }
+    pub fn contains(&self, layer: u32) -> bool {
+        self.0.contains(&layer)
+    }
+    pub fn layers(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().copied()
+    }
+    /// The same layers in `parse` form, runs written as ranges (`"0,2,4-8"`).
+    pub fn spec(&self) -> String {
+        let v: Vec<u32> = self.layers().collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < v.len() {
+            let mut j = i;
+            while j + 1 < v.len() && v[j + 1] == v[j] + 1 {
+                j += 1;
+            }
+            out.push(if j > i { format!("{}-{}", v[i], v[j]) } else { v[i].to_string() });
+            i = j + 1;
+        }
+        out.join(",")
+    }
+}
+
+/// Class of a tensor for a placement (routed experts of the `cpu` layers stay in host memory; every other weight is
+/// uploaded to a GPU with `-ngl 99`, except the embedding lookup tables, which stay on the host).
+pub fn classify(name: &str, cpu: &CpuLayers) -> Class {
     if let Some(l) = expert_layer(name) {
-        return if l < n_cpu_moe { Class::CpuExperts } else { Class::GpuExperts };
+        return if cpu.contains(l) { Class::CpuExperts } else { Class::GpuExperts };
     }
     if name == "token_embd.weight" || name == "per_layer_token_embd.weight" {
         return Class::CpuLookup;
@@ -71,10 +126,10 @@ pub struct Range {
 }
 
 /// Byte ranges per class.
-pub fn class_ranges(g: &gguf::Gguf, n_cpu_moe: u32) -> BTreeMap<Class, Vec<Range>> {
+pub fn class_ranges(g: &gguf::Gguf, cpu: &CpuLayers) -> BTreeMap<Class, Vec<Range>> {
     let mut m: BTreeMap<Class, Vec<Range>> = BTreeMap::new();
     for t in &g.tensors {
-        m.entry(classify(&t.name, n_cpu_moe)).or_default().push(Range { shard: t.shard, off: t.offset, len: t.nbytes });
+        m.entry(classify(&t.name, cpu)).or_default().push(Range { shard: t.shard, off: t.offset, len: t.nbytes });
     }
     m
 }
@@ -336,12 +391,27 @@ mod tests {
         assert_eq!(expert_layer("blk.3.ffn_gate_up_exps.weight"), Some(3));
         assert_eq!(expert_layer("blk.3.ffn_up_shexp.weight"), None);
         assert_eq!(expert_layer("blk.3.ffn_gate_inp.weight"), None);
-        assert_eq!(classify("blk.41.ffn_down_exps.weight", 42), Class::CpuExperts);
-        assert_eq!(classify("blk.42.ffn_down_exps.weight", 42), Class::GpuExperts);
-        assert_eq!(classify("per_layer_token_embd.weight", 42), Class::CpuLookup);
-        assert_eq!(classify("blk.0.attn_qkv.weight", 42), Class::Dense);
-        assert_eq!(classify("blk.0.ffn_up_exps.weight", 0), Class::GpuExperts);
+        let c42 = CpuLayers::first(42);
+        assert_eq!(classify("blk.41.ffn_down_exps.weight", &c42), Class::CpuExperts);
+        assert_eq!(classify("blk.42.ffn_down_exps.weight", &c42), Class::GpuExperts);
+        assert_eq!(classify("per_layer_token_embd.weight", &c42), Class::CpuLookup);
+        assert_eq!(classify("blk.0.attn_qkv.weight", &c42), Class::Dense);
+        assert_eq!(classify("blk.0.ffn_up_exps.weight", &CpuLayers::first(0)), Class::GpuExperts);
+        let set = CpuLayers::parse("0,2,4-8").unwrap();
+        assert_eq!(classify("blk.3.ffn_up_exps.weight", &set), Class::GpuExperts);
+        assert_eq!(classify("blk.6.ffn_gate_up_exps.weight", &set), Class::CpuExperts);
         assert_eq!(Class::parse("cpu_experts"), Some(Class::CpuExperts));
+    }
+
+    #[test]
+    fn cpu_layer_specs() {
+        let s = CpuLayers::parse(" 26-41, 0,2,4,8,12,15,17,18,20-24 ").unwrap();
+        assert_eq!(s.spec(), "0,2,4,8,12,15,17-18,20-24,26-41");
+        assert_eq!(CpuLayers::parse(&s.spec()).unwrap(), s);
+        assert_eq!(CpuLayers::first(42).spec(), "0-41");
+        assert_eq!(CpuLayers::parse("").unwrap(), CpuLayers::first(0));
+        assert!(CpuLayers::parse("5-3").is_err());
+        assert!(CpuLayers::parse("a").is_err());
     }
 
     fn tens(layer: u32, base: usize) -> ExpertTensor {
@@ -412,5 +482,51 @@ mod tests {
         assert_eq!(n, 0);
         let s = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned();
         assert!(s.contains("cannot read ranking"), "{s}");
+    }
+}
+
+/// Golden on the real Flash-Next IQ3_XXS header (read-only; skipped when the file is absent). Council r5 item 6: the
+/// 13 smallest expert layers of GPU0's range 0-25 follow their layer onto GPU0, which moves 8.39 GiB out of
+/// `cpu_experts` into `gpu_experts` compared with `--n-cpu-moe 42`.
+#[cfg(test)]
+mod golden {
+    use super::*;
+
+    const FN: &str = "/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/\
+                      Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
+    const GPU0_SET: [u32; 13] = [1, 3, 5, 6, 7, 9, 10, 11, 13, 14, 16, 19, 25];
+
+    fn bytes(m: &BTreeMap<Class, Vec<Range>>, c: Class) -> u64 {
+        m.get(&c).map(|v| v.iter().map(|r| r.len).sum()).unwrap_or(0)
+    }
+
+    #[test]
+    fn flashnext_gpu0_small_expert_layers() {
+        let Ok(g) = gguf::read(std::path::Path::new(FN)) else {
+            eprintln!("skipped: {FN} not readable");
+            return;
+        };
+        let base = class_ranges(&g, &CpuLayers::first(42));
+        let set = CpuLayers::parse(
+            &(0..42).filter(|l| !GPU0_SET.contains(l)).map(|l| l.to_string()).collect::<Vec<_>>().join(",")).unwrap();
+        assert_eq!(set.spec(), "0,2,4,8,12,15,17-18,20-24,26-41");
+        let cell = class_ranges(&g, &set);
+        let moved = bytes(&cell, Class::GpuExperts) - bytes(&base, Class::GpuExperts);
+        assert_eq!(bytes(&base, Class::CpuExperts) - bytes(&cell, Class::CpuExperts), moved);
+        // exactly the experts of the 13 layers moved, nothing else changed class
+        let layer_bytes: u64 = g.tensors.iter()
+            .filter(|t| expert_layer(&t.name).is_some_and(|l| GPU0_SET.contains(&l))).map(|t| t.nbytes).sum();
+        assert_eq!(moved, layer_bytes);
+        assert_eq!(bytes(&cell, Class::Dense), bytes(&base, Class::Dense));
+        assert_eq!(bytes(&cell, Class::CpuLookup), bytes(&base, Class::CpuLookup));
+        let gib = moved as f64 / (1u64 << 30) as f64;
+        assert!((gib - 8.386).abs() < 0.001, "{gib} GiB");
+        let share = moved as f64 / bytes(&base, Class::CpuExperts) as f64;
+        assert!((share - 0.2461).abs() < 0.0005, "{share}");
+        // the 13 are the smallest expert layers of 0-25 (no larger layer of the range is taken over a smaller one)
+        let per_layer = |l: u32| -> u64 { g.tensors.iter().filter(|t| expert_layer(&t.name) == Some(l)).map(|t| t.nbytes).sum() };
+        let max_in = GPU0_SET.iter().map(|&l| per_layer(l)).max().unwrap();
+        let min_out = (0..26).filter(|l| !GPU0_SET.contains(l)).map(per_layer).min().unwrap();
+        assert!(max_in < min_out, "{max_in} >= {min_out}");
     }
 }

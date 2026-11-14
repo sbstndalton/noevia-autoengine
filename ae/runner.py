@@ -15,7 +15,7 @@ import subprocess
 import time
 
 from . import bench, c1, quality
-from .launch import perplexity_argv, server_argv
+from .launch import cpu_expert_layers, perplexity_argv, server_argv
 from .model import load_profile
 from .planner import config_id, placement, predict, _balanced_split
 from .probe import meminfo, probe
@@ -271,7 +271,7 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     swap0 = swap_in_pages()
     # protocol C1 run record (cache state next to the result); host-RAM-read weights are in scope
     c1rec = c1.RunRecord(os.path.join(MODELS_ROOT, cfg["gguf"]), SERVER, bool(tiered or cfg.get("n_cpu_moe")), AE_ROOT,
-                         cfg.get("n_cpu_moe"))
+                         cfg.get("n_cpu_moe"), cpu_expert_layers(cfg) if cfg.get("expert_gpu_layers") else None)
     try:
         c = bench.Client(f"http://127.0.0.1:{PORT}")
         t0 = time.time()

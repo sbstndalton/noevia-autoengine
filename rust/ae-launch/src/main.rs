@@ -23,6 +23,21 @@ fn render_gid() -> String {
         .unwrap_or_else(|| "render".to_string())
 }
 
+/// llama.cpp's own --n-cpu-moe pattern (common.h LLM_FFN_EXPS_REGEX), so -ot matches exactly the same tensors per layer
+const FFN_EXPS_REGEX: &str = r"\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+
+/// --n-cpu-moe N, or with expert_gpu_layers one -ot that keeps only layers 0..N-1 minus that set on the CPU
+/// (council r5 item 6; ae/launch.py cpu_moe_args).
+fn cpu_moe_args(c: &Value) -> Vec<String> {
+    let n = c["n_cpu_moe"].as_i64().unwrap_or(0);
+    if n <= 0 { return vec![]; }
+    let gpu: Vec<i64> = c["expert_gpu_layers"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    if gpu.is_empty() { return vec!["--n-cpu-moe".into(), n.to_string()]; }
+    let keep: Vec<String> = (0..n).filter(|i| !gpu.contains(i)).map(|i| i.to_string()).collect();
+    if keep.is_empty() { return vec![]; }
+    vec!["-ot".into(), format!("blk\\.({}){}=CPU", keep.join("|"), FFN_EXPS_REGEX)]
+}
+
 fn model_args(c: &Value) -> Vec<String> {
     let mut a = vec!["-m".into(), format!("/m/{}", s(&c["gguf"])), "-ngl".into(), "99".into(),
                      "-ub".into(), s(&c["ubatch"]), "-b".into(), s(&c["batch"]), "-fa".into(),
@@ -37,7 +52,7 @@ fn model_args(c: &Value) -> Vec<String> {
             }
         }
     }
-    if let Some(n) = c["n_cpu_moe"].as_i64() { if n > 0 { a.push("--n-cpu-moe".into()); a.push(n.to_string()); } }
+    a.extend(cpu_moe_args(c));
     if let Some(ots) = c["override_tensor"].as_array() { for o in ots { a.push("-ot".into()); a.push(s(o)); } }
     let kv = c["kv_type"].as_str().unwrap_or("f16").to_string();
     a.extend(["-ctk".into(), kv.clone(), "-ctv".into(), kv]);

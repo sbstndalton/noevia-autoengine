@@ -260,10 +260,29 @@ def prewarm_for(argv: list[str], m: dict) -> list[str]:
     for opt in ("--n-cpu-moe", "-ncmoe"):
         if opt in fl:
             vals["--n-cpu-moe"] = fl[fl.index(opt) + 1]
+    cpu = ot_cpu_expert_layers(fl)
+    if cpu is not None:
+        vals["--cpu-expert-layers"] = ",".join(str(i) for i in cpu)
     for k, v in vals.items():
         if k in a:
             a[a.index(k) + 1] = v
+        elif k == "--cpu-expert-layers":
+            a += [k, v]                 # replaces --n-cpu-moe in cachectl
     return a
+
+
+_OT_CPU_EXPS = re.compile(r"blk\\\.\(([0-9|]+)\)\\\.ffn_\S*exps=CPU")
+
+
+def ot_cpu_expert_layers(flags: list[str]) -> list[int] | None:
+    """The CPU-expert layers of an `-ot "blk\\.(0|2|..)\\.ffn_..._exps=CPU"` launch (ae.launch.cpu_moe_args, council r5
+    item 6), None when the flags carry no such override."""
+    for i, f in enumerate(flags[:-1]):
+        if f in ("-ot", "--override-tensor"):
+            mo = _OT_CPU_EXPS.fullmatch(flags[i + 1])
+            if mo:
+                return [int(x) for x in mo.group(1).split("|")]
+    return None
 
 
 def drop_gpu_pages_argv(cachectl: str, m: dict) -> list[str]:

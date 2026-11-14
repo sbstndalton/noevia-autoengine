@@ -289,9 +289,10 @@ def mincore_ranges(path: str, ranges: list[tuple[int, int]] | None = None) -> tu
         os.close(fd)
 
 
-def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
+def class_ranges(gguf_path: str, n_cpu_moe: int | None = None, cpu_layers: list[int] | None = None) -> dict:
     """shard path -> {tensor class -> [(file offset, bytes)]} from the GGUF tensor tables (header only). Routed experts
     of the first n_cpu_moe blocks are `cpu_experts`, the rest `gpu_experts`; without n_cpu_moe all are `cpu_experts`.
+    cpu_layers (an explicit CPU-expert layer set, ae.launch.cpu_expert_layers) replaces n_cpu_moe.
     Class names follow rust/cachectl: dense, gpu_experts, cpu_experts, cpu_lookup (plus mtp)."""
     from .gguf import read_gguf
     from .model import classify
@@ -303,7 +304,10 @@ def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
     for t in g.tensors:
         cls, layer = classify(t.name, mtp_from)
         if cls == "experts":
-            cls = "cpu_experts" if (not n_cpu_moe or (layer is not None and layer < n_cpu_moe)) else "gpu_experts"
+            if cpu_layers is not None:
+                cls = "cpu_experts" if layer in set(cpu_layers) else "gpu_experts"
+            else:
+                cls = "cpu_experts" if (not n_cpu_moe or (layer is not None and layer < n_cpu_moe)) else "gpu_experts"
         elif cls == "embed":
             cls = "cpu_lookup"      # token_embd / per_layer_token_embd: host-side row lookups (new token ids fault rows in)
         else:
@@ -312,7 +316,8 @@ def class_ranges(gguf_path: str, n_cpu_moe: int | None = None) -> dict:
     return out
 
 
-def residency(gguf_path: str, by_class: bool = True, n_cpu_moe: int | None = None) -> dict:
+def residency(gguf_path: str, by_class: bool = True, n_cpu_moe: int | None = None,
+              cpu_layers: list[int] | None = None) -> dict:
     """Page-cache residency of the model file(s): whole file (fincore when installed, else mincore) and, with
     by_class, the routed-expert byte ranges versus everything else. Errors are recorded, never raised."""
     from .gguf import shard_paths
@@ -327,7 +332,7 @@ def residency(gguf_path: str, by_class: bool = True, n_cpu_moe: int | None = Non
         out["file"] = tot
         if by_class:
             acc: dict = {}
-            for p, classes in class_ranges(gguf_path, n_cpu_moe).items():
+            for p, classes in class_ranges(gguf_path, n_cpu_moe, cpu_layers).items():
                 for cls, rg in classes.items():
                     r, t = mincore_ranges(p, rg)
                     a = acc.setdefault(cls, [0, 0])
@@ -369,11 +374,14 @@ def cachectl_raw(args: list[str]) -> dict | str | None:
         return r.stdout.strip() or None
 
 
-def _snap(models_gguf: str | None, container: str, with_residency: bool, n_cpu_moe: int | None = None) -> dict:
+def _snap(models_gguf: str | None, container: str, with_residency: bool, n_cpu_moe: int | None = None,
+          cpu_layers: list[int] | None = None) -> dict:
     s = {"t": round(time.time(), 1), **meminfo(), "loadavg": loadavg(), "majflt": server_majflt(container) if container else None}
     if with_residency and models_gguf:
-        s["residency"] = residency(models_gguf, n_cpu_moe=n_cpu_moe)
-        raw = cachectl_raw(["residency", "--gguf", models_gguf] + (["--n-cpu-moe", str(n_cpu_moe)] if n_cpu_moe else []))
+        s["residency"] = residency(models_gguf, n_cpu_moe=n_cpu_moe, cpu_layers=cpu_layers)
+        place = (["--cpu-expert-layers", ",".join(str(i) for i in cpu_layers)] if cpu_layers is not None
+                 else ["--n-cpu-moe", str(n_cpu_moe)] if n_cpu_moe else [])
+        raw = cachectl_raw(["residency", "--gguf", models_gguf] + place)
         if raw is not None:
             s["cachectl_residency"] = raw
     if container:
@@ -388,20 +396,23 @@ class RunRecord:
     finish() before the container stops. `scope` = the config reads weights from host RAM during decode (rule 1)."""
 
     def __init__(self, gguf_abs: str | None, container: str, scope: bool, ae_root: str | None = None,
-                 n_cpu_moe: int | None = None):
+                 n_cpu_moe: int | None = None, cpu_layers: list[int] | None = None):
         self.gguf, self.container, self.scope = gguf_abs, container, bool(scope)
         self.ncm = n_cpu_moe or None
+        self.cpu_layers = list(cpu_layers) if cpu_layers is not None else None
         self.rec: dict = {"protocol": "C1", "scope_host_ram": self.scope}
+        if self.cpu_layers is not None:
+            self.rec["cpu_expert_layers"] = self.cpu_layers
         try:
             self.rec["previous_job"] = previous_job()
             if ae_root and self.rec["previous_job"].get("job") and not self.rec["previous_job"].get("model"):
                 self.rec["previous_job"]["model"] = job_model(self.rec["previous_job"]["job"], ae_root=ae_root)
         except Exception as e:                                      # noqa: BLE001
             self.rec["previous_job"] = {"error": f"{type(e).__name__}: {e}"}
-        self.rec["before_load"] = _snap(gguf_abs, "", True, self.ncm)         # no container yet: majflt None
+        self.rec["before_load"] = _snap(gguf_abs, "", True, self.ncm, self.cpu_layers)         # no container yet: majflt None
 
     def window_start(self) -> None:
-        self.rec["window_start"] = _snap(self.gguf, self.container, True, self.ncm)
+        self.rec["window_start"] = _snap(self.gguf, self.container, True, self.ncm, self.cpu_layers)
         self._cpus = cpu_list(NOISE_CPUS)
         self._t0, self._b0 = time.time(), cpu_busy_jiffies(self._cpus)
         self._u0 = container_cpu_usec(self.container) if self.container else None
@@ -418,7 +429,7 @@ class RunRecord:
         self._sampler.start()
 
     def finish(self) -> dict:
-        end = _snap(self.gguf, self.container, True, self.ncm)
+        end = _snap(self.gguf, self.container, True, self.ncm, self.cpu_layers)
         self.rec["window_end"] = end
         if getattr(self, "_sampler", None):
             self._stop.set()
