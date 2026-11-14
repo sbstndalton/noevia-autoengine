@@ -11,6 +11,7 @@ static constexpr int64_t SPARSE_FA_MIN_RATIO = 2;
 extern int g_ggml_sycl_enable_sparse_fa;
 extern int g_ggml_sycl_debug_sparse_fa;
 extern int g_ggml_sycl_sparse_fa_margin;
+extern int g_ggml_sycl_sparse_fa_max_rows;
 
 static int sparse_fa_enabled(void) {
     return g_ggml_sycl_enable_sparse_fa;
@@ -23,6 +24,12 @@ static int sparse_fa_debug(void) {
 // slack above n_kv_max; callers may exceed the hint by a few always-attended positions
 static int sparse_fa_margin(void) {
     return g_ggml_sycl_sparse_fa_margin;
+}
+
+// GGML_SYCL_SPARSE_FA_MAX_ROWS: 0 (unset) = single-token decode only with the atomic compaction below (unchanged).
+// N > 0 = up to N query rows (MTP verify), with the ordered compaction: a cell finite in any row, in index order.
+static int sparse_fa_max_rows(void) {
+    return g_ggml_sycl_sparse_fa_max_rows;
 }
 
 // Unordered output is fine: softmax over the selected set is permutation invariant.
@@ -53,6 +60,81 @@ static void sparse_fa_compact_mask(sycl::queue * stream,
                 indices[pos] = (int32_t) i;
             }
         });
+}
+
+static constexpr int     SPARSE_FA_SCAN_WG  = 256;
+static constexpr int     SPARSE_FA_SCAN_PER = 4;                                    // cells per work-item
+static constexpr int64_t SPARSE_FA_SCAN_BLK = SPARSE_FA_SCAN_WG * SPARSE_FA_SCAN_PER;
+
+// Ordered compaction over the first n_q mask rows: keeps cell i if it is finite in any row, writes the kept cells in
+// increasing index order (deterministic K/V order, so the result does not depend on atomic arrival). Two passes:
+// kept cells per block of SPARSE_FA_SCAN_BLK, then each block adds the counts of the blocks before it and an in-group
+// exclusive scan places its cells. *count = total kept (may exceed n_kv_g; slots beyond n_kv_g are not written).
+static void sparse_fa_compact_mask_ordered(sycl::queue * stream,
+                                           const sycl::half * __restrict__ mask,
+                                           int32_t * __restrict__ indices,
+                                           int32_t * __restrict__ count,
+                                           int32_t * __restrict__ block_cnt,
+                                           const int64_t n_kv,
+                                           const int64_t n_kv_g,
+                                           const int64_t n_q,
+                                           const size_t  mask_s1) {
+    const int64_t n_blk = (n_kv + SPARSE_FA_SCAN_BLK - 1) / SPARSE_FA_SCAN_BLK;
+    const sycl::nd_range<1> range(sycl::range<1>((size_t) n_blk * SPARSE_FA_SCAN_WG), sycl::range<1>(SPARSE_FA_SCAN_WG));
+
+    auto keep = [=](int64_t i) -> int {
+        if (i >= n_kv) {
+            return 0;
+        }
+        for (int64_t r = 0; r < n_q; ++r) {
+            if (sycl::isfinite((float) mask[(size_t) r * mask_s1 + (size_t) i])) {
+                return 1;
+            }
+        }
+        return 0;
+    };
+
+    stream->parallel_for(range, [=](sycl::nd_item<1> item) {
+        const int64_t base = (int64_t) item.get_group(0) * SPARSE_FA_SCAN_BLK + (int64_t) item.get_local_id(0) * SPARSE_FA_SCAN_PER;
+        int c = 0;
+        for (int j = 0; j < SPARSE_FA_SCAN_PER; ++j) {
+            c += keep(base + j);
+        }
+        c = sycl::reduce_over_group(item.get_group(), c, sycl::plus<int>());
+        if (item.get_local_id(0) == 0) {
+            block_cnt[item.get_group(0)] = c;
+        }
+    });
+
+    stream->parallel_for(range, [=](sycl::nd_item<1> item) {
+        const int64_t g   = (int64_t) item.get_group(0);
+        const int64_t lid = (int64_t) item.get_local_id(0);
+        int off = 0;
+        for (int64_t b = lid; b < g; b += SPARSE_FA_SCAN_WG) {
+            off += block_cnt[b];
+        }
+        off = sycl::reduce_over_group(item.get_group(), off, sycl::plus<int>());
+
+        const int64_t base = g * SPARSE_FA_SCAN_BLK + lid * SPARSE_FA_SCAN_PER;
+        int flags[SPARSE_FA_SCAN_PER];
+        int c = 0;
+        for (int j = 0; j < SPARSE_FA_SCAN_PER; ++j) {
+            flags[j] = keep(base + j);
+            c += flags[j];
+        }
+        int pos = off + sycl::exclusive_scan_over_group(item.get_group(), c, sycl::plus<int>());
+        for (int j = 0; j < SPARSE_FA_SCAN_PER; ++j) {
+            if (flags[j]) {
+                if (pos < (int) n_kv_g) {
+                    indices[pos] = (int32_t) (base + j);
+                }
+                ++pos;
+            }
+        }
+        if (g == n_blk - 1 && lid == SPARSE_FA_SCAN_WG - 1) {
+            *count = pos;
+        }
+    });
 }
 
 // Rows along ne[0] are contiguous for every type used as a KV cache, so this is
@@ -137,8 +219,10 @@ static bool sparse_fa_applicable(const ggml_tensor * dst, int64_t & n_kv_g_out) 
         return false;
     }
 
-    // single-token decode only; prefill amortises the scan already
-    if (Q->ne[1] != 1) {
+    // single-token decode, or up to GGML_SYCL_SPARSE_FA_MAX_ROWS rows (MTP verify); prefill amortises the scan already
+    const int64_t n_q      = Q->ne[1];
+    const int64_t row_cap  = sparse_fa_max_rows() > 0 ? sparse_fa_max_rows() : 1;
+    if (n_q < 1 || n_q > row_cap || mask->ne[1] < n_q) {
         return false;
     }
     if (K->ne[3] != 1 || V->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1) {
@@ -162,7 +246,8 @@ static bool sparse_fa_applicable(const ggml_tensor * dst, int64_t & n_kv_g_out) 
         return false;
     }
 
-    const int64_t n_kv_g = GGML_PAD((int64_t) n_kv_max + sparse_fa_margin(), SPARSE_FA_PAD);
+    // n_kv_max bounds every row, so the union of n_q rows holds at most n_q * n_kv_max cells
+    const int64_t n_kv_g = GGML_PAD(n_q * (int64_t) n_kv_max + sparse_fa_margin(), SPARSE_FA_PAD);
     if (n_kv_g * SPARSE_FA_MIN_RATIO > K->ne[1]) {
         return false;
     }
@@ -202,11 +287,21 @@ bool ggml_sycl_flash_attn_ext_sparse(ggml_backend_sycl_context & ctx, ggml_tenso
     uint8_t *    d_V    = v_alloc.get();
     sycl::half * d_mask = m_alloc.get();
 
-    // reset with a kernel: on Level Zero a queue memset is not always ordered before the next kernel
-    stream->single_task([=]() { *d_cnt = 0; });
+    const int64_t n_q     = dst->src[0]->ne[1];
+    const size_t  mask_s1 = mask->nb[1] / sizeof(sycl::half);
 
-    sparse_fa_compact_mask(stream, (const sycl::half *) mask->data,
-                           d_idx, d_cnt, n_kv, n_kv_g);
+    ggml_sycl_pool_alloc<int32_t> blk_alloc;
+    if (sparse_fa_max_rows() > 0) {
+        blk_alloc.alloc(ctx.pool(), (size_t) ((n_kv + SPARSE_FA_SCAN_BLK - 1) / SPARSE_FA_SCAN_BLK));
+        sparse_fa_compact_mask_ordered(stream, (const sycl::half *) mask->data,
+                                       d_idx, d_cnt, blk_alloc.get(), n_kv, n_kv_g, n_q, mask_s1);
+    } else {
+        // reset with a kernel: on Level Zero a queue memset is not always ordered before the next kernel
+        stream->single_task([=]() { *d_cnt = 0; });
+
+        sparse_fa_compact_mask(stream, (const sycl::half *) mask->data,
+                               d_idx, d_cnt, n_kv, n_kv_g);
+    }
 
     sparse_fa_gather_rows(stream, (const uint8_t *) K->data, d_K, d_idx, d_cnt,
                           k_row, K->nb[1], K->nb[2], n_kv_g, n_head_k);
@@ -216,14 +311,14 @@ bool ggml_sycl_flash_attn_ext_sparse(ggml_backend_sycl_context & ctx, ggml_tenso
 
     sparse_fa_gather_mask(stream, (const sycl::half *) mask->data, d_mask,
                           d_idx, d_cnt, n_kv_g, n_rows_m,
-                          mask->nb[1] / sizeof(sycl::half));
+                          mask_s1);
 
     if (sparse_fa_debug() && stream->ext_oneapi_get_state() != sycl::ext::oneapi::experimental::queue_state::recording) {
         int32_t h_cnt = 0;
         SYCL_CHECK(CHECK_TRY_ERROR(stream->memcpy(&h_cnt, d_cnt, sizeof(int32_t))));
         SYCL_CHECK(CHECK_TRY_ERROR(stream->wait()));
-        fprintf(stderr, "[FA-SPARSE] n_kv=%lld n_kv_max=%d n_kv_g=%lld finite=%d%s\n",
-                (long long) n_kv, ggml_get_op_params_i32(dst, 4),
+        fprintf(stderr, "[FA-SPARSE] n_q=%lld n_kv=%lld n_kv_max=%d n_kv_g=%lld finite=%d%s\n",
+                (long long) n_q, (long long) n_kv, ggml_get_op_params_i32(dst, 4),
                 (long long) n_kv_g, (int) h_cnt,
                 h_cnt > (int32_t) n_kv_g ? "  OVERFLOW" : "");
     }
