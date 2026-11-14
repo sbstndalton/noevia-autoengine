@@ -1174,7 +1174,7 @@ def main(argv=None, host: Host | None = None) -> int:
     except KeyboardInterrupt as e:
         with no_signals():
             r.log(f"interrupted: {e}")
-            if a.step.startswith("run-") or r.prod_stop_attempted:
+            if a.step != "all" and (a.step.startswith("run-") or r.prod_stop_attempted):   # all() restored in its finally
                 r.restore()
         return 2
 

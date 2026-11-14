@@ -48,7 +48,8 @@ Commands (b50-lead types these, from the master checkout; run `all` inside a scr
 cd ~/noevia-work/autoengine
 # 09:35-09:59Z  read-only pre-flight, prints a list of failures and exits 1 if any
 python3 tools/live_run.py preflight
-# 10:00Z  everything: preflight -> stop-prod -> run-27b -> run-flashnext -> restore (restore in finally)
+# 09:55Z  everything: preflight -> stop-prod (09:55Z idle check) -> run-27b (waits for 10:00Z) -> run-flashnext -> restore (in finally)
+#         in step mode end a chat hold with `touch .../NEXT`, not Ctrl-C (Ctrl-C restores production and ends the window)
 python3 tools/live_run.py all
 # or one step at a time (same guards; run-* refuse while production is running):
 python3 tools/live_run.py stop-prod
