@@ -2,7 +2,7 @@
  "step": "r2pre-flashnext",
  "engine": "ae-llama-r2pre",
  "feature": "placement-ncm",
- "note": "council r2 item 4: 049z Flash-Next live config (ncm 42, 50g) on the r2-preload image, AE_LOAD_TIMING=1; -lv 4 so the AE_LOAD_TIMING lines (libllama INFO) reach server.log",
+ "note": "council r2 item 4 pass 2: master measured_best Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599 (hygiene on) on the r2-preload image 4383d99, AE_LOAD_TIMING=1, -lv 4",
  "created": 1794655396.3360527,
  "engines": {
   "combo": {
@@ -250,7 +250,7 @@
    "tool": "/app/llama-server"
   },
   "ae-llama-r2pre": {
-   "ref": "autoengine-llama:3d6a8e3-r2pre",
+   "ref": "autoengine-llama:4383d99-r2pre",
    "tool": "/app/llama-server"
   }
  },
@@ -289,6 +289,7 @@
     "no_warmup": true,
     "mem_limit_gb": 50,
     "env": {
+     "AE_LOAD_HYGIENE": "1",
      "AE_LOAD_TIMING": "1"
     },
     "extra_args": [
