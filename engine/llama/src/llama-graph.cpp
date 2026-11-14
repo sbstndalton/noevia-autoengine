@@ -24,6 +24,7 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <numeric>
 #include <sstream>
@@ -2204,6 +2205,25 @@ ggml_tensor * llm_graph_context::build_ffn(
     return cur;
 }
 
+// autoengine (b50-prefetch, research/EXPERT-PREDICTOR.md): GGML_AE_PREFETCH=N sets the decode hint's width (ranks of
+// the next router handed to the SSD sink, 1..64); 0 builds no decode hint at all (no next-layer router kernels, so no
+// decode prefetch). Unset or invalid: n_expert_used_max, as before. The prefill hint does not change.
+static int ae_prefetch_width() {
+    static const int value = [] {
+        const char * env = std::getenv("GGML_AE_PREFETCH");
+        if (!env || !*env) { return -1; }
+        char * end = nullptr;
+        const long v = std::strtol(env, &end, 10);
+        if (*end != '\0' || v < 0 || v > 64) {
+            LLAMA_LOG_WARN("%s: GGML_AE_PREFETCH=%s is not 0..64: ignored\n", __func__, env);
+            return -1;
+        }
+        LLAMA_LOG_INFO("%s: GGML_AE_PREFETCH=%ld: %s\n", __func__, v, v ? "decode prefetch hint width set" : "no decode prefetch hint");
+        return int(v);
+    }();
+    return value;
+}
+
 // InferSSD port (SSD-PORT.md), copied from InferSSD's llama-graph.cpp
 ggml_tensor * llm_graph_context::build_moe_prefetch_hint(
          ggml_tensor * ffn_inp,
@@ -2217,6 +2237,12 @@ llama_expert_gating_func_type gating_op,
     if (!cpu_sink_runtime || !next_gate_inp ||
             !(cpu_sink_prefill ? cpu_sink_prefill_hint : n_tokens >= 1 && n_tokens <= cpu_sink_decode_max)) {
         return nullptr;
+    }
+    int width = int(std::min<int64_t>(hparams.n_expert_used_max(), n_expert));
+    if (!cpu_sink_prefill) {
+        const int w = ae_prefetch_width();
+        if (w == 0) { return nullptr; }
+        if (w > 0) { width = int(std::min<int64_t>(w, n_expert)); }
     }
     // a router that reads the stream as it is has no norm of its own
     ggml_tensor * x = next_norm ? build_norm(ffn_inp, next_norm, nullptr, LLM_NORM_RMS, il) : ffn_inp;
@@ -2234,7 +2260,7 @@ llama_expert_gating_func_type gating_op,
     }
     // every rank the next router selects: the sink reads the first GGML_KIMI_CPU_SINK_PREFETCH of them and keeps
     // statistics of all (a full sort, so the first k are the same at any width)
-    ggml_tensor * hint = ggml_argsort_top_k(ctx0, probs, int(std::min<int64_t>(hparams.n_expert_used_max(), n_expert)));
+    ggml_tensor * hint = ggml_argsort_top_k(ctx0, probs, width);
     cb(hint, "ffn_moe_prefetch_hint", il);
     return hint;
 }
