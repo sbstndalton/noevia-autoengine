@@ -347,3 +347,82 @@ def summary_line(rec: dict | None) -> str:
     return (f"majflt {rec.get('majflt_window')} | MemAvail {ws.get('MemAvailable_gb')}->{we.get('MemAvailable_gb')} GB | "
             f"load {(ws.get('loadavg') or [None])[0]}->{(we.get('loadavg') or [None])[0]} | "
             f"resident {fr.get('fraction')}" + (" | CACHE-UNSTABLE" if rec.get("cache_unstable") else ""))
+
+
+# ---------- ae-cold v1: cold-start numbers from server.log (council r1 item 3, opus-4 #5) ----------
+_LOG_TS = re.compile(r"^(\d+(?:\.\d+){3,4}) [IWEDT] ")
+_TASK = re.compile(r"\| task (\d+) \|")
+_PROMPT = re.compile(r"prompt eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
+_EVAL = re.compile(r"\|\s+eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
+
+
+def log_secs(stamp: str) -> float:
+    """llama.cpp log stamp `[H.]M.SS.mmm.uuu` (time since the process started) -> seconds."""
+    p = [int(x) for x in stamp.split(".")]
+    s = 0
+    for x in p[:-2]:
+        s = s * 60 + x
+    return s + p[-2] / 1e3 + p[-1] / 1e6
+
+
+def cold_from_log(text: str) -> dict:
+    """t_load (`load_model: loading model` -> `load_model: initializing`), t_listening (since process start) and one row
+    per request in log order: TTFT = prompt eval ms (server side), decode t/s = eval tokens / eval time."""
+    out: dict = {"t_load_s": None, "t_listening_s": None, "requests": []}
+    t0 = t1 = None
+    reqs: dict[int, dict] = {}
+    for line in text.splitlines():
+        m = _LOG_TS.match(line)
+        if not m:
+            continue
+        t = log_secs(m.group(1))
+        if "load_model: loading model" in line and t0 is None:
+            t0 = t
+        elif "load_model: initializing" in line and t1 is None:
+            t1 = t
+        elif "listening on" in line and out["t_listening_s"] is None:
+            out["t_listening_s"] = round(t, 2)
+        tm = _TASK.search(line)
+        if not tm:
+            continue
+        r = reqs.setdefault(int(tm.group(1)), {"task": int(tm.group(1))})
+        if (pm := _PROMPT.search(line)):
+            r["ttft_ms"], r["prompt_tokens"] = float(pm.group(1)), int(pm.group(2))
+        elif (em := _EVAL.search(line)):
+            ms, n = float(em.group(1)), int(em.group(2))
+            r["eval_tokens"] = n
+            r["tg"] = round(n / (ms / 1e3), 2) if ms > 0 else None
+    if t0 is not None and t1 is not None:
+        out["t_load_s"] = round(t1 - t0, 1)
+    out["requests"] = [r for r in reqs.values() if "ttft_ms" in r]      # dict keeps first-seen (log) order
+    return out
+
+
+def cold_summary(parsed: dict, t_healthy_s: float | None = None, t_prewarm_s: float | None = None) -> dict:
+    """ae-cold v1 record: request 1 vs the median of requests 3-5 (2 is skipped: it can still carry first-use cost)."""
+    import statistics
+    rq = parsed.get("requests") or []
+    first = rq[0] if rq else {}
+    steady = rq[2:5]
+    med = lambda k: statistics.median([r[k] for r in steady if r.get(k) is not None]) if any(r.get(k) is not None for r in steady) else None  # noqa: E731
+    s_ttft, s_tg = med("ttft_ms"), med("tg")
+    return {
+        "yardstick": "ae-cold-v1", "t_prewarm_s": t_prewarm_s, "t_load_s": parsed.get("t_load_s"),
+        "t_listening_s": parsed.get("t_listening_s"), "t_healthy_s": t_healthy_s,
+        "req1_ttft_ms": first.get("ttft_ms"), "req1_prompt_tokens": first.get("prompt_tokens"), "req1_tg": first.get("tg"),
+        "steady_ttft_ms": s_ttft, "steady_tg": s_tg, "steady_n": len(steady),
+        "req1_ttft_ratio": round(first["ttft_ms"] / s_ttft, 2) if first.get("ttft_ms") and s_ttft else None,
+        "requests": rq,
+    }
+
+
+def prewarm_secs(text: str | None) -> float | None:
+    """`secs` of the last `cachectl prewarm` JSON line in a pre-run shell output."""
+    for line in reversed((text or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{") and "prewarmed_bytes" in line:
+            try:
+                return float(json.loads(line)["secs"])
+            except (ValueError, KeyError):
+                return None
+    return None

@@ -93,6 +93,10 @@ class Host:
         except OSError as e:
             return 127, f"{type(e).__name__}: {e}"
 
+    def spawn(self, argv: list[str], timeout: float = 60) -> "_Job":
+        """Start a command in the background; `.wait()` gives (rc, output) like run() (timeout counts from here)."""
+        return _Job(argv, timeout)
+
     def now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone.utc)
 
@@ -141,6 +145,31 @@ class Host:
             return e.code, ""
         except (urllib.error.URLError, OSError, ValueError) as e:
             return 0, f"{type(e).__name__}: {e}"
+
+
+class _Job:
+    def __init__(self, argv: list[str], timeout: float):
+        self.argv, self.t_end, self.err = argv, time.time() + timeout, None
+        try:
+            self.p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        except OSError as e:
+            self.p, self.err = None, f"{type(e).__name__}: {e}"
+
+    def wait(self) -> tuple[int, str]:
+        if self.p is None:
+            return 127, self.err or ""
+        try:
+            out, _ = self.p.communicate(timeout=max(1.0, self.t_end - time.time()))
+            return self.p.returncode, out or ""
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.communicate()
+            return 124, f"timeout: {' '.join(self.argv)[:80]}"
+
+    def kill(self) -> None:
+        if self.p is not None and self.p.poll() is None:
+            self.p.kill()
+            self.p.communicate()
 
 
 class no_signals:
@@ -857,18 +886,31 @@ class Runner:
         res: dict = {"model": model, "image": frozen["image"], "started": self.h.now().isoformat()}
         try:
             res["cache_label"] = self.cache_label(m["gguf"])
+            job = None
             if model == "flashnext":
+                # council r1 item 3: the CPU-expert prewarm runs while the container loads (both read the same disk;
+                # ~45 GB together instead of 36 s prewarm + 18.5 s load one after the other); joined before any request
                 import live_launch
                 pre, resid = (prewarm_for(x, m) for x in live_launch.warmup_cmds())
-                rc, out = self.h.run(pre, 900)
+                job = self.h.spawn(pre, 900)
+                self.log("cachectl prewarm started next to the container start")
+            try:
+                healthy = self.launch_healthy(model, frozen, res)
+            except BaseException:
+                if job is not None:
+                    job.kill()          # an abort never leaves the prewarm reading behind it
+                raise
+            if job is not None:
+                rc, out = job.wait()
                 self.log(f"cachectl prewarm rc {rc}: {out.strip()[-200:]}")
                 rc2, out2 = self.h.run(resid, 120)
                 self.log(f"cachectl residency rc {rc2}: {out2.strip()[-300:]}")
-                res["warmup"] = {"prewarm_rc": rc, "prewarm_out": out[-1000:], "residency": out2[-1500:]}
+                res["warmup"] = {"prewarm_rc": rc, "prewarm_out": out[-1000:], "residency": out2[-1500:],
+                                 "overlapped": True}
                 if rc == 0:
-                    res["cache_label"] = "warm cache (cachectl prewarm run first)"
+                    res["cache_label"] = "warm cache (cachectl prewarm next to the load)"
                 self.check_abort()
-            if not self.launch_healthy(model, frozen, res):
+            if not healthy:
                 return self._finish_model(model, res, False)
             ctx = res["ctx_used"]
             c = self.make_client(BASE)

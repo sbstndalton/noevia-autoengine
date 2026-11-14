@@ -111,6 +111,20 @@ class FakeHost:
         return 0, "unreachable"
 
     # ---- commands
+    def spawn(self, argv, timeout=60):
+        """Background job stand-in: runs at spawn time (the order in `cmds` is the start order)."""
+        res = self.run(argv, timeout)
+        self.killed = getattr(self, "killed", 0)
+        host = self
+
+        class Job:
+            def wait(self):
+                return res
+
+            def kill(self):
+                host.killed += 1
+        return Job()
+
     def run(self, argv, timeout=60):
         self.cmds.append(list(argv))
         key = " ".join(argv)
@@ -1003,6 +1017,21 @@ class FableReviewTests(unittest.TestCase):
             r.run_model("flashnext", lr.load_frozen(EXAMPLE, h))
         self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
         self.assertIn("right before docker run", r.abort_reason)
+        self.assertEqual(h.killed, 1)                                     # the overlapped prewarm is stopped
+
+    def test_prewarm_overlaps_the_container_start(self):
+        """council r1 item 3: prewarm starts before docker run, its residency record is taken after it (joined)."""
+        h = FakeHost("2026-11-14T11:20:00")
+        h.prod_running = False
+        r = make_runner(h, hold=False)
+        r.run_model("flashnext", lr.load_frozen(EXAMPLE, h))
+        cmds = [" ".join(c) for c in h.cmds]
+        i_pre = next(i for i, c in enumerate(cmds) if " prewarm " in c)
+        i_run = next(i for i, c in enumerate(cmds) if c.startswith("docker run"))
+        i_res = next(i for i, c in enumerate(cmds) if " residency " in c)
+        self.assertLess(i_pre, i_run)
+        self.assertLess(i_run, i_res)
+        self.assertIn("--threads", h.cmds[i_pre])
 
     def test_f5_preflight_proves_probes(self):
         for fail, needle in (({"journalctl -k -n 1"}, "journalctl -k is not readable"),

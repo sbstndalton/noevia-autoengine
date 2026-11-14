@@ -444,5 +444,69 @@ class TestResultsTable(unittest.TestCase):
         self.assertEqual(self.build(st), self.build(st))                             # no timestamps: stable output
 
 
+class ColdStartLog(unittest.TestCase):
+    """ae-cold v1 parser (council r1 item 3) on the saved live-run logs 048b (Flash-Next) and 048c (27B)."""
+    LOGS = {"048b": "state/iterations/048b-live-flashnext/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599/server.log",
+            "048c": "state/iterations/048c-live-27b-iq4nl/Qwen3.8-27B-UD-Q4_K_XL-048b85/server.log"}
+
+    def parsed(self, k):
+        with open(os.path.join(ROOT, self.LOGS[k]), errors="replace") as f:
+            return c1.cold_from_log(f.read())
+
+    def test_saved_logs(self):
+        fn, b27 = self.parsed("048b"), self.parsed("048c")
+        self.assertEqual(fn["t_load_s"], 18.5)
+        self.assertEqual(b27["t_load_s"], 17.6)
+        self.assertEqual(fn["requests"][0]["ttft_ms"], 7784.15)
+        self.assertEqual(b27["requests"][0]["ttft_ms"], 1736.29)
+        self.assertEqual([r["task"] for r in fn["requests"][:3]], [0, 16, 34])
+        self.assertEqual(fn["requests"][1]["ttft_ms"], 1742.42)           # the 49-token offload cliff, not warm-up
+        self.assertEqual(fn["requests"][0]["prompt_tokens"], 58)
+        self.assertAlmostEqual(fn["requests"][0]["tg"], 32 / 2.80011, places=1)
+        self.assertAlmostEqual(fn["t_listening_s"], 19.92, places=2)
+        s = c1.cold_summary(fn, t_healthy_s=21.0, t_prewarm_s=9.4)
+        self.assertEqual(s["yardstick"], "ae-cold-v1")
+        self.assertEqual(s["steady_n"], 3)
+        self.assertEqual(s["steady_ttft_ms"], sorted(r["ttft_ms"] for r in fn["requests"][2:5])[1])
+        self.assertGreater(s["req1_ttft_ratio"], 4)
+        self.assertEqual((s["t_healthy_s"], s["t_prewarm_s"]), (21.0, 9.4))
+
+    def test_stamps_and_edge_cases(self):
+        self.assertAlmostEqual(c1.log_secs("1.02.132.408"), 62.132408)
+        self.assertAlmostEqual(c1.log_secs("1.00.00.000.500"), 3600.0005)
+        self.assertEqual(c1.cold_from_log("no stamps here"), {"t_load_s": None, "t_listening_s": None, "requests": []})
+        self.assertIsNone(c1.cold_summary({"requests": []})["req1_ttft_ratio"])
+        pre = 'drop ok\n{"prewarmed_bytes":34639616000,"experts":20378,"secs":9.6,"threads":8}\n{"at":1.0}'
+        self.assertEqual(c1.prewarm_secs(pre), 9.6)
+        self.assertIsNone(c1.prewarm_secs("nothing"))
+
+
+_g0spec = importlib.util.spec_from_file_location("g0_report", os.path.join(ROOT, "tools", "g0_report.py"))
+g0_report = importlib.util.module_from_spec(_g0spec)
+_g0spec.loader.exec_module(g0_report)
+
+
+class G0FaultSplit(unittest.TestCase):
+    @staticmethod
+    def snap(at, exp, ngram, dense=0):
+        return {"at": at, "classes": {"cpu_experts": {"resident": exp * 4096}, "cpu_lookup": {"resident": ngram * 4096},
+                                      "dense": {"resident": dense * 4096}}}
+
+    def test_gross_pages_and_gate_inputs(self):
+        # experts: +100, evict 50, +80 (gross 180, net 130); n-gram +40 (prefetched, not counted by default)
+        seq = [self.snap(0, 1000, 0), self.snap(2, 1100, 10), self.snap(4, 1050, 30), self.snap(6, 1130, 40)]
+        f = g0_report.fault_split(seq, 190)
+        self.assertEqual(f["pages_added"]["cpu_experts"], 180)
+        self.assertEqual((f["expert_faults"], f["ngram_pages"], f["faults_est"]["cpu_lookup"]), (180, 40, 0))
+        self.assertEqual(f["unattributed"], 10)
+        self.assertTrue(f["split_within_10pct"])
+        self.assertFalse(g0_report.fault_split(seq, 250)["split_within_10pct"])
+        # counting n-gram pages as faults, and plain-mmap read-around (32 pages per fault)
+        self.assertEqual(g0_report.fault_split(seq, 220, ngram_faults=True)["faults_est_total"], 220)
+        self.assertEqual(g0_report.fault_split(seq, 6, expert_ppf=32)["expert_faults"], 6)
+        self.assertEqual(g0_report.fault_split(seq, 0, ple_heads=16, tokens=10)["ngram_expected"], 160)
+        self.assertIsNone(g0_report.fault_split(seq[:1], 5))
+
+
 if __name__ == "__main__":
     unittest.main()

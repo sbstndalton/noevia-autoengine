@@ -79,6 +79,148 @@ pub fn class_ranges(g: &gguf::Gguf, n_cpu_moe: u32) -> BTreeMap<Class, Vec<Range
     m
 }
 
+/// What `cachectl prewarm` reads: `legacy` = today's read list (rank order, one expert slice per tensor, duplicates
+/// kept), `ranges` = the same byte set sorted by (shard, offset) with overlapping and adjacent ranges merged.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrewarmPlan {
+    pub legacy: Vec<Range>,
+    pub ranges: Vec<Range>,
+    /// rank entries taken (the old `experts` count)
+    pub experts: u64,
+    /// sum of `legacy` lengths (the old `prewarmed_bytes`, duplicates counted twice)
+    pub legacy_bytes: u64,
+    /// sum of `ranges` lengths (unique bytes)
+    pub bytes: u64,
+}
+
+/// The CPU-expert prewarm selection (council r1 item 3). The selection is exactly the old per-expert loop of
+/// `cachectl prewarm`: rank lines in order, layers without CPU experts skipped, stop at the first expert whose slices
+/// do not fit `budget` (counted over the bytes read so far), expert ids past a tensor's expert count skipped in that
+/// tensor only. Only the read order changes: `ranges` is sorted and merged, so N readers sweep the file in order.
+pub fn prewarm_plan(tensors: &[gguf::Tensor], n_cpu_moe: u32, rank: &[(u32, u32, u64)], budget: u64) -> PrewarmPlan {
+    let mut by_layer: BTreeMap<u32, Vec<&gguf::Tensor>> = BTreeMap::new();
+    for t in tensors {
+        if classify(&t.name, n_cpu_moe) == Class::CpuExperts {
+            by_layer.entry(expert_layer(&t.name).unwrap_or(u32::MAX)).or_default().push(t);
+        }
+    }
+    let n_exp = |t: &gguf::Tensor| t.shape.last().copied().unwrap_or(1).max(1);
+    let mut p = PrewarmPlan::default();
+    for &(l, e, _) in rank {
+        let Some(ts) = by_layer.get(&l) else { continue };
+        let need: u64 = ts.iter().map(|t| t.nbytes / n_exp(t)).sum();
+        if p.legacy_bytes + need > budget {
+            break;
+        }
+        for t in ts {
+            if e as u64 >= n_exp(t) {
+                continue;
+            }
+            let stride = t.nbytes / n_exp(t);
+            p.legacy.push(Range { shard: t.shard, off: t.offset + e as u64 * stride, len: stride });
+            p.legacy_bytes += stride;
+        }
+        p.experts += 1;
+    }
+    p.ranges = merge_ranges(&p.legacy);
+    p.bytes = p.ranges.iter().map(|r| r.len).sum();
+    p
+}
+
+/// Sort by (shard, offset) and merge overlapping or touching ranges; empty ranges are dropped.
+pub fn merge_ranges(rs: &[Range]) -> Vec<Range> {
+    let mut v: Vec<Range> = rs.iter().copied().filter(|r| r.len > 0).collect();
+    v.sort_by_key(|r| (r.shard, r.off));
+    let mut out: Vec<Range> = Vec::with_capacity(v.len());
+    for r in v {
+        if let Some(last) = out.last_mut() {
+            if last.shard == r.shard && r.off <= last.off + last.len {
+                last.len = last.len.max(r.off + r.len - last.off);
+                continue;
+            }
+        }
+        out.push(r);
+    }
+    out
+}
+
+/// Cut ranges into pieces of at most `chunk` bytes, in order (the work items of the parallel prewarm).
+pub fn split_ranges(rs: &[Range], chunk: u64) -> Vec<Range> {
+    let chunk = chunk.max(1);
+    let mut out = Vec::new();
+    for r in rs {
+        let mut o = 0;
+        while o < r.len {
+            let k = (r.len - o).min(chunk);
+            out.push(Range { shard: r.shard, off: r.off + o, len: k });
+            o += k;
+        }
+    }
+    out
+}
+
+/// Read `ranges` through the page cache (pread into a scratch buffer) on `threads` workers. Work items are `chunk`-byte
+/// pieces taken in file order from a shared counter, so the disk sees `threads` nearby requests at once instead of
+/// queue depth 1. Returns the bytes read; the first error stops all workers.
+pub fn prewarm_read(files: &[std::fs::File], ranges: &[Range], threads: usize, chunk: u64) -> std::io::Result<u64> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let items = split_ranges(ranges, chunk);
+    let next = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let threads = threads.clamp(1, 64).min(items.len().max(1));
+    let buf_len = chunk.clamp(4096, 4 << 20) as usize;
+    let parts: Vec<std::io::Result<u64>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..threads)
+            .map(|_| {
+                let (items, next, stop) = (&items, &next, &stop);
+                sc.spawn(move || {
+                    let mut buf = vec![0u8; buf_len];
+                    let mut done = 0u64;
+                    while !stop.load(Ordering::Relaxed) {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(r) = items.get(i) else { break };
+                        let f = files.get(r.shard).ok_or_else(|| {
+                            stop.store(true, Ordering::Relaxed);
+                            std::io::Error::other(format!("no file for shard {}", r.shard))
+                        })?;
+                        match sys::read_through(f, r.off, r.len, &mut buf) {
+                            Ok(n) => done += n,
+                            Err(e) => {
+                                stop.store(true, Ordering::Relaxed);
+                                return Err(e);
+                            }
+                        }
+                    }
+                    Ok(done)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(std::io::Error::other("worker panicked")))).collect()
+    });
+    let mut total = 0;
+    for p in parts {
+        total += p?;
+    }
+    Ok(total)
+}
+
+/// `"<class>":{"bytes":B,"resident":R` -> (B, R) from a `cachectl residency` line (no JSON crate in this tool).
+pub fn snapshot_class(json: &str, class: &str) -> Option<(u64, u64)> {
+    let i = json.find(&format!("\"{class}\":{{\"bytes\":"))?;
+    let rest = &json[i + class.len() + 12..];
+    let num = |s: &str| -> Option<u64> { s[..s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len())].parse().ok() };
+    let b = num(rest)?;
+    let j = rest.find("\"resident\":")?;
+    Some((b, num(&rest[j + 11..])?))
+}
+
+/// One time from a snapshot: `"at":T`.
+pub fn snapshot_at(json: &str) -> Option<f64> {
+    let i = json.find("\"at\":")?;
+    let s = &json[i + 5..];
+    s[..s.find([',', '}']).unwrap_or(s.len())].trim().parse().ok()
+}
+
 /// One expert tensor in memory (C ABI layout): `n_expert` slices of `stride` bytes from `base`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -402,6 +544,159 @@ mod tests {
         }
         drop(m);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Two shards, 6 layers x (gate, up, down) expert tensors with odd strides plus dense/lookup tensors in between;
+    /// layers 0..ncm are CPU experts.
+    fn fake_tensors(seed: u64) -> Vec<gguf::Tensor> {
+        let mut rng = Lcg(seed);
+        let (mut v, mut off) = (Vec::new(), [64u64, 32u64]);
+        let mut add = |name: String, shape: Vec<u64>, nbytes: u64, shard: usize, v: &mut Vec<gguf::Tensor>| {
+            v.push(gguf::Tensor { name, shape, ggml_type: 0, shard, offset: off[shard], nbytes });
+            off[shard] += nbytes;
+        };
+        add("token_embd.weight".into(), vec![8, 16], 300, 0, &mut v);
+        for l in 0..6u32 {
+            let shard = (l as usize) / 3;
+            add(format!("blk.{l}.attn_qkv.weight"), vec![8, 8], 64 + rng.next() % 9, shard, &mut v);
+            let n_e = if l == 4 { 5 } else { 8 }; // one layer with fewer experts: rank ids 5..7 skipped there
+            for k in ["gate", "up", "down"] {
+                let stride = 7 + rng.next() % 31;
+                // a few bytes of padding past the last expert (nbytes includes alignment)
+                add(format!("blk.{l}.ffn_{k}_exps.weight"), vec![4, 4, n_e], stride * n_e + rng.next() % 3, shard, &mut v);
+            }
+        }
+        v
+    }
+
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 >> 33
+        }
+    }
+
+    /// The old `cachectl prewarm` loop, verbatim in logic, recording the bytes it reads into a bitmap per shard.
+    fn old_loop_bitmap(ts: &[gguf::Tensor], ncm: u32, rank: &[(u32, u32, u64)], budget: u64) -> (Vec<Vec<bool>>, u64, u64) {
+        let mut by_layer: BTreeMap<u32, Vec<&gguf::Tensor>> = BTreeMap::new();
+        for t in ts {
+            if classify(&t.name, ncm) == Class::CpuExperts {
+                by_layer.entry(expert_layer(&t.name).unwrap_or(u32::MAX)).or_default().push(t);
+            }
+        }
+        let mut bm = vec![vec![false; 4096]; 2];
+        let (mut done, mut experts) = (0u64, 0u64);
+        for &(l, e, _) in rank {
+            let Some(ts) = by_layer.get(&l) else { continue };
+            let need: u64 = ts.iter().map(|t| t.nbytes / t.shape.last().copied().unwrap_or(1).max(1)).sum();
+            if done + need > budget {
+                break;
+            }
+            for t in ts {
+                let n_e = t.shape.last().copied().unwrap_or(1).max(1);
+                if e as u64 >= n_e {
+                    continue;
+                }
+                let stride = t.nbytes / n_e;
+                for b in t.offset + e as u64 * stride..t.offset + (e as u64 + 1) * stride {
+                    bm[t.shard][b as usize] = true;
+                }
+                done += stride;
+            }
+            experts += 1;
+        }
+        (bm, done, experts)
+    }
+
+    #[test]
+    fn prewarm_plan_covers_exactly_the_old_byte_set() {
+        for seed in 0..300u64 {
+            let ts = fake_tensors(seed);
+            let mut rng = Lcg(seed ^ 0x9e37);
+            let ncm = (rng.next() % 7) as u32;
+            let n = (rng.next() % 60) as usize;
+            // rank lines may name GPU layers, missing layers, repeats and expert ids past n_expert
+            let rank: Vec<(u32, u32, u64)> = (0..n).map(|_| ((rng.next() % 8) as u32, (rng.next() % 9) as u32, rng.next() % 100)).collect();
+            let budget = match seed % 4 { 0 => u64::MAX, 1 => 0, _ => rng.next() % 2500 };
+            let (bm, old_done, old_experts) = old_loop_bitmap(&ts, ncm, &rank, budget);
+            let p = prewarm_plan(&ts, ncm, &rank, budget);
+            assert_eq!((p.legacy_bytes, p.experts), (old_done, old_experts), "seed {seed}: old counters");
+            let mut got = vec![vec![false; 4096]; 2];
+            for w in p.ranges.windows(2) {
+                // sorted, no overlap, merged (a gap between neighbours on the same shard)
+                assert!((w[0].shard, w[0].off) < (w[1].shard, w[1].off), "seed {seed}: order");
+                assert!(w[0].shard != w[1].shard || w[0].off + w[0].len < w[1].off, "seed {seed}: overlap/adjacent");
+            }
+            for r in &p.ranges {
+                assert!(r.len > 0);
+                for b in r.off..r.off + r.len {
+                    assert!(!got[r.shard][b as usize], "seed {seed}: byte read twice");
+                    got[r.shard][b as usize] = true;
+                }
+            }
+            assert_eq!(got, bm, "seed {seed}: byte set differs from the old loop");
+            assert_eq!(p.bytes, bm.iter().flatten().filter(|x| **x).count() as u64);
+        }
+    }
+
+    #[test]
+    fn full_budget_reads_whole_cpu_expert_tensors_in_file_order() {
+        // every (layer, expert) ranked, no budget: each CPU expert tensor is one range up to stride * n_expert
+        let ts = fake_tensors(7);
+        let rank: Vec<(u32, u32, u64)> = (0..6).flat_map(|l| (0..8).map(move |e| (l, e, 1))).collect();
+        let p = prewarm_plan(&ts, 6, &rank, u64::MAX);
+        let mut want = Vec::new();
+        for t in &ts {
+            if classify(&t.name, 6) == Class::CpuExperts {
+                let n_e = *t.shape.last().unwrap();
+                want.push(Range { shard: t.shard, off: t.offset, len: t.nbytes / n_e * n_e });
+            }
+        }
+        assert_eq!(p.ranges, merge_ranges(&want));
+        assert_eq!(p.experts, 48);
+    }
+
+    #[test]
+    fn merge_and_split() {
+        let r = |shard, off, len| Range { shard, off, len };
+        let m = merge_ranges(&[r(1, 10, 5), r(0, 20, 5), r(0, 0, 10), r(0, 10, 3), r(0, 25, 0), r(0, 5, 2), r(1, 15, 1)]);
+        assert_eq!(m, vec![r(0, 0, 13), r(0, 20, 5), r(1, 10, 6)]);
+        let s = split_ranges(&m, 4);
+        assert_eq!(s.iter().map(|x| x.len).sum::<u64>(), 13 + 5 + 6);
+        assert!(s.iter().all(|x| x.len <= 4 && x.len > 0));
+        assert_eq!(s[0], r(0, 0, 4));
+        assert_eq!(s[3], r(0, 12, 1));
+        assert_eq!(merge_ranges(&s), m);
+    }
+
+    #[test]
+    fn parallel_read_returns_every_planned_byte() {
+        let d = std::env::temp_dir().join(format!("cachectl-prewarm-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.bin"), d.join("b.bin"));
+        std::fs::write(&a, vec![1u8; 1 << 20]).unwrap();
+        std::fs::write(&b, vec![2u8; 300_000]).unwrap();
+        let files = vec![std::fs::File::open(&a).unwrap(), std::fs::File::open(&b).unwrap()];
+        let rs = merge_ranges(&[Range { shard: 0, off: 4096, len: 700_000 }, Range { shard: 1, off: 0, len: 299_999 },
+                                Range { shard: 0, off: 900_000, len: 100_000 }]);
+        for th in [1, 3, 8] {
+            assert_eq!(prewarm_read(&files, &rs, th, 65_536).unwrap(), 700_000 + 299_999 + 100_000);
+        }
+        // a range past EOF reads what exists; a missing shard is an error
+        assert_eq!(prewarm_read(&files, &[Range { shard: 1, off: 299_000, len: 5000 }], 2, 4096).unwrap(), 1000);
+        assert!(prewarm_read(&files, &[Range { shard: 5, off: 0, len: 10 }], 2, 4096).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn snapshot_fields() {
+        let s = "{\"at\":1731580000.5,\"n_cpu_moe\":42,\"classes\":{\"cpu_experts\":{\"bytes\":100,\"resident\":40,\"frac\":0.4},\
+                 \"cpu_lookup\":{\"bytes\":9,\"resident\":0,\"frac\":0}},\"total\":{}}";
+        assert_eq!(snapshot_class(s, "cpu_experts"), Some((100, 40)));
+        assert_eq!(snapshot_class(s, "cpu_lookup"), Some((9, 0)));
+        assert_eq!(snapshot_class(s, "dense"), None);
+        assert_eq!(snapshot_at(s), Some(1731580000.5));
     }
 
     #[test]
