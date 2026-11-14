@@ -1,7 +1,7 @@
 {
  "name": "b2-nomask",
  "rounds": 2,
- "note": "item 1(b) part 2: -t 8/12 no mask vs -t 16",
+ "note": "item 1(b) part 2: -t 8/12 no mask vs -t 16; council r5 item 3 C1 pair: --spec-draft-n-ubatch 256 vs frozen (decode @4K, pp 3.6K, acceptance, G2, smoke)",
  "arms": [
   {
    "id": "t16",
@@ -20,6 +20,14 @@
    "set": {
     "threads": 12
    }
+  },
+  {
+   "id": "dub256",
+   "measure": "speed",
+   "extra": [
+    "--spec-draft-n-ubatch",
+    "256"
+   ]
   }
  ]
 }
