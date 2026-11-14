@@ -516,3 +516,192 @@ void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x) {
     if (x->x) x->api.free_(x->x);
     delete x;
 }
+
+// ---- council r1 item 5: chunked large-message exchange glue (GGML_SYCL_XCHG_CHUNKS; rust/b50-link src/xpipe.rs) ----
+// The chunk plan, the order of the steps, the host copies (two threads) and the fallback policy live in Rust; here
+// are only the second queue per card and the three callbacks (enqueue a D2H chunk, host-wait it, enqueue an H2D chunk).
+namespace {
+struct xpipe_bufs_c {   // = rust xpipe::Bufs
+    uint8_t * out[2];
+    uint8_t * inp[2];
+};
+struct xpipe_ops_c {    // = rust xpipe::XpipeOps
+    void * ctx;
+    int (*d2h)(void *, u32, u32, size_t, size_t);
+    int (*wait_d2h)(void *, u32, u32);
+    int (*h2d)(void *, u32, u32, size_t, size_t);
+};
+struct xpipe_api {
+    void * (*new_)();
+    int32_t (*run)(const void *, size_t, const xpipe_bufs_c *, const xpipe_ops_c *);
+    uint64_t (*verify)(const void *, const uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, size_t);
+    void (*free_)(void *);
+};
+}  // namespace
+
+struct ggml_sycl_b50link_xpipe {
+    xpipe_api api{};
+    void * lib = nullptr;
+    void * p = nullptr;
+    sycl::queue * cq[2] = {};          // card i's second in-order queue (same context and device): the H2D chunks
+    std::vector<sycl::event> d2h[2];   // per chunk of the call in progress
+    sycl::event last[2];               // card i's last H2D of the call in progress
+    // check mode GGML_SYCL_XCHG_VERIFY=1: host read-back of dst_i and src_i (card i's context) after each exchange
+    bool verify = false;
+    size_t chk_bytes = 0;
+    uint8_t * chk_dst[2] = {};
+    uint8_t * chk_src[2] = {};
+    // the call in progress
+    sycl::queue * q[2] = {};
+    const uint8_t * src[2] = {};
+    uint8_t * dst[2] = {};
+    xpipe_bufs_c bufs{};
+};
+
+namespace {
+int xpipe_d2h(void * c, u32 card, u32 chunk, size_t off, size_t len) {
+    auto * x = (ggml_sycl_b50link_xpipe *) c;
+    try {
+        if (x->d2h[card].size() <= chunk) x->d2h[card].resize(chunk + 1);
+        x->d2h[card][chunk] = x->q[card]->memcpy(x->bufs.out[card] + off, x->src[card] + off, len);
+        return 0;
+    } catch (const sycl::exception & e) {
+        GGML_LOG_ERROR("b50link xpipe: card %u D2H chunk %u: %s\n", card, chunk, e.what());
+        return 1;
+    }
+}
+int xpipe_wait_d2h(void * c, u32 card, u32 chunk) {
+    auto * x = (ggml_sycl_b50link_xpipe *) c;
+    try {
+        x->d2h[card][chunk].wait();
+        return 0;
+    } catch (const sycl::exception & e) {
+        GGML_LOG_ERROR("b50link xpipe: card %u D2H chunk %u wait: %s\n", card, chunk, e.what());
+        return 1;
+    }
+}
+int xpipe_h2d(void * c, u32 card, u32 chunk, size_t off, size_t len) {
+    auto * x = (ggml_sycl_b50link_xpipe *) c;
+    try {
+        x->last[card] = x->cq[card]->memcpy(x->dst[card] + off, x->bufs.inp[card] + off, len);
+        return 0;
+    } catch (const sycl::exception & e) {
+        GGML_LOG_ERROR("b50link xpipe: card %u H2D chunk %u: %s\n", card, chunk, e.what());
+        return 1;
+    }
+}
+}  // namespace
+
+ggml_sycl_b50link_xpipe * ggml_sycl_b50link_xpipe_init(sycl::queue * q0, sycl::queue * q1) {
+    const char * on = std::getenv("GGML_SYCL_XCHG_CHUNKS");
+    if (!on || !*on || std::strtoul(on, nullptr, 10) == 0) return nullptr;
+    std::string why;
+    auto * x = new ggml_sycl_b50link_xpipe;
+    do {
+        const char * env = std::getenv("B50LINK_LIB");
+        x->lib = dlopen((env && *env) ? env : "/app/libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        if (!x->lib && !(env && *env)) x->lib = dlopen("libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        if (!x->lib) { const char * e = dlerror(); why = std::string("dlopen: ") + (e ? e : "?"); break; }
+        bool miss = false;
+        auto sym = [&](const char * n) { void * p = dlsym(x->lib, n); if (!p) { why = std::string("missing ") + n; miss = true; } return p; };
+        x->api.new_  = (decltype(x->api.new_)) sym("b50l_xpipe_new_from_env");
+        x->api.run   = (decltype(x->api.run)) sym("b50l_xpipe_run");
+        x->api.verify = (decltype(x->api.verify)) sym("b50l_xpipe_verify");
+        x->api.free_ = (decltype(x->api.free_)) sym("b50l_xpipe_free");
+        if (miss) break;
+        try {
+            sycl::queue * q[2] = { q0, q1 };
+            for (int d = 0; d < 2; ++d) {
+                x->cq[d] = new sycl::queue(q[d]->get_context(), q[d]->get_device(), sycl::property_list{ sycl::property::queue::in_order() });
+            }
+        } catch (const sycl::exception & e) {
+            why = std::string("second queue: ") + e.what();
+            break;
+        }
+        x->p = x->api.new_();   // logs its own reason when it fails (incl. the GGML_SYCL_XCHG_FAIL_INIT test hook)
+        if (!x->p) { why = "b50l_xpipe_new_from_env failed"; break; }
+        const char * v = std::getenv("GGML_SYCL_XCHG_VERIFY");
+        x->verify = v && std::strcmp(v, "1") == 0;
+        if (x->verify) std::fprintf(stderr, "b50link xpipe: CHECK MODE (GGML_SYCL_XCHG_VERIFY=1): every chunked exchange read back and compared (slow)\n");
+        return x;
+    } while (false);
+    std::fprintf(stderr, "b50link xpipe: OFF, today's exchange (%s)\n", why.c_str());
+    for (auto * c : x->cq) delete c;
+    delete x;
+    return nullptr;
+}
+
+namespace {
+// check mode: wait for the uploads, read dst_i and src_i back on card i's main queue (nothing after the exchange is
+// enqueued yet, so both are as the exchange left them) and let Rust compare dst_0 == src_1, dst_1 == src_0
+void xpipe_check(ggml_sycl_b50link_xpipe * x, size_t nbytes) {
+    try {
+        for (int d = 0; d < 2; ++d) x->last[d].wait();
+        if (x->chk_bytes < nbytes) {
+            for (int d = 0; d < 2; ++d) {
+                const sycl::context c = x->q[d]->get_context();
+                if (x->chk_dst[d]) sycl::free(x->chk_dst[d], c);
+                if (x->chk_src[d]) sycl::free(x->chk_src[d], c);
+                x->chk_dst[d] = sycl::malloc_host<uint8_t>(nbytes, c);
+                x->chk_src[d] = sycl::malloc_host<uint8_t>(nbytes, c);
+            }
+            x->chk_bytes = nbytes;
+        }
+        for (int d = 0; d < 2; ++d) {
+            x->q[d]->memcpy(x->chk_dst[d], x->dst[d], nbytes);
+            x->q[d]->memcpy(x->chk_src[d], x->src[d], nbytes);
+        }
+        x->q[0]->wait();
+        x->q[1]->wait();
+        x->api.verify(x->p, x->chk_dst[0], x->chk_dst[1], x->chk_src[0], x->chk_src[1], nbytes);   // logs a mismatch
+    } catch (const sycl::exception & e) {
+        GGML_LOG_ERROR("b50link xpipe: verify: %s\n", e.what());
+    }
+}
+}  // namespace
+
+bool ggml_sycl_b50link_xpipe_exchange(ggml_sycl_b50link_xpipe * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
+                                      const void * src1, void * dst1, const void * src0, size_t nbytes, void * out0,
+                                      void * out1, void * in0, void * in1, sycl::event ev[2]) {
+    if (!x || !x->p) return false;
+    x->q[0] = q0; x->q[1] = q1;
+    x->src[0] = (const uint8_t *) src0; x->src[1] = (const uint8_t *) src1;
+    x->dst[0] = (uint8_t *) dst0; x->dst[1] = (uint8_t *) dst1;
+    x->bufs = { { (uint8_t *) out0, (uint8_t *) out1 }, { (uint8_t *) in0, (uint8_t *) in1 } };
+    const xpipe_ops_c ops{ x, xpipe_d2h, xpipe_wait_d2h, xpipe_h2d };
+    const int32_t n = x->api.run(x->p, nbytes, &x->bufs, &ops);
+    if (n > 0) {
+        ev[0] = x->last[0];
+        ev[1] = x->last[1];
+        if (x->verify) xpipe_check(x, nbytes);
+        return true;
+    }
+    if (n < 0) {
+        // failed part way: H2D chunks may still read the staging; the caller's fallback rewrites it
+        ggml_sycl_b50link_xpipe_drain(x);
+    }
+    return false;
+}
+
+void ggml_sycl_b50link_xpipe_drain(ggml_sycl_b50link_xpipe * x) {
+    if (!x) return;
+    for (auto * c : x->cq) {
+        if (!c) continue;
+        try { c->wait(); } catch (...) { /* the main queue's own wait reports it */ }
+    }
+}
+
+void ggml_sycl_b50link_xpipe_free(ggml_sycl_b50link_xpipe * x) {
+    if (!x) return;
+    ggml_sycl_b50link_xpipe_drain(x);
+    for (int d = 0; d < 2; ++d) {
+        if (!x->q[d]) continue;
+        const sycl::context c = x->q[d]->get_context();
+        if (x->chk_dst[d]) sycl::free(x->chk_dst[d], c);
+        if (x->chk_src[d]) sycl::free(x->chk_src[d], c);
+    }
+    if (x->p) x->api.free_(x->p);   // prints the report
+    for (auto * c : x->cq) delete c;
+    // keep libb50link.so loaded (as the devring does)
+    delete x;
+}
