@@ -77,8 +77,18 @@ ARMS.update({
                         "set": {"spec": None}},
     "fn-flags2": {"base": "fn", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1"}},      # A/A floor for fn-flags
 })
+# b50-prefetch E1 (research/FLASHNEXT-NONDETERMINISM.md): is the Flash-Next run-to-run noise oneDNN? fn-flags/fn-flags2 are
+# the DNN-on cross-launch floor; fn-rep repeats G2 inside one server; fn-dnn0 / fn-dnn0-2 = mat-mul oneDNN off, twice
+FN_ON = {"GGML_SYCL_IQ4NL_NCOLS": "1"}
+ARMS.update({
+    "fn-rep": {"base": "fn", "env": FN_ON, "repeat_full": True, "prefill_probe": True},
+    "fn-dnn0": {"base": "fn", "env": {**FN_ON, "GGML_SYCL_ENABLE_DNN": "0"}, "repeat_full": True, "prefill_probe": True},
+    "fn-dnn0-2": {"base": "fn", "env": {**FN_ON, "GGML_SYCL_ENABLE_DNN": "0"}, "prefill_probe": True},
+})
+TIMING_KEYS = ("prompt_n", "prompt_per_second", "predicted_n", "predicted_per_second", "draft_n", "draft_n_accepted")
 JOBS = {"job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
-        "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"]}
+        "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"],
+        "e1": ["fn-rep", "fn-dnn0", "fn-dnn0-2"]}
 
 
 # ------------------------------------------------------------------ pure comparison (unit-tested)
@@ -230,7 +240,7 @@ def run_arm(name: str, out_dir: str) -> dict:
             res["g2_steps"].append(st)
             res["g2_tokens"].append([s["tok"] for s in st])
             t = d.get("timings") or {}
-            res["g2_timings"].append({k: t.get(k) for k in ("predicted_n", "predicted_per_second", "draft_n", "draft_n_accepted")})
+            res["g2_timings"].append({k: t.get(k) for k in TIMING_KEYS})
         if acceptance(res) is None and cfg.get("spec"):             # n_probs may disable drafting: measure acceptance without probs
             res["acc_note"] = "no draft counts with n_probs; acceptance from a second pass without probs"
             res["g2_timings"] = []
@@ -238,6 +248,16 @@ def run_arm(name: str, out_dir: str) -> dict:
                 t = c.completion(p, N_TOK, ignore_eos=True).get("timings") or {}
                 res["g2_timings"].append({k: t.get(k) for k in ("predicted_n", "predicted_per_second", "draft_n", "draft_n_accepted")})
         print(name, "G2 done, acceptance", acceptance(res), flush=True)
+        if spec.get("repeat_full"):               # the whole G2 again in the same server, with logprobs
+            res["repeat_steps"] = [steps_from_completion(c.completion(p, spec.get("n_tok", N_TOK), n_probs=N_PROBS,
+                                                                      ignore_eos=True)) for p in prompts]
+            print(name, "G2 repeat done", flush=True)
+        if spec.get("prefill_probe"):             # ~3.6K-token prefill, twice (the DNN=0 speed cost)
+            res["prefill"] = []
+            for i in range(2):
+                t = c.completion(bench.synth_text(3100, 7000 + i) + "\nIn one sentence, what is this text about?", 8).get("timings") or {}
+                res["prefill"].append({k: t.get(k) for k in ("prompt_n", "prompt_per_second")})
+            print(name, "prefill", res["prefill"], flush=True)
         res["repeats"] = []
         for _ in range(spec.get("repeat", 0)):
             res["repeats"].append([[s["tok"] for s in steps_from_completion(c.completion(p, N_TOK, n_probs=N_PROBS, ignore_eos=True))]
