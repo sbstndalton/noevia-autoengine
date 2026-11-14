@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <future>
 #include <fstream>
 #include <memory>
@@ -530,6 +531,7 @@ enum test_mode {
     MODE_PERF,
     MODE_GRAD,
     MODE_SUPPORT,
+    MODE_ROWINV,
 };
 
 // Output format support similar to llama-bench
@@ -14114,8 +14116,265 @@ static bool run_fa_vec_slice(ggml_backend_t backend, ggml_backend_t backend_cpu,
     return n_fail == 0;
 }
 
+// MODE_ROWINV (council r5 item 8): is row 0 of an n-row op bitwise equal to the same row computed alone?
+// Fixed-seed data, weights shaped like the 27B / Flash-Next tensors, n = 2..8 against n = 1 on one backend.
+// Reports per case and never fails; the switches (GGML_SYCL_XMX_MAX_COLS, ..._ENABLE_DNN, ...) are set per process.
+
+static float rowinv_val(uint64_t seed, uint64_t i) {
+    uint64_t z = (seed << 40) ^ (i + 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    z ^= z >> 31;
+    return (float) ((z >> 40) / 16777216.0) * 2.0f - 1.0f;
+}
+
+// fills a tensor of rows of ne[0] values from f(element index), quantizing as needed
+static void rowinv_set(ggml_tensor * t, const std::function<float(int64_t)> & f) {
+    const int64_t n = ggml_nelements(t);
+    std::vector<float> v(n);
+    for (int64_t i = 0; i < n; i++) {
+        v[i] = f(i);
+    }
+    if (t->type == GGML_TYPE_F32) {
+        ggml_backend_tensor_set(t, v.data(), 0, n*sizeof(float));
+        return;
+    }
+    std::vector<float> imatrix(t->ne[0], 1.0f);
+    std::vector<uint8_t> q(ggml_nbytes(t));
+    ggml_quantize_chunk(t->type, v.data(), q.data(), 0, n/t->ne[0], t->ne[0], ggml_quantize_requires_imatrix(t->type) ? imatrix.data() : nullptr);
+    ggml_backend_tensor_set(t, q.data(), 0, q.size());
+}
+
+struct rowinv_case {
+    std::string name;
+    std::function<void(ggml_context *)> make_weights;                    // tensors shared by all n, set once
+    std::function<void()>               set_weights;
+    std::function<ggml_tensor *(ggml_context *, int)> build;             // inputs + op for n rows
+    std::function<void(ggml_context *, int)> set_inputs;                 // row r of every input depends on r only
+    std::function<int64_t(const ggml_tensor *)> row0_floats;
+};
+
+// runs the case at n rows, returns false if unsupported; row 0 of the output in out
+static bool rowinv_run(ggml_backend_t backend, rowinv_case & c, int n, std::vector<float> & out) {
+    ggml_init_params ip = { 64*ggml_tensor_overhead() + ggml_graph_overhead(), NULL, true };
+    ggml_context_ptr ctx(ggml_init(ip));
+    ggml_tensor * op = c.build(ctx.get(), n);
+    if (!ggml_backend_supports_op(backend, op)) {
+        return false;
+    }
+    ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors(ctx.get(), backend));
+    c.set_inputs(ctx.get(), n);
+    ggml_cgraph * gf = ggml_new_graph(ctx.get());
+    ggml_build_forward_expand(gf, op);
+    if (ggml_backend_graph_compute(backend, gf) != GGML_STATUS_SUCCESS) {
+        return false;
+    }
+    out.resize(c.row0_floats(op));
+    ggml_backend_tensor_get(op, out.data(), 0, out.size()*sizeof(float));
+    return true;
+}
+
+static constexpr int64_t ROWINV_D = 256, ROWINV_H = 24, ROWINV_KV = 1024; // FLASH_ATTN_EXT case shape
+
+static std::vector<rowinv_case> rowinv_cases(std::vector<ggml_tensor *> & w) {
+    std::vector<rowinv_case> cases;
+    const auto find = [](ggml_context * ctx, const char * name) { return ggml_get_tensor(ctx, name); };
+
+    // MUL_MAT: weight [K, M], x [K, n], out [M, n]; types and shapes of the two models' GPU mat-muls
+    struct mm_shape { ggml_type type; int64_t K, M; };
+    const mm_shape mm[] = {
+        { GGML_TYPE_BF16,   2560,  512 }, { GGML_TYPE_BF16,  10240,  320 },
+        { GGML_TYPE_Q3_K,   5120, 1024 }, { GGML_TYPE_Q4_K,   5120, 1024 }, { GGML_TYPE_Q5_K, 5120, 1024 },
+        { GGML_TYPE_Q6_K,   5120, 1024 }, { GGML_TYPE_Q8_0,   5120, 1024 }, { GGML_TYPE_Q8_0, 5120,   48 },
+        { GGML_TYPE_IQ4_NL, 5120, 1024 }, { GGML_TYPE_IQ4_XS, 5120, 1024 }, { GGML_TYPE_IQ3_S, 2560, 1024 },
+        { GGML_TYPE_IQ4_NL,  640, 2560 }, { GGML_TYPE_Q2_0,    640, 2560 },
+    };
+    for (const mm_shape & s : mm) {
+        const size_t wi = w.size();
+        w.push_back(nullptr);
+        rowinv_case c;
+        c.name = std::string("MUL_MAT type=") + ggml_type_name(s.type) + " K=" + std::to_string(s.K) + " M=" + std::to_string(s.M);
+        c.make_weights = [&w, wi, s](ggml_context * ctx) { w[wi] = ggml_new_tensor_2d(ctx, s.type, s.K, s.M); };
+        c.set_weights  = [&w, wi]() { rowinv_set(w[wi], [](int64_t i) { return rowinv_val(1, i); }); };
+        c.build = [&w, wi, s](ggml_context * ctx, int n) {
+            ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, s.K, n);
+            ggml_set_name(x, "x");
+            return ggml_mul_mat(ctx, w[wi], x);
+        };
+        c.set_inputs = [find](ggml_context * ctx, int) { rowinv_set(find(ctx, "x"), [](int64_t i) { return rowinv_val(2, i); }); };
+        c.row0_floats = [](const ggml_tensor * t) { return t->ne[0]; };
+        cases.push_back(std::move(c));
+    }
+
+    // MUL_MAT_ID: experts [K, M, E], b [K, 1 or n_used, n], ids [n_used, n]; token 0 always uses experts 0..n_used-1
+    // and token t uses (7t + j) % E, so later tokens share experts with it. Gate/up broadcast b, down does not.
+    const int64_t E = 16, n_used = 10;
+    struct mmid_shape { ggml_type type; int64_t K, M; bool bcast; };
+    const mmid_shape mmid[] = {
+        { GGML_TYPE_IQ2_XXS, 2560, 640, true }, { GGML_TYPE_IQ2_XS, 2560, 640, true }, { GGML_TYPE_IQ2_S, 2560, 640, true },
+        { GGML_TYPE_IQ3_XXS, 2560, 640, true }, { GGML_TYPE_IQ3_S,  2560, 640, true },
+        { GGML_TYPE_IQ4_NL,   640, 2560, false }, { GGML_TYPE_Q2_0,  640, 2560, false },
+    };
+    for (const mmid_shape & s : mmid) {
+        const size_t wi = w.size();
+        w.push_back(nullptr);
+        rowinv_case c;
+        c.name = std::string("MUL_MAT_ID type=") + ggml_type_name(s.type) + " K=" + std::to_string(s.K) + " M=" + std::to_string(s.M) +
+            " E=" + std::to_string(E) + " used=" + std::to_string(n_used) + (s.bcast ? " b=bcast" : " b=per-expert");
+        c.make_weights = [&w, wi, s, E](ggml_context * ctx) { w[wi] = ggml_new_tensor_3d(ctx, s.type, s.K, s.M, E); };
+        c.set_weights  = [&w, wi]() { rowinv_set(w[wi], [](int64_t i) { return rowinv_val(3, i); }); };
+        c.build = [&w, wi, s, n_used](ggml_context * ctx, int n) {
+            ggml_tensor * b   = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, s.K, s.bcast ? 1 : n_used, n);
+            ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, n);
+            ggml_set_name(b, "b");
+            ggml_set_name(ids, "ids");
+            return ggml_mul_mat_id(ctx, w[wi], b, ids);
+        };
+        c.set_inputs = [find, E, n_used](ggml_context * ctx, int n) {
+            rowinv_set(find(ctx, "b"), [](int64_t i) { return rowinv_val(4, i); });
+            std::vector<int32_t> ids(n_used*n);
+            for (int t = 0; t < n; t++) {
+                for (int j = 0; j < n_used; j++) {
+                    ids[t*n_used + j] = (int32_t) ((7*t + j) % E);
+                }
+            }
+            ggml_backend_tensor_set(find(ctx, "ids"), ids.data(), 0, ids.size()*sizeof(int32_t));
+        };
+        c.row0_floats = [](const ggml_tensor * t) { return t->ne[0]*t->ne[1]; };
+        cases.push_back(std::move(c));
+    }
+
+    // FLASH_ATTN_EXT: D 256, 24 heads, 4 (27B) or 2 (Flash-Next) KV heads, f16 cache of 1024, causal verify mask
+    // (query i sees the first 1024 - 8 + 1 + i keys), F32 precision; out [D, H, n]
+    for (int64_t n_kv_head : { 4, 2 }) {
+        const size_t wi = w.size();
+        w.push_back(nullptr);
+        w.push_back(nullptr);
+        rowinv_case c;
+        c.name = "FLASH_ATTN_EXT D=256 H=24 H_kv=" + std::to_string(n_kv_head) + " kv=1024 f16";
+        c.make_weights = [&w, wi, n_kv_head](ggml_context * ctx) {
+            w[wi]     = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, ROWINV_D, ROWINV_KV, n_kv_head);
+            w[wi + 1] = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, ROWINV_D, ROWINV_KV, n_kv_head);
+        };
+        c.set_weights = [&w, wi]() {
+            rowinv_set(w[wi],     [](int64_t i) { return rowinv_val(5, i); });
+            rowinv_set(w[wi + 1], [](int64_t i) { return rowinv_val(6, i); });
+        };
+        c.build = [&w, wi](ggml_context * ctx, int n) {
+            ggml_tensor * q = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, ROWINV_D, n, ROWINV_H);
+            ggml_tensor * m = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, ROWINV_KV, n);
+            ggml_set_name(q, "q");
+            ggml_set_name(m, "m");
+            ggml_tensor * out = ggml_flash_attn_ext(ctx, q, w[wi], w[wi + 1], m, 1.0f/sqrtf((float) ROWINV_D), 0.0f, 0.0f);
+            ggml_prec_set_acc(out, GGML_PREC_F32);
+            return out;
+        };
+        c.set_inputs = [find](ggml_context * ctx, int n) {
+            // q element (d, row i, head h) from (h, i, d), so row 0 does not depend on n
+            rowinv_set(find(ctx, "q"), [n](int64_t idx) {
+                const int64_t d = idx % ROWINV_D, i = (idx / ROWINV_D) % n, h = idx / (ROWINV_D*n);
+                return rowinv_val(7, (h*64 + i)*ROWINV_D + d);
+            });
+            std::vector<ggml_fp16_t> mask(ROWINV_KV*n);
+            for (int i = 0; i < n; i++) {
+                for (int64_t k = 0; k < ROWINV_KV; k++) {
+                    mask[i*ROWINV_KV + k] = ggml_fp32_to_fp16(k < ROWINV_KV - 8 + 1 + i ? 0.0f : -INFINITY);
+                }
+            }
+            ggml_backend_tensor_set(find(ctx, "m"), mask.data(), 0, mask.size()*sizeof(ggml_fp16_t));
+        };
+        c.row0_floats = [](const ggml_tensor * t) { return t->ne[0]*t->ne[1]; };
+        cases.push_back(std::move(c));
+    }
+    return cases;
+}
+
+static bool test_rowinv(ggml_backend_t backend, const char * op_names_filter) {
+    static const char * envs[] = {
+        "GGML_SYCL_XMX_MAX_COLS", "GGML_SYCL_BF16_NCOLS", "GGML_SYCL_IQ4NL_NCOLS", "GGML_SYCL_ENABLE_DNN", "GGML_SYCL_ENABLE_OPT",
+        "GGML_SYCL_IQ4_REORDER", "GGML_SYCL_DNN_DETERMINISTIC",
+    };
+    printf("rowinv backend=%s env:", ggml_backend_name(backend));
+    for (const char * e : envs) {
+        printf(" %s=%s", e, getenv(e) ? getenv(e) : "-");
+    }
+    printf("\n");
+
+    std::vector<ggml_tensor *> w;
+    std::vector<rowinv_case> cases = rowinv_cases(w);
+
+    ggml_init_params ip = { 64*ggml_tensor_overhead(), NULL, true };
+    ggml_context_ptr ctx_w(ggml_init(ip));
+    for (auto & c : cases) {
+        c.make_weights(ctx_w.get());
+    }
+    ggml_backend_buffer_ptr buf_w(ggml_backend_alloc_ctx_tensors(ctx_w.get(), backend));
+    ggml_backend_buffer_set_usage(buf_w.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    for (auto & c : cases) {
+        c.set_weights();
+    }
+
+    int n_cases = 0, n_offenders = 0, n_unstable = 0;
+    std::string offenders;
+    for (auto & c : cases) {
+        if (op_names_filter && c.name.rfind(op_names_filter, 0) != 0) {
+            continue;
+        }
+        std::vector<float> ref, cur;
+        if (!rowinv_run(backend, c, 1, ref)) {
+            printf("rowinv %s | not supported\n", c.name.c_str());
+            continue;
+        }
+        n_cases++;
+        std::string line;
+        bool any = false;
+        for (int n = 2; n <= 9; n++) {
+            // n = 9 is n = 1 again: run-to-run noise, not row dependence
+            const int nr = n == 9 ? 1 : n;
+            char item[96];
+            if (!rowinv_run(backend, c, nr, cur)) {
+                snprintf(item, sizeof(item), " n%s=unsupported", n == 9 ? "1again" : std::to_string(nr).c_str());
+                line += item;
+                continue;
+            }
+            int64_t ndiff = 0;
+            double maxabs = 0.0;
+            for (size_t i = 0; i < ref.size(); i++) {
+                if (memcmp(&ref[i], &cur[i], sizeof(float)) != 0) {
+                    ndiff++;
+                    maxabs = std::max(maxabs, (double) std::fabs(ref[i] - cur[i]));
+                }
+            }
+            if (ndiff == 0) {
+                snprintf(item, sizeof(item), " n%s=0", n == 9 ? "1again" : std::to_string(nr).c_str());
+            } else {
+                snprintf(item, sizeof(item), " n%s=%" PRId64 "(%.2g)", n == 9 ? "1again" : std::to_string(nr).c_str(), ndiff, maxabs);
+            }
+            line += item;
+            if (ndiff && n == 9) {
+                n_unstable++;
+            } else if (ndiff) {
+                any = true;
+            }
+        }
+        printf("rowinv %s | row0=%zu |%s | %s\n", c.name.c_str(), ref.size(), line.c_str(), any ? "ROW-DEPENDENT" : "invariant");
+        if (any) {
+            n_offenders++;
+            offenders += " [" + c.name + "]";
+        }
+    }
+    printf("rowinv summary backend=%s cases=%d row_dependent=%d run_to_run_unstable=%d%s\n",
+        ggml_backend_name(backend), n_cases, n_offenders, n_unstable, offenders.c_str());
+    fflush(stdout);
+    return true;
+}
+
 static bool test_backend(ggml_backend_t backend, ggml_backend_dev_t dev, test_mode mode, const char * op_names_filter, const char * params_filter,
                          printer * output_printer, const char * test_file_path, int parallel_workers) {
+    if (mode == MODE_ROWINV) {
+        return test_rowinv(backend, op_names_filter);
+    }
+
     auto filter_test_cases = [](std::vector<std::unique_ptr<test_case>> & test_cases, const char * params_filter) {
         if (params_filter == nullptr) {
             return;
@@ -14140,6 +14399,7 @@ static bool test_backend(ggml_backend_t backend, ggml_backend_dev_t dev, test_mo
         case MODE_TEST:
         case MODE_GRAD:
         case MODE_SUPPORT:
+        case MODE_ROWINV:
             test_cases = make_test_cases_eval();
             break;
         case MODE_PERF:
@@ -14405,7 +14665,8 @@ static void usage(char ** argv) {
     printf("  test     (default) compare with CPU backend for correctness\n");
     printf("  grad     compare gradients from backpropagation with method of finite differences\n");
     printf("  perf     performance evaluation\n");
-    printf("  support  probe backend operation support\n\n");
+    printf("  support  probe backend operation support\n");
+    printf("  rowinv   row 0 of n = 2..8 rows bitwise vs 1 row (MUL_MAT, MUL_MAT_ID, FLASH_ATTN_EXT), reports only; -o <name prefix>\n\n");
     printf("Options:\n");
     printf("  -o <op|regex,..>            comma separated list of exact op names (as given by ggml_op_desc()),\n");
     printf("                              full test case strings, and/or regexes matched against the op name\n");
@@ -14443,6 +14704,8 @@ int main(int argc, char ** argv) {
             mode = MODE_GRAD;
         } else if (strcmp(argv[i], "support") == 0) {
             mode = MODE_SUPPORT;
+        } else if (strcmp(argv[i], "rowinv") == 0) {
+            mode = MODE_ROWINV;
         } else if (strcmp(argv[i], "-o") == 0) {
             if (i + 1 < argc) {
                 op_names_filter = argv[++i];
@@ -14527,7 +14790,7 @@ int main(int argc, char ** argv) {
             continue;
         }
 
-        if (backend_filter == NULL && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU && mode != MODE_GRAD) {
+        if (backend_filter == NULL && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU && mode != MODE_GRAD && mode != MODE_ROWINV) {
             output_printer->print_backend_init(backend_init_info(
                 i, ggml_backend_dev_count(), ggml_backend_dev_name(dev), true, "Skipping CPU backend"));
             n_ok++;
