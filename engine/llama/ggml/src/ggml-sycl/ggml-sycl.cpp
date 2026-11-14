@@ -134,6 +134,7 @@ int g_ggml_sycl_prioritize_dmmv = 0;
 int g_ggml_sycl_xmx_gather_types = GGML_SYCL_XMX_GATHER_TYPES_DEFAULT;
 int g_ggml_sycl_iq4nl_ncols = 1;
 int g_ggml_sycl_iq4_reorder = 0;      // GGML_SYCL_IQ4_REORDER: SoA reorder + reordered MMVQ for 2D IQ4_NL / IQ4_XS weights (llama.cpp #31998 port, default off)
+int g_ggml_sycl_bf16_ncols = 0;
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_dynamic_precision = GGML_SYCL_DYNAMIC_PRECISION_DEFAULT;
@@ -496,6 +497,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_xmx_gather_types = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_TYPES", GGML_SYCL_XMX_GATHER_TYPES_DEFAULT);
         g_ggml_sycl_iq4nl_ncols = ggml_sycl_get_env("GGML_SYCL_IQ4NL_NCOLS", 1);
         g_ggml_sycl_iq4_reorder = ggml_sycl_get_env("GGML_SYCL_IQ4_REORDER", 0);
+        g_ggml_sycl_bf16_ncols = ggml_sycl_get_env("GGML_SYCL_BF16_NCOLS", 0);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_xmx_gather_shapes = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_SHAPES", GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT);
         g_ggml_sycl_dynamic_precision =
@@ -629,6 +631,7 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_TYPES: %d\n", g_ggml_sycl_xmx_gather_types);
         GGML_LOG_INFO("  GGML_SYCL_IQ4NL_NCOLS: %d\n", g_ggml_sycl_iq4nl_ncols);
         GGML_LOG_INFO("  GGML_SYCL_IQ4_REORDER: %d\n", g_ggml_sycl_iq4_reorder);
+        GGML_LOG_INFO("  GGML_SYCL_BF16_NCOLS: %d\n", g_ggml_sycl_bf16_ncols);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_SHAPES: %d\n", g_ggml_sycl_xmx_gather_shapes);
         GGML_LOG_INFO("  GGML_SYCL_DYNAMIC_PRECISION: %s\n",
@@ -5501,6 +5504,11 @@ static bool can_use_dequantize_mul_mat_vec(const ggml_tensor * src0, const ggml_
     // need ne[0] % DMMV_X == 0.
     const int64_t dmmv_x_required = (src0->type == GGML_TYPE_BF16 || src0->type == GGML_TYPE_F16) ?
                                     2*GGML_SYCL_DMMV_X : GGML_SYCL_DMMV_X;
+    if (src0->type == GGML_TYPE_BF16 && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
+        src1->ne[1] > 1 && ggml_sycl_bf16_ncols_ok(src0, src1->ne[1]) && ggml_is_contiguous(src0) &&
+        ggml_is_contiguous(src1) && src1->ne[2] == 1 && src1->ne[3] == 1) {
+        return true;   // GGML_SYCL_BF16_NCOLS: the multi-column BF16 mat-vec in the DMMV op
+    }
     return ggml_sycl_supports_dmmv(src0->type) && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 &&
            src0->ne[0] % dmmv_x_required == 0 && src1->ne[1] == 1;
 }
