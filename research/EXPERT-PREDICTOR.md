@@ -96,3 +96,38 @@ Parity with tools/route_predict.py on the 0300 trace, through the serialised u16
 the crate adds it for all. ~887k predictions run in ~3.6 s wall in the eval, about 3-4 µs per layer call. The table is
 12.4 MB (`build --all`). The engine hook (the cpu-runtime.h prefetch_hint call sites, `AE_EXPERT_PREDICT`) is not
 written yet. It needs a compile and the gate-1 hint-accuracy job first.
+
+## b50-prefetch result (2026-11-14 ~10:00Z, offline, CPU only)
+Gate 1 answered from existing logs, with no GPU job. The SSD sink already counts the router hint per rank
+(`[kimi_cpu_sink_prefetch]` teardown line, `novel_r` / `novel_routed_r`).
+- **Router hint in 040a** (Flash-Next IQ3_XXS, SSD-tier default, 20 GB RAM cache plus the VRAM tier):
+  - It catches 13,197 of the ~36,100 experts that would have been decode misses. That is 37 % recall on the misses
+    that matter, across all 30 ranks; 4,836 of them in the first 10 ranks.
+  - 42,608 prefetch reads give 15,149 hits (36 % used). The remaining demand misses are 20,955, about 20 per token
+    or ~32 MB per token.
+- **Recall is the wrong metric for the id predictor.** `expert-predict sim` (src/sim.rs) replays the 0300 trace
+  through an LRU RAM cache with a one-layer prefetch window at 4 GB/s. Held-out tokens only. Output:
+  `state/predict/flashnext-0300-prefetch-sim.txt`.
+
+| 20 GB cache, 66 ms compute/token | SSD stall ms/token | token time gain |
+|---|---|---|
+| no prefetch | 8.8 | 0 |
+| id mix predictor (Stage A), m = 10 / 16 / 32 | 8.5 / 8.3 / 8.2 | +0.4 / +0.6 / +0.8 % |
+| router hint at its measured 37 % recall, m = 10 | 5.7 | +4.3 % (before its GPU kernels) |
+| perfect hint, m = 10, cancel at the window | 0.9 | +11.8 % |
+
+  The id predictor's 0.63 recall@32 is mostly experts that are already resident. Of the reads it actually issues,
+  only 9-20 % get used. At 16 and 32 GB the result is the same.
+- **Decision: Stage A is dropped.** The id predictor cannot replace the router hint; gate 1 fails by about 5x on
+  saved stall. The crate stays as the offline sim and scorer.
+- **What remains:** the hint is worth at most ~+4 % before its kernel cost, and b50-cache's nextmix pair measured
+  ~0. So the open question is whether the decode hint earns its kernels at all. `GGML_AE_PREFETCH` (llama-graph.cpp)
+  controls it:
+  - unset: today's behaviour;
+  - `0`: no decode hint node at all;
+  - `N`: hint width N.
+  Job `state/pf/pf1-job.sh` runs an ABAB of unset vs 0 on 040a, with cold (the tier warm-up decode) and warm numbers.
+- **Not worth building:** the hint computed on the CPU from the sink's input. One 512 x 2560 router mat-vec per layer
+  reads 2.6 MB (BF16) per layer, ~2 ms per token on 16 threads, about the same as the GPU kernels it would replace.
+  The same goes for madvise prefetch in the live mmap config (ncm42): warm, it reads nothing from the SSD (~37 GB of
+  experts sit in the 50 GB container's page cache), and the prewarm already covers the cold start.
