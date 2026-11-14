@@ -262,8 +262,11 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     if tiered:
         # SSD-tiered: the VRAM/RAM expert tiers fill during the first few hundred decode tokens (025g/030a probes:
         # 9.3 -> 11.3 -> 13.2 t/s), so the short-prompt median measured the warm-up; decode 2 x 256 natural tokens first
+        # b50-prefetch: the warm-up's own decode speed is the cold-tier number (kept, never part of a verdict)
+        res["tg_tier_warmup"] = []
         for i in range(2):
-            c.chat_stream(f"Write a long, detailed story about {_TOPICS[8 + i]}.", 256, ignore_eos=True)
+            r = c.chat_stream(f"Write a long, detailed story about {_TOPICS[8 + i]}.", 256, ignore_eos=True)
+            res["tg_tier_warmup"].append(r.get("tg") or 0.0)
         res["tier_warmup_tokens"] = 512
     res["slow_protocol"] = slow       # predicted < 5 t/s: same prompts, fewer tokens (identical across compared configs)
     n_dec, n_pre_words, n_g2, g2_tok, smoke_tok = (64, 800, 8, 16, 128) if slow else (256, 3100, 24, 32, 384)
