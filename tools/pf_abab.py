@@ -24,7 +24,7 @@ from ae.quality import compare_g2  # noqa: E402
 
 BASE_STEP = "040a-v1-flashnext-default"
 STEP_A, STEP_B = "pf1a-flashnext-ssd-hint-on", "pf1b-flashnext-ssd-hint-off"
-ABAB = "pf1-flashnext-ssd-hint-abab"
+ABAB = os.environ.get("PF_ABAB_STEP", "pf1-flashnext-ssd-hint-abab")   # pf1r: the quiet-host re-run
 ENGINE = "ae-llama-pf"
 ITER = os.path.join(ROOT, "state", "iterations")
 SSD_MOUNT_RE = re.compile(r"^.*/state/ssd/([^:]+):/ae/ssd:ro$")
@@ -146,7 +146,7 @@ def main(argv=None) -> int:
         return 0
     if a[:1] == ["report"]:
         r = report(os.path.join(ITER, ABAB))
-        path = os.path.join(ROOT, "state", "pf", "pf1-report.json")
+        path = os.path.join(ROOT, "state", "pf", ABAB.split("-")[0] + "-report.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             json.dump(r, f, indent=1)
