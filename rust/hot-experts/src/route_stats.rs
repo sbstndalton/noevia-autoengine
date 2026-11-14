@@ -236,6 +236,130 @@ pub fn next_layer_recall(train: &[Token], test: &[Token], k: usize) -> Recall {
     Recall { k, cooc: hit_c as f64 / d, freq: hit_f as f64 / d, prev_token: hit_p as f64 / d }
 }
 
+/// Which experts a prefetch of layer L reads while layer L-1 computes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Predictor {
+    /// the previous token's experts of layer L
+    PrevToken,
+    /// layer L experts that most often followed this token's layer L-1 experts (trained on `train`)
+    Cooc,
+    /// half from each, previous token first
+    Union,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PrefetchResult {
+    pub tokens: u64,
+    /// misses that a decode step waits for (not cached, not prefetched)
+    pub demand_miss_bytes: u64,
+    /// bytes the prefetch read (overlapped with the previous layer's compute)
+    pub prefetch_bytes: u64,
+    /// prefetched experts that the token then routed
+    pub prefetch_used: u64,
+    pub prefetch_reads: u64,
+}
+
+/// Global LRU (byte budget) over `test`, plus a k-expert prefetch per layer before the layer runs. Prefetched
+/// experts enter the cache like reads. `train` trains the co-occurrence predictor.
+pub fn lru_prefetch(train: &[Token], test: &[Token], bytes: &dyn Fn(u16) -> u64, cap: u64, k: usize, pred: Predictor) -> PrefetchResult {
+    let mut cooc: HashMap<(u16, u16), HashMap<u16, u32>> = HashMap::new();
+    if pred != Predictor::PrevToken {
+        for tok in train {
+            for w in tok.windows(2) {
+                for &e in &w[0].1 {
+                    let m = cooc.entry((w[0].0, e)).or_default();
+                    for &n in &w[1].1 {
+                        *m.entry(n).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+    }
+    let mut stamp_of: HashMap<(u16, u16), u64> = HashMap::new();
+    let mut by_stamp: BTreeMap<u64, (u16, u16)> = BTreeMap::new();
+    let (mut used, mut clock) = (0u64, 0u64);
+    let mut r = PrefetchResult { tokens: test.len() as u64, ..Default::default() };
+    let mut prefetched: std::collections::HashSet<(u16, u16)> = std::collections::HashSet::new();
+    // returns true if the key was already cached
+    let mut touch = |k: (u16, u16), stamp_of: &mut HashMap<(u16, u16), u64>, by_stamp: &mut BTreeMap<u64, (u16, u16)>, used: &mut u64| -> bool {
+        clock += 1;
+        if let Some(s) = stamp_of.insert(k, clock) {
+            by_stamp.remove(&s);
+            by_stamp.insert(clock, k);
+            return true;
+        }
+        let b = bytes(k.0);
+        if b > cap {
+            stamp_of.remove(&k);
+            return false;
+        }
+        by_stamp.insert(clock, k);
+        *used += b;
+        while *used > cap {
+            let (&s, &old) = by_stamp.iter().next().unwrap();
+            by_stamp.remove(&s);
+            stamp_of.remove(&old);
+            *used -= bytes(old.0);
+        }
+        false
+    };
+    for (ti, tok) in test.iter().enumerate() {
+        let prev: HashMap<u16, &Vec<u16>> = if ti > 0 { test[ti - 1].iter().map(|(l, ids)| (*l, ids)).collect() } else { HashMap::new() };
+        for (li, (layer, ids)) in tok.iter().enumerate() {
+            if k > 0 {
+                let mut want: Vec<u16> = Vec::new();
+                let from_prev = match pred {
+                    Predictor::PrevToken => k,
+                    Predictor::Cooc => 0,
+                    Predictor::Union => k / 2,
+                };
+                if let Some(p) = prev.get(layer) {
+                    want.extend(p.iter().copied().take(from_prev));
+                }
+                if pred != Predictor::PrevToken && li > 0 {
+                    let (pl, pids) = &tok[li - 1];
+                    let mut sc: HashMap<u16, u32> = HashMap::new();
+                    for &e in pids {
+                        if let Some(m) = cooc.get(&(*pl, e)) {
+                            for (&n, &c) in m {
+                                *sc.entry(n).or_insert(0) += c;
+                            }
+                        }
+                    }
+                    let mut v: Vec<_> = sc.into_iter().collect();
+                    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                    for (e, _) in v {
+                        if want.len() >= k {
+                            break;
+                        }
+                        if !want.contains(&e) {
+                            want.push(e);
+                        }
+                    }
+                }
+                for e in want {
+                    if !touch((*layer, e), &mut stamp_of, &mut by_stamp, &mut used) {
+                        r.prefetch_bytes += bytes(*layer);
+                        r.prefetch_reads += 1;
+                        prefetched.insert((*layer, e));
+                    }
+                }
+            }
+            for &e in ids {
+                let key = (*layer, e);
+                if prefetched.remove(&key) {
+                    r.prefetch_used += 1;
+                }
+                if !touch(key, &mut stamp_of, &mut by_stamp, &mut used) {
+                    r.demand_miss_bytes += bytes(*layer);
+                }
+            }
+            prefetched.retain(|(l, _)| l != layer);
+        }
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +417,35 @@ mod tests {
         let r = next_layer_recall(&train, &test, 1);
         assert!((r.cooc - 1.0).abs() < 1e-12);
         assert!(r.freq <= 0.2);
+    }
+
+    #[test]
+    fn prefetch_hides_repeated_experts() {
+        let b = |_l: u16| 10u64;
+        // the same two experts every token: with prev-token prefetch, only the first token has demand misses
+        let test: Vec<Token> = (0..5).map(|_| tok(&[(0, &[1, 2]), (1, &[3, 4])])).collect();
+        let none = lru_prefetch(&[], &test, &b, 0, 0, Predictor::PrevToken);
+        assert_eq!(none.demand_miss_bytes, 5 * 4 * 10);
+        // cap 0: prefetched experts cannot stay until use, so the reads are wasted and demand misses stay
+        let p0 = lru_prefetch(&[], &test, &b, 0, 2, Predictor::PrevToken);
+        assert_eq!((p0.prefetch_bytes, p0.demand_miss_bytes), (4 * 4 * 10, none.demand_miss_bytes));
+        // cap large enough: prefetch adds nothing over plain LRU here (already cached), demand misses = first token only
+        let p = lru_prefetch(&[], &test, &b, 1000, 2, Predictor::PrevToken);
+        assert_eq!(p.demand_miss_bytes, 4 * 10);
+        assert_eq!(p.prefetch_bytes, 0);
+    }
+
+    #[test]
+    fn cooc_prefetch_turns_misses_into_prefetches() {
+        let b = |_l: u16| 10u64;
+        // layer 1 expert = layer 0 expert + 100, ten different chains; cache holds 2 experts only
+        let mk = |e: u16| tok(&[(0, &[e]), (1, &[e + 100])]);
+        let train: Vec<Token> = (0..50).map(|i| mk(i % 10)).collect();
+        let test: Vec<Token> = (0..20).map(|i| mk((i * 3) % 10)).collect();
+        let plain = lru_prefetch(&train, &test, &b, 20, 0, Predictor::Cooc);
+        let pf = lru_prefetch(&train, &test, &b, 20, 1, Predictor::Cooc);
+        assert_eq!(pf.prefetch_used, 20, "every layer-1 expert was prefetched");
+        assert!(pf.demand_miss_bytes < plain.demand_miss_bytes);
+        assert_eq!(pf.demand_miss_bytes + pf.prefetch_bytes, plain.demand_miss_bytes);
     }
 }

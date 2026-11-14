@@ -5,7 +5,7 @@
 //! `layer_bytes.tsv` = `layer \t bytes of one expert (all roles)` (tools/gguf_experts.py --layer-tsv); without it every
 //! expert counts 1.87 MB (Flash-Next IQ3_XXS median). Splits the trace in halves: train (pin ranking, co-occurrence)
 //! and test. Prints one JSON object.
-use hot_experts::route_stats::{decode_tokens, lru, next_layer_recall, pinned, reuse_prev_token};
+use hot_experts::route_stats::{decode_tokens, lru, lru_prefetch, next_layer_recall, pinned, reuse_prev_token, Predictor};
 use hot_experts::trace;
 use std::collections::HashMap;
 
@@ -58,6 +58,24 @@ fn main() {
         ));
     }
     out += &format!(",\"cache\":[{}]", cache.join(","));
+    // prefetch of layer L during layer L-1 (test half; LRU budget as above). demand = what decode waits for
+    let mut pf = Vec::new();
+    for &g in &budgets {
+        let cap = (g * 1e9) as u64;
+        let base = lru_prefetch(train, test, &bytes, cap, 0, Predictor::PrevToken);
+        for (name, p) in [("prev", Predictor::PrevToken), ("cooc", Predictor::Cooc), ("union", Predictor::Union)] {
+            for k in [10usize, 20] {
+                let r = lru_prefetch(train, test, &bytes, cap, k, p);
+                let t = r.tokens.max(1) as f64;
+                pf.push(format!(
+                    "{{\"gb\":{g},\"pred\":\"{name}\",\"k\":{k},\"demand_mb_per_token\":{:.1},\"no_prefetch_mb_per_token\":{:.1},\"prefetch_mb_per_token\":{:.1},\"prefetch_useful\":{:.3}}}",
+                    r.demand_miss_bytes as f64 / t / 1e6, base.demand_miss_bytes as f64 / t / 1e6, r.prefetch_bytes as f64 / t / 1e6,
+                    r.prefetch_used as f64 / r.prefetch_reads.max(1) as f64
+                ));
+            }
+        }
+    }
+    out += &format!(",\"prefetch\":[{}]", pf.join(","));
     let rec: Vec<String> = ks
         .iter()
         .map(|&k| {
