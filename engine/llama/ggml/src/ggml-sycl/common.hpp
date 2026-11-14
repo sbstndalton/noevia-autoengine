@@ -95,6 +95,7 @@ enum ggml_sycl_xmx_gather_type {
     GGML_SYCL_XMX_GATHER_Q6_K     = 1 << 12,
     GGML_SYCL_XMX_GATHER_Q2_K     = 1 << 13,
     GGML_SYCL_XMX_GATHER_Q3_K     = 1 << 14,
+    GGML_SYCL_XMX_GATHER_Q2_0     = 1 << 15, // also needs GGML_SYCL_MMID_Q2_0=1
 };
 static constexpr int GGML_SYCL_XMX_GATHER_TYPES_DEFAULT = ~0;
 extern int g_ggml_sycl_xmx_gather_types;
@@ -114,6 +115,10 @@ enum ggml_sycl_mmid_sched_bit {
     GGML_SYCL_MMID_SCHED_UNBOUNDED = 1 << 1,
 };
 extern int g_ggml_sycl_mmid_sched;
+// GGML_SYCL_MMID_Q2_0 (default 0): Q2_0 experts take the grouped MoE GEMM (plain layout); 0 keeps the per-expert loop
+extern int g_ggml_sycl_mmid_q2_0;
+// GGML_SYCL_MMID_STATS (default 0, log only): one line per graph compute with the MUL_MAT_ID calls per path
+extern int g_ggml_sycl_mmid_stats;
 // Which joint_matrix combinations the XMX dequant-GEMM paths may use, one bit each (see fused-gemm.cpp).
 // GGML_SYCL_DYNAMIC_PRECISION picks the operand type, this mask the combinations of that type.
 static constexpr int GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT = 0xff;
