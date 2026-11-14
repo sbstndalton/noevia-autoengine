@@ -4,9 +4,14 @@
   1. --cache-ram 8192      TTFT cold / repeat / P+50-token suffix after an unrelated prompt (host prompt cache)
   2. --slot-save-path      32K prefix: cold prefill, save slot 0, restart server, restore, continue (TTFT)
   3. --cache-reuse 256     does a prompt differing in the middle get KV-shift reuse? (server log + cache_n)
+  4. --cache-disk-dir      council r3 item 6 (r3-spill): return to a 31K conversation after a 3K one. Three servers:
+                           --cache-ram 2048 (live; the 31K state is over the limit), --cache-ram 8192 (text
+                           reference), --cache-ram 2048 + the disk tier. TTFT of [A, reply, +50 tokens], its greedy text,
+                           page residency of the spill files, and (Flash-Next) cachectl residency of cpu_experts.
 
     python3 tools/cache-check.py [--phases 1,2,3] [--out state/cache-check/result.json]
-        [--image REF] [--env K=V ...] [--extra "server flags"] [--max-tokens N]
+        [--image REF] [--env K=V ...] [--extra "server flags"] [--max-tokens N] [--model 27b|flashnext]
+        [--spill-dir HOST_DIR]
 
 --image/--env/--extra run the same phases on another image, engine switches or server flags (e.g. r3-statepath:
 GGML_SYCL_GET_2D=1, --ctx-checkpoint-tail, -lv 4). The summary adds the slot file's sha256 (phase 2) and the gaps between
@@ -38,7 +43,10 @@ from ae.rules import Rules  # noqa: E402
 
 NAME, PORT = "ae-run", 18295
 BASE = f"http://127.0.0.1:{PORT}"
-MODEL_KEY = "Qwen3.8-27B-UD-Q4_K_XL-048b85"
+MODEL_KEYS = {"27b": "Qwen3.8-27B-UD-Q4_K_XL-048b85", "flashnext": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599"}
+MODEL_KEY = MODEL_KEYS["27b"]
+CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
+SPILL_DIR = ""          # --spill-dir (phase 4; host side, mounted at /spill)
 HEALTH_DEADLINE = 900
 REQ_TIMEOUT = 1800
 MIN_MEM_GB = 30
@@ -117,10 +125,12 @@ def tok_count(text) -> int:
     return len(post("/tokenize", {"content": text}, 120)["tokens"])
 
 
-def chat(text, max_tokens=None):
-    """Stream one greedy chat request; returns TTFT (s, first non-empty delta), total s, server timings."""
+def chat(text, max_tokens=None, messages=None, full=False):
+    """Stream one greedy chat request; returns TTFT (s, first non-empty delta), total s, server timings.
+    messages replaces the single user turn `text`; full=True adds the whole output text."""
     max_tokens = max_tokens or MAX_TOKENS
-    body = {"model": "x", "messages": [{"role": "user", "content": text}], "stream": True, "temperature": 0,
+    messages = messages or [{"role": "user", "content": text}]
+    body = {"model": "x", "messages": messages, "stream": True, "temperature": 0,
             "top_k": 1, "max_tokens": max_tokens, "cache_prompt": True, "stream_options": {"include_usage": True},
             "chat_template_kwargs": {"enable_thinking": False}}
     req = urllib.request.Request(BASE + "/v1/chat/completions", json.dumps(body).encode(),
@@ -148,7 +158,7 @@ def chat(text, max_tokens=None):
             "prompt_tokens": usage.get("prompt_tokens"), "prompt_n_evaluated": timings.get("prompt_n"),
             "cache_n": timings.get("cache_n"), "prompt_ms": timings.get("prompt_ms"),
             "prompt_per_s": round(timings["prompt_per_second"], 1) if timings.get("prompt_per_second") else None,
-            "out": out[:40], "text_sha": hashlib.sha256(out.encode()).hexdigest()[:16]}
+            "out": out[:40], "text_sha": hashlib.sha256(out.encode()).hexdigest()[:16], **({"text": out} if full else {})}
 
 
 # ---------------------------------------------------------------- synthetic text
@@ -278,6 +288,161 @@ def phase3(cfg, images, outdir):
     return res
 
 
+def resident_pages(path):
+    """(resident, total) 4 KiB pages of a file in the page cache (mincore over an untouched read-only mapping)."""
+    import ctypes
+    import mmap
+    size = os.path.getsize(path)
+    if size == 0:
+        return 0, 0
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.mmap.restype = ctypes.c_void_p
+    libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]
+    libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
+    libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    pages = (size + 4095) // 4096
+    vec = ctypes.create_string_buffer(pages)
+    with open(path, "rb") as f:
+        addr = libc.mmap(None, size, mmap.PROT_READ, mmap.MAP_SHARED, f.fileno(), 0)
+        if addr in (None, ctypes.c_void_p(-1).value):
+            raise OSError(ctypes.get_errno(), "mmap")
+        try:
+            if libc.mincore(addr, size, vec) != 0:
+                raise OSError(ctypes.get_errno(), "mincore")
+        finally:
+            libc.munmap(addr, size)
+    return sum(b & 1 for b in vec.raw), pages
+
+
+def spill_residency(d):
+    out = []
+    for fn in sorted(os.listdir(d)):
+        if fn.endswith(".spill"):
+            r, n = resident_pages(os.path.join(d, fn))
+            out.append({"file": fn, "mb": round(n * 4096 / 1048576, 1), "resident_pages": r, "pages": n})
+    return out
+
+
+def cpu_experts_residency(cfg):
+    """cachectl residency (host) of the cpu_experts class; None for models without CPU experts."""
+    if not cfg.get("n_cpu_moe"):
+        return None
+    gguf = os.path.join("/srv/noevia-models", cfg["gguf"])
+    r = sh([CACHECTL, "residency", "--gguf", gguf, "--n-cpu-moe", str(cfg["n_cpu_moe"])], 300)
+    try:
+        c = json.loads(r.stdout.strip().splitlines()[-1])["classes"]["cpu_experts"]
+        return {"resident": c["resident"], "bytes": c["bytes"], "frac": c["frac"]}
+    except (ValueError, KeyError, IndexError):
+        return {"error": (r.stderr or r.stdout)[-300:]}
+
+
+def wait_spill_idle(srv, deadline_s=300):
+    """Wait until the server log shows no spill write in flight: no new .tmp files and the .spill set stable."""
+    end = time.time() + deadline_s
+    last = None
+    while time.time() < end:
+        names = sorted(os.listdir(SPILL_DIR)) if os.path.isdir(SPILL_DIR) else []
+        cur = (tuple(names), tuple(os.path.getsize(os.path.join(SPILL_DIR, n)) for n in names))
+        if not any(n.endswith(".tmp") for n in names) and cur == last:
+            return True
+        last = cur
+        time.sleep(2)
+    return False
+
+
+def phase4(cfg, images, outdir):
+    """r3-spill p4: A (31K) -> B (3K) -> [A, reply, +50 tokens] on three servers (see the module doc)."""
+    spill = SPILL_DIR or os.path.join(outdir, "spill")
+    globals()["SPILL_DIR"] = spill
+    tag = images[cfg["image"]]["ref"]
+
+    def clean_spill():
+        if os.path.isdir(spill):
+            # files are root-owned (container runs as root): remove them with a throw-away unnamed container
+            sh(["docker", "run", "--rm", "--network", "none", "--entrypoint", "/bin/sh", "-v", f"{spill}:/spill", tag,
+                "-c", "rm -rf /spill/* /spill/.lock"], 120)
+        shutil.rmtree(spill, ignore_errors=True)
+
+    arms = [
+        ("ram2048", ["--cache-ram", "2048"], False),
+        ("ram8192", ["--cache-ram", "8192"], False),
+        ("disk", ["--cache-ram", "2048", "--cache-disk-dir", "/spill", "--cache-disk-mib", "16384"], True),
+    ]
+    res = {"mem_before_gb": memavail_gb(), "spill_dir": spill}
+    texts = {}
+    for name, flags, disk in arms:
+        clean_spill()
+        mounts = []
+        if disk:
+            os.makedirs(spill, exist_ok=True)
+            os.chmod(spill, 0o777)
+            mounts = [f"{spill}:/spill"]
+        srv = Server(cfg, images, flags, os.path.join(outdir, f"server-p4-{name}.log"), mounts)
+        r = {"flags": " ".join(flags)}
+        try:
+            r["health_s"] = srv.start()
+            chat("Say hi.", 4)
+            if not texts:
+                texts["A"] = make_text(31000, 41)
+                texts["B"] = make_text(3000, 42)
+                texts["S"] = make_text(50, 43)
+                res["A_tokens"], res["B_tokens"], res["S_tokens"] = (tok_count(texts[k]) for k in "ABS")
+            if cfg.get("n_cpu_moe"):
+                # same page-cache start for every arm: read the CPU experts in rank order (host cachectl prewarm)
+                pw = sh([CACHECTL, "prewarm", "--gguf", os.path.join("/srv/noevia-models", cfg["gguf"]), "--rank",
+                         os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv"), "--n-cpu-moe",
+                         str(cfg["n_cpu_moe"])], 900)
+                r["prewarm_rc"] = pw.returncode
+            r["cpu_experts_start"] = cpu_experts_residency(cfg)
+            a = chat(texts["A"], 32, full=True)
+            r["A_cold"] = {k: v for k, v in a.items() if k != "text"}
+            r["B"] = chat(texts["B"])
+            if disk:
+                r["spill_idle"] = wait_spill_idle(srv)
+                r["spill_files"] = spill_residency(spill)
+            ret = chat(None, 64, messages=[{"role": "user", "content": texts["A"]},
+                                           {"role": "assistant", "content": a["text"]},
+                                           {"role": "user", "content": texts["S"]}], full=True)
+            r["A_return"] = ret
+            r["cpu_experts_end"] = cpu_experts_residency(cfg)
+            if disk:
+                r["spill_files_after_read"] = spill_residency(spill)
+            if disk:
+                r["smoke"] = smoke()
+            log = srv.log_text()
+            r["log_cache_lines"] = grep(log, r"disk tier|exceeds cache size|cache size limit|found better prompt|restor", 12)
+            r["lru_switch_gaps_s"] = lru_gaps(log)
+            r["mem_end_gb"] = memavail_gb()
+        finally:
+            srv.stop()
+        res[name] = r
+    clean_spill()
+
+    def ttft(arm):
+        return (res.get(arm, {}).get("A_return") or {}).get("ttft_s")
+
+    def frac(arm, k):
+        c = res.get(arm, {}).get(k)
+        return c.get("frac") if isinstance(c, dict) else None
+
+    v = {}
+    if ttft("ram2048") and ttft("disk"):
+        v["ttft_ratio_disk_vs_2048"] = round(ttft("disk") / ttft("ram2048"), 4)
+    v["text_identical_disk_vs_8192"] = (res["disk"].get("A_return", {}).get("text") ==
+                                        res["ram8192"].get("A_return", {}).get("text"))
+    files = res["disk"].get("spill_files") or []
+    v["spill_written"] = bool(files)
+    v["spill_resident_pages_after_write"] = sum(f["resident_pages"] for f in files)
+    v["spill_resident_pages_after_read"] = sum(f["resident_pages"] for f in res["disk"].get("spill_files_after_read") or [])
+    v["disk_read_logged"] = any("disk tier: read" in ln for ln in res["disk"].get("log_cache_lines", []))
+    if frac("disk", "cpu_experts_end") is not None:
+        v["cpu_experts_frac"] = {arm: [frac(arm, "cpu_experts_start"), frac(arm, "cpu_experts_end")] for arm, _, _ in arms}
+        v["cpu_experts_end_disk_minus_8192"] = round(frac("disk", "cpu_experts_end") - frac("ram8192", "cpu_experts_end"), 4)
+    v["smoke_disk"] = (res["disk"].get("smoke") or {}).get("score")
+    res["verdict"] = v
+    return res
+
+
 def smoke():
     """The 10 quality.SMOKE items as greedy chats (bench.py's request, but cache_prompt on so the checkpoints are used)."""
     score, answers = 0, []
@@ -338,9 +503,13 @@ def main():
     ap.add_argument("--env", action="append", default=[], help="K=V engine env, repeatable")
     ap.add_argument("--extra", default="", help="server flags appended to every phase")
     ap.add_argument("--max-tokens", type=int, default=8)
+    ap.add_argument("--model", choices=sorted(MODEL_KEYS), default="27b", help="measured-best config to run")
+    ap.add_argument("--spill-dir", default="", help="phase 4: host directory for the disk tier (default OUTDIR/spill)")
     a = ap.parse_args()
-    global MAX_TOKENS
+    global MAX_TOKENS, MODEL_KEY, SPILL_DIR
     MAX_TOKENS = a.max_tokens
+    MODEL_KEY = MODEL_KEYS[a.model]
+    SPILL_DIR = a.spill_dir
     EXTRA[:] = a.extra.split()
     os.makedirs(a.outdir, exist_ok=True)
     rules = Rules.load(os.path.join(ROOT, "rules.json"))
@@ -358,7 +527,7 @@ def main():
         summary["error"] = f"refused: MemAvailable {mem} GB < {MIN_MEM_GB} GB"
         print(json.dumps(summary, indent=1))
         sys.exit(2)
-    fns = {"1": ("cache_ram", phase1), "2": ("slot_save", phase2), "3": ("cache_reuse", phase3)}
+    fns = {"1": ("cache_ram", phase1), "2": ("slot_save", phase2), "3": ("cache_reuse", phase3), "4": ("spill", phase4)}
     for p in a.phases.split(","):
         name, fn = fns[p]
         try:
