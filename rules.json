@@ -368,7 +368,7 @@
    }
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:ffd1ebc-master",
+   "ref": "autoengine-llama:18d06fc-master",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -377,7 +377,7 @@
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "master ffd1ebc (linkstall + iq4reorder + r2-topkmask merged; 0567 tbo TOP_K_MASK 46/46, MUL_MAT iq4 138/138, GET_ROWS iq4 17/17 both cards, switches 0 and 1)",
+   "src": "master 18d06fc (ffd1ebc + r2-hygiene + r1-prefill-xchg GGML_SYCL_XCHG_CHUNKS default off); host-built 2026-11-14 20:45Z",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
