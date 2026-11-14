@@ -3,15 +3,15 @@
 Worker r2-audits (Opus medium), branch `r2-audits` off master 7715483, 2026-11-14. No model loads. The tree read
 here is `engine/llama` on master; the binary read is `/app/libggml-sycl.so` from the frozen image
 `autoengine-llama:51da580-live`. GPU numbers come from one evalq job, 0042-0543 (query plus a tiny-kernel launch
-benchmark, no model). Section 5 holds them once that job has run.
+benchmark, no model, 15 s), in section 5.
 
 ## Summary
 
 | Part | Answer | Effect on other items |
 |---|---|---|
 | (a) queues | Every ggml-sycl "stream" (8 per device) is the **same in-order queue**: `dpct::get_device(i).default_queue()`. No out-of-order queue is used. The dpct helper also builds one out-of-order queue per device and never uses it. | research-2 #2's precondition holds (in-order everywhere). Its suspected cause, an out-of-order queue, is absent. |
-| (a) events | Events that are kept are all waited on, or only feed device-side barriers. The one real defect is latent: `ggml_backend_sycl_event_wait` is a **host** wait. It is unused in our configs. Every launch (485 call sites) drops a returned `sycl::event`, and none uses the no-event free functions. | Whether dropping events costs anything is measured by job 0543 (§5). Skip the 485-site refactor unless no-event saves ≥ 1 µs per launch. |
-| (b) copy engine | **Yes.** Both B50s expose a copy-only queue group at ordinal 1. Seen in the b50-link trace (`copy_only_ordinals` mask 2 on both cards) and in the SSD tier log (`copy_ordinal=1`). SYCL itself opened only ordinal-0 (compute) immediate lists in the traced 27B run, so every SYCL memcpy shares the compute engine. | r1 item 10: overlap needs our own L0 list on ordinal 1 (b50-link's ring already does this, `ring.rs` `copy_ordinal`). A second SYCL queue will not get a blitter. The new `b50-qgroups` probe adds queue counts per group (§5). |
+| (a) events | Events that are kept are all waited on, or only feed device-side barriers. The one real defect is latent: `ggml_backend_sycl_event_wait` is a **host** wait. It is unused in our configs. Every launch (485 call sites) drops a returned `sycl::event`, and none uses the no-event free functions. | Measured (§5): no-event launch saves only 0.23-0.25 µs per launch (~0.5 ms/token upper bound). **research-2 #2 dropped.** |
+| (b) copy engine | **Yes.** Both B50s expose a copy-only queue group at ordinal 1. Seen in the b50-link trace (`copy_only_ordinals` mask 2 on both cards) and in the SSD tier log (`copy_ordinal=1`). SYCL itself opened only ordinal-0 (compute) immediate lists in the traced 27B run, so every SYCL memcpy shares the compute engine. | r1 item 10: overlap needs our own L0 list on ordinal 1 (b50-link's ring already does this, `ring.rs` `copy_ordinal`). A second SYCL queue will not get a blitter. Probe (§5): 1 copy-only queue per card, plus the 1 compute queue. |
 | (c) upstream | Our base is upstream 459ab1cdd (2026-11-11) plus #31873, #32058 and #31428. Upstream master (32bdc3a89, 2026-11-14) has 5 commits in `ggml/src/ggml-sycl` since then. **None touch MUL_MAT_ID.** #29809 (MXFP4 MoE) was merged 2026-10-10, before our base, so we have it. | No port for MUL_MAT_ID. Open PR #31998 (IQ4 reorder) is already ported (`iq4reorder`, ABAB 0539 queued). |
 | (d) spills | Hot decode kernels have **no spills** and none runs at SIMD 8. The **joint_matrix fused/grouped dequant GEMMs spill about 25 KB per thread at 256 GRF**. Flash-Next's prefill runs them for its 29 IQ2_* up/gate layers, because the ESIMD grouped kernel has no IQ2_* path. | New env-only A/B for r1-flagsweep-fn (§4.3). Possible ESIMD IQ2_* port later. |
 
@@ -153,11 +153,37 @@ grouped kernel. That is a kernel extension (C++ scope), and it should be propose
 Minor: D=512 `flash_attn_ext_vec`/`flash_attn_tile` instances spill 0.3-3.8 KB (Gemma-4-class head size, not in the
 current lineup). `ggml_mul_mat_q3_K_q8_1` (MMQ) spills 3.8-4 KB but is not on our paths (oneDNN/ESIMD take prefill).
 
-## 5. GPU results (job 0042-0543)
+## 5. GPU results (job 0042-0543, 14:16Z, 15 s, load 4.4-5.2, frozen image 51da580-live)
 
-Pending: the job is queued behind the r1 jobs. It runs `b50-qgroups` once, then `launchbench` (20k launches × 3 modes
-× 2 reps × 2 devices) under the frozen runtime's default adapter (the v2=0/1 arms were dropped under the lead's queue rule li86). Outputs land in
-`autoengine/state/tmp/r2-audits/{qgroups.json,launchbench-v2-*.jsonl}`.
+**b50-qgroups** (`state/tmp/r2-audits/qgroups.json`), identical on both cards (0000:04:00.0, 0000:08:00.0):
+
+| Ordinal | Flags | Queues | Note |
+|---|---|---|---|
+| 0 | compute + copy + cooperative_kernels | 1 | the one CCS queue SYCL uses |
+| 1 | **copy only** | **1** | one blitter (main BCS); no further link-copy groups are exposed |
+
+So there is exactly one independent copy queue per card. r1 item 10 can rely on one in-order copy list per
+device (as b50-link's ring already uses), not on several parallel blitters.
+
+**launchbench** (`state/tmp/r2-audits/launchbench-v2-default.jsonl`), 20,000 tiny launches per mode, 2 reps. Without
+a device selector the runtime lists each card twice. Devices 0/1 are the Level Zero entries (the backend ggml-sycl
+uses); devices 2/3 are the second backend's view of the same cards (slower in every mode). This is inferred from the
+order and the timings, since the benchmark did not print the backend.
+
+| Device | parallel_for, event dropped (today) | nd_launch, no event | parallel_for, events kept |
+|---|---|---|---|
+| 0 (L0) | 2.146 / 2.178 µs | 1.899 / 1.939 µs | 3.209 / 2.180 µs |
+| 1 (L0) | 2.078 / 2.073 µs | 1.844 / 1.836 µs | 2.980 / 2.110 µs |
+| 2, 3 | 4.04-4.25 µs | 2.73-2.79 µs | 3.51-3.72 µs |
+
+Host submit time equals wall time (the GPU keeps up with a tiny kernel), so these are pure host cost per launch.
+**On Level Zero, launching without an event saves 0.23-0.25 µs per launch (~11 %).** At about 2,000 launches per
+Flash-Next token, that is at most ~0.5 ms per token (~0.6 %) before overlap with GPU work, which is below ABAB noise.
+Keeping events costs about 1 µs on the first rep (pool growth), and nothing after it.
+
+**Verdict (a): below the 1 µs decision rule, so research-2 #2 is dropped.** Do not refactor the 485 launch sites.
+The 3.4 µs per launch that VTune shows in `zeCommandListAppendLaunchKernelWithArguments` for real kernels is argument
+and setup cost, not event cost.
 
 ## 6. Hand-offs
 - r1-flagsweep-27b (via b50-lead): 27B prefill `-ub 2048 -b 2048` cell (plan item 12, not run here).
