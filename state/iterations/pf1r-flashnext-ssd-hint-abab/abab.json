@@ -1,0 +1,91 @@
+{
+ "step": "pf1r-flashnext-ssd-hint-abab",
+ "a": "pf1a-flashnext-ssd-hint-on",
+ "b": "pf1b-flashnext-ssd-hint-off",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "default",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    14.11161347014955,
+    15.29719413479499
+   ],
+   "b": [
+    15.30888400074475,
+    12.73934307439995
+   ],
+   "pair_diffs": [
+    0.0848,
+    -0.1672
+   ],
+   "mean_diff": -0.0412,
+   "pairs_agree": false,
+   "secondary_mean_diff": {
+    "tg": -0.0151,
+    "pp": 0.0127
+   },
+   "regressions": [],
+   "load_max": [
+    17.2,
+    15.87,
+    15.26,
+    16.71
+   ],
+   "noise_cores": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "verdict": "cache-unstable",
+   "reason": "major faults in a measured window; rerun under C1",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 14.73998539324768,
+     "tg_4k": 14.11161347014955,
+     "pp": 49.34750994733277,
+     "smoke": 8,
+     "load": 1.6240234375,
+     "c1": "majflt 414 | MemAvail 24.81->24.66 GB | load 1.62->16.29 | resident 0.0003 | noise 0.0 cores | load max 17.2 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": 15.127013534207377,
+     "tg_4k": 15.30888400074475,
+     "pp": 50.14417862814339,
+     "smoke": 8,
+     "load": 13.55712890625,
+     "c1": "majflt 44 | MemAvail 24.74->25.46 GB | load 13.56->12.5 | resident 0.0003 | noise 0.0 cores | load max 15.87 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "A2",
+     "tg": 15.856294362294847,
+     "tg_4k": 15.29719413479499,
+     "pp": 49.905116180962594,
+     "smoke": 8,
+     "load": 10.212890625,
+     "c1": "majflt 133 | MemAvail 25.62->25.71 GB | load 10.21->10.06 | resident 0.0003 | noise 0.0 cores | load max 15.26 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B2",
+     "tg": 14.961583173201147,
+     "tg_4k": 12.73934307439995,
+     "pp": 50.36541360055048,
+     "smoke": 8,
+     "load": 8.31787109375,
+     "c1": "majflt 87 | MemAvail 25.87->24.3 GB | load 8.95->16.71 | resident 0.0003 | noise 0.0 cores | load max 16.71 | CACHE-UNSTABLE"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": null,
+  "B": null
+ },
+ "at": "2026-11-14T16:37Z"
+}

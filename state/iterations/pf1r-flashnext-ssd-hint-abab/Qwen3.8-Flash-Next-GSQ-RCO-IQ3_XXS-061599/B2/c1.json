@@ -1,0 +1,133 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": true,
+ "previous_job": {
+  "job": "0042-0551-autoengine-iq4glu-perf-abab",
+  "ended": "2026-11-14T15:58:04Z",
+  "model": null,
+  "current": "0042-0562-b50-prefetch-pf1r"
+ },
+ "before_load": {
+  "t": 1794673694.0,
+  "MemFree_gb": 31.22,
+  "MemAvailable_gb": 45.19,
+  "Cached_gb": 12.27,
+  "SwapFree_gb": 63.96,
+  "loadavg": [
+   9.04,
+   12.44,
+   11.92
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 4526379008,
+    "fraction": 0.0597,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 3824459776,
+     "fraction": 0.9941
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 685395968,
+     "fraction": 0.0236
+    },
+    "cpu_experts": {
+     "bytes": 42913525760,
+     "resident_bytes": 10805248,
+     "fraction": 0.0003
+    }
+   }
+  }
+ },
+ "window_start": {
+  "t": 1794673703.3,
+  "MemFree_gb": 11.83,
+  "MemAvailable_gb": 25.87,
+  "Cached_gb": 12.33,
+  "SwapFree_gb": 63.96,
+  "loadavg": [
+   8.95,
+   12.36,
+   11.9
+  ],
+  "majflt": 92,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 4549386240,
+    "fraction": 0.06,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 3846995968,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 685400064,
+     "fraction": 0.0236
+    },
+    "cpu_experts": {
+     "bytes": 42913525760,
+     "resident_bytes": 10805248,
+     "fraction": 0.0003
+    }
+   }
+  }
+ },
+ "window_end": {
+  "t": 1794674272.1,
+  "MemFree_gb": 10.18,
+  "MemAvailable_gb": 24.3,
+  "Cached_gb": 12.3,
+  "SwapFree_gb": 64.0,
+  "loadavg": [
+   16.71,
+   14.65,
+   13.24
+  ],
+  "majflt": 179,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 4183511040,
+    "fraction": 0.0552,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 3592265728,
+     "fraction": 0.9338
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 574717952,
+     "fraction": 0.0198
+    },
+    "cpu_experts": {
+     "bytes": 42913525760,
+     "resident_bytes": 10805248,
+     "fraction": 0.0003
+    }
+   }
+  }
+ },
+ "load_max_window": 16.71,
+ "noise_cores": 0.0,
+ "noise_cpus": "0-15",
+ "own_cpu_measured": true,
+ "noisy": false,
+ "majflt_window": 87,
+ "majflt_total": 179,
+ "mem_available_min_gb": 24.3,
+ "cache_unstable": true
+}
