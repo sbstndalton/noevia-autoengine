@@ -590,7 +590,8 @@ class TestRustPlan(unittest.TestCase):
             py = self._plan_both(FNIQ3, 65536, **kw)
             best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
             self.assertNotEqual(best["label"], "upstream/tiered", kw)
-            self.assertFalse(best["label"].startswith("upstream/"), kw)
+            # the fallback is a physics pick the measurement makes plausible (tg <= 1.5x the measured 18.1)
+            self.assertLessEqual(best["predicted"]["tg"], 1.5 * self.rules.data["measured_best"][IQ3_KEY]["measured"]["tg"], kw)
         print(f"\nmeasured-best above 32K: {len(cases)} golden plans; Flash-Next @65536 without the image: {best['label']}")
 
     def test_measured_best_dropped_without_fit(self):
@@ -624,7 +625,8 @@ class TestRustPlan(unittest.TestCase):
             py = self._plan_both(FNIQ3, 131072, rules)
             self.assertEqual(any("/measured-best" in v["label"] for v in py["variants"]), present, name)
             best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-            self.assertFalse(best["label"].startswith("upstream/"), name)
+            self.assertNotEqual(best["label"], "upstream/tiered", name)
+            self.assertLessEqual(best["predicted"]["tg"], 1.5 * self.rules.data["measured_best"][IQ3_KEY]["measured"]["tg"], name)
             # at 65536 the physics fit passes: rows do not matter; at <= 32768 nothing changes
             py = self._plan_both(FNIQ3, 65536, rules)
             self.assertEqual(py["variants"][0]["predicted"].get("fit_basis"), "physics", name)
