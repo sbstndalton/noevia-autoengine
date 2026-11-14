@@ -2311,7 +2311,7 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-14T03:40:07Z",
+ "updated_at": "2026-11-14T04:49:09Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
@@ -2385,22 +2385,18 @@
     "env": {
      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
-     "GGML_SYCL_B50LINK": "2",
      "GGML_SYCL_IQ4NL_NCOLS": "1"
     }
    },
    "measured": {
-    "tg": 25.4,
-    "tg_4k": 25.1,
-    "pp": 411.3,
+    "tg_4k": 26.45,
     "yardstick": "ae-speed-v1",
-    "confirming_runs": 3
+    "src_measure": "0511 IQ4NL-only arm (b50-link ABAB)"
    },
-   "src": "048a-live-27b",
+   "src": "0511-iq4nl",
    "label": "ae-llama/measured-best",
    "source": "confirmed",
-   "note": "b50-link 0511 ABAB (IQ4NL_NCOLS + B50LINK=2: 23.93 -> 27.22 @4K, smoke 7=7, both pairs agree) + freeze acceptance 048a on autoengine-llama:51da580-live (25.4 short / 25.1 @4K / pp 411 / smoke 9, load 5); 128K fit 0513: -c 135168 loads, VRAM 13.9/13.9 GiB, 13.1 t/s @128K"
+   "note": "live-20261114 freeze: 041a + GGML_SYCL_IQ4NL_NCOLS=1, GGML_SYCL_B50LINK unset (lead 04:31Z). IQ4NL alone: 0511 ABAB 23.93 -> 26.45 @4K; bit-identical to flags off (b50-opus-q 0520). 048c re-measures it on 51da580-live. 048a (both flags, same image): 25.4 short / 25.1 @4K, load 5."
   }
- },
- "measured_best_pending": {}
+ }
 }
