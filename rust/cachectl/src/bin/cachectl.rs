@@ -4,15 +4,15 @@
 //!   cachectl residency --gguf FIRST_SHARD [--n-cpu-moe N]                 resident bytes per class (mincore) + meminfo
 //!   cachectl faults    (--pid N | --cgroup DIR | --container NAME)        major-fault counter (take a delta)
 //!   cachectl drop      --gguf FIRST_SHARD [--n-cpu-moe N] [--class a,b]   posix_fadvise(DONTNEED) ("cold", rule 7)
-//!   cachectl prewarm   --gguf FIRST_SHARD --rank hot.tsv [--n-cpu-moe N] [--budget-gb X]
+//!   cachectl prewarm   --gguf FIRST_SHARD --rank hot.tsv [--n-cpu-moe N] [--budget-gb X] [--skip-repacked]
 //!                                                                          read CPU experts in rank order (pread)
 //!   cachectl sample    --gguf FIRST_SHARD [--n-cpu-moe N] --container NAME --out FILE.jsonl
 //!                      [--interval-s 5] --deadline-s S                    one JSON line per interval until S or exit
 //!   cachectl budget                                                       the S0.4 RAM budget from this process's view
 //! All output is one JSON object per line. --n-cpu-moe defaults to 42 (the Flash-Next default).
-//! On an AVX2 host the CPU experts that ggml-cpu repacks at load are their own class, cpu_repacked (prewarm skips
-//! them, cpu_experts residency excludes them); `--no-repack` (the launch has llama's --no-repack) keeps them in
-//! cpu_experts.
+//! On an AVX2 host the CPU experts that ggml-cpu repacks at load are their own class, cpu_repacked (
+//! cpu_experts residency excludes them; prewarm still reads them unless `--skip-repacked`, for when a preload reads
+//! them ahead of the load); `--no-repack` (the launch has llama's --no-repack) keeps them in cpu_experts.
 
 use cachectl::{class_ranges, gguf, sys, Class, GB};
 use std::collections::BTreeMap;
@@ -172,8 +172,10 @@ fn main() {
             let budget = (a.num("budget-gb", f64::INFINITY) * GB as f64) as u64;
             let mut by_layer: BTreeMap<u32, Vec<&gguf::Tensor>> = BTreeMap::new();
             for t in &g.tensors {
-                // repacked experts are copied out of the mapping at load: their file pages are dead weight
-                if cachectl::classify_tensor(t, ncm, rp) == Class::CpuExperts {
+                // repacked experts are copied out of the mapping at load (their pages are dead after it), but until
+                // a preload reads them they stay in the prewarm; --skip-repacked leaves them out
+                let c = cachectl::classify_tensor(t, ncm, rp);
+                if c == Class::CpuExperts || (c == Class::CpuRepacked && a.get("skip-repacked").is_none()) {
                     by_layer.entry(cachectl::expert_layer(&t.name).unwrap_or(u32::MAX)).or_default().push(t);
                 }
             }
