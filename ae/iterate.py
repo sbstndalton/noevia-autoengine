@@ -247,7 +247,7 @@ def run_step(step: str) -> dict:
             if c1rec.get("noisy"):
                 row["noisy"] = True
                 row["note"] = (row.get("note", "") + "; " if row.get("note") else "") + \
-                    f"noisy (1-min load {c1rec.get('load_max_window')} > {c1mod.NOISY_LOAD:g} in the window): re-measure"
+                    f"noisy ({c1rec.get('noise_cores')} cores of other work on CPUs {c1mod.NOISE_CPUS} > {c1mod.NOISY_CORES:g} in the window; load max {c1rec.get('load_max_window')}): re-measure"
         swapped = run_swapped(res)
         if swapped and row.get("verdict") in ("keep", "baseline"):
             # owner 22:20Z: a run that swaps (swap shares the NVMe the SSD tier streams from) is a failed run
@@ -525,11 +525,13 @@ def abab_verdict(runs: list[dict], metric: str = ABAB_METRIC, gate_frac: float =
     out["secondary_mean_diff"] = sec
     out["regressions"] = [m for m, d in sec.items() if d < -gate_frac]
     out["load_max"] = [(r.get("c1") or {}).get("load_max_window") for r in runs]
+    out["noise_cores"] = [(r.get("c1") or {}).get("noise_cores") for r in runs]
     if any((r.get("c1") or {}).get("cache_unstable") for r in runs):
         return dict(out, verdict="cache-unstable", reason="major faults in a measured window; rerun under C1")
     if any((r.get("c1") or {}).get("noisy") for r in runs):
-        return dict(out, verdict="noisy", reason=f"1-min load above {c1mod.NOISY_LOAD:g} in a measured window "
-                                                  f"(max per run {out['load_max']}); re-measure on a quiet host")
+        return dict(out, verdict="noisy", reason=f"other work above {c1mod.NOISY_CORES:g} cores on CPUs {c1mod.NOISE_CPUS} "
+                                                  f"in a measured window (per run {out['noise_cores']}, load max "
+                                                  f"{out['load_max']}); re-measure on a quiet host")
     if min(b) > max(a) and all(d > 0 for d in diffs) and out["mean_diff"] > gate_frac:
         return dict(out, verdict="better")
     if min(a) > max(b) and all(d < 0 for d in diffs) and out["mean_diff"] < -gate_frac:

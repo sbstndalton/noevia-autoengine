@@ -1,0 +1,90 @@
+{
+ "step": "abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on",
+ "a": "052a-27b-iq4ro-off",
+ "b": "052b-27b-iq4ro-on",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    23.508881537242992,
+    23.33286548029803
+   ],
+   "b": [
+    26.486735142793812,
+    25.634163706421212
+   ],
+   "pair_diffs": [
+    0.1267,
+    0.0986
+   ],
+   "mean_diff": 0.1126,
+   "pairs_agree": true,
+   "secondary_mean_diff": {
+    "tg": 0.0799,
+    "pp": 0.0022
+   },
+   "regressions": [],
+   "load_max": [
+    2.07,
+    2.74,
+    3.56,
+    7.97
+   ],
+   "noise_cores": [
+    0.38,
+    0.37,
+    0.38,
+    0.48
+   ],
+   "verdict": "better",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 24.13656477675042,
+     "tg_4k": 23.508881537242992,
+     "pp": 406.80564896099156,
+     "smoke": 9,
+     "load": 1.6845703125,
+     "c1": "majflt 22 | MemAvail 42.95->34.03 GB | load 1.68->1.99 | resident 1.0 | noise 0.38 cores | load max 2.07"
+    },
+    {
+     "tag": "B1",
+     "tg": 26.122580410376177,
+     "tg_4k": 26.486735142793812,
+     "pp": 415.20490739770037,
+     "smoke": 9,
+     "load": 2.73974609375,
+     "c1": "majflt 0 | MemAvail 42.57->34.52 GB | load 2.74->1.71 | resident 1.0 | noise 0.37 cores | load max 2.74"
+    },
+    {
+     "tag": "A2",
+     "tg": 23.895697935514598,
+     "tg_4k": 23.33286548029803,
+     "pp": 406.9041015218765,
+     "smoke": 9,
+     "load": 2.6513671875,
+     "c1": "majflt 0 | MemAvail 42.96->34.53 GB | load 2.65->1.98 | resident 1.0 | noise 0.38 cores | load max 3.56"
+    },
+    {
+     "tag": "B2",
+     "tg": 25.746269713015145,
+     "tg_4k": 25.634163706421212,
+     "pp": 400.319865593289,
+     "smoke": 9,
+     "load": 1.9111328125,
+     "c1": "majflt 0 | MemAvail 42.98->31.22 GB | load 1.91->7.97 | resident 1.0 | noise 0.48 cores | load max 7.97"
+    }
+   ],
+   "learned": 1
+  }
+ ],
+ "pre": {
+  "A": null,
+  "B": null
+ },
+ "at": "2026-11-14T13:31Z"
+}
