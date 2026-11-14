@@ -273,6 +273,49 @@ impl<'a> Predictor<'a> {
     }
 }
 
+/// Recall of a ranked prediction list at the cutoffs `SCORE_CUTS` (prefixes of the list), summed over calls. Used to
+/// compare the graph's router hint with `Predictor` on the same tokens (research/EXPERT-PREDICTOR.md gate 1).
+pub const SCORE_CUTS: [usize; 4] = [10, 16, 32, 64];
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Score {
+    pub calls: u64,
+    pub actual: u64,
+    pub hits: [u64; 4],
+}
+
+impl Score {
+    /// `ranked` best first (may repeat ids or hold negatives: both ignored); `actual` the experts the layer routed.
+    pub fn add(&mut self, ranked: &[i32], actual: &[i32]) {
+        let act: Vec<i32> = actual.iter().copied().filter(|&e| e >= 0).collect();
+        if act.is_empty() {
+            return;
+        }
+        self.calls += 1;
+        self.actual += act.len() as u64;
+        let mut seen: Vec<i32> = Vec::new();
+        for (ci, &cut) in SCORE_CUTS.iter().enumerate() {
+            seen.clear();
+            for &e in ranked.iter().take(cut) {
+                if e >= 0 && !seen.contains(&e) {
+                    seen.push(e);
+                }
+            }
+            self.hits[ci] += act.iter().filter(|e| seen.contains(e)).count() as u64;
+        }
+    }
+
+    pub fn recall(&self) -> [f64; 4] {
+        let d = self.actual.max(1) as f64;
+        [self.hits[0] as f64 / d, self.hits[1] as f64 / d, self.hits[2] as f64 / d, self.hits[3] as f64 / d]
+    }
+
+    pub fn report(&self, name: &str) -> String {
+        let r = self.recall();
+        format!("{name}: calls {} routes {} recall@10 {:.3} @16 {:.3} @32 {:.3} @64 {:.3}", self.calls, self.actual, r[0], r[1], r[2], r[3])
+    }
+}
+
 /// Held-out split: every third request segment (1, 4, 7, ...) is test, as tools/route_predict.py.
 pub fn split(tokens: &[Token]) -> (Vec<&Token>, Vec<&Token>) {
     let mut segs: Vec<u32> = tokens.iter().map(|t| t.segment).collect();
@@ -360,6 +403,18 @@ mod tests {
         assert_eq!(r.rows[0][2].iter().map(|x| x.0).collect::<Vec<_>>(), t.rows[0][2].iter().map(|x| x.0).collect::<Vec<_>>());
         assert!(Table::from_bytes(&b[..b.len() - 1]).is_err());
         assert!(Table::from_bytes(b"AEP00002").is_err());
+    }
+
+    #[test]
+    fn score_prefix_recall() {
+        let mut s = Score::default();
+        let ranked: Vec<i32> = (0..40).collect();
+        s.add(&ranked, &[0, 5, 12, 33, 99]);
+        s.add(&[3, 3, -1], &[3]);
+        s.add(&ranked, &[]);
+        assert_eq!((s.calls, s.actual), (2, 6));
+        assert_eq!(s.hits, [3, 4, 4, 5]);
+        assert!(s.report("hint").starts_with("hint: calls 2 routes 6 recall@10 0.500"));
     }
 
     #[test]

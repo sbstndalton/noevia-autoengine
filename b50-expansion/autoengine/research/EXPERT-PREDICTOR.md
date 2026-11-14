@@ -60,9 +60,15 @@ What the numbers say:
   It is C++, so it needs the owner's rule check. It is a port of InferSSD's hint, rearranged, not new maths.
 
 ## Gates and order (GPU, after 13:05Z, B50 lock)
-1. **Router-hint accuracy (one job, ~5 GPU-min).** Add a trace record `0x04 hint: layer u16, n u8, ids u16 x n`,
-   written where the sink receives the hint. Run the 0300 prompts on the Flash-Next SSD-tier config (040a), then run
-   `route_predict.py --hint` (to be added) for the router hint vs mix on the same tokens.
+1. **Router-hint accuracy (one job, ~5 GPU-min).** engine/llama has no AECT trace writer (it is only on the unmerged
+   `cache` branch, in the engine/inferssd tree), and the sink keeps no hint-vs-actual statistic.
+   - `kimi_cpu_sink_prefetch_hint` (`ggml/src/ggml-cpu/ssd/cpu-sink.cpp`) stores the hint (layer, up to 64 ids).
+   - Add glue at the next `run_activation` of that layer: pass the stored hint and the actual ids to a Rust counter
+     (`aep_hint_score` in rust/expert-predict, recall at 10/16/32). Run Stage A's `aep_predict` beside it on the same
+     ids.
+   - Print both at sink teardown, behind `AE_EXPERT_PREDICT_SCORE=1`. That is two glue call sites, with the logic in
+     Rust (the HOTX pattern).
+   - Run the 0300 prompts on the Flash-Next SSD-tier config (040a).
    - **Gate:** if mix@32 >= 0.9 x hint@32, do Stage A only.
 2. **Stage A in an SSD-tier config** (Flash-Next 040a, and Phase-2 models that don't fit RAM). ABAB per ae-speed v1,
    with `AE_EXPERT_PREDICT` set vs unset and the graph hint off in both. Telemetry: prefetch hits and miss stall ms

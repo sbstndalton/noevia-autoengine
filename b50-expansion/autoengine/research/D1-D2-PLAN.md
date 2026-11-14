@@ -8,9 +8,12 @@ llama-server with concurrent HTTP clients. That is also closer to how Noevia use
 ## Facts this plan rests on (no new measurement)
 - KV per token, f16, from GGUF metadata (ITERATIONS 06:48Z): 27B 64 KiB (16 full-attention layers x 4 KV heads x
   512 x 2 B); Flash-Next 24 KiB, plus 3 KiB of indexer keys.
-- The slot save measured 81 KB/token (31,252 tokens -> 2.5 GB). 64 KiB is 65.5 KB, and the rest is per-slot state
-  that does not scale with tokens (DeltaNet recurrent state, MTP context). So 81 KB is the file size and 64 KiB is
-  the KV size. The ~30 KB in measured.md:60 is wrong for the 27B and should be corrected when this lands.
+- The slot save measured 81 KB/token (31,252 tokens -> 2.5 GB). 64 KiB is 65.5 KB, so ~0.45 GB of the file is not
+  KV. My guess, unverified, is per-slot state that does not scale with tokens (DeltaNet recurrent state, MTP context).
+  d2c can check this: saves at two prefix lengths give the fixed part. So 81 KB is the file size per token, and 64 KiB
+  is the KV size.
+- The "81 KB vs ~30 KB, 2.7x discrepancy" in li75 C is not a discrepancy. measured.md:60's ~30 KB/token is for
+  Ornith-122B, which has 12 full-attention layers, not the 27B.
 - `--cache-reuse` is refused on Qwen3.8 hybrid models ("not supported by this context"). Prefix reuse has to be an
   exact-prefix restore: the in-RAM `--cache-ram` prompt cache or a slot file.
 - A 2-4 row pass costs about 1.13x of one row once IQ4NL_NCOLS is on (b50-link profile 0511). That is the basis of the

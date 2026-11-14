@@ -244,6 +244,10 @@ def run_step(step: str) -> dict:
                 row["cache_unstable"] = True
                 row["note"] = (row.get("note", "") + "; " if row.get("note") else "") + \
                     "cache-unstable (major faults in the measured window): supports no claim, rerun under C1"
+            if c1rec.get("noisy"):
+                row["noisy"] = True
+                row["note"] = (row.get("note", "") + "; " if row.get("note") else "") + \
+                    f"noisy (1-min load {c1rec.get('load_max_window')} > {c1mod.NOISY_LOAD:g} in the window): re-measure"
         swapped = run_swapped(res)
         if swapped and row.get("verdict") in ("keep", "baseline"):
             # owner 22:20Z: a run that swaps (swap shares the NVMe the SSD tier streams from) is a failed run
@@ -316,8 +320,8 @@ def learn_measured_best(rules: Rules, step: str, x: dict, doc: dict, res: dict, 
         return 0                                 # prefill-only / partial measurement
     if run_swapped(res) or cfg.get("tiered_by") or cfg.get("gguf", x["gguf"]) != x["gguf"]:
         return 0
-    if (res.get("c1") or {}).get("cache_unstable"):
-        return 0                                 # major faults in the measured window: no claim either way
+    if (res.get("c1") or {}).get("cache_unstable") or (res.get("c1") or {}).get("noisy"):
+        return 0                                 # major faults or a loaded host in the measured window: no claim
     if not _quality_passed(quality_step or step, x, res, rules):
         return 0
     img = _rules_image(rules, doc, cfg.get("image"))
@@ -520,8 +524,12 @@ def abab_verdict(runs: list[dict], metric: str = ABAB_METRIC, gate_frac: float =
             sec[m] = round(_mean([(runs[i + 1][m] - runs[i][m]) / runs[i][m] for i in (0, 2)]), 4)
     out["secondary_mean_diff"] = sec
     out["regressions"] = [m for m, d in sec.items() if d < -gate_frac]
+    out["load_max"] = [(r.get("c1") or {}).get("load_max_window") for r in runs]
     if any((r.get("c1") or {}).get("cache_unstable") for r in runs):
         return dict(out, verdict="cache-unstable", reason="major faults in a measured window; rerun under C1")
+    if any((r.get("c1") or {}).get("noisy") for r in runs):
+        return dict(out, verdict="noisy", reason=f"1-min load above {c1mod.NOISY_LOAD:g} in a measured window "
+                                                  f"(max per run {out['load_max']}); re-measure on a quiet host")
     if min(b) > max(a) and all(d > 0 for d in diffs) and out["mean_diff"] > gate_frac:
         return dict(out, verdict="better")
     if min(a) > max(b) and all(d < 0 for d in diffs) and out["mean_diff"] < -gate_frac:

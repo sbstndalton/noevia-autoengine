@@ -321,6 +321,36 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-bf16nc": {
+   "ref": "autoengine-llama:f653d76-bf16nc",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch bf16nc f653d76 = 51da580-live tree + GGML_SYCL_BF16_NCOLS (BF16 2..8-column mat-vec, default off) + F8_E4M3 supports_op fix; tbo 242/242 (0525)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-iq4ro": {
+   "ref": "autoengine-llama:caa0608-iq4ro",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch iq4reorder caa0608 = master tree + llama.cpp #31998 IQ4_NL/IQ4_XS reorder port (GGML_SYCL_IQ4_REORDER, default off); tbo MUL_MAT 138/138 + GET_ROWS 17/17 both cards at 0 and 1 (0527)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
@@ -2346,7 +2376,7 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-14T05:21:07Z",
+ "updated_at": "2026-11-14T10:06:11Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
@@ -2424,11 +2454,13 @@
     }
    },
    "measured": {
-    "tg_4k": 26.45,
+    "tg": 24.6,
+    "tg_4k": 24.3,
+    "pp": 409.0,
     "yardstick": "ae-speed-v1",
-    "src_measure": "0511 IQ4NL-only arm (b50-link ABAB)"
+    "src_measure": "048c (51da580-live, 041a + IQ4NL_NCOLS=1, B50LINK unset, load 5): 24.6 short / 24.3 @4K / pp 409, smoke 9; earlier entry {tg_4k 26.45, 0511 IQ4NL-only arm} had no tg/pp, so the planner ignored it"
    },
-   "src": "0511-iq4nl",
+   "src": "048c",
    "label": "ae-llama/measured-best",
    "source": "confirmed",
    "note": "live-20261114 freeze: 041a + GGML_SYCL_IQ4NL_NCOLS=1, GGML_SYCL_B50LINK unset (lead 04:31Z). IQ4NL alone: 0511 ABAB 23.93 -> 26.45 @4K; bit-identical to flags off (b50-opus-q 0520). 048c re-measures it on 51da580-live. 048a (both flags, same image): 25.4 short / 25.1 @4K, load 5."
