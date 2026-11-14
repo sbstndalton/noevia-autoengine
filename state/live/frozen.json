@@ -2,7 +2,7 @@
  "schema": 1,
  "frozen_utc": "2026-11-14T08:00:00Z",
  "image": "autoengine-llama:51da580-live",
- "note": "written by B50 manager 2026-11-14 ~06:00Z from the final demo config (lead 04:48Z: 27B IQ4NL_NCOLS=1, B50LINK unset; Flash-Next ncm42 50g); autoengine may overwrite at 08:00Z",
+ "note": "written by B50 manager 2026-11-14 ~06:00Z from the final demo config (lead 04:48Z: 27B IQ4NL_NCOLS=1, B50LINK unset; Flash-Next ncm42 50g); autoengine may overwrite at 08:00Z; 09:40Z manager: --no-webui removed so the owner can chat in the browser (no compute effect)",
  "models": {
   "27b": {
    "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
@@ -32,7 +32,6 @@
     "1",
     "--jinja",
     "--metrics",
-    "--no-webui",
     "--spec-type",
     "draft-mtp",
     "--spec-draft-n-max",
@@ -73,7 +72,6 @@
     "1",
     "--jinja",
     "--metrics",
-    "--no-webui",
     "--spec-type",
     "draft-mtp",
     "--model-draft",
