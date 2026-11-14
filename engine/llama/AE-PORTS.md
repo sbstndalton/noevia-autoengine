@@ -55,3 +55,19 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
   src/llama-model.{h,cpp}, tests/test-hot-experts.cpp; policy crate rust/hot-experts. Details: `HOTX.md`.
 - Switch: env `AE_HOT_EXPERTS=<ranked hot.tsv>` (unset = off, unchanged behaviour). Budget/placement envs in HOTX.md.
 - GPU verify: `llama_hot_experts: pinned P experts of L layers (...)` WARN line at context creation.
+
+## IQ4_NL / IQ4_XS weight reorder (port of llama.cpp PR #31998, MIT, open upstream)
+- Source: ggml-org/llama.cpp PR #31998 "sycl: add IQ4_NL and IQ4_XS weight reorder" @ 2ceca9d4 (Titaniumtown), same
+  licence as this tree. Files: convert.cpp, dequantize.hpp, fused-gemm.cpp (fg_soa for IQ4), getrows.cpp, ggml-sycl.cpp
+  (reorder_qw_iq4), mmvq.cpp, quants.hpp, vecdotq.hpp, tests/test-backend-ops.cpp.
+- Hand-merged: mmvq IQ4_NL keeps our GGML_SYCL_IQ4NL_NCOLS multi-column path for unreordered weights; the reordered
+  branch comes first. fused-gemm.cpp include order.
+- Switch: env `GGML_SYCL_IQ4_REORDER=1` (default 0: `ggml_sycl_supports_reorder_mmvq` returns false for IQ4, so nothing
+  is reordered and behaviour is unchanged). 2D weights only; IQ4 MoE experts are never reordered (not in
+  opt_for_reorder_id), the SSD decode engine uses its own buffers.
+- Interaction: the plain-layout fused GLU (iq4_xs gate + q5_K up, UD-Q4_K_XL 27B) declines reordered weights and falls
+  back to two reordered GEMVs. Measure the 27B with the switch on before claiming the ~3-4 ms/pass.
+- Upstream (B70, m=4096 k=14336): iq4_nl n=1 316 -> 70 us, n=8 2633 -> 132 us; iq4_xs 1.2-1.5x.
+- GPU verify (after 13:05Z): syntax check, image, test-backend-ops MUL_MAT + GET_ROWS iq4_nl/iq4_xs with
+  GGML_SYCL_IQ4_REORDER=1 (and =0 as control), then 27B ABAB 0 vs 1 on the frozen config.
+- Status: merged on CPU only; not yet compiled.
