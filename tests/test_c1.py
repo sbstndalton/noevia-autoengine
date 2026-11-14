@@ -474,11 +474,25 @@ class ColdStartLog(unittest.TestCase):
     def test_stamps_and_edge_cases(self):
         self.assertAlmostEqual(c1.log_secs("1.02.132.408"), 62.132408)
         self.assertAlmostEqual(c1.log_secs("1.00.00.000.500"), 3600.0005)
-        self.assertEqual(c1.cold_from_log("no stamps here"), {"t_load_s": None, "t_listening_s": None, "requests": []})
+        self.assertEqual(c1.cold_from_log("no stamps here"), {"t_load_s": None, "t_listening_s": None, "requests": [],
+                                                               "load_timing": []})
         self.assertIsNone(c1.cold_summary({"requests": []})["req1_ttft_ratio"])
         pre = 'drop ok\n{"prewarmed_bytes":34639616000,"experts":20378,"secs":9.6,"threads":8}\n{"at":1.0}'
         self.assertEqual(c1.prewarm_secs(pre), 9.6)
         self.assertIsNone(c1.prewarm_secs("nothing"))
+        pre = 'prewarm-out x\n{"preloaded_bytes":13219738240,"main_bytes":1,"draft_bytes":2,"secs":3.21,"threads":8}'
+        self.assertEqual(c1.preload_secs(pre), 3.21)
+        self.assertIsNone(c1.preload_secs('{"prewarmed_bytes":1,"secs":2}'))
+
+    def test_load_timing_lines(self):
+        """AE_LOAD_TIMING=1 (council r2 item 4): the loader's two log lines, as llama.cpp prints them."""
+        log = ("0.00.512.001 I llama_model_loader: AE_LOAD_TIMING mmap setup 0.412 s (2 files, populate off)\n"
+               "0.06.100.000 I load_all_data: AE_LOAD_TIMING upload loop 4.218 s (tensor_set 3.901 s, staging waits 0.000 s, "
+               "file reads 0.000 s), 1222 tensors, in place 36.60 GiB, copied: SYCL0 5.10 GiB, SYCL1 4.60 GiB\n")
+        p = c1.cold_from_log(log)
+        self.assertEqual(p["load_timing"], [{"mmap_s": 0.412}, {"loop_s": 4.218, "tensor_set_s": 3.901,
+                                                                "staging_wait_s": 0.0, "file_read_s": 0.0}])
+        self.assertEqual(c1.cold_summary(p)["load_timing"], p["load_timing"])
 
 
 _g0spec = importlib.util.spec_from_file_location("g0_report", os.path.join(ROOT, "tools", "g0_report.py"))

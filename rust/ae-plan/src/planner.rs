@@ -34,7 +34,7 @@ pub fn kv_bytes_per_elem(t: &str) -> f64 {
 pub fn config_id(cfg: &Value) -> String {
     let mut c = Map::new();
     for (k, v) in cfg.as_object().unwrap() {
-        if !matches!(k.as_str(), "label" | "why" | "predicted") {
+        if !matches!(k.as_str(), "label" | "why" | "predicted" | "start") {
             c.insert(k.clone(), v.clone());
         }
     }
@@ -926,7 +926,7 @@ pub fn inferssd_option(rules: &Rules) -> Value {
 
 // ------------------------------------------------------------------ measured-best override
 
-pub const MEASURED_BEST_VOLATILE: [&str; 5] = ["label", "why", "predicted", "role", "step"];
+pub const MEASURED_BEST_VOLATILE: [&str; 6] = ["label", "why", "predicted", "role", "step", "start"];
 
 pub fn image_available(rules: &Rules, img: &str, available_images: Option<&[String]>) -> bool {
     let images = rules.images();
@@ -1006,6 +1006,24 @@ pub struct PlanArgs<'a> {
     pub reference: Option<Value>,
     pub available_images: Option<&'a [String]>,
     pub budget: usize,
+}
+
+/// The launch's start sequence (council r2 item 4): `cachectl preload` of what the load reads (all but the CPU experts
+/// and the PLE table, then the draft GGUF), started with the container. Derived from the config, so it is not part of
+/// config_id. llama.cpp configs only; the SSD tier streams its experts and gets none.
+pub fn start_block(cfg: &Value) -> Option<Value> {
+    if cfg_str(cfg, "engine") != "llamacpp" || is_ssd_tier(cfg) {
+        return None;
+    }
+    let draft = get(get(cfg, "spec"), "model");
+    Some(json!({"preload": {"gguf": get(cfg, "gguf").clone(), "n_cpu_moe": n_cpu_moe(cfg),
+                            "draft": if truthy(draft) { draft.clone() } else { Value::Null }, "threads": 8}}))
+}
+
+fn set_start(cfg: &mut Value) {
+    if let Some(st) = start_block(cfg) {
+        set(cfg, "start", st);
+    }
 }
 
 pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &PlanArgs) -> Value {
@@ -1118,6 +1136,9 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
         }
     }
     chosen.truncate(a.budget);
+    for v in chosen.iter_mut().chain(variants.iter_mut()) {
+        set_start(v);
+    }
     json!({"model": m.name, "fingerprint": m.fingerprint, "gguf": gguf_rel, "ctx": ctx, "hardware": hw.fingerprint(),
         "candidates": chosen, "variants": variants, "strata": strata_option(m, ctx, rules), "inferssd": inferssd_option(rules)})
 }

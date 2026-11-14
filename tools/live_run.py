@@ -23,6 +23,7 @@ import datetime as dt
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -292,6 +293,21 @@ def prewarm_for(argv: list[str], m: dict) -> list[str]:
     for k, v in vals.items():
         if k in a:
             a[a.index(k) + 1] = v
+    return a
+
+
+def preload_for(cachectl: str, m: dict) -> list[str]:
+    """council r2 item 4: `cachectl preload` of what this model's load reads (all but the CPU experts and the PLE table,
+    then the --model-draft GGUF), started with the container. Needs a cachectl with `preload` (AE_CACHECTL)."""
+    fl = m.get("flags") or []
+    a = [cachectl, "preload", "--gguf", f"{MODELS_DIR}/{m['gguf']}", "--n-cpu-moe", "0", "--threads", "8"]
+    for opt in ("--n-cpu-moe", "-ncmoe"):
+        if opt in fl:
+            a[a.index("--n-cpu-moe") + 1] = fl[fl.index(opt) + 1]
+    for opt in ("--model-draft", "-md"):
+        if opt in fl:
+            d = fl[fl.index(opt) + 1]
+            a += ["--draft", MODELS_DIR + d[2:] if d.startswith("/m/") else d]
     return a
 
 
@@ -887,26 +903,39 @@ class Runner:
         try:
             res["cache_label"] = self.cache_label(m["gguf"])
             job = None
+            import live_launch
+            # council r2 item 4 (AE_PRELOAD=1): the bytes the load reads are read ahead with the container start,
+            # and the CPU-expert prewarm follows them (the load waits on the first, only the first request on the second)
+            preload = preload_for(live_launch.CACHECTL, m) if os.environ.get("AE_PRELOAD") == "1" else None
             if model == "flashnext":
                 # council r1 item 3: the CPU-expert prewarm runs while the container loads (both read the same disk;
                 # ~45 GB together instead of 36 s prewarm + 18.5 s load one after the other); joined before any request
-                import live_launch
                 pre, resid = (prewarm_for(x, m) for x in live_launch.warmup_cmds())
+                if preload:
+                    pre = ["bash", "-c", f"{shlex.join(preload)}; {shlex.join(pre)}"]
                 job = self.h.spawn(pre, 900)
-                self.log("cachectl prewarm started next to the container start")
+                self.log("cachectl " + ("preload then prewarm" if preload else "prewarm") + " started next to the container start")
+            elif preload:
+                job = self.h.spawn(preload, 900)
+                self.log("cachectl preload started next to the container start")
             try:
                 healthy = self.launch_healthy(model, frozen, res)
             except BaseException:
                 if job is not None:
                     job.kill()          # an abort never leaves the prewarm reading behind it
                 raise
+            if job is not None and model != "flashnext":
+                rc, out = job.wait()
+                self.log(f"cachectl preload rc {rc}: {out.strip()[-200:]}")
+                res["warmup"] = {"preload_rc": rc, "preload_out": out[-1000:], "overlapped": True}
+                job = None
             if job is not None:
                 rc, out = job.wait()
-                self.log(f"cachectl prewarm rc {rc}: {out.strip()[-200:]}")
+                self.log(f"cachectl {'preload+' if preload else ''}prewarm rc {rc}: {out.strip()[-300:]}")
                 rc2, out2 = self.h.run(resid, 120)
                 self.log(f"cachectl residency rc {rc2}: {out2.strip()[-300:]}")
                 res["warmup"] = {"prewarm_rc": rc, "prewarm_out": out[-1000:], "residency": out2[-1500:],
-                                 "overlapped": True}
+                                 "overlapped": True, "preload": bool(preload)}
                 if rc == 0:
                     res["cache_label"] = "warm cache (cachectl prewarm next to the load)"
                 self.check_abort()

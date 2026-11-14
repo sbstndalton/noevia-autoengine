@@ -273,7 +273,7 @@ def run_swapped(res: dict) -> bool:
 
 
 MEASURED_BEST_YARDSTICK = "ae-speed-v1"
-MEASURED_BEST_VOLATILE = ("label", "why", "predicted", "role", "step")
+MEASURED_BEST_VOLATILE = ("label", "why", "predicted", "role", "step", "start")
 
 
 def _quality_passed(step: str, x: dict, res: dict, rules: Rules) -> bool:

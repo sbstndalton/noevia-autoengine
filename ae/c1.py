@@ -354,6 +354,9 @@ _LOG_TS = re.compile(r"^(\d+(?:\.\d+){3,4}) [IWEDT] ")
 _TASK = re.compile(r"\| task (\d+) \|")
 _PROMPT = re.compile(r"prompt eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
 _EVAL = re.compile(r"\|\s+eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
+_T_MMAP = re.compile(r"AE_LOAD_TIMING mmap setup ([\d.]+) s")
+_T_LOOP = re.compile(r"AE_LOAD_TIMING upload loop ([\d.]+) s \(tensor_set ([\d.]+) s, staging waits ([\d.]+) s, "
+                     r"file reads ([\d.]+) s\)")
 
 
 def log_secs(stamp: str) -> float:
@@ -368,7 +371,7 @@ def log_secs(stamp: str) -> float:
 def cold_from_log(text: str) -> dict:
     """t_load (`load_model: loading model` -> `load_model: initializing`), t_listening (since process start) and one row
     per request in log order: TTFT = prompt eval ms (server side), decode t/s = eval tokens / eval time."""
-    out: dict = {"t_load_s": None, "t_listening_s": None, "requests": []}
+    out: dict = {"t_load_s": None, "t_listening_s": None, "requests": [], "load_timing": []}
     t0 = t1 = None
     reqs: dict[int, dict] = {}
     for line in text.splitlines():
@@ -376,6 +379,11 @@ def cold_from_log(text: str) -> dict:
         if not m:
             continue
         t = log_secs(m.group(1))
+        if (tm := _T_MMAP.search(line)):        # AE_LOAD_TIMING=1 (council r2 item 4): one entry per mapping / load call
+            out["load_timing"].append({"mmap_s": float(tm.group(1))})
+        elif (tm := _T_LOOP.search(line)):
+            out["load_timing"].append(dict(zip(("loop_s", "tensor_set_s", "staging_wait_s", "file_read_s"),
+                                               map(float, tm.groups()))))
         if "load_model: loading model" in line and t0 is None:
             t0 = t
         elif "load_model: initializing" in line and t1 is None:
@@ -410,7 +418,7 @@ def cold_summary(parsed: dict, t_healthy_s: float | None = None, t_prewarm_s: fl
         "yardstick": "ae-cold-v1", "t_prewarm_s": t_prewarm_s, "t_load_s": parsed.get("t_load_s"),
         "t_listening_s": parsed.get("t_listening_s"), "t_healthy_s": t_healthy_s,
         "req1_ttft_ms": first.get("ttft_ms"), "req1_prompt_tokens": first.get("prompt_tokens"), "req1_tg": first.get("tg"),
-        "steady_ttft_ms": s_ttft, "steady_tg": s_tg, "steady_n": len(steady),
+        "steady_ttft_ms": s_ttft, "steady_tg": s_tg, "steady_n": len(steady), "load_timing": parsed.get("load_timing") or [],
         "req1_ttft_ratio": round(first["ttft_ms"] / s_ttft, 2) if first.get("ttft_ms") and s_ttft else None,
         "requests": rq,
     }
@@ -421,6 +429,18 @@ def prewarm_secs(text: str | None) -> float | None:
     for line in reversed((text or "").splitlines()):
         line = line.strip()
         if line.startswith("{") and "prewarmed_bytes" in line:
+            try:
+                return float(json.loads(line)["secs"])
+            except (ValueError, KeyError):
+                return None
+    return None
+
+
+def preload_secs(text: str | None) -> float | None:
+    """`secs` of the last `cachectl preload` JSON line in a pre-run shell output (council r2 item 4)."""
+    for line in reversed((text or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{") and "preloaded_bytes" in line:
             try:
                 return float(json.loads(line)["secs"])
             except (ValueError, KeyError):

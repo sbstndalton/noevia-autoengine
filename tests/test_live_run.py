@@ -1033,6 +1033,44 @@ class FableReviewTests(unittest.TestCase):
         self.assertLess(i_run, i_res)
         self.assertIn("--threads", h.cmds[i_pre])
 
+    def test_preload_starts_with_the_container(self):
+        """council r2 item 4, AE_PRELOAD=1: Flash-Next runs preload then prewarm in one job started before docker run;
+        the 27B runs preload alone; off by default."""
+        os.environ["AE_PRELOAD"] = "1"
+        try:
+            for model, at in (("flashnext", "2026-11-14T11:20:00"), ("27b", "2026-11-14T10:05:00")):
+                with self.subTest(model):
+                    h = FakeHost(at)
+                    h.prod_running = False
+                    r = make_runner(h, hold=False)
+                    r.run_model(model, lr.load_frozen(EXAMPLE, h))
+                    cmds = [" ".join(c) for c in h.cmds]
+                    i_pre = next(i for i, c in enumerate(cmds) if " preload " in c)
+                    i_run = next(i for i, c in enumerate(cmds) if c.startswith("docker run"))
+                    self.assertLess(i_pre, i_run)
+                    c = cmds[i_pre]
+                    if model == "flashnext":
+                        self.assertEqual(h.cmds[i_pre][:2], ["bash", "-c"])
+                        self.assertLess(c.index(" preload "), c.index(" prewarm "))
+                        self.assertIn("--n-cpu-moe 42", c)
+                        self.assertIn("--draft /srv/noevia-models/candidates/", c)
+                    else:
+                        self.assertNotIn(" prewarm ", c)
+                        self.assertIn("--n-cpu-moe 0", c)
+                        self.assertNotIn("--draft", c)
+        finally:
+            del os.environ["AE_PRELOAD"]
+        h = FakeHost("2026-11-14T10:05:00")
+        h.prod_running = False
+        make_runner(h, hold=False).run_model("27b", lr.load_frozen(EXAMPLE, h))
+        self.assertTrue(any(c[:2] == ["docker", "run"] for c in h.cmds))
+        self.assertFalse(any(" preload " in " ".join(c) for c in h.cmds))
+
+    def test_preload_for(self):
+        m = {"gguf": "a/m.gguf", "flags": ["-ncmoe", "34", "-md", "/m/b/mtp.gguf"]}
+        self.assertEqual(lr.preload_for("cc", m), ["cc", "preload", "--gguf", "/srv/noevia-models/a/m.gguf", "--n-cpu-moe",
+                                                   "34", "--threads", "8", "--draft", "/srv/noevia-models/b/mtp.gguf"])
+
     def test_f5_preflight_proves_probes(self):
         for fail, needle in (({"journalctl -k -n 1"}, "journalctl -k is not readable"),
                              ({"docker inspect -f {{.State.Health.Status}}"}, "health status unreadable")):
