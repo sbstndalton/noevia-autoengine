@@ -2438,7 +2438,9 @@
     "threads": 16,
     "no_warmup": true,
     "mem_limit_gb": 50,
-    "env": {}
+    "env": {
+     "AE_LOAD_HYGIENE": "1"
+    }
    },
    "measured": {
     "tg": 18.1,
@@ -2481,7 +2483,8 @@
      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
      "GGML_SYCL_IQ4NL_NCOLS": "1",
-     "GGML_SYCL_IQ4_REORDER": "1"
+     "GGML_SYCL_IQ4_REORDER": "1",
+     "AE_LOAD_HYGIENE": "1"
     },
     "extra_args": []
    },
