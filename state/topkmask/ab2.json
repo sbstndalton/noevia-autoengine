@@ -1,0 +1,46 @@
+{
+ "name": "ab2",
+ "rounds": 2,
+ "baseline": "speed-off",
+ "long_lengths": [
+  63000
+ ],
+ "note": "r2 item 3 pass 2: two C1 pairs @4K, GGML_SYCL_TOP_K_MASK 0 vs 1, image 06452ba-topkmask; pass 1 (0560) speed pair was NOISY under the loadavg rule, so void; NOISY now = master c4e22a6 noise_cores",
+ "images": {
+  "ae-llama-topkmask": {
+   "ref": "autoengine-llama:06452ba-topkmask",
+   "tool": "/app/llama-server"
+  }
+ },
+ "arms": [
+  {
+   "id": "speed-off",
+   "measure": "speed",
+   "set": {
+    "image": "ae-llama-topkmask"
+   },
+   "env": {
+    "GGML_SYCL_TOP_K_MASK": 0
+   },
+   "rounds": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "speed-on",
+   "measure": "speed",
+   "vs": "speed-off",
+   "set": {
+    "image": "ae-llama-topkmask"
+   },
+   "env": {
+    "GGML_SYCL_TOP_K_MASK": 1
+   },
+   "rounds": [
+    1,
+    2
+   ]
+  }
+ ]
+}
