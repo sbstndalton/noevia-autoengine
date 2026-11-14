@@ -2,7 +2,7 @@
  "step": "r2pre-flashnext",
  "engine": "ae-llama-r2pre",
  "feature": "placement-ncm",
- "note": "council r2 item 4: 049z Flash-Next live config (ncm 42, 50g) on the r2-preload image, AE_LOAD_TIMING=1",
+ "note": "council r2 item 4: 049z Flash-Next live config (ncm 42, 50g) on the r2-preload image, AE_LOAD_TIMING=1; -lv 4 so the AE_LOAD_TIMING lines (libllama INFO) reach server.log",
  "created": 1794655396.3360527,
  "engines": {
   "combo": {
@@ -291,7 +291,10 @@
     "env": {
      "AE_LOAD_TIMING": "1"
     },
-    "extra_args": []
+    "extra_args": [
+     "-lv",
+     "4"
+    ]
    }
   }
  ],
