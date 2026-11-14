@@ -1,0 +1,11 @@
+{
+ "name": "s1",
+ "rounds": 2,
+ "baseline": "fa1",
+ "images": {"ae-llama-sparsefa": {"ref": "autoengine-llama:ec8246a-sparsefa", "tool": "/app/llama-server"}},
+ "note": "r1-sparsefa item 7: image ec8246a-sparsefa, GGML_SYCL_SPARSE_FA=1 (1-row path) vs +GGML_SYCL_SPARSE_FA_MAX_ROWS=4 (MTP verify rows); C1 ABAB, needles + decode at depth 32K/63K, @4K pair in round 1",
+ "arms": [
+  {"id": "fa1", "measure": "needle", "speed_rounds": [1], "set": {"image": "ae-llama-sparsefa"}, "env": {"GGML_SYCL_SPARSE_FA": 1}},
+  {"id": "mr4", "measure": "needle", "speed_rounds": [1], "vs": "fa1", "set": {"image": "ae-llama-sparsefa"}, "env": {"GGML_SYCL_SPARSE_FA": 1, "GGML_SYCL_SPARSE_FA_MAX_ROWS": 4}}
+ ]
+}
