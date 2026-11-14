@@ -1,0 +1,81 @@
+{
+ "step": "abab-050a-flashnext-img-hotx-vs-049z-live-flashnext-ncm42",
+ "a": "050a-flashnext-img-hotx",
+ "b": "049z-live-flashnext-ncm42",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    19.031193525245087,
+    18.506400418053964
+   ],
+   "b": [
+    18.294653138684875,
+    18.548818537983614
+   ],
+   "pair_diffs": [
+    -0.0387,
+    0.0023
+   ],
+   "mean_diff": -0.0182,
+   "pairs_agree": false,
+   "secondary_mean_diff": {
+    "tg": -0.0466,
+    "pp": -0.0234
+   },
+   "regressions": [
+    "tg"
+   ],
+   "verdict": "cache-unstable",
+   "reason": "major faults in a measured window; rerun under C1",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 19.160657528003412,
+     "tg_4k": 19.031193525245087,
+     "pp": 248.60032889727904,
+     "smoke": 8,
+     "load": 1.88330078125,
+     "c1": "majflt 65829 | MemAvail 47.54->38.84 GB | load 1.87->10.56 | resident 0.945 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": 18.230169052377576,
+     "tg_4k": 18.294653138684875,
+     "pp": 239.12346192391308,
+     "smoke": 8,
+     "load": 5.12646484375,
+     "c1": "majflt 98824 | MemAvail 47.37->38.55 GB | load 5.13->8.67 | resident 0.962 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "A2",
+     "tg": 18.8839493826706,
+     "tg_4k": 18.506400418053964,
+     "pp": 244.62488287674722,
+     "smoke": 8,
+     "load": 4.4287109375,
+     "c1": "majflt 123252 | MemAvail 47.5->39.16 GB | load 4.43->11.18 | resident 0.9419 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B2",
+     "tg": 18.04193224338364,
+     "tg_4k": 18.548818537983614,
+     "pp": 242.52599891193444,
+     "smoke": 8,
+     "load": 4.55126953125,
+     "c1": "majflt 166708 | MemAvail 47.63->38.56 GB | load 4.55->12.73 | resident 0.9658 | CACHE-UNSTABLE"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf; timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42",
+  "B": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf; timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42"
+ },
+ "at": "2026-11-14T04:00Z"
+}

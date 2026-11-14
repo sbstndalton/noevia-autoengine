@@ -1,0 +1,143 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": true,
+ "previous_job": {
+  "job": "0112-flips2-model-smoke",
+  "ended": "2026-11-14T04:59:05Z",
+  "model": null,
+  "current": "0042-0522-autoengine-abab-abab-049z-live-flashnext-ncm42-vs-049a-l"
+ },
+ "before_load": {
+  "t": 1794632653.2,
+  "MemFree_gb": 9.88,
+  "MemAvailable_gb": 47.7,
+  "Cached_gb": 37.68,
+  "SwapFree_gb": 67.25,
+  "loadavg": [
+   10.33,
+   7.71,
+   6.39
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 37680091136,
+    "fraction": 0.4968,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 2018508800,
+     "fraction": 0.5247
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 83832832,
+     "fraction": 0.0029
+    },
+    "cpu_experts": {
+     "bytes": 28600311808,
+     "resident_bytes": 25675120640,
+     "fraction": 0.8977
+    },
+    "gpu_experts": {
+     "bytes": 14313213952,
+     "resident_bytes": 9895096320,
+     "fraction": 0.6913
+    }
+   }
+  }
+ },
+ "window_start": {
+  "t": 1794632674.9,
+  "MemFree_gb": 12.64,
+  "MemAvailable_gb": 46.73,
+  "Cached_gb": 33.99,
+  "SwapFree_gb": 67.25,
+  "loadavg": [
+   7.9,
+   7.33,
+   6.29
+  ],
+  "majflt": 16880,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 32808751104,
+    "fraction": 0.4326,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 3687690240,
+     "fraction": 0.9586
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 250548224,
+     "fraction": 0.0086
+    },
+    "cpu_experts": {
+     "bytes": 28600311808,
+     "resident_bytes": 17354612736,
+     "fraction": 0.6068
+    },
+    "gpu_experts": {
+     "bytes": 14313213952,
+     "resident_bytes": 11510681600,
+     "fraction": 0.8042
+    }
+   }
+  }
+ },
+ "window_end": {
+  "t": 1794632914.7,
+  "MemFree_gb": 1.69,
+  "MemAvailable_gb": 38.08,
+  "Cached_gb": 36.24,
+  "SwapFree_gb": 67.18,
+  "loadavg": [
+   12.63,
+   9.63,
+   7.46
+  ],
+  "majflt": 167541,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 34689265664,
+    "fraction": 0.4574,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 1172549632,
+     "fraction": 0.3048
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 93085696,
+     "fraction": 0.0032
+    },
+    "cpu_experts": {
+     "bytes": 28600311808,
+     "resident_bytes": 27622686720,
+     "fraction": 0.9658
+    },
+    "gpu_experts": {
+     "bytes": 14313213952,
+     "resident_bytes": 5793849344,
+     "fraction": 0.4048
+    }
+   }
+  }
+ },
+ "majflt_window": 150661,
+ "majflt_total": 167541,
+ "mem_available_min_gb": 38.08,
+ "cache_unstable": true
+}

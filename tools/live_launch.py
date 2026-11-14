@@ -33,7 +33,7 @@ FLASHNEXT_CAP_GB = 50
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FLASHNEXT_GGUF = ("/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/"
                   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-FLASHNEXT_RANK = os.path.expanduser("~/noevia-work/autoengine-b50-opus-s0-g0/state/hotx/flashnext-0300-hot.tsv")
+FLASHNEXT_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")   # vendored in master (13:10Z clean-up)
 FLASHNEXT_NCPUMOE = "42"
 DEFAULT_MEMORY_GB = {"flashnext": FLASHNEXT_CAP_GB}
 

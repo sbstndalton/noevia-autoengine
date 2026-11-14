@@ -63,6 +63,12 @@
  "Qwen3.8-27B-UD-Q4_K_XL-048b85@final-default": [
   "46d9187a2d9a"
  ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@freeze-acceptance": [
+  "a7319503e5f0"
+ ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@freeze-acceptance-2": [
+  "a4e52e96bba6"
+ ],
  "Qwen3.8-27B-UD-Q4_K_XL-048b85@onebuild": [
   "4c3d6eb9199c"
  ],
@@ -108,6 +114,9 @@
  ],
  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@flashnext-path": [
   "6553443ad367"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@freeze-acceptance": [
+  "c9ce33d61726"
  ],
  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@hotx": [
   "92c3f1b6ac9e",
