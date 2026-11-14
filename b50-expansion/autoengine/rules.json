@@ -1738,6 +1738,54 @@
     "pp": 154.6
    },
    "src": "state/iterations/045e-flashnext-hotx-on-2"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "048a-live-27b:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-live",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 2
+   },
+   "measured": {
+    "tg": 25.434300093428554,
+    "pp": 411.30787527548335
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/048a-live-27b"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "048b-live-flashnext:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "geom": "qwen4exp:48:512:1769",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "image": "ae-llama-live",
+   "split": "layer",
+   "spec": {
+    "type": "draft-mtp",
+    "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+    "n_max": 2,
+    "bytes": 2786204800
+   },
+   "measured": {
+    "tg": 18.1330606413983,
+    "pp": 228.46159224744758
+   },
+   "ceiling": {
+    "tg": 8.003,
+    "pp": 154.6
+   },
+   "src": "state/iterations/048b-live-flashnext"
   }
  ],
  "levers": [
@@ -2203,6 +2251,30 @@
    ],
    "source": "iteration",
    "src": "state/iterations/045e-flashnext-hotx-on-2: measured 17.9 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.684,
+   "candidate_ids": [
+    "048a-live-27b:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/048a-live-27b: measured 25.4 / predicted 15.1"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "moe-tiered",
+   "ratio_tg": 0.836,
+   "candidate_ids": [
+    "048b-live-flashnext:Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/048b-live-flashnext: measured 18.1 / predicted 21.7"
   }
  ],
  "buffers": [
@@ -2239,7 +2311,7 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T20:30:40Z",
+ "updated_at": "2026-11-14T04:00:35Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
