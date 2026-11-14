@@ -81,11 +81,14 @@ def config_id(cfg: dict) -> str:
 
 
 def base_config(m: ModelProfile, gguf_rel: str, ctx: int, rules: Rules) -> dict:
+    """env starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
+    after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts)."""
     return {
         "engine": "llamacpp", "image": rules.fact("baseline_image", "prod"), "gguf": gguf_rel,
         "devices": [0], "split_mode": "none", "tensor_split": None, "n_cpu_moe": 0,
         "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": True, "kv_type": "f16", "kv_offload": True,
-        "spec": None, "threads": None, "no_warmup": False, "mem_limit_gb": None, "env": {},
+        "spec": None, "threads": None, "no_warmup": False, "mem_limit_gb": None,
+        "env": {"AE_LOAD_HYGIENE": "1"},
     }
 
 

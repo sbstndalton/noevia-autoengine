@@ -1,0 +1,43 @@
+{
+ "name": "ab2",
+ "rounds": 2,
+ "baseline": "hyg0",
+ "note": "r2 item 2 (a) pass 2: AE_LOAD_HYGIENE 0 vs 1 on the frozen Flash-Next config and frozen image 51da580-live (no lock), master's noise_cores rule; C1 drop + prewarm per launch, ABAB 2 pairs. Pass 1 (0561, ab/) was void: old loadavg NOISY rule.",
+ "images": {
+  "ae-llama-hygiene": {
+   "ref": "autoengine-llama:51da580-live",
+   "tool": "/app/llama-server"
+  }
+ },
+ "arms": [
+  {
+   "id": "hyg0",
+   "measure": "speed",
+   "set": {
+    "image": "ae-llama-hygiene"
+   },
+   "env": {
+    "AE_LOAD_HYGIENE": 0
+   },
+   "rounds": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "hyg1",
+   "measure": "speed",
+   "set": {
+    "image": "ae-llama-hygiene"
+   },
+   "env": {
+    "AE_LOAD_HYGIENE": 1
+   },
+   "rounds": [
+    1,
+    2
+   ],
+   "vs": "hyg0"
+  }
+ ]
+}
