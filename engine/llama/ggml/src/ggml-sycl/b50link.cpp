@@ -1,12 +1,14 @@
 // b50-link device ring wiring (see b50link.hpp). The tag/slot/size policy, error fallback, counters and the
 // bridge allocation live in Rust (libb50link.so, b50l_devring_*); here are only the two SYCL kernels and the glue.
 #include "b50link.hpp"
+#include "ggml-impl.h"
 
 #include <sycl/ext/oneapi/backend/level_zero.hpp>
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <atomic>
 #include <cstring>
 #include <dlfcn.h>
 #include <string>
@@ -325,6 +327,8 @@ struct xchg_api {
     uint32_t (*arm)(void *, size_t, xchg_slot_c *);
     void (*post)(const void *, uint32_t, size_t, void *, void *);
     uint32_t (*err)(const void *);
+    void (*cancel)(const void *, uint32_t);
+    uint64_t (*timeouts)(const void *);
     void (*free_)(void *);
 };
 }  // namespace
@@ -338,16 +342,65 @@ struct ggml_sycl_b50link_xchg {
     std::vector<sycl::event> d2h[2], h2d[2];   // per slot: keeps the D2H native events alive; H2D = reuse guard
     std::vector<bool> used[2];
     uint64_t guard_waits = 0;
-    bool disabled = false;
+    std::atomic<bool> disabled{ false };
+    // the slot ring and the vectors above assume one compute thread: `owner` is the thread of the first exchange
+    // after the self-test, `busy` catches concurrent calls; a violation logs an ERROR and goes legacy for good
+    std::atomic<bool> busy{ false };
+    std::thread::id owner;
+    std::atomic<uint64_t> failures_reported{ 0 };
     ggml_sycl_b50link_xchg(const sycl::context & a, const sycl::context & b) : ctx{ a, b } {}
 };
+
+namespace {
+void xchg_disable(ggml_sycl_b50link_xchg * x, const char * why) {
+    if (!x->disabled.exchange(true)) {
+        GGML_LOG_ERROR("b50link xchg: %s: legacy exchange from now on\n", why);
+    }
+}
+
+// a native Level Zero event of a SYCL event, or null (discarded or non-L0 events)
+void * native_event(const sycl::event & e) {
+    try {
+        return (void *) sycl::get_native<sycl::backend::ext_oneapi_level_zero>(e);
+    } catch (...) {
+        return nullptr;
+    }
+}
+}  // namespace
+
+bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x) {
+    if (!x || !x->x) return false;
+    const uint64_t n = x->api.timeouts(x->x);
+    uint64_t seen = x->failures_reported.load();
+    if (n <= seen || !x->failures_reported.compare_exchange_strong(seen, n)) return false;
+    x->disabled = true;
+    GGML_LOG_ERROR("b50link xchg: %llu exchange(s) delivered no data (relay failure): failing this graph compute so "
+                   "the request fails instead of continuing on invalid numbers; legacy exchange from now on\n",
+                   (unsigned long long) n);
+    return true;
+}
 
 bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
                                      const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]) {
     if (!x || x->disabled) return false;
-    if (x->api.err(x->x) != 0) {
-        x->disabled = true;
-        std::fprintf(stderr, "b50link xchg: relay error %u: legacy exchange from now on\n", x->api.err(x->x));
+    if (const uint32_t e = x->api.err(x->x); e != 0) {
+        const std::string why = "relay error " + std::to_string(e);
+        xchg_disable(x, why.c_str());
+        return false;
+    }
+    if (x->busy.exchange(true, std::memory_order_acquire)) {
+        xchg_disable(x, "concurrent exchange calls (one compute thread per context is required)");
+        return false;
+    }
+    struct busy_release {
+        std::atomic<bool> & b;
+        ~busy_release() { b.store(false, std::memory_order_release); }
+    } release{ x->busy };
+    const std::thread::id self = std::this_thread::get_id();
+    if (x->owner == std::thread::id()) {
+        x->owner = self;
+    } else if (x->owner != self) {
+        xchg_disable(x, "exchange from a second compute thread (one compute thread per context is required)");
         return false;
     }
     // reuse guard: this slot's previous H2D copies must be done (then the relay and both GPUs are done with it)
@@ -364,8 +417,15 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
     sycl::event e0 = q0->memcpy(sl.out[0], src0, nbytes);
     sycl::event e1 = q1->memcpy(sl.out[1], src1, nbytes);
     namespace s1 = sycl;
-    void * n0 = (void *) s1::get_native<s1::backend::ext_oneapi_level_zero>(e0);
-    void * n1 = (void *) s1::get_native<s1::backend::ext_oneapi_level_zero>(e1);
+    void * n0 = native_event(e0);
+    void * n1 = native_event(e1);
+    if (!n0 || !n1) {
+        // nothing for the relay to poll: give the slot back (its uploads were never enqueued) and go legacy;
+        // the two D2H copies into the slot's staging just complete unused
+        x->api.cancel(x->x, s);
+        xchg_disable(x, "the D2H copies have no native Level Zero events");
+        return false;
+    }
     x->api.post(x->x, s, nbytes, n0, n1);
     using s1::ext::oneapi::level_zero::ownership;
     sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
@@ -398,6 +458,8 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
         x->api.arm       = (decltype(x->api.arm)) sym("b50l_xchg_arm");
         x->api.post      = (decltype(x->api.post)) sym("b50l_xchg_post");
         x->api.err       = (decltype(x->api.err)) sym("b50l_xchg_err");
+        x->api.cancel    = (decltype(x->api.cancel)) sym("b50l_xchg_cancel");
+        x->api.timeouts  = (decltype(x->api.timeouts)) sym("b50l_xchg_timeouts");
         x->api.free_     = (decltype(x->api.free_)) sym("b50l_xchg_free");
         if (miss) break;
         x->slots = env_u32("GGML_SYCL_B50LINK_SLOTS", 192);
@@ -422,17 +484,23 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
             ok = ggml_sycl_b50link_xchg_exchange(x, q0, q1, d0, s1d, d1, s0, n * 4, ev) &&
                  wait_deadline(ev[0], 10.0) && wait_deadline(ev[1], 10.0);
         }
+        // test hook (li72 start-up test): GGML_SYCL_B50LINK_SELFTEST_FAIL=1 makes the compare fail
+        const char * force_fail = std::getenv("GGML_SYCL_B50LINK_SELFTEST_FAIL");
+        if (force_fail && std::strcmp(force_fail, "1") == 0) b[0] += 1.0f;
         if (ok) {
             q0->memcpy(r0.data(), d0, n * 4).wait();
             q1->memcpy(r1.data(), d1, n * 4).wait();
             for (int64_t i = 0; ok && i < n; ++i) ok = r0[i] == b[i] && r1[i] == a[i];
-            if (!ok) why = "self-test data wrong";
+            if (!ok) why = force_fail && std::strcmp(force_fail, "1") == 0
+                               ? "self-test data wrong (forced by GGML_SYCL_B50LINK_SELFTEST_FAIL=1)" : "self-test data wrong";
         } else if (why.empty()) {
             why = "self-test did not complete (relay error " + std::to_string(x->api.err(x->x)) + ")";
         }
         q0->wait(); q1->wait();
         sycl::free(s0, *q0); sycl::free(s1d, *q1); sycl::free(d0, *q0); sycl::free(d1, *q1);
         if (!ok) break;
+        if (x->api.timeouts(x->x) != 0 || x->api.err(x->x) != 0) { why = "relay error during the self-test"; break; }
+        x->owner = std::thread::id();   // the compute thread claims the exchange at its first call
         std::fprintf(stderr, "b50link xchg: active (event-ordered exchange, %u slots x %zu bytes, self-test passed)\n", x->slots, bytes);
         return x;
     } while (false);

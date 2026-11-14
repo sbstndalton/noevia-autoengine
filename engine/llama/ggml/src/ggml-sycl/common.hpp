@@ -486,10 +486,14 @@ struct ggml_sycl_graph {
 static_assert(std::is_trivial<ggml_sycl_graph::node_properties>::value, "node_properties must be trivial");
 #endif
 
+struct ggml_sycl_b50link_xchg;
+
 struct ggml_backend_sycl_context {
     int device;
     std::string name;
     optimize_feature opt_feature;
+    // b50-link S2.1 relay of this backend's tensor-split comm context (set by ggml_backend_sycl_comm_init), else null
+    ggml_sycl_b50link_xchg * b50l_xrelay = nullptr;
 
     queue_ptr qptrs[GGML_SYCL_MAX_DEVICES][GGML_SYCL_MAX_STREAMS] = { { nullptr } };
 
