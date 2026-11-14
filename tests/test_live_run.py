@@ -910,6 +910,25 @@ class ReviewFixTests(unittest.TestCase):
         self.assertEqual(pre[pre.index("--gguf") + 1], f"{lr.MODELS_DIR}/{m['gguf']}")
         self.assertEqual(pre[pre.index("--rank") + 1], "r.tsv")
 
+    def test_gpu_pages_dropped_after_each_model_exits(self):
+        h = FakeHost()
+        r = make_runner(h)
+        self.assertEqual(r.all(), 0, open(r.log_path).read())
+        fz = lr.load_frozen(EXAMPLE, h)
+        drops = [c for c in h.cmds if len(c) > 1 and c[1] == "drop"]
+        self.assertEqual(len(drops), 2)
+        for c, model in zip(drops, ("27b", "flashnext")):
+            m = fz["models"][model]
+            self.assertEqual(c[c.index("--gguf") + 1], f"{lr.MODELS_DIR}/{m['gguf']}")
+            self.assertEqual(c[c.index("--class") + 1], "dense,gpu_experts")    # never the CPU experts
+            fl = m["flags"]
+            ncm = fl[fl.index("--n-cpu-moe") + 1] if "--n-cpu-moe" in fl else "0"
+            self.assertEqual(c[c.index("--n-cpu-moe") + 1], ncm)
+        # each drop comes after that model's container was removed
+        rms = [i for i, c in enumerate(h.cmds) if c[:3] == ["docker", "rm", "-f"]]
+        for c in drops:
+            self.assertTrue(any(i < h.cmds.index(c) for i in rms))
+
     def test_preflight_fails_on_leftover_gpu_container(self):
         h = FakeHost()
         h.extra_gpu = ["ae-run"]
