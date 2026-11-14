@@ -435,10 +435,11 @@ class TestRustPlan(unittest.TestCase):
         py, rs = self.plan_pair(Q27V31, None, True, hwf, hw)
         self.assertEqual(diffs(py, rs), [])
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        self.assertEqual(best["label"], "ae-llama-live/measured-best")
+        from ae.store import model_key
+        mb_img = self.rules.data["measured_best"][model_key(Q27V31)]["config"]["image"]   # live: learn() moves it
+        self.assertEqual(best["label"], f"{mb_img}/measured-best")
         self.assertEqual((best["split_mode"], best["spec"]), ("tensor", {"type": "draft-mtp", "n_max": 2}))
         self.assertEqual(best["env"].get("SYCL_ENABLE_DEFAULT_CONTEXTS"), "0")
-        from ae.store import model_key
         mb = self.rules.data["measured_best"][model_key(Q27V31)]["measured"]     # live-20261114 freeze: 048c
         self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"]), (round(mb["tg"], 2), round(mb["pp"], 1)))
         self.assertEqual(best["env"].get("GGML_SYCL_IQ4NL_NCOLS"), "1")
@@ -450,15 +451,16 @@ class TestRustPlan(unittest.TestCase):
         best0 = next(c for c in py0["candidates"] if c["role"] == "best-predicted")
         self.assertEqual(best0["label"], "ae-llama/tensor+mtp")
         strip = lambda c: {k: v for k, v in c.items() if k not in ("label", "predicted", "role")}   # noqa: E731
-        # the live-20261114 freeze moved the measured best to the live image + GGML_SYCL_IQ4NL_NCOLS=1: the same shape
+        # the freeze (and later learned bests) moved the measured best to another image + env flags: the same shape
         # as the physics best, only image and env differ, so it is a distinct config and no enumerated variant is dropped
-        shape = lambda c: {k: v for k, v in strip(c).items() if k not in ("image", "env")}   # noqa: E731
+        shape = lambda c: {k: v for k, v in strip(c).items()                                  # noqa: E731
+                           if k not in ("image", "env") and not (k == "extra_args" and not v)}
         self.assertEqual(shape(best0), shape(best))
-        self.assertEqual((best0["image"], best["image"]), ("ae-llama", "ae-llama-live"))
+        self.assertEqual((best0["image"], best["image"]), ("ae-llama", mb_img))
         self.assertEqual(len(py["variants"]), len(py0["variants"]) + 1)
         # reference unchanged; the spec ablation follows the measured best onto its image
         self.assertEqual(py["candidates"][0]["label"], py0["candidates"][0]["label"])
-        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace("ae-llama/", "ae-llama-live/")
+        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace("ae-llama/", f"{mb_img}/")
                                                                        for c in py0["candidates"]][2:])
 
     # ---- rules.measured_best (measured beats predicted)
