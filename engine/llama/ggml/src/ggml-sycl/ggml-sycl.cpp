@@ -8499,8 +8499,10 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 
     return true;
 }
-catch (const sycl::exception &) { return false; }
-catch (...)                     { return false; }
+// a throw after a chunked exchange may have skipped the add kernels that order its second-queue uploads: drain them
+// (no-op unless GGML_SYCL_XCHG_CHUNKS is on)
+catch (const sycl::exception &) { if (comm_ctx_v) ggml_sycl_b50link_xpipe_drain(static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v)->xpipe); return false; }
+catch (...)                     { if (comm_ctx_v) ggml_sycl_b50link_xpipe_drain(static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v)->xpipe); return false; }
 
 #ifdef GGML_SYCL_SSD_TIER
 namespace ssd { namespace gpu { struct provider_v1; } }

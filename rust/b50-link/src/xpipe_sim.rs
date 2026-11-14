@@ -84,6 +84,7 @@ struct Delays {
     d2h: u64,
     h2d: u64,
     kernel: u64,
+    cq_extra: u64, // fixed extra delay of every copy-queue (chunked) H2D, us
 }
 
 struct Card {
@@ -104,6 +105,7 @@ struct Sim {
     last_h2d: [Option<Arc<Ev>>; 2],
     // engine policy under test
     depend_on_h2d: bool, // the add waits on the exchange's H2D events (ggml-sycl: x.fast -> depends_on)
+    drain_on_fail: bool, // a part-way failure drains both copy queues before today's path (b50link.cpp)
     mismatches: Arc<AtomicU64>,
     checked: Arc<AtomicU64>,
     digest: Arc<Mutex<Vec<(usize, usize, u64)>>>, // (exchange, card, fnv of dst) in completion order
@@ -132,6 +134,7 @@ impl Sim {
             d2h_ev: [Vec::new(), Vec::new()],
             last_h2d: [None, None],
             depend_on_h2d: true,
+            drain_on_fail: true,
             mismatches: Arc::new(AtomicU64::new(0)),
             checked: Arc::new(AtomicU64::new(0)),
             digest: Arc::new(Mutex::new(Vec::new())),
@@ -209,7 +212,9 @@ impl Sim {
             Some(Ok(k)) if k > 0 => self.chunked_calls += 1,
             Some(Err(_)) => {
                 // the C++ fallback: drain both copy queues, then today's path for this exchange
-                self.drain(true);
+                if self.drain_on_fail {
+                    self.drain(true);
+                }
                 self.legacy(nbytes);
             }
             _ => self.legacy(nbytes),
@@ -251,7 +256,7 @@ impl Ops for Sim {
         true
     }
     fn h2d(&mut self, card: usize, _chunk: usize, off: usize, len: usize) -> bool {
-        let d = self.delay(self.delays.h2d);
+        let d = self.delay(self.delays.h2d) + Duration::from_micros(self.delays.cq_extra);
         let c = &self.cards[card];
         self.last_h2d[card] = Some(Self::copy_op(&c.copy, d, c.dst, c.inp, off, len));
         true
@@ -272,22 +277,38 @@ fn cfg(chunks: u32) -> Config {
 
 /// `calls` allreduces of `nbytes`; cfg None = today's path only
 fn run(nbytes: usize, calls: usize, c: Option<Config>, delays: Delays, seed: u64, depend: bool) -> Outcome {
-    let truth: Vec<[Arc<Vec<u8>>; 2]> = (0..calls).map(|n| [pattern(nbytes, (n * 2 + 1) as u64), pattern(nbytes, (n * 2 + 2) as u64)]).collect();
+    run_sizes(&vec![nbytes; calls], c, delays, seed, depend, true)
+}
+
+/// one allreduce per entry of `sizes` (bytes), on the same staging
+fn run_sizes(sizes: &[usize], c: Option<Config>, delays: Delays, seed: u64, depend: bool, drain: bool) -> Outcome {
+    let truth: Vec<[Arc<Vec<u8>>; 2]> = sizes.iter().enumerate()
+        .map(|(n, &b)| [pattern(b, (n * 2 + 1) as u64), pattern(b, (n * 2 + 2) as u64)]).collect();
     let px = c.and_then(|c| Xpipe::new(c).ok()); // init failed: the C++ side keeps today's path
-    let mut s = Sim::new(nbytes, delays, seed);
+    let mut s = Sim::new(sizes.iter().copied().max().unwrap_or(1), delays, seed);
     s.depend_on_h2d = depend;
+    s.drain_on_fail = drain;
     for (n, t) in truth.iter().enumerate() {
-        s.allreduce(n, nbytes, px.as_deref(), t);
+        s.allreduce(n, sizes[n], px.as_deref(), t);
     }
     s.drain(false);
+    // nothing may land after its exchange is done: once every queue is idle, dst still holds the last exchange
+    if let Some(last) = truth.last() {
+        for i in 0..2 {
+            let got = unsafe { std::slice::from_raw_parts(s.cards[i].dst.ptr(), last[1 - i].len()) };
+            if got != &last[1 - i][..] {
+                s.mismatches.fetch_add(1, Relaxed);
+            }
+        }
+    }
     let mut digest = s.digest.lock().unwrap().clone();
     digest.sort();
     Outcome { mismatches: s.mismatches.load(Relaxed), checked: s.checked.load(Relaxed), digest,
               chunked: s.chunked_calls, legacy: s.legacy_calls }
 }
 
-const NONE: Delays = Delays { d2h: 0, h2d: 0, kernel: 0 };
-const LATE: Delays = Delays { d2h: 400, h2d: 600, kernel: 200 };
+const NONE: Delays = Delays { d2h: 0, h2d: 0, kernel: 0, cq_extra: 0 };
+const LATE: Delays = Delays { d2h: 400, h2d: 600, kernel: 200, cq_extra: 0 };
 
 // the brief's sizes, in BF16 elements: 32K, 1M, 5.2M (ubatch 1024 x 5120), 5.2M + 7
 const ELEMS: [usize; 4] = [32 * 1024, 1 << 20, 1024 * 5120, 1024 * 5120 + 7];
@@ -328,7 +349,7 @@ fn delayed_completions_give_identical_output() {
 // would read dst before the chunked H2D wrote it
 #[test]
 fn harness_detects_a_missing_h2d_dependency() {
-    let slow_h2d = Delays { d2h: 0, h2d: 3000, kernel: 0 };
+    let slow_h2d = Delays { d2h: 0, h2d: 3000, kernel: 0, cq_extra: 0 };
     let o = run(2 << 20, 6, Some(cfg(4)), slow_h2d, 11, false);
     assert!(o.mismatches > 0, "a missing dependency must show up as wrong data");
     assert_eq!(run(2 << 20, 6, Some(cfg(4)), slow_h2d, 11, true).mismatches, 0);
@@ -352,6 +373,37 @@ fn fault_part_way_falls_back_identically() {
     assert_eq!(o.mismatches, 0);
     assert_eq!((o.chunked, o.legacy), (2, 6), "calls 1-2 chunked, 3 failed part way -> today's path, then off");
     assert_eq!(o.digest, base.digest);
+}
+
+// review finding: the fault leaves uploads of the failed exchange in flight (200 ms late on the copy queue); the
+// fallback must still give exact data, and nothing may land after the sequence is done (final dst check in
+// run_sizes). Note: without the drain the data here is still exact, because a late upload reads in_* when it runs
+// and in_* then holds the current exchange's bytes whenever dst is consumed. The drain is what keeps the staging
+// from being freed or reallocated under that upload (the realloc branch and comm_free), which the sim does not model.
+#[test]
+fn fault_with_uploads_in_flight_falls_back_identically() {
+    let nbytes = 2 << 20;
+    let base = run(nbytes, 6, None, NONE, 29, true);
+    let slow_cq = Delays { d2h: 0, h2d: 0, kernel: 0, cq_extra: 200_000 };
+    let c = Config { fault_at: 2, ..cfg(4) };
+    let o = run_sizes(&[nbytes; 6], Some(c), slow_cq, 29, true, true);
+    assert_eq!((o.mismatches, o.chunked, o.legacy), (0, 1, 5));
+    assert_eq!(o.digest, base.digest);
+}
+
+// review finding: small (today's path) and large (chunked) messages alternate on the same staging, as in a prefill
+// ubatch followed by decode passes and the next ubatch
+#[test]
+fn mixed_sizes_share_the_staging() {
+    let sizes = [2 << 20, 64 << 10, 10 << 20, 4096, 8, (2 << 20) + 7, 64 << 10, 10 << 20, 10 << 20, 100];
+    let base = run_sizes(&sizes, None, NONE, 31, true, true);
+    assert_eq!(base.mismatches, 0);
+    for k in [1u32, 4, 8] {
+        let c = Config { min_bytes: 1 << 20, ..cfg(k) };
+        let o = run_sizes(&sizes, Some(c), LATE, 31 + k as u64, true, true);
+        assert_eq!((o.mismatches, o.chunked, o.legacy), (0, 5, 5), "{k} chunks");
+        assert_eq!(o.digest, base.digest, "{k} chunks");
+    }
 }
 
 #[test]

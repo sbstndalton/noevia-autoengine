@@ -34,13 +34,15 @@ pub const MAX_CHUNKS: u32 = 64;
 const MIN_BYTES: usize = 1 << 20;
 /// The helper spins this long for the next chunk before it parks (the chunks of one exchange come ~0.1-1 ms apart).
 const HELPER_SPIN: Duration = Duration::from_micros(300);
+/// A helper copy (a few MB of memcpy) not done after this fails the exchange (a stuck helper must not hang the engine).
+const HELPER_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     pub chunks: u32,
     pub min_bytes: usize,
     pub threads: u32, // 1 = both host copies on the compute thread, 2 = the second one on the helper
-    pub fault_at: u64, // test hook: the N-th chunked exchange (1-based) fails after its first D2H chunk is enqueued
+    pub fault_at: u64, // test hook: the N-th chunked exchange (1-based) fails after its first H2D chunk is enqueued
     pub fail_init: bool, // test hook: construction fails (the caller must stay on today's path)
 }
 
@@ -173,17 +175,22 @@ impl Helper {
         }
     }
 
-    fn join(&self) {
+    /// false: not done within `deadline` (the caller fails the exchange; the fallback rewrites the same bytes)
+    fn join(&self, deadline: Duration) -> bool {
         let want = self.sh.seq.load(Relaxed);
         let mut spins = 0u32;
+        let t0 = Instant::now();
         while self.sh.done.load(Acquire) != want {
             spins += 1;
             if spins < 4000 {
                 std::hint::spin_loop();
+            } else if t0.elapsed() >= deadline {
+                return false;
             } else {
                 std::thread::yield_now();
             }
         }
+        true
     }
 }
 
@@ -292,9 +299,6 @@ impl Xpipe {
                     return Err(RunErr::Partial);
                 }
             }
-            if fault {
-                return Err(RunErr::Partial);
-            }
         }
         for (c, &(off, len)) in chunks.iter().enumerate() {
             let tw = Instant::now();
@@ -307,18 +311,22 @@ impl Xpipe {
             // SAFETY: the D2H writes of this range are complete (waited above); the previous H2D reads of in_* are
             // complete (module doc: the caller's adds depend on them and precede this exchange's D2H); every buffer
             // is at least nbytes long and off+len <= nbytes (plan).
-            unsafe {
+            let joined = unsafe {
                 match &self.helper {
                     Some(h) => {
                         h.start(b.inp[1].add(off), b.out[0].add(off), len);
                         std::ptr::copy_nonoverlapping(b.out[1].add(off), b.inp[0].add(off), len);
-                        h.join();
+                        h.join(HELPER_DEADLINE)
                     }
                     None => {
                         std::ptr::copy_nonoverlapping(b.out[1].add(off), b.inp[0].add(off), len);
                         std::ptr::copy_nonoverlapping(b.out[0].add(off), b.inp[1].add(off), len);
+                        true
                     }
                 }
+            };
+            if !joined {
+                return Err(RunErr::Partial);
             }
             self.stats.wait_ns.fetch_add((tc - tw).as_nanos() as u64, Relaxed);
             self.stats.copy_ns.fetch_add(tc.elapsed().as_nanos() as u64, Relaxed);
@@ -326,6 +334,10 @@ impl Xpipe {
                 if !ops.h2d(card, c, off, len) {
                     return Err(RunErr::Partial);
                 }
+            }
+            // test hook: fail with this chunk's uploads (and the later D2H chunks) still in flight
+            if fault {
+                return Err(RunErr::Partial);
             }
         }
         Ok(())
@@ -465,7 +477,7 @@ mod tests {
             let mut dst = vec![0u8; src.len()];
             let len = 1 + round * 400;
             h.start(dst.as_mut_ptr(), src.as_ptr(), len);
-            h.join();
+            assert!(h.join(Duration::from_secs(10)));
             assert_eq!(&dst[..len], &src[..len]);
             assert!(dst[len..].iter().all(|&b| b == 0));
             if round % 50 == 0 {
