@@ -1635,6 +1635,21 @@ static void reorder_mul_mat_vec_q6_k_q8_1_sycl_ncols(
     const sycl::range<3> block_nums(1, 1, block_num_y);
     const sycl::range<3> block_dims(1, GGML_SYCL_MMV_Y, num_subgroups * WARP_SIZE);
 
+    if (g_ggml_sycl_q6k_ncols) {
+        // shared weights: each Q6_K block is unpacked once for all ncols_dst columns
+        stream->submit([&](sycl::handler & cgh) {
+            cgh.parallel_for(sycl::nd_range<3>(block_nums * block_dims, block_dims),
+                             [=](sycl::nd_item<3> nd_item) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
+                                 mul_mat_vec_q_reorder_ncols<reorder_vec_dot_q_sycl<GGML_TYPE_Q6_K>, ncols_dst,
+                                                             /*has_fusion=*/ false, /*rows_per_sg=*/ 1,
+                                                             /*shared_weights=*/ true>(
+                                     vx, /*vgate=*/ nullptr, vy, dst, ncols, nrows, stride_col_y_bytes,
+                                     stride_col_dst, /*glu_op=*/ GGML_GLU_OP_SWIGLU, nd_item);
+                             });
+        });
+        return;
+    }
+
     stream->submit([&](sycl::handler & cgh) {
         cgh.parallel_for(sycl::nd_range<3>(block_nums * block_dims, block_dims),
                          [=](sycl::nd_item<3> nd_item) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
