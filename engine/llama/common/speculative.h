@@ -99,6 +99,10 @@ void common_speculative_accept(common_speculative * spec, llama_seq_id, uint16_t
 bool common_speculative_get_state(common_speculative * spec, llama_seq_id seq_id, std::vector<uint8_t> & data);
 void common_speculative_set_state(common_speculative * spec, llama_seq_id seq_id, const std::vector<uint8_t> & data);
 
+// finish work an implementation deferred to the next draft (MTP with LLAMA_MTP_MERGED_CATCHUP=1), call when seq_id stops
+// generating, before anything saves or reuses its draft memory
+void common_speculative_flush(common_speculative * spec, llama_seq_id seq_id);
+
 // print statistics about the speculative decoding
 void common_speculative_print_stats(const common_speculative * spec);
 

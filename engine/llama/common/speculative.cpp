@@ -193,6 +193,10 @@ struct common_speculative_impl {
 
     std::vector<size_t> n_acc_tokens_per_pos; // number of tokens accepted per draft position.
 
+    // autoengine (r2-mtpmerge): draft-context decodes per generation pass, see LLAMA_MTP_MERGED_CATCHUP
+    size_t n_dft_decodes = 0; // draft-context decodes outside prompt processing (catch-up, flush, draft steps)
+    size_t n_dft_passes  = 0; // generation passes seen by process(): one sequence, every entry a token with output
+
     // TODO: track performance of most recent calls
     const bool gen_perf = true; // whether to generate performance stats.
 
@@ -215,6 +219,9 @@ struct common_speculative_impl {
     // (optional) serialize/restore per-seq internal state (e.g. eagle3's deferred boundary).
     virtual bool get_state(llama_seq_id /*seq_id*/, std::vector<uint8_t> & /*data*/) const { return false; }
     virtual void set_state(llama_seq_id /*seq_id*/, const std::vector<uint8_t> & /*data*/) {}
+
+    // (optional) finish any work deferred to the next draft, e.g. when the sequence stops generating
+    virtual void flush(llama_seq_id /*seq_id*/) {}
 };
 
 struct common_speculative_impl_draft_simple : public common_speculative_impl {
@@ -1570,6 +1577,24 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
     int32_t n_batch_tgt = 0;
     std::vector<int32_t> verify_row0; // [n_seq] device row of the first verify row, see verify_h_rows
 
+    // autoengine (r2-mtpmerge), LLAMA_MTP_MERGED_CATCHUP=1: the catch-up of a generation pass is not decoded in
+    // process(). accept() trims it to the accepted rows and draft() decodes those rows and the draft-1 row as ONE
+    // batch, so a spec round runs 2 draft-context decodes instead of 3. Every KV row is still computed from the target
+    // h, and draft-1 is the same (h, token) pair as without the switch. A catch-up that no draft() consumes is decoded
+    // from its host copy before anything else touches the draft context: at the next process(), begin() or flush().
+    // Prompt batches, image chunks, several sequences in one batch, shared memory and chained heads keep the old path.
+    bool merged = false;
+    struct deferred_catchup {
+        llama_pos                pos0 = -1; // position of row 0
+        std::vector<llama_token> tokens;    // row j is token j of the verify batch, at pos0 + j
+        std::vector<float>       h0;        // state of row 0 (pending_h at process() time); row j > 0 is verify_h row j - 1
+        int32_t                  row0 = -1; // batch index of row 0 in the target decode, see verify_row0
+        bool empty() const { return tokens.empty(); }
+        void clear() { tokens.clear(); pos0 = -1; row0 = -1; }
+    };
+    std::vector<deferred_catchup> deferred; // [n_seq]
+    std::vector<bool> verify_on_host;       // [n_seq] verify_h holds the rows although dev_rows is set
+
     common_speculative_impl_draft_mtp(const common_params_speculative & params, uint32_t n_seq)
         : common_speculative_impl(COMMON_SPECULATIVE_TYPE_DRAFT_MTP, n_seq, params.draft.n_max)
         , params(params.draft)
@@ -1657,6 +1682,24 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             }
         }
         SPC_TRC("- target h rows on the device: %s\n", dev_rows ? "yes" : "no");
+
+        verify_on_host.assign(n_seq, false);
+        deferred.assign(n_seq, {});
+        {
+            const char * env = getenv("LLAMA_MTP_MERGED_CATCHUP");
+            if (env && atoi(env) != 0) {
+                // the server restores a FULL-type draft context from a checkpoint after drafting, which would drop the
+                // merged rows; only a draft memory with partial removal keeps them
+                if (is_mem_shared || chain_heads) {
+                    SPC_WRN("%s", "LLAMA_MTP_MERGED_CATCHUP: not for shared memory or chained heads - off\n");
+                } else if (common_context_can_seq_rm(ctx_dft) != COMMON_CONTEXT_SEQ_RM_TYPE_PART) {
+                    SPC_WRN("%s", "LLAMA_MTP_MERGED_CATCHUP: the draft memory has no partial removal - off\n");
+                } else {
+                    merged = true;
+                }
+            }
+        }
+        SPC_TRC("- merged catch-up (LLAMA_MTP_MERGED_CATCHUP): %s\n", merged ? "on" : "off");
     }
 
     ~common_speculative_impl_draft_mtp() override {
@@ -1677,7 +1720,51 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         backend_chains.clear();
     }
 
+    // decode the rows of seq_id's deferred catch-up below position p_end (all rows if p_end < 0) from the host copy,
+    // then forget it. Nothing is decoded unless the draft memory still ends right before the catch-up.
+    bool flush_deferred(llama_seq_id seq_id, llama_pos p_end) {
+        auto & d = deferred[seq_id];
+        if (d.empty()) {
+            return true;
+        }
+
+        auto * ctx_dft = this->params.ctx_dft;
+
+        const int32_t n_all = (int32_t) d.tokens.size();
+        const int32_t n     = p_end < 0 ? n_all : std::clamp<int32_t>(p_end - d.pos0, 0, n_all);
+        const bool    fits  = llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id) == d.pos0 - 1;
+
+        bool ok = true;
+        if (n > 0 && fits) {
+            batch.clear();
+            for (int32_t j = 0; j < n; ++j) {
+                const int32_t idx = batch.add(d.tokens[j], d.pos0 + j, seq_id, false);
+                const float * h_row = j == 0 ? d.h0.data() : verify_h[seq_id].data() + (size_t) (j - 1) * n_embd;
+                batch.set_embd_state(idx, { h_row, 1, (size_t) n_embd });
+            }
+            const int32_t rc = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            n_dft_decodes++;
+            if (rc != 0) {
+                SPC_ERR("llama_process(ctx_dft) deferred catch-up failed rc=%d (pos=%d)\n", (int) rc, (int) d.pos0);
+                ok = false;
+            }
+        }
+        SPC_DBG("seq_id %d: deferred catch-up at pos %d: %d of %d rows decoded%s\n",
+                (int) seq_id, (int) d.pos0, n > 0 && fits ? n : 0, n_all, fits ? "" : " (draft memory moved)");
+        d.clear();
+        return ok;
+    }
+
+    void flush(llama_seq_id seq_id) override {
+        if (merged && seq_id >= 0 && seq_id < (llama_seq_id) n_seq) {
+            flush_deferred(seq_id, -1);
+        }
+    }
+
     void begin(llama_seq_id seq_id, const llama_tokens & prompt) override {
+        // a single-token final prompt batch looks like a generation pass
+        flush(seq_id);
+
         // reset here rather than per round, or two identical requests differ
         common_sampler_reset(smpls[seq_id].get());
 
@@ -1728,6 +1815,73 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         auto * ctx_dft = this->params.ctx_dft;
 
         const size_t row_bytes = (size_t) n_embd * sizeof(float);
+
+        // a generation pass: one sequence, every entry a token with output (a verify batch, or a single sampled token)
+        llama_seq_id gen_seq = -1;
+        {
+            bool gen = batch_in.has_token() && n_tokens <= params.n_max + 1;
+            for (int k = 0; gen && k < n_tokens; ++k) {
+                const auto & t = batch_in.tokens[k];
+                gen = t.id != LLAMA_TOKEN_NULL && t.output && t.seq_ids_extra.empty() && t.seq_id == batch_in.tokens[0].seq_id;
+            }
+            if (gen && batch_in.tokens[0].seq_id >= 0 && batch_in.tokens[0].seq_id < (llama_seq_id) n_seq) {
+                gen_seq = batch_in.tokens[0].seq_id;
+                n_dft_passes++;
+            }
+        }
+
+        if (merged) {
+            // a catch-up stored by the previous process() that no draft() consumed: its device rows are gone, decode the
+            // rows below this batch's first position from the host copy (verify_h is still the previous pass's)
+            for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
+                if (deferred[seq_id].empty()) {
+                    continue;
+                }
+                const llama_pos p_first = i_batch_beg[seq_id] >= 0 ? batch_in.tokens[i_batch_beg[seq_id]].pos[0] : -1;
+                if (!flush_deferred(seq_id, p_first)) {
+                    return false;
+                }
+            }
+
+            if (gen_seq >= 0) {
+                const llama_seq_id seq_id = gen_seq;
+                const int32_t      beg    = i_batch_beg[seq_id];
+                const int32_t      n_rows = i_batch_end[seq_id] - beg + 1;
+
+                auto & d = deferred[seq_id];
+                d.pos0 = batch_in.tokens[beg].pos[0];
+                d.row0 = beg;
+                d.tokens.resize(n_rows);
+                for (int32_t j = 0; j < n_rows; ++j) {
+                    d.tokens[j] = batch_in.tokens[beg + j].id;
+                }
+                d.h0.assign(pending_h[seq_id].begin(), pending_h[seq_id].end());
+
+                if (dev_rows) {
+                    // row 0's state for draft(), as the catch-up below uploads it
+                    GGML_ASSERT(n_tokens <= n_batch_tgt && "the target batch exceeds the h_nextn device buffer");
+                    llama_set_embeddings_nextn_rows(ctx_tgt, n_batch_tgt + seq_id, 1, pending_h[seq_id].data());
+                }
+
+                // all verify rows to the host in one copy: the host fallback above and accept() read them there
+                verify_h[seq_id].resize((size_t) n_rows * n_embd);
+                if (dev_rows) {
+                    llama_get_embeddings_nextn_rows(ctx_tgt, beg, n_rows, verify_h[seq_id].data());
+                    verify_row0[seq_id]    = beg;
+                    verify_on_host[seq_id] = true;
+                } else {
+                    for (int32_t i = 0; i < n_rows; ++i) {
+                        std::memcpy(verify_h[seq_id].data() + (size_t) i * n_embd,
+                                llama_get_embeddings_nextn_ith(ctx_tgt, beg + i), row_bytes);
+                    }
+                }
+                verify_h_rows[seq_id] = n_rows;
+
+                std::memcpy(pending_h[seq_id].data(), verify_h[seq_id].data() + (size_t) (n_rows - 1) * n_embd, row_bytes);
+
+                return true;
+            }
+        }
 
         // if kv is shared with target (e.g Gemma4), then we can skip this catch-up decode
         if (!is_mem_shared) {
@@ -1788,6 +1942,9 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 }
 
                 const int32_t rc = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+                if (gen_seq >= 0) {
+                    n_dft_decodes++;
+                }
                 if (rc != 0) {
                     SPC_ERR("llama_process(ctx_dft) head=%d failed rc=%d (pos=%d)\n",
                             head, (int) rc, (int) batch_in.tokens[0].pos[0]);
@@ -1827,6 +1984,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             if (dev_rows) {
                 // the rows stay on the device until the next target decode, only the pending row comes to the host
                 verify_row0[seq_id] = h_offset;
+                verify_on_host[seq_id] = false;
                 llama_get_embeddings_nextn_rows(ctx_tgt, h_offset + h_rows - 1, 1, pending_h[seq_id].data());
                 continue;
             }
@@ -1849,6 +2007,13 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         auto & ctx_dft = params.ctx_dft;
 
         batch.clear();
+
+        bool use_merged = false;
+        if (merged) {
+            for (llama_seq_id seq_id = 0; seq_id < (llama_seq_id) n_seq; ++seq_id) {
+                use_merged = use_merged || (dparams[seq_id].drafting && !deferred[seq_id].empty());
+            }
+        }
 
         // keep track of which sequences are still drafting
         int n_drafting = 0;
@@ -1878,8 +2043,46 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 common_sampler_reset(smpls[seq_id].get());
             }
 
-            const int32_t idx = batch.add(dp.id_last, dp.pos0, seq_id, true);
-            batch.set_embd_state(idx, { pending_h[seq_id].data(), 1, (size_t) n_embd });
+            int32_t idx = -1;
+            if (use_merged) {
+                // the accepted catch-up rows, then the draft-1 row: today's catch-up and draft step 1 in one decode.
+                // A batch takes its states either all from the device rows or all from the host.
+                auto & d = deferred[seq_id];
+                const int32_t n_all = (int32_t) d.tokens.size();
+                int32_t       n     = d.empty() ? 0 : std::clamp<int32_t>(dp.pos0 - d.pos0, 0, n_all);
+                if (n > 0 && llama_memory_seq_pos_max(llama_get_memory(ctx_dft), seq_id) != d.pos0 - 1) {
+                    SPC_WRN("seq_id %d: draft memory moved, deferred catch-up at pos %d dropped\n", (int) seq_id, (int) d.pos0);
+                    n = 0;
+                } else if (n != n_all) {
+                    SPC_WRN("seq_id %d: deferred catch-up at pos %d has %d rows, draft pos0 %d keeps %d\n",
+                            (int) seq_id, (int) d.pos0, n_all, (int) dp.pos0, n);
+                }
+                for (int32_t j = 0; j < n; ++j) {
+                    const int32_t idx_j = batch.add(d.tokens[j], d.pos0 + j, seq_id, false);
+                    if (dev_rows) {
+                        batch.set_embd_state_row(idx_j, j == 0 ? n_batch_tgt + seq_id : d.row0 + j - 1);
+                    } else {
+                        const float * h_row = j == 0 ? d.h0.data() : verify_h[seq_id].data() + (size_t) (j - 1) * n_embd;
+                        batch.set_embd_state(idx_j, { h_row, 1, (size_t) n_embd });
+                    }
+                }
+
+                idx = batch.add(dp.id_last, dp.pos0, seq_id, true);
+                if (!dev_rows) {
+                    batch.set_embd_state(idx, { pending_h[seq_id].data(), 1, (size_t) n_embd });
+                } else if (n > 0 && n == n_all) {
+                    // after accept() pending_h is the verify row of the last kept catch-up row, still on the device
+                    batch.set_embd_state_row(idx, d.row0 + n - 1);
+                } else {
+                    // no catch-up for this sequence: its spare row carries pending_h
+                    llama_set_embeddings_nextn_rows(params.ctx_tgt, n_batch_tgt + seq_id, 1, pending_h[seq_id].data());
+                    batch.set_embd_state_row(idx, n_batch_tgt + seq_id);
+                }
+                d.clear();
+            } else {
+                idx = batch.add(dp.id_last, dp.pos0, seq_id, true);
+                batch.set_embd_state(idx, { pending_h[seq_id].data(), 1, (size_t) n_embd });
+            }
 
             i_last[seq_id] = idx;
 
@@ -1908,6 +2111,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
             }
 
             int ret = llama_process(ctx_dft, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            n_dft_decodes++;
             if (ret != 0) {
                 SPC_ERR("llama_process[%d] returned %d\n", i, ret);
                 break;
@@ -2022,7 +2226,13 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         }
 
         const int32_t i_h = std::min<int32_t>(n_accepted, n_rows - 1);
-        if (dev_rows) {
+
+        // the deferred catch-up keeps the accepted rows only; the server removes the rest from the target
+        if (merged && !deferred[seq_id].empty() && (int32_t) deferred[seq_id].tokens.size() > i_h + 1) {
+            deferred[seq_id].tokens.resize(i_h + 1);
+        }
+
+        if (dev_rows && !verify_on_host[seq_id]) {
             // process() already fetched the last row
             if (i_h != n_rows - 1) {
                 llama_get_embeddings_nextn_rows(params.ctx_tgt, verify_row0[seq_id] + i_h, 1, pending_h[seq_id].data());
@@ -2048,6 +2258,9 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
         if (seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
             return;
         }
+
+        // a restored state replaces the sequence, a catch-up from before it does not belong to it
+        deferred[seq_id].clear();
 
         const size_t row_bytes = (size_t) n_embd * sizeof(float);
         if (data.size() != row_bytes) {
@@ -3254,6 +3467,16 @@ void common_speculative_set_state(common_speculative * spec, llama_seq_id seq_id
     }
 }
 
+void common_speculative_flush(common_speculative * spec, llama_seq_id seq_id) {
+    if (spec == nullptr) {
+        return;
+    }
+
+    for (auto & impl : spec->impls) {
+        impl->flush(seq_id);
+    }
+}
+
 void common_speculative_print_stats(const common_speculative * spec) {
     if (spec == nullptr) {
         return;
@@ -3286,6 +3509,12 @@ void common_speculative_print_stats(const common_speculative * spec) {
             std::ostringstream oss;
             oss << std::fixed << std::setprecision(2) << mean;
             str_stats = ", #mean acc len = " + oss.str() + ", #acc rate/pos = (" + tmp.str() + ")";
+        }
+        // with LLAMA_MTP_MERGED_CATCHUP set (0 or 1) the counter is also logged at info level, for the A/B
+        if (impl->n_dft_passes > 0 && getenv("LLAMA_MTP_MERGED_CATCHUP") != nullptr) {
+            SPC_INF("%s: dft decodes/pass = %.3f (%zu decodes / %zu passes)\n",
+                    common_speculative_type_to_str(impl->type).c_str(),
+                    (double) impl->n_dft_decodes / (double) impl->n_dft_passes, impl->n_dft_decodes, impl->n_dft_passes);
         }
 
         SPC_TRC("statistics %16s: #calls(b,g,a) = %4zu %6zu %6zu, #gen drafts = %6zu, #acc drafts = %5zu, #gen tokens = %6zu, #acc tokens = %5zu%s%s\n",

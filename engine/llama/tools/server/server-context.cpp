@@ -672,6 +672,9 @@ struct server_slot {
         if (is_processing()) {
             GGML_ASSERT(task);
 
+            // autoengine (r2-mtpmerge): a catch-up deferred to the next draft goes into the draft memory now
+            common_speculative_flush(spec, id);
+
             SLT_INF(*this, "stop processing: n_tokens = %d, truncated = %d\n", prompt.n_tokens(), truncated);
 
             t_last_used = ggml_time_us();
