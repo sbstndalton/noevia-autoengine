@@ -1,0 +1,71 @@
+{
+ "name": "ab1",
+ "rounds": 2,
+ "baseline": "speed-off",
+ "note": "r3 item 3: step 0 MMID stats at switch 0 and 1 (one ~4K prompt each, log only, not timed), then two C1 pairs GGML_SYCL_MMID_Q2_0 0 vs 1: pp @4K + @16K, decode short + @4K, G2, smoke; image 7d7d5e2-mmidq2",
+ "images": {
+  "ae-llama-mmidq2": {
+   "ref": "autoengine-llama:7d7d5e2-mmidq2",
+   "tool": "/app/llama-server"
+  }
+ },
+ "arms": [
+  {
+   "id": "stats-off",
+   "measure": "stats",
+   "set": {
+    "image": "ae-llama-mmidq2"
+   },
+   "env": {
+    "GGML_SYCL_MMID_Q2_0": 0,
+    "GGML_SYCL_MMID_STATS": 1
+   },
+   "rounds": [
+    1
+   ]
+  },
+  {
+   "id": "stats-on",
+   "measure": "stats",
+   "set": {
+    "image": "ae-llama-mmidq2"
+   },
+   "env": {
+    "GGML_SYCL_MMID_Q2_0": 1,
+    "GGML_SYCL_MMID_STATS": 1
+   },
+   "rounds": [
+    1
+   ]
+  },
+  {
+   "id": "speed-off",
+   "measure": "speed16",
+   "set": {
+    "image": "ae-llama-mmidq2"
+   },
+   "env": {
+    "GGML_SYCL_MMID_Q2_0": 0
+   },
+   "rounds": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "speed-on",
+   "measure": "speed16",
+   "vs": "speed-off",
+   "set": {
+    "image": "ae-llama-mmidq2"
+   },
+   "env": {
+    "GGML_SYCL_MMID_Q2_0": 1
+   },
+   "rounds": [
+    1,
+    2
+   ]
+  }
+ ]
+}
