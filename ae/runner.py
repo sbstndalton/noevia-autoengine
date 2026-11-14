@@ -251,7 +251,9 @@ def _write_c1(cdir: str, rec: dict) -> None:
 
 
 def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_text: bool = False,
-                         predicted_tg: float | None = None) -> dict:
+                         predicted_tg: float | None = None, post=None) -> dict:
+    """post(client, res): optional extra probes on the healthy server after the yardstick, inside the C1 window
+    (tools/detjob.py); its exception fails the candidate like a yardstick error."""
     remove_container(SERVER)
     try:
         _assert_port_free(PORT)
@@ -287,6 +289,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
             texts.append(r.get("content", ""))
         if texts:
             res["g1_text"] = "\n\n".join(texts)
+        if post is not None:
+            post(c, res)
     except Exception as e:                                    # noqa: BLE001 - recorded, candidate fails
         res["error"] = f"{type(e).__name__}: {e}"
         log("candidate error: " + res["error"])
