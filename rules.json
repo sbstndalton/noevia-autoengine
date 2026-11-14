@@ -366,6 +366,21 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-master": {
+   "ref": "autoengine-llama:ad04263-master",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "master ad04263 (linkstall ad49a5d + iq4reorder caa0608 merged; first compile of the merged tree 0552: tbo MUL_MAT iq4 138/138 + GET_ROWS 17/17 both cards, IQ4_REORDER=1)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
