@@ -54,7 +54,17 @@ CELLS = {
     "glu0": {"GGML_SYCL_XMX_GLU_MAX_COLS": "0"},
     "glu2": {"GGML_SYCL_XMX_GLU_MAX_COLS": "2"},
     "dmmv": {"GGML_SYCL_PRIORITIZE_DMMV": "1"},
+    "ub2048": {},
 }
+# cells that change llama-server flags instead of env (council r2 item 12: prefill at -ub 2048 -b 2048)
+FLAG_CELLS = {"ub2048": {"-ub": "2048", "-b": "2048"}}
+
+
+def cell_flags(spec):
+    f = {}
+    for c in spec.split("+"):
+        f.update(FLAG_CELLS.get(re.sub(r"\.\d+$", "", c), {}))
+    return f
 
 
 def cell_env(spec):
@@ -131,9 +141,11 @@ def frozen():
     return json.load(open(FROZEN))
 
 
-def argv_for(model, env=None, mounts=(), extra=(), ctx=None):
+def argv_for(model, env=None, mounts=(), extra=(), ctx=None, flags=None):
     fz = frozen()
     a = live_run.build_run_argv(fz, model, live_run._gid(), name=NAME, port=PORT, ctx=ctx)
+    for k, v in (flags or {}).items():
+        a[a.index(k, a.index("--entrypoint")) + 1] = v
     a.remove("--alias")
     a.remove("ae-demo")
     ins = []
@@ -147,9 +159,9 @@ def argv_for(model, env=None, mounts=(), extra=(), ctx=None):
     return a
 
 
-def start(vdir, model, env=None, mounts=(), extra=(), ctx=None, deadline=900):
+def start(vdir, model, env=None, mounts=(), extra=(), ctx=None, deadline=900, flags=None):
     """launch, wait healthy; returns (ok, load_s)."""
-    argv = argv_for(model, env, mounts, extra, ctx)
+    argv = argv_for(model, env, mounts, extra, ctx, flags)
     with open(os.path.join(vdir, "launch.txt"), "w") as f:
         f.write(" ".join(argv) + "\n")
     rm_wait()
@@ -212,6 +224,7 @@ def smoke10():
 
 
 def append(path, res):
+    res.setdefault("loadavg_end", os.getloadavg()[:3])     # lead 10:37Z: 1-min load > 6 = noisy, re-measure
     with open(path, "a") as f:
         f.write(json.dumps(res) + "\n")
 
@@ -271,7 +284,7 @@ def mode_env(out, cells):
         env = cell_env(cell)
         res = {"cell": cell, "env": env, "load_start": os.getloadavg()[:3]}
         try:
-            ok, res["load_s"] = start(vdir, "27b", dict(fz_env, **env))
+            ok, res["load_s"] = start(vdir, "27b", dict(fz_env, **env), flags=cell_flags(cell))
             if not ok:
                 res["error"] = "not healthy"
             else:
@@ -287,6 +300,7 @@ def mode_env(out, cells):
                     res["pass_ms_mean"] = round(statistics.mean([x for x in pm if x]), 3)
                     res["cv_pct"] = cv(pm)
                     res["tps"] = [round(s["predicted_per_second"], 2) for s in res["k4"]]
+                    res["prefill_tps"] = [round(s["prompt_per_second"] or 0, 1) for s in res["k4"]]
                     log("env", cell, "pass_ms", pm, "cv", res["cv_pct"], "t/s", res["tps"])
         except Exception as e:
             res["error"] = repr(e)[:400]
