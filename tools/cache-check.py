@@ -4,8 +4,9 @@
   1. --cache-ram 8192      TTFT cold / repeat / P+50-token suffix after an unrelated prompt (host prompt cache)
   2. --slot-save-path      32K prefix: cold prefill, save slot 0, restart server, restore, continue (TTFT)
   3. --cache-reuse 256     does a prompt differing in the middle get KV-shift reuse? (server log + cache_n)
+  f. --cache-ram 8192      10 short follow-up turns after one chat: TTFT, prompt batches, checkpoints per turn (-lv 4)
 
-    python3 tools/cache-check.py [--phases 1,2,3] [--out state/cache-check/result.json]
+    python3 tools/cache-check.py [--phases 1,2,3,f] [--out state/cache-check/result.json]
         [--image REF] [--env K=V ...] [--extra "server flags"] [--max-tokens N]
 
 --image/--env/--extra run the same phases on another image, engine switches or server flags (e.g. r3-statepath:
@@ -215,6 +216,77 @@ def phase1(cfg, images, outdir):
     return res
 
 
+FOLLOW_UPS = [  # QA-named short follow-up turns, about 6 to 35 tokens each
+    "QA-Tester: thanks, go on.",
+    "QA-Tester: which team was mentioned first?",
+    "QA-Tester: summarise that in five words.",
+    "QA-Tester: now say the same thing again, but more formally and in a single sentence please.",
+    "QA-Tester: ok.",
+    "QA-Tester: how many minutes did the longest task take, according to the notes above? Just the number.",
+    "QA-Tester: list two verbs from the text.",
+    "QA-Tester: is that consistent with what you said before? Answer yes or no, then give a one-line reason and stop there.",
+    "QA-Tester: shorter.",
+    "QA-Tester: last question: which object appears most often in the notes, and roughly how many times does it appear?",
+]
+
+
+def phase_followups(cfg, images, outdir):
+    """council r4 item 5 step 0: one ~600-token chat, then 10 short follow-up turns (6-35 tokens); per turn TTFT,
+    prompt_n and, from the -lv 4 log slice, the prompt batches and the checkpoints created / restored."""
+    srv = Server(cfg, images, ["--cache-ram", "8192"], os.path.join(outdir, "server-pf-followups.log"))
+    res = {"flags": "--cache-ram 8192", "log": srv.logpath, "turns": []}
+    try:
+        res["health_s"] = srv.start()
+        chat("Say hi.", 4)
+        msgs = [{"role": "user", "content": "QA-Tester notes:\n" + make_text(600, 31) + "\n\nWhat is this about?"}]
+        for i in range(len(FOLLOW_UPS) + 1):
+            if i:
+                msgs.append({"role": "user", "content": FOLLOW_UPS[i - 1]})
+            mark = len(srv.log_text())
+            r = chat_msgs(msgs, 32)
+            time.sleep(0.5)
+            new = srv.log_text()[mark:]
+            r["user_tokens"] = tok_count(msgs[-1]["content"])
+            r["prompt_batches"] = len(re.findall(r"main/do_checkpoint = ", new))
+            r["ckpt_created"] = len(re.findall(r"created context checkpoint", new))
+            r["ckpt_restored"] = len(re.findall(r"restored context checkpoint", new))
+            res["turns"].append(r)
+            msgs.append({"role": "assistant", "content": r.pop("full")})
+        short = [t["ttft_s"] for t in res["turns"][1:] if t["ttft_s"]]
+        res["followup_ttft_median_s"] = sorted(short)[len(short) // 2] if short else None
+    finally:
+        srv.stop()
+    return res
+
+
+def chat_msgs(messages, max_tokens):
+    """chat() for a message list; also returns the full reply text."""
+    body = {"model": "x", "messages": messages, "stream": True, "temperature": 0, "top_k": 1, "max_tokens": max_tokens,
+            "cache_prompt": True, "stream_options": {"include_usage": True},
+            "chat_template_kwargs": {"enable_thinking": False}}
+    req = urllib.request.Request(BASE + "/v1/chat/completions", json.dumps(body).encode(),
+                                 {"Content-Type": "application/json"})
+    t0 = time.time()
+    ttft, timings, out = None, {}, ""
+    with urllib.request.urlopen(req, timeout=REQ_TIMEOUT) as r:
+        for raw in r:
+            ln = raw.decode("utf-8", "replace").strip()
+            if not ln.startswith("data:") or ln == "data: [DONE]":
+                continue
+            d = json.loads(ln[5:])
+            for ch in d.get("choices") or []:
+                piece = (ch.get("delta") or {}).get("content") or ""
+                if piece:
+                    out += piece
+                    if ttft is None:
+                        ttft = time.time() - t0
+            if d.get("timings"):
+                timings = d["timings"]
+    return {"ttft_s": round(ttft, 3) if ttft else None, "prompt_n": timings.get("prompt_n"),
+            "cache_n": timings.get("cache_n"), "prompt_ms": timings.get("prompt_ms"),
+            "text_sha": hashlib.sha256(out.encode()).hexdigest()[:16], "full": out}
+
+
 def phase2(cfg, images, outdir):
     slots = os.path.join(outdir, "slots")
     shutil.rmtree(slots, ignore_errors=True)
@@ -358,7 +430,8 @@ def main():
         summary["error"] = f"refused: MemAvailable {mem} GB < {MIN_MEM_GB} GB"
         print(json.dumps(summary, indent=1))
         sys.exit(2)
-    fns = {"1": ("cache_ram", phase1), "2": ("slot_save", phase2), "3": ("cache_reuse", phase3)}
+    fns = {"1": ("cache_ram", phase1), "2": ("slot_save", phase2), "3": ("cache_reuse", phase3),
+           "f": ("followups", phase_followups)}
     for p in a.phases.split(","):
         name, fn = fns[p]
         try:
