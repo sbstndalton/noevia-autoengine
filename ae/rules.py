@@ -140,6 +140,12 @@ class Rules:
         mb = self.data.get("measured_best")
         return mb if isinstance(mb, dict) else {}
 
+    @property
+    def measured_fit(self) -> list:
+        """[{model, image, ctx, config, ok, src, ...}]: configs measured to load at a ctx (planner measured_fit_row)."""
+        mf = self.data.get("measured_fit")
+        return mf if isinstance(mf, list) else []
+
     def set_measured_best(self, key: str, entry: dict) -> None:
         for k in ("config", "measured", "src", "label"):
             if k not in entry:
