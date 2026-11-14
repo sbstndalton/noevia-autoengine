@@ -12,9 +12,11 @@
 #include <cstddef>
 #include <cstring>
 #include <map>
+#include <regex>
 #include <set>
 #include <stdexcept>
 #include <unordered_map>
+#include <vector>
 
 // InferSSD port (SSD-PORT.md): a byte range [first, last) of a model file
 struct llama_file_range {
@@ -153,6 +155,10 @@ struct llama_model_loader {
     std::map<std::string, llama_tensor_weight, weight_name_comparer> weights_map;
     std::unordered_map<std::string, llama_model_kv_override> kv_overrides;
     const llama_model_tensor_buft_override * tensor_buft_overrides;
+    // autoengine (council r3 item 2): AE_LOAD_REGEX_ONCE=1 compiles each override pattern once per loader (built on
+    // first use) instead of once per tensor x pattern; same patterns, same order, same first match
+    std::vector<std::regex> tensor_buft_override_res;
+    bool tensor_buft_override_res_built = false;
 
     gguf_context_ptr metadata_ptr;
     struct gguf_context * metadata; // either metadata_ptr.get() or externally set

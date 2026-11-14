@@ -1351,9 +1351,23 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         // check overrides
         if (!plain_mmap && tensor_buft_overrides) {
             std::string tensor_name = tn.str();
-            for (const auto * overrides = tensor_buft_overrides; overrides->pattern != nullptr; ++overrides) {
-                std::regex pattern(overrides->pattern);
-                if (std::regex_search(tensor_name, pattern)) {
+            static const bool regex_once = [] {
+                const char * e = getenv("AE_LOAD_REGEX_ONCE");
+                return e && atoi(e) != 0;
+            }();
+            if (regex_once && !tensor_buft_override_res_built) {
+                std::vector<std::regex> res;    // a bad pattern throws here, as it would at its first use
+                for (const auto * o = tensor_buft_overrides; o->pattern != nullptr; ++o) {
+                    res.emplace_back(o->pattern);
+                }
+                tensor_buft_override_res = std::move(res);
+                tensor_buft_override_res_built = true;
+            }
+            size_t i_override = 0;
+            for (const auto * overrides = tensor_buft_overrides; overrides->pattern != nullptr; ++overrides, ++i_override) {
+                const bool match = regex_once ? std::regex_search(tensor_name, tensor_buft_override_res[i_override])
+                                              : std::regex_search(tensor_name, std::regex(overrides->pattern));
+                if (match) {
                     if (overrides->buft == ggml_backend_cpu_buffer_type()) {
                         // when overriding to a CPU buffer, consider the extra buffer types
                         buft = select_weight_buft(hparams, t_meta, op, buft_list_cpu);
