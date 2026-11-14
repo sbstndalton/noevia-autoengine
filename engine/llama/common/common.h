@@ -665,6 +665,8 @@ struct common_params {
     int32_t checkpoint_min_step = 8192;  // minimum spacing between context checkpoints
     int32_t cache_ram_mib       = 8192;  // -1 = no limit, 0 - disable, 1 = 1 MiB, etc.
     bool    cache_ram_explicit  = false; // set by --cache-ram, decision models disable the cache otherwise
+    std::string cache_disk_dir;          // autoengine: prompt cache disk tier directory ("" = off, needs LLAMA_AE_PROMPT_SPILL)
+    int32_t cache_disk_mib      = 0;     // autoengine: disk tier size limit in MiB (0 = off)
 
     // llama-connect params
     bool        server_connect      = false;

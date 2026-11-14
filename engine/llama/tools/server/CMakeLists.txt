@@ -37,6 +37,21 @@ target_include_directories(${TARGET} PRIVATE ../mtmd)
 target_include_directories(${TARGET} PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(${TARGET} PUBLIC llama-common mtmd ${CMAKE_THREAD_LIBS_INIT})
 
+# autoengine (council r3 item 6): prompt cache disk tier (Rust staticlib, C ABI spill_*)
+if (LLAMA_AE_PROMPT_SPILL)
+    set(AE_PROMPT_SPILL_LIB "${LLAMA_AE_VERIFY_BATCH_DIR}/libprompt_spill.a")
+    if (NOT EXISTS "${AE_PROMPT_SPILL_LIB}" OR NOT EXISTS "${LLAMA_AE_VERIFY_BATCH_DIR}/prompt_spill.h")
+        message(FATAL_ERROR "LLAMA_AE_PROMPT_SPILL: ${LLAMA_AE_VERIFY_BATCH_DIR} lacks libprompt_spill.a or prompt_spill.h "
+            "(run engine/build-vbatch-prep.sh)")
+    endif()
+    target_include_directories(${TARGET} PRIVATE "${LLAMA_AE_VERIFY_BATCH_DIR}")
+    target_compile_definitions(${TARGET} PUBLIC LLAMA_AE_PROMPT_SPILL=1)
+    target_link_libraries(${TARGET} PUBLIC "${AE_PROMPT_SPILL_LIB}" ${CMAKE_DL_LIBS} m rt util)
+    # keep its Rust std copy out of the dynamic symbol table (libllama.so carries verify-batch's)
+    target_link_options(${TARGET} INTERFACE "LINKER:--exclude-libs,libprompt_spill.a")
+    message(STATUS "LLAMA_AE_PROMPT_SPILL: ${AE_PROMPT_SPILL_LIB}")
+endif()
+
 # llama-server-impl: server logic, reusable by app
 
 set(TARGET llama-server-impl)

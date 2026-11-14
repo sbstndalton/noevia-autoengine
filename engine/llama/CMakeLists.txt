@@ -226,6 +226,9 @@ endif()
 option(LLAMA_AE_VERIFY_BATCH "Route MTP verify batches through the SSD sink (rust/verify-batch)" OFF)
 set(LLAMA_AE_VERIFY_BATCH_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build-ae-rust" CACHE PATH
     "Directory holding libverify_batch.a and verify_batch.h")
+# autoengine (council r3 item 6): the prompt cache disk tier, rust/prompt-spill (libprompt_spill.a + prompt_spill.h in
+# LLAMA_AE_VERIFY_BATCH_DIR, built by engine/build-vbatch-prep.sh). OFF: nothing of it is compiled, --cache-disk-dir warns.
+option(LLAMA_AE_PROMPT_SPILL "Prompt cache disk tier for llama-server (rust/prompt-spill)" OFF)
 
 if (LLAMA_USE_SYSTEM_GGML)
     message(STATUS "Using system-provided libggml, skipping ggml build")

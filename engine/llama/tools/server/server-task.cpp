@@ -12,6 +12,10 @@
 
 #include <sstream>
 
+#ifdef LLAMA_AE_PROMPT_SPILL
+#include "prompt_spill.h"
+#endif
+
 //
 // task_params
 //
@@ -1772,8 +1776,11 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
 
     const size_t state_size_new = state_size_tgt + state_size_dft + checkpoints_size;
 
+    const bool over_limit = limit_size > 0 && state_size_new > limit_size;
+
     // skip over-limit entries to avoid disturbing the cache
-    if (limit_size > 0 && state_size_new > limit_size) {
+    // (with the disk tier: keep it, without making room; update() moves it to disk once the caller has filled it)
+    if (over_limit && !disk) {
         SRV_WRN(" - prompt state size %.3f MiB exceeds cache size limit %.3f MiB, skipping\n",
                 state_size_new / (1024.0 * 1024.0), limit_size / (1024.0 * 1024.0));
         return nullptr;
@@ -1792,12 +1799,13 @@ server_prompt_cache_state * server_prompt_cache::alloc(const server_prompt & pro
         }
     }
 
-    if (limit_size > 0) {
+    if (limit_size > 0 && !over_limit) {
         // make room before allocating the new vectors to avoid breaching the limit
         while (!states.empty() && size() + state_size_new > limit_size) {
             SRV_WRN(" - making room for prompt cache entry, removing oldest entry (size = %.3f MiB)\n",
                     states.front().size() / (1024.0 * 1024.0));
 
+            disk_put(std::move(states.front()));
             states.pop_front();
         }
     }
@@ -1868,6 +1876,19 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
         }
     }
 
+    // a spilled state that beats the best RAM entry (same rule) is read back and restored like one
+    {
+        server_prompt_cache_state from_disk;
+        if (disk_fetch(tokens_new, f_keep_best, f_sim_best, from_disk)) {
+            states.push_back(std::move(from_disk));
+            it_best  = std::prev(states.end());
+            lcp_best = it_best->prompt.tokens.get_common_prefix(tokens_new);
+
+            f_keep_best = float(lcp_best) / it_best->prompt.tokens.size();
+            f_sim_best  = float(lcp_best) / tokens_new.size();
+        }
+    }
+
     if (it_best != states.end()) {
         SRV_TRC(" - found better prompt with f_keep = %.3f, f_sim = %.3f\n", f_keep_best, f_sim_best);
 
@@ -1922,9 +1943,22 @@ bool server_prompt_cache::load(server_prompt & prompt, const server_tokens & tok
 
 void server_prompt_cache::update() {
     if (limit_size > 0) {
+        // disk tier: states that alone exceed the limit (kept by alloc) go to disk first, so they evict nothing
+        if (disk) {
+            for (auto it = states.begin(); it != states.end();) {
+                if (it->size() > limit_size) {
+                    disk_put(std::move(*it));
+                    it = states.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+
         while (!states.empty() && size() > limit_size) {
             SRV_WRN(" - cache size limit reached, removing oldest entry (size = %.3f MiB)\n", states.front().size() / (1024.0 * 1024.0));
 
+            disk_put(std::move(states.front()));
             states.pop_front();
         }
     }
@@ -1940,6 +1974,7 @@ void server_prompt_cache::update() {
             SRV_WRN(" - cache token limit (%zu, est: %zu) reached, removing oldest entry (size = %.3f MiB)\n",
                     limit_tokens, limit_tokens_cur, states.front().size() / (1024.0 * 1024.0));
 
+            disk_put(std::move(states.front()));
             states.pop_front();
         }
     }
@@ -1951,4 +1986,206 @@ void server_prompt_cache::update() {
         SRV_TRC("   - prompt %p: %7d tokens, checkpoints: %2zu, %9.3f MiB\n",
                 (const void *)&state, state.prompt.n_tokens(), state.prompt.checkpoints.size(), state.size() / (1024.0 * 1024.0));
     }
+}
+
+//
+// autoengine (council r3 item 6): the prompt cache's disk tier (rust/prompt-spill, include/prompt_spill.h).
+// A state is stored as sections: target state, draft state, then per checkpoint its target, draft and speculative
+// blobs. tag[0] = kind | index << 8; checkpoints carry n_tokens, pos_min, pos_max in tag[1..3]; the target section
+// carries has_mtmd in tag[1].
+//
+
+#ifdef LLAMA_AE_PROMPT_SPILL
+enum : uint64_t {
+    SPILL_SEC_MAIN    = 0,
+    SPILL_SEC_DRFT    = 1,
+    SPILL_SEC_CK_TGT  = 2,
+    SPILL_SEC_CK_DFT  = 3,
+    SPILL_SEC_CK_SPEC = 4,
+};
+
+// runs on the spill thread once the write is done: the state's buffers are no longer read
+extern "C" {
+static void server_prompt_spill_done(void * user, int32_t /*ok*/) {
+    delete static_cast<server_prompt_cache_state *>(user);
+}
+}
+#endif
+
+server_prompt_cache::~server_prompt_cache() {
+#ifdef LLAMA_AE_PROMPT_SPILL
+    spill_close(disk); // finishes queued writes
+    disk = nullptr;
+#endif
+}
+
+bool server_prompt_cache::disk_open(const std::string & dir, int32_t limit_mib, const std::string & compat) {
+#ifdef LLAMA_AE_PROMPT_SPILL
+    if (dir.empty() || limit_mib <= 0) {
+        return false;
+    }
+    disk = spill_open(dir.c_str(), uint64_t(limit_mib) << 20, compat.c_str());
+    if (!disk) {
+        SRV_ERR("prompt cache disk tier: cannot open '%s', disk tier off\n", dir.c_str());
+        return false;
+    }
+    SRV_INF("prompt cache disk tier: '%s', limit %d MiB, %.1f MiB in use\n",
+            dir.c_str(), limit_mib, spill_bytes(disk) / (1024.0 * 1024.0));
+    return true;
+#else
+    GGML_UNUSED(limit_mib);
+    GGML_UNUSED(compat);
+    if (!dir.empty()) {
+        SRV_WRN("%s", "prompt cache disk tier: this build lacks LLAMA_AE_PROMPT_SPILL, disk tier off\n");
+    }
+    return false;
+#endif
+}
+
+void server_prompt_cache::disk_put(server_prompt_cache_state && state) {
+#ifdef LLAMA_AE_PROMPT_SPILL
+    if (!disk || state.prompt.tokens.empty() || state.data.main.empty()) {
+        return;
+    }
+    const llama_tokens & toks = state.prompt.tokens.get_tokens();
+    if (std::find(toks.begin(), toks.end(), LLAMA_TOKEN_NULL) != toks.end()) {
+        return; // media chunks are not spilled
+    }
+
+    auto * st = new server_prompt_cache_state(std::move(state));
+
+    std::vector<spill_section> secs;
+    auto add = [&](const void * data, size_t len, uint64_t kind, uint64_t idx, uint64_t a, uint64_t b, uint64_t c) {
+        secs.push_back(spill_section { data, len, { kind | (idx << 8), a, b, c } });
+    };
+    add(st->data.main.data(), st->data.main.size(), SPILL_SEC_MAIN, 0, st->prompt.tokens.has_mtmd ? 1 : 0, 0, 0);
+    add(st->data.drft.data(), st->data.drft.size(), SPILL_SEC_DRFT, 0, 0, 0, 0);
+    uint64_t idx = 0;
+    for (const auto & ck : st->prompt.checkpoints) {
+        const uint64_t n  = uint64_t(ck->n_tokens);
+        const uint64_t p0 = uint64_t(int64_t(ck->pos_min));
+        const uint64_t p1 = uint64_t(int64_t(ck->pos_max));
+        add(ck->data_tgt.data(),  ck->data_tgt.size(),  SPILL_SEC_CK_TGT,  idx, n, p0, p1);
+        add(ck->data_dft.data(),  ck->data_dft.size(),  SPILL_SEC_CK_DFT,  idx, n, p0, p1);
+        add(ck->data_spec.data(), ck->data_spec.size(), SPILL_SEC_CK_SPEC, idx, n, p0, p1);
+        idx++;
+    }
+
+    const int    n_tokens = (int) toks.size();
+    const size_t n_bytes  = st->size();
+
+    // from here on the spill thread owns st (it may already be freed when spill_put returns)
+    const int32_t rc = spill_put(disk, toks.data(), toks.size(), secs.data(), (uint32_t) secs.size(),
+                                 server_prompt_spill_done, st, nullptr);
+    if (rc != 0) {
+        delete st;
+    }
+    SRV_INF(" - prompt cache disk tier: %s state with %d tokens, %.3f MiB (disk: %.1f MiB)\n",
+            rc == 0 ? "spilling" : rc == 1 ? "already has a" : "no room for a",
+            n_tokens, n_bytes / (1024.0 * 1024.0), spill_bytes(disk) / (1024.0 * 1024.0));
+#else
+    GGML_UNUSED(state);
+#endif
+}
+
+bool server_prompt_cache::disk_fetch(const server_tokens & tokens_new, float f_keep_best, float f_sim_best, server_prompt_cache_state & out) {
+#ifdef LLAMA_AE_PROMPT_SPILL
+    if (!disk || tokens_new.empty()) {
+        return false;
+    }
+    const llama_tokens & q = tokens_new.get_tokens();
+
+    std::vector<spill_entry> entries(spill_list(disk, q.data(), q.size(), nullptr, 0));
+    entries.resize(std::min<size_t>(entries.size(), spill_list(disk, q.data(), q.size(), entries.data(), entries.size())));
+
+    // load()'s rule: the most similar prompt that also keeps the most of itself, never one kept below 25 %
+    const spill_entry * best = nullptr;
+    for (const auto & e : entries) {
+        const float f_keep_cur = e.n_tokens > 0 ? float(e.lcp) / e.n_tokens : 0.0f;
+        const float f_sim_cur  = float(e.lcp) / q.size();
+        if (f_keep_cur < 0.25f) {
+            continue;
+        }
+        if (f_keep_best < f_keep_cur && f_sim_best < f_sim_cur) {
+            f_keep_best = f_keep_cur;
+            f_sim_best  = f_sim_cur;
+            best = &e;
+        }
+    }
+    if (!best) {
+        return false;
+    }
+
+    const int64_t t_start = ggml_time_us();
+    const uint64_t id = best->id;
+
+    std::vector<spill_section_info> info(best->n_sections);
+    llama_tokens toks(best->n_tokens);
+    if (spill_sections(disk, id, info.data(), (uint32_t) info.size()) != (int64_t) info.size() ||
+        spill_tokens(disk, id, toks.data(), toks.size()) != (int64_t) toks.size() ||
+        info.size() < 2 || (info.size() - 2) % 3 != 0 ||
+        info[0].tag[0] != SPILL_SEC_MAIN || info[1].tag[0] != SPILL_SEC_DRFT) {
+        SRV_WRN("%s", " - prompt cache disk tier: unexpected entry layout, dropped\n");
+        spill_remove(disk, id);
+        return false;
+    }
+
+    server_prompt_cache_state st;
+    std::vector<std::shared_ptr<common_prompt_checkpoint>> cks;
+    std::vector<void *>   dst;
+    std::vector<uint64_t> lens;
+    try {
+        st.data.main.resize(info[0].len);
+        st.data.drft.resize(info[1].len);
+        dst  = { st.data.main.data(), st.data.drft.data() };
+        lens = { info[0].len, info[1].len };
+        for (size_t i = 2; i < info.size(); i += 3) {
+            const uint64_t k = (i - 2) / 3;
+            if (info[i].tag[0] != (SPILL_SEC_CK_TGT | (k << 8)) || info[i + 1].tag[0] != (SPILL_SEC_CK_DFT | (k << 8)) ||
+                info[i + 2].tag[0] != (SPILL_SEC_CK_SPEC | (k << 8))) {
+                SRV_WRN("%s", " - prompt cache disk tier: unexpected checkpoint layout, dropped\n");
+                spill_remove(disk, id);
+                return false;
+            }
+            auto ck = std::make_shared<common_prompt_checkpoint>();
+            ck->n_tokens = int64_t(info[i].tag[1]);
+            ck->pos_min  = llama_pos(int64_t(info[i].tag[2]));
+            ck->pos_max  = llama_pos(int64_t(info[i].tag[3]));
+            ck->data_tgt.resize(info[i].len);
+            ck->data_dft.resize(info[i + 1].len);
+            ck->data_spec.resize(info[i + 2].len);
+            dst.insert(dst.end(), { ck->data_tgt.data(), ck->data_dft.data(), ck->data_spec.data() });
+            lens.insert(lens.end(), { info[i].len, info[i + 1].len, info[i + 2].len });
+            cks.push_back(std::move(ck));
+        }
+    } catch (const std::bad_alloc &) {
+        SRV_WRN("%s", " - prompt cache disk tier: no memory to read the state back\n");
+        return false;
+    }
+
+    const int32_t rc = spill_get(disk, id, dst.data(), lens.data(), (uint32_t) dst.size());
+    if (rc != 0) {
+        SRV_WRN(" - prompt cache disk tier: read of %" PRIu64 " tokens failed (%s), a miss\n",
+                best->n_tokens, rc == 2 ? "corrupt, deleted" : "gone");
+        return false;
+    }
+
+    st.prompt.tokens = server_tokens(toks, info[0].tag[1] != 0);
+    for (auto & ck : cks) {
+        st.prompt.checkpoints.push_back(std::move(ck));
+    }
+
+    SRV_INF(" - prompt cache disk tier: read %zu tokens (lcp %" PRIu64 ", %zu checkpoints, %.3f MiB) in %.1f ms\n",
+            toks.size(), best->lcp, st.prompt.checkpoints.size(), st.size() / (1024.0 * 1024.0),
+            (ggml_time_us() - t_start) / 1000.0);
+
+    out = std::move(st);
+    return true;
+#else
+    GGML_UNUSED(tokens_new);
+    GGML_UNUSED(f_keep_best);
+    GGML_UNUSED(f_sim_best);
+    GGML_UNUSED(out);
+    return false;
+#endif
 }

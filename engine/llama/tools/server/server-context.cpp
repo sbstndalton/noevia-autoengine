@@ -257,6 +257,38 @@ struct server_batch {
     }
 };
 
+// autoengine (council r3 item 6): every fact that makes a saved sequence state loadable by this server. The prompt
+// cache disk tier never serves a state written under a different string (other model file, binary, n_ctx, KV types ...).
+static std::string server_spill_compat(const common_params & p, llama_context * ctx_tgt, llama_context * ctx_dft) {
+    const auto file_id = [](const std::string & path) {
+        std::error_code ec_size;
+        std::error_code ec_time;
+        const auto size  = std::filesystem::file_size(path, ec_size);
+        const auto mtime = std::filesystem::last_write_time(path, ec_time);
+        return path + ":" + std::to_string(ec_size ? 0 : size) + ":" +
+               std::to_string(ec_time ? 0 : (long long) mtime.time_since_epoch().count());
+    };
+    const char * tag = getenv("AE_IMAGE_TAG");
+
+    std::string s = "prompt-spill-v1";
+    s += ";model="     + file_id(p.model.path);
+    s += ";draft="     + (p.speculative.draft.mparams.path.empty() ? std::string("-") : file_id(p.speculative.draft.mparams.path));
+    s += ";exe="       + file_id("/proc/self/exe");
+    s += ";tag="       + std::string(tag ? tag : "-");
+    s += ";n_ctx="     + std::to_string(llama_n_ctx(ctx_tgt));
+    s += ";n_ctx_seq=" + std::to_string(llama_n_ctx_seq(ctx_tgt));
+    s += ";n_seq="     + std::to_string(llama_n_seq_max(ctx_tgt));
+    s += ";ctk="       + std::string(ggml_type_name(p.cache_type_k));
+    s += ";ctv="       + std::string(ggml_type_name(p.cache_type_v));
+    s += ";fa="        + std::to_string((int) p.flash_attn_type);
+    s += ";kvu="       + std::to_string((int) p.kv_unified);
+    s += ";swa_full="  + std::to_string((int) p.swa_full);
+    s += ";dft_ctx="   + (ctx_dft ? std::to_string(llama_n_ctx(ctx_dft)) : std::string("-"));
+    s += ";dft_ctk="   + std::string(ggml_type_name(p.speculative.draft.cache_type_k));
+    s += ";dft_ctv="   + std::string(ggml_type_name(p.speculative.draft.cache_type_v));
+    return s;
+}
+
 struct server_slot {
     int id;
 
@@ -1617,6 +1649,11 @@ private:
             SRV_TRC("%s", "use `--cache-ram 0` to disable the prompt cache\n");
 
             prompt_cache = std::make_unique<server_prompt_cache>(params_base.cache_ram_mib, n_ctx);
+
+            if (!params_base.cache_disk_dir.empty() && params_base.cache_disk_mib > 0) {
+                prompt_cache->disk_open(params_base.cache_disk_dir, params_base.cache_disk_mib,
+                                        server_spill_compat(params_base, ctx_tgt, ctx_dft));
+            }
         } else {
             SRV_TRC("%s", "prompt cache is disabled - use `--cache-ram N` to enable it\n");
         }

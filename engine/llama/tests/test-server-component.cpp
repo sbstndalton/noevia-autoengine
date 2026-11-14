@@ -740,6 +740,139 @@ static void test_pcm_f32_to_s16(testing & t) {
     t.assert_true ("empty",          pcm_f32_to_s16(nullptr, 0).empty());
 }
 
+//
+// prompt cache disk tier (autoengine council r3 item 6): synthetic states, no model
+//
+
+#ifdef LLAMA_AE_PROMPT_SPILL
+#include "../tools/server/server-task.h"
+
+#include <filesystem>
+#include <unistd.h>
+
+static llama_tokens spill_tokens_range(llama_token start, int n) {
+    llama_tokens v(n);
+    for (int i = 0; i < n; i++) {
+        v[i] = start + i;
+    }
+    return v;
+}
+
+static void spill_fill(uint8_t * p, size_t n, uint8_t seed) {
+    for (size_t i = 0; i < n; i++) {
+        p[i] = uint8_t(i * 31 + seed);
+    }
+}
+
+static bool spill_check(const uint8_t * p, size_t n, uint8_t seed) {
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] != uint8_t(i * 31 + seed)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// a prompt of n tokens with n_ck checkpoints (target 64 KiB + 1, draft 100, spec 3 bytes each)
+static server_prompt spill_prompt(llama_token start, int n, int n_ck) {
+    server_prompt p;
+    p.tokens = server_tokens(spill_tokens_range(start, n), false);
+    for (int i = 0; i < n_ck; i++) {
+        auto ck = std::make_shared<common_prompt_checkpoint>();
+        ck->n_tokens = 100 * (i + 1);
+        ck->pos_min  = 10 * i;
+        ck->pos_max  = 100 * (i + 1) - 1;
+        ck->data_tgt.resize(65537);
+        ck->data_dft.resize(100);
+        ck->data_spec.resize(3);
+        spill_fill(ck->data_tgt.data(), ck->data_tgt.size(), uint8_t(10 + i));
+        spill_fill(ck->data_dft.data(), ck->data_dft.size(), uint8_t(20 + i));
+        spill_fill(ck->data_spec.data(), ck->data_spec.size(), uint8_t(30 + i));
+        p.checkpoints.push_back(std::move(ck));
+    }
+    return p;
+}
+
+// what prompt_save does: alloc, fill the state, update
+static bool spill_save(server_prompt_cache & cache, const server_prompt & p, size_t n_main, size_t n_drft, uint8_t seed) {
+    auto * cur = cache.alloc(p, n_main, n_drft);
+    if (!cur) {
+        return false;
+    }
+    spill_fill(cur->data.main.data(), n_main, seed);
+    spill_fill(cur->data.drft.data(), n_drft, uint8_t(seed + 1));
+    cache.update();
+    return true;
+}
+
+static void test_prompt_spill(testing & t) {
+    const auto dir = (std::filesystem::temp_directory_path() / ("prompt-spill-test-" + std::to_string(getpid()))).string();
+    std::filesystem::remove_all(dir);
+
+    const size_t n_main = (3u << 20) + 7; // above the 1 MiB RAM limit
+    const size_t n_drft = 4099;
+
+    llama_tokens a_plus = spill_tokens_range(1000, 3000);
+    for (llama_token x : spill_tokens_range(-500, 50)) {
+        a_plus.push_back(x);
+    }
+    const server_tokens q(a_plus, false);
+
+    {
+        server_prompt_cache off(1, 0);
+        t.assert_true("over-limit skipped without the disk tier", off.alloc(spill_prompt(1000, 3000, 2), n_main, n_drft) == nullptr);
+    }
+    {
+        server_prompt_cache cache(1, 0);
+        t.assert_true("disk_open", cache.disk_open(dir, 64, "compat-A"));
+        t.assert_true("over-limit state kept for the disk tier", spill_save(cache, spill_prompt(1000, 3000, 2), n_main, n_drft, 5));
+        t.assert_equal("update moved it out of RAM", (size_t) 0, cache.states.size());
+
+        // two small states: the second evicts the first from RAM to disk
+        t.assert_true("small B saved", spill_save(cache, spill_prompt(50000, 100, 0), 600 << 10, 0, 7));
+        t.assert_true("small C saved", spill_save(cache, spill_prompt(60000, 100, 0), 600 << 10, 0, 8));
+        t.assert_equal("only C in RAM", (size_t) 1, cache.states.size());
+
+        // a RAM entry that is at least as good wins; an unrelated prompt finds nothing
+        server_prompt_cache_state out;
+        t.assert_true("no disk entry beats f_keep = f_sim = 1", !cache.disk_fetch(q, 1.0f, 1.0f, out));
+        t.assert_true("unrelated prompt misses", !cache.disk_fetch(server_tokens(spill_tokens_range(90000, 500), false), -1.0f, 0.0f, out));
+        t.assert_true("evicted B is on disk", cache.disk_fetch(server_tokens(spill_tokens_range(50000, 120), false), -1.0f, 0.0f, out));
+        t.assert_true("B bytes", out.data.main.size() == (600u << 10) && spill_check(out.data.main.data(), 600u << 10, 7));
+    }
+    {
+        // reopened (same compat): A + 50 tokens finds A, byte-identical with its checkpoints
+        server_prompt_cache cache(1, 0);
+        t.assert_true("disk_open again", cache.disk_open(dir, 64, "compat-A"));
+        server_prompt_cache_state out;
+        t.assert_true("A found for A + 50", cache.disk_fetch(q, -1.0f, 0.0f, out));
+        t.assert_true("A tokens", out.prompt.tokens.get_tokens() == spill_tokens_range(1000, 3000));
+        t.assert_true("A main", out.data.main.size() == n_main && spill_check(out.data.main.data(), n_main, 5));
+        t.assert_true("A draft", out.data.drft.size() == n_drft && spill_check(out.data.drft.data(), n_drft, 6));
+        t.assert_equal("A checkpoints", (size_t) 2, out.prompt.checkpoints.size());
+        int i = 0;
+        for (const auto & ck : out.prompt.checkpoints) {
+            t.assert_true("checkpoint pos", ck->n_tokens == 100 * (i + 1) && ck->pos_min == 10 * i && ck->pos_max == 100 * (i + 1) - 1);
+            t.assert_true("checkpoint data",
+                spill_check(ck->data_tgt.data(), 65537, uint8_t(10 + i)) && ck->data_tgt.size() == 65537 &&
+                spill_check(ck->data_dft.data(), 100, uint8_t(20 + i)) && ck->data_dft.size() == 100 &&
+                spill_check(ck->data_spec.data(), 3, uint8_t(30 + i)) && ck->data_spec.size() == 3);
+            i++;
+        }
+        // the slot keeps a better prefix than any spilled entry (f_keep 1, f_sim of 3050/3050): no fetch
+        t.assert_true("slot already holds A + 50", !cache.disk_fetch(q, 1.0f, 1.0f, out));
+    }
+    {
+        // other KV types: never served
+        server_prompt_cache cache(1, 0);
+        t.assert_true("disk_open other compat", cache.disk_open(dir, 64, "compat-B"));
+        server_prompt_cache_state out;
+        t.assert_true("compat mismatch is a miss", !cache.disk_fetch(q, -1.0f, 0.0f, out));
+    }
+    std::filesystem::remove_all(dir);
+}
+#endif
+
 int main(int argc, char ** argv) {
     testing t;
 
@@ -767,6 +900,9 @@ int main(int argc, char ** argv) {
     t.test("dry_sequence_breakers", test_dry_sequence_breakers);
     t.test("speech_convert",  test_speech_convert);
     t.test("pcm_f32_to_s16",  test_pcm_f32_to_s16);
+#ifdef LLAMA_AE_PROMPT_SPILL
+    t.test("prompt_spill",    test_prompt_spill);
+#endif
 
     return t.summary();
 }

@@ -732,13 +732,35 @@ struct server_prompt_cache_state {
     }
 };
 
+struct spill_cache; // rust/prompt-spill (LLAMA_AE_PROMPT_SPILL)
+
 struct server_prompt_cache {
     server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens) {
         this->limit_size   = 1024ull*1024ull*(limit_size_mib < 0 ? 0 : limit_size_mib);
         this->limit_tokens = limit_tokens;
     }
 
+    ~server_prompt_cache();
+
+    // owns the disk handle
+    server_prompt_cache(const server_prompt_cache &) = delete;
+    server_prompt_cache & operator=(const server_prompt_cache &) = delete;
+
     std::list<server_prompt_cache_state> states;
+
+    // autoengine (council r3 item 6, --cache-disk-dir/--cache-disk-mib): states above the RAM limit and evicted states
+    // go to an NVMe spill directory instead of being dropped; load() searches it too. nullptr = off (the default).
+    spill_cache * disk = nullptr;
+
+    // false (and disk stays off) when the build lacks LLAMA_AE_PROMPT_SPILL or the directory cannot be opened
+    bool disk_open(const std::string & dir, int32_t limit_mib, const std::string & compat);
+
+    // hand a state to the spill thread (it is freed there after the write); text-only prompts only
+    void disk_put(server_prompt_cache_state && state);
+
+    // the spilled state that beats (f_keep_best, f_sim_best) for tokens_new under load()'s rule, read back into RAM;
+    // false when there is none or the read fails (a miss)
+    bool disk_fetch(const server_tokens & tokens_new, float f_keep_best, float f_sim_best, server_prompt_cache_state & out);
 
     // in bytes, 0 = no limit
     size_t limit_size = 0;
