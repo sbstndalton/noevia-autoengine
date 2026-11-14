@@ -180,6 +180,10 @@ def measure_ident(base_url: str, log=print, tiered: bool = False, slow: bool = F
     res: dict = {"t_start": time.time(), "kind": "ident", "loadavg_start": list(os.getloadavg())}
     rows = []
     for i, p in enumerate(bench.g2_prompts(24)):
+        # 256 tokens only on the 37-47-token prompts (the ones 0517 showed identical across launches; queue rule li86)
+        n_p = c.chat_once(p, 1).get("prompt_tokens") or 0
+        if not 37 <= n_p <= 47:
+            continue
         r = c.chat_once(p, IDENT_TOKENS, top_logprobs=8)
         rows.append({"i": i, "prompt_tokens": r.get("prompt_tokens"), "completion_tokens": r.get("completion_tokens"),
                      "text": r["text"], "steps": r["steps"]})
@@ -193,7 +197,8 @@ MEASURES["ident"] = measure_ident
 
 
 def compare_ident(a: list, b: list, lo: int = 0, hi: int = 1 << 30) -> dict:
-    sel = [(x, y) for x, y in zip(a, b) if x.get("prompt_tokens") and lo <= x["prompt_tokens"] <= hi]
+    by_i = {y["i"]: y for y in b}
+    sel = [(x, by_i[x["i"]]) for x in a if x["i"] in by_i and x.get("prompt_tokens") and lo <= x["prompt_tokens"] <= hi]
     same_text = sum(x["text"] == y["text"] for x, y in sel)
     same_all = sum(x["text"] == y["text"] and x["steps"] == y["steps"] for x, y in sel)
     first_diff = []

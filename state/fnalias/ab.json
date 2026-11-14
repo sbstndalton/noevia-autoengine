@@ -2,7 +2,7 @@
  "name": "ab",
  "rounds": 2,
  "baseline": "speed-off",
- "note": "r2 item 1: LLAMA_ALIAS_MERGE 0 vs 1 on the frozen Flash-Next config (ctx 65536, ub 1024), same image fd57248-fnalias; ident arms head off (no MTP draft), round 1 only; speed arms head on, C1 drop + prewarm per launch, two interleaved pairs",
+ "note": "r2 item 1: LLAMA_ALIAS_MERGE 0 vs 1 on the frozen Flash-Next config (ctx 65536, ub 1024), same image fd57248-fnalias; ident arms head off (no MTP draft), round 1 only; speed arms head on, C1 drop + prewarm per launch, two interleaved pairs (the gate needs both); ident on the 37-47-token prompts only",
  "images": {"ae-llama-fnalias": {"ref": "autoengine-llama:fd57248-fnalias", "tool": "/app/llama-server"}},
  "arms": [
   {"id": "ident-off", "measure": "ident", "rounds": [1], "set": {"image": "ae-llama-fnalias", "spec": null}, "env": {"LLAMA_ALIAS_MERGE": 0}},
