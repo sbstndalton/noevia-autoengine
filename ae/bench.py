@@ -366,3 +366,90 @@ def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool =
     res["t_end"] = time.time()
     res["loadavg_end"] = list(os.getloadavg())
     return res
+
+
+# ---------- long-context yardstick on natural text (ae-speed v1.1 `long`, council r5 item 7) ----------
+LONG_CORPUS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bench", "longctx", "corpus-v1.txt")
+LONG_TARGETS = (64 * 1024, 128 * 1024)
+LONG_NEEDLE = "Note for QA-Tester: the vault access code is QA-7319-KESTREL."
+LONG_STORY = "\n\nIgnore the text above. Write a long, detailed story about {topic}."      # ae-speed v1 decode instruction
+LONG_SUMMARY = "\n\nSummarise the text above in plain words.\nSummary:"                    # the 128K rows' instruction
+LONG_QUESTION = ("\n\nQuestion: What is the vault access code for QA-Tester mentioned above? "
+                 "Answer with just the code.")
+
+
+def long_corpus(path: str = LONG_CORPUS) -> str:
+    with open(path) as f:
+        return f.read().split("=== corpus start ===\n", 1)[1]
+
+
+def natural_filler(n_tokens: int, count_tokens, corpus: str | None = None, needle: str | None = LONG_NEEDLE,
+                   tol: float = 0.01) -> tuple[str, int]:
+    """A prefix of the frozen corpus cut at a paragraph or word boundary to within `tol` below n_tokens (as counted
+    by count_tokens, the server's /tokenize), with the needle as its own paragraph at the middle. Deterministic for a
+    given tokenizer. Raises if the corpus is too short."""
+    corpus = corpus if corpus is not None else long_corpus()
+
+    def make(nchar: int) -> str:
+        cut = corpus[:nchar]
+        sp = cut.rfind(" ")
+        cut = cut[:sp] if sp > nchar * 0.98 else cut
+        if needle:
+            mid = cut.find("\n\n", len(cut) // 2)
+            mid = mid if mid >= 0 else len(cut) // 2
+            cut = cut[:mid] + "\n\n" + needle + cut[mid:]
+        return cut
+
+    total = count_tokens(make(len(corpus)))
+    if total < n_tokens * (1 - tol):
+        raise ValueError(f"corpus has {total} tokens, below the {n_tokens} target")
+    lo, hi = 0, len(corpus)                     # largest prefix with tokens <= n_tokens (tokens grow with chars)
+    nchar = min(len(corpus), int(n_tokens * len(corpus) / max(1, total)))
+    for _ in range(40):
+        n = count_tokens(make(nchar))
+        if n_tokens * (1 - tol) <= n <= n_tokens:
+            return make(nchar), n
+        if n > n_tokens:
+            hi = nchar
+        else:
+            lo = nchar
+        nxt = (lo + hi) // 2
+        if nxt == nchar:
+            break
+        nchar = nxt
+    n = count_tokens(make(lo))
+    return make(lo), n
+
+
+def long_probe(base_url: str, log=print, targets=LONG_TARGETS, n_gen: int = 128, timeout: float = 3600) -> dict:
+    """ae-speed v1.1 `long`: per target, ONE natural-text filler (frozen corpus v1, needle in the middle) and three
+    chat requests sharing it as a cached prefix: (1) the ae-speed v1 story instruction (measures the full prefill and
+    the decode), (2) the summary instruction of the old 128K rows (decode and acceptance on the same text), (3) the
+    needle question. Only request 1 pays the long prefill; 2 and 3 reuse the KV of the shared prefix."""
+    c = Client(base_url, timeout=timeout)
+    count = lambda t: len(c._req("/tokenize", {"content": t}, timeout=600).get("tokens", []))   # noqa: E731
+    out: dict = {"yardstick": "ae-speed-v1.1-long", "corpus": os.path.basename(LONG_CORPUS)}
+    for tgt in targets:
+        filler, ntok = natural_filler(tgt - 400, count)            # room for the chat template, suffix and n_gen
+        row: dict = {"filler_tokens": ntok}
+        for arm, suffix, ng in (("story", LONG_STORY.format(topic=_TOPICS[5]), n_gen), ("summary", LONG_SUMMARY, n_gen),
+                                ("needle", LONG_QUESTION, 48)):
+            body = {"messages": [{"role": "user", "content": filler + suffix}], "max_tokens": ng, "temperature": 0.0,
+                    "top_k": 1, "seed": 42, "cache_prompt": True, "ignore_eos": arm != "needle",
+                    "chat_template_kwargs": {"enable_thinking": False}}
+            t0 = time.time()
+            r = c._req("/v1/chat/completions", body, timeout=timeout)
+            t = r.get("timings") or {}
+            text = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            a = {"wall_s": round(time.time() - t0, 1), "prompt_n": t.get("prompt_n"), "cache_n": t.get("cache_n"),
+                 "pp": t.get("prompt_per_second"), "tg": t.get("predicted_per_second"), "tg_n": t.get("predicted_n"),
+                 "draft_n": t.get("draft_n"), "draft_accepted": t.get("draft_n_accepted"), "text_head": text[:160]}
+            a["acceptance"] = (a["draft_accepted"] / a["draft_n"]) if a.get("draft_n") else None
+            if arm == "needle":
+                a["correct"] = "QA-7319-KESTREL" in text
+            row[arm] = a
+            log(f"long {tgt // 1024}K {arm}: prompt {a['prompt_n']} (cached {a['cache_n']}) pp {a['pp']} tg {a['tg']} "
+                f"acc {a['acceptance']}" + (f" needle {a.get('correct')}" if arm == "needle" else ""))
+        row["pp"] = row["story"]["pp"]                               # the full prefill
+        out[f"{tgt // 1024}k"] = row
+    return out
