@@ -251,6 +251,12 @@ def run(spec_path: str) -> None:
             out = os.path.join(out_dir, tag + ".json")
             if os.path.exists(out):
                 continue
+            # step 0 (plan item 3): no Q2_0 calls on the per-expert loop at switch 0 -> nothing to gain, stop
+            st = _load(out_dir, "stats-off.r1")
+            if arm.get("measure") != "stats" and st is not None and \
+                    sum(v.get("loop_q2_0", 0) for v in (st.get("mmid_stats") or {}).values()) == 0:
+                runner.log(f"fnsweep {tag}: step 0 shows 0 Q2_0 per-expert-loop calls at switch 0; stopping")
+                break
             cfg = arm_config(base, arm)
             cdir = os.path.join(out_dir, tag)
             os.makedirs(cdir, exist_ok=True)
