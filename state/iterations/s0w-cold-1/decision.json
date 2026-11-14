@@ -1,0 +1,11 @@
+{
+ "step": "s0w-cold-1",
+ "baseline_step": null,
+ "engine": "ae-llama-s0",
+ "feature": "s0-cap50",
+ "note": "lead 00:19Z: live-test config (045d, --memory 50g) cold (cachectl drop only)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [],
+ "at": "2026-11-14T00:44Z"
+}

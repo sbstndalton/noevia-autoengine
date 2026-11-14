@@ -1,0 +1,48 @@
+{
+ "step": "s0a-c50-2",
+ "baseline_step": null,
+ "engine": "ae-llama-hotx",
+ "feature": "s0-cap50",
+ "note": "lead li67 (a): Flash-Next default (045d config, 5d5b093-hotx), --memory 50g, page cache dropped (cachectl drop) before the run",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 18.774189586982317,
+   "pp": 254.24592599283937,
+   "ram_peak_gb": 52.25,
+   "vram_gib": [
+    3.74,
+    11.95
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 18.490766263467215,
+   "load": 6.7744140625,
+   "draft_acceptance": 0.6412556053811659,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 17.157656829255743,
+    "pp": 195.47162001644108
+   },
+   "ratio": {
+    "tg": 1.094,
+    "pp": 1.301
+   },
+   "verdict": "keep",
+   "c1": "majflt 524187 | MemAvail 48.67->39.21 GB | load 6.77->11.72 | resident 0.9689 | CACHE-UNSTABLE",
+   "cache_unstable": true,
+   "note": "cache-unstable (major faults in the measured window): supports no claim, rerun under C1"
+  }
+ ],
+ "at": "2026-11-14T00:17Z"
+}

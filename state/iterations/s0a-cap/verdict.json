@@ -1,0 +1,119 @@
+{
+ "tg_4k": {
+  "metric": "tg_4k",
+  "gate": 0.03,
+  "a": [
+   13.581022421720792,
+   13.17151126899201
+  ],
+  "b": [
+   16.651898217513782,
+   18.490766263467215
+  ],
+  "pair_diffs": [
+   0.2261,
+   0.4038
+  ],
+  "mean_diff": 0.315,
+  "pairs_agree": true,
+  "secondary_mean_diff": {
+   "tg": 0.0228,
+   "pp": 0.2946
+  },
+  "regressions": [],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ },
+ "tg": {
+  "metric": "tg",
+  "gate": 0.03,
+  "a": [
+   17.157656829255743,
+   17.224701033864527
+  ],
+  "b": [
+   16.39752494382775,
+   18.774189586982317
+  ],
+  "pair_diffs": [
+   -0.0443,
+   0.09
+  ],
+  "mean_diff": 0.0228,
+  "pairs_agree": false,
+  "secondary_mean_diff": {
+   "pp": 0.2946,
+   "tg_4k": 0.315
+  },
+  "regressions": [],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ },
+ "pp": {
+  "metric": "pp",
+  "gate": 0.03,
+  "a": [
+   195.47162001644108,
+   178.05026848960222
+  ],
+  "b": [
+   226.99595477097319,
+   254.24592599283937
+  ],
+  "pair_diffs": [
+   0.1613,
+   0.4279
+  ],
+  "mean_diff": 0.2946,
+  "pairs_agree": true,
+  "secondary_mean_diff": {
+   "tg": 0.0228,
+   "tg_4k": 0.315
+  },
+  "regressions": [],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ },
+ "runs": [
+  {
+   "tg": 17.157656829255743,
+   "tg_4k": 13.581022421720792,
+   "pp": 195.47162001644108,
+   "ram_peak_gb": 33.29,
+   "host_mem_min_gb": 37.0,
+   "load_s": 33.0,
+   "error": null,
+   "majflt_window": 681179
+  },
+  {
+   "tg": 16.39752494382775,
+   "tg_4k": 16.651898217513782,
+   "pp": 226.99595477097319,
+   "ram_peak_gb": 51.39,
+   "host_mem_min_gb": 42.7,
+   "load_s": 33.0,
+   "error": null,
+   "majflt_window": 137360
+  },
+  {
+   "tg": 17.224701033864527,
+   "tg_4k": 13.17151126899201,
+   "pp": 178.05026848960222,
+   "ram_peak_gb": 33.29,
+   "host_mem_min_gb": 42.5,
+   "load_s": 30.0,
+   "error": null,
+   "majflt_window": 734328
+  },
+  {
+   "tg": 18.774189586982317,
+   "tg_4k": 18.490766263467215,
+   "pp": 254.24592599283937,
+   "ram_peak_gb": 52.25,
+   "host_mem_min_gb": 42.1,
+   "load_s": 33.0,
+   "error": null,
+   "majflt_window": 524187
+  }
+ ]
+}

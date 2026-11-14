@@ -1,0 +1,30 @@
+{
+ "step": "s0g0-27b-leadin",
+ "baseline_step": null,
+ "engine": "ae-llama-hotx",
+ "feature": "s0-g0-leadin",
+ "note": "G0 lead-in: 27B default (041a config, 5d5b093-hotx) right before the Flash-Next AAAA",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "27b",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 22.187828018303616,
+   "pp": 413.3532927461995,
+   "ram_peak_gb": 27.64,
+   "vram_gib": [
+    10.2,
+    10.18
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 22.097345271966518,
+   "load": 9.45849609375,
+   "draft_acceptance": 0.5829787234042553,
+   "verdict": "baseline",
+   "c1": "majflt 1058 | MemAvail 48.4->40.03 GB | load 9.46->3.1 | resident 1.0"
+  }
+ ],
+ "at": "2026-11-14T01:19Z"
+}

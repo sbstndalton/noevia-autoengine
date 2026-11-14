@@ -1,0 +1,48 @@
+{
+ "step": "s0w-warm-1",
+ "baseline_step": null,
+ "engine": "ae-llama-s0",
+ "feature": "s0-cap50",
+ "note": "lead 00:19Z: live-test config (045d, --memory 50g) after cachectl prewarm",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 18.50668822241009,
+   "pp": 244.66526552038124,
+   "ram_peak_gb": 36.36,
+   "vram_gib": [
+    3.74,
+    11.95
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 19.026409969604288,
+   "load": 1.9072265625,
+   "draft_acceptance": 0.6086956521739131,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 18.774189586982317,
+    "pp": 254.24592599283937
+   },
+   "ratio": {
+    "tg": 0.986,
+    "pp": 0.962
+   },
+   "verdict": "revert",
+   "c1": "majflt 94379 | MemAvail 48.33->39.7 GB | load 1.91->11.09 | resident 0.9496 | CACHE-UNSTABLE",
+   "cache_unstable": true,
+   "note": "cache-unstable (major faults in the measured window): supports no claim, rerun under C1"
+  }
+ ],
+ "at": "2026-11-14T00:44Z"
+}

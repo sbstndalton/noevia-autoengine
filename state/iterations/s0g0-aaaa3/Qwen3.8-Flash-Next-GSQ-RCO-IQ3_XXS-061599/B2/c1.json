@@ -1,0 +1,255 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": true,
+ "previous_job": {
+  "job": "0042-0513-autoengine-fit128k",
+  "ended": "2026-11-14T02:18:19Z",
+  "model": null,
+  "current": "0042-0509-b50-opus-s0-g0-try3"
+ },
+ "before_load": {
+  "t": 1794623727.1,
+  "MemFree_gb": 1.54,
+  "MemAvailable_gb": 47.53,
+  "Cached_gb": 45.47,
+  "SwapFree_gb": 69.11,
+  "loadavg": [
+   8.74,
+   9.93,
+   8.01
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 36785315840,
+    "fraction": 0.485,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 146747392,
+     "fraction": 0.0381
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 747405312,
+     "fraction": 0.0257
+    },
+    "cpu_experts": {
+     "bytes": 36595789824,
+     "resident_bytes": 35878821888,
+     "fraction": 0.9804
+    },
+    "gpu_experts": {
+     "bytes": 6317735936,
+     "resident_bytes": 5849088,
+     "fraction": 0.0009
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794623728.2,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 3842711040,
+     "resident": 145357440,
+     "frac": 0.0378
+    },
+    "gpu_experts": {
+     "bytes": 6317670400,
+     "resident": 5849088,
+     "frac": 0.0009
+    },
+    "cpu_experts": {
+     "bytes": 36595302400,
+     "resident": 35878821888,
+     "frac": 0.9804
+    },
+    "cpu_lookup": {
+     "bytes": 29073290240,
+     "resident": 747405312,
+     "frac": 0.0257
+    }
+   },
+   "total": {
+    "bytes": 75828974080,
+    "resident": 36777433728,
+    "frac": 0.485
+   },
+   "mem_available": 50678493184,
+   "cached": 48855912448,
+   "mlocked": 9850880
+  }
+ },
+ "window_start": {
+  "t": 1794623740.2,
+  "MemFree_gb": 1.81,
+  "MemAvailable_gb": 23.14,
+  "Cached_gb": 44.19,
+  "SwapFree_gb": 69.11,
+  "loadavg": [
+   7.01,
+   9.5,
+   7.89
+  ],
+  "majflt": 513,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 35374825472,
+    "fraction": 0.4664,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 145543168,
+     "fraction": 0.0378
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 639139840,
+     "fraction": 0.022
+    },
+    "cpu_experts": {
+     "bytes": 36595789824,
+     "resident_bytes": 34580492288,
+     "fraction": 0.9449
+    },
+    "gpu_experts": {
+     "bytes": 6317735936,
+     "resident_bytes": 3596288,
+     "fraction": 0.0006
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794623741.3,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 3842711040,
+     "resident": 144604672,
+     "frac": 0.0376
+    },
+    "gpu_experts": {
+     "bytes": 6317670400,
+     "resident": 3596288,
+     "frac": 0.0006
+    },
+    "cpu_experts": {
+     "bytes": 36595302400,
+     "resident": 34580492288,
+     "frac": 0.9449
+    },
+    "cpu_lookup": {
+     "bytes": 29073290240,
+     "resident": 639139840,
+     "frac": 0.022
+    }
+   },
+   "total": {
+    "bytes": 75828974080,
+    "resident": 35367833088,
+    "frac": 0.4664
+   },
+   "mem_available": 24837861376,
+   "cached": 47444738048,
+   "mlocked": 25104011264
+  },
+  "cachectl_faults": {
+   "at": 1794623741.3,
+   "source": "/sys/fs/cgroup/system.slice/docker-89b6c001da241f1d9bfee52179f9fbaf7ad8fcda3d7d5bdba5c9752cb0aa6bd6.scope",
+   "majflt": 513
+  }
+ },
+ "window_end": {
+  "t": 1794623983.1,
+  "MemFree_gb": 0.42,
+  "MemAvailable_gb": 22.45,
+  "Cached_gb": 44.8,
+  "SwapFree_gb": 69.14,
+  "loadavg": [
+   9.98,
+   9.92,
+   8.48
+  ],
+  "majflt": 919640,
+  "residency": {
+   "file": {
+    "bytes": 75839998528,
+    "resident_bytes": 36793077760,
+    "fraction": 0.4851,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 3846995968,
+     "resident_bytes": 146042880,
+     "fraction": 0.038
+    },
+    "cpu_lookup": {
+     "bytes": 29073293312,
+     "resident_bytes": 723501056,
+     "fraction": 0.0249
+    },
+    "cpu_experts": {
+     "bytes": 36595789824,
+     "resident_bytes": 35913744384,
+     "fraction": 0.9814
+    },
+    "gpu_experts": {
+     "bytes": 6317735936,
+     "resident_bytes": 3596288,
+     "fraction": 0.0006
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794623984.3,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 3842711040,
+     "resident": 144596480,
+     "frac": 0.0376
+    },
+    "gpu_experts": {
+     "bytes": 6317670400,
+     "resident": 3596288,
+     "frac": 0.0006
+    },
+    "cpu_experts": {
+     "bytes": 36595302400,
+     "resident": 35913744384,
+     "frac": 0.9814
+    },
+    "cpu_lookup": {
+     "bytes": 29073290240,
+     "resident": 723501056,
+     "frac": 0.0249
+    }
+   },
+   "total": {
+    "bytes": 75828974080,
+    "resident": 36785438208,
+    "frac": 0.4851
+   },
+   "mem_available": 24138661888,
+   "cached": 48104919040,
+   "mlocked": 25103953920
+  },
+  "cachectl_faults": {
+   "at": 1794623984.3,
+   "source": "/sys/fs/cgroup/system.slice/docker-89b6c001da241f1d9bfee52179f9fbaf7ad8fcda3d7d5bdba5c9752cb0aa6bd6.scope",
+   "majflt": 919640
+  }
+ },
+ "majflt_window": 919127,
+ "majflt_total": 919640,
+ "mem_available_min_gb": 22.45,
+ "cache_unstable": true
+}

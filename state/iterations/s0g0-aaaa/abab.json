@@ -1,0 +1,56 @@
+{
+ "step": "s0g0-aaaa",
+ "a": "s0g0-fn",
+ "b": "s0g0-fn",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "verdict": "invalid",
+   "reason": "run A1 has no clean tg_4k: memory watchdog: MemAvailable 16.8 GB < 18 GB, container removed",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": null,
+     "tg_4k": null,
+     "pp": null,
+     "smoke": null,
+     "load": null,
+     "c1": "majflt 856409 | MemAvail 23.86->48.65 GB | load 4.5->9.31 | resident 0.9447 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": null,
+     "tg_4k": null,
+     "pp": null,
+     "smoke": null,
+     "load": null,
+     "c1": "majflt None | MemAvail 23.72->48.56 GB | load 8.59->9.84 | resident 0.9473"
+    },
+    {
+     "tag": "A2",
+     "tg": null,
+     "tg_4k": null,
+     "pp": null,
+     "smoke": null,
+     "load": null,
+     "c1": "majflt None | MemAvail 23.73->48.35 GB | load 8.02->8.05 | resident 0.9135"
+    },
+    {
+     "tag": "B2",
+     "tg": null,
+     "tg_4k": null,
+     "pp": null,
+     "smoke": null,
+     "load": null,
+     "c1": "majflt None | MemAvail 23.84->48.03 GB | load 6.96->10.1 | resident 0.9207"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "at": "2026-11-14T01:32Z"
+}

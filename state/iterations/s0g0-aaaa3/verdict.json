@@ -1,0 +1,127 @@
+{
+ "tg_4k": {
+  "metric": "tg_4k",
+  "gate": 0.03,
+  "a": [
+   17.630663570621394,
+   19.461916578027157
+  ],
+  "b": [
+   18.948949703247248,
+   17.90421905329677
+  ],
+  "pair_diffs": [
+   0.0748,
+   -0.08
+  ],
+  "mean_diff": -0.0026,
+  "pairs_agree": false,
+  "secondary_mean_diff": {
+   "tg": 0.0185,
+   "pp": -0.0495
+  },
+  "regressions": [
+   "pp"
+  ],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ },
+ "tg": {
+  "metric": "tg",
+  "gate": 0.03,
+  "a": [
+   17.1759129917025,
+   19.069106312684895
+  ],
+  "b": [
+   18.009567024791075,
+   18.84998654035052
+  ],
+  "pair_diffs": [
+   0.0485,
+   -0.0115
+  ],
+  "mean_diff": 0.0185,
+  "pairs_agree": false,
+  "secondary_mean_diff": {
+   "pp": -0.0495,
+   "tg_4k": -0.0026
+  },
+  "regressions": [
+   "pp"
+  ],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ },
+ "pp": {
+  "metric": "pp",
+  "gate": 0.03,
+  "a": [
+   210.67418067417412,
+   257.16268978039705
+  ],
+  "b": [
+   222.332867148653,
+   217.45330609274362
+  ],
+  "pair_diffs": [
+   0.0553,
+   -0.1544
+  ],
+  "mean_diff": -0.0495,
+  "pairs_agree": false,
+  "secondary_mean_diff": {
+   "tg": 0.0185,
+   "tg_4k": -0.0026
+  },
+  "regressions": [],
+  "verdict": "cache-unstable",
+  "reason": "major faults in a measured window; rerun under C1"
+ },
+ "runs": [
+  {
+   "tag": "A1",
+   "tg": 17.1759129917025,
+   "tg_4k": 17.630663570621394,
+   "pp": 210.67418067417412,
+   "ram_peak_gb": 14.74,
+   "host_mem_min_gb": 24.0,
+   "error": null,
+   "smoke": 8,
+   "majflt_window": 1658121
+  },
+  {
+   "tag": "B1",
+   "tg": 18.009567024791075,
+   "tg_4k": 18.948949703247248,
+   "pp": 222.332867148653,
+   "ram_peak_gb": 6.13,
+   "host_mem_min_gb": 23.9,
+   "error": null,
+   "smoke": 8,
+   "majflt_window": 1116390
+  },
+  {
+   "tag": "A2",
+   "tg": 19.069106312684895,
+   "tg_4k": 19.461916578027157,
+   "pp": 257.16268978039705,
+   "ram_peak_gb": 5.25,
+   "host_mem_min_gb": 24.0,
+   "error": null,
+   "smoke": 8,
+   "majflt_window": 852636
+  },
+  {
+   "tag": "B2",
+   "tg": 18.84998654035052,
+   "tg_4k": 17.90421905329677,
+   "pp": 217.45330609274362,
+   "ram_peak_gb": 5.66,
+   "host_mem_min_gb": 23.9,
+   "error": null,
+   "smoke": 8,
+   "majflt_window": 919127
+  }
+ ]
+}

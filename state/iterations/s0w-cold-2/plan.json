@@ -1,0 +1,76 @@
+{
+ "step": "s0w-cold-2",
+ "engine": "ae-llama-s0",
+ "feature": "s0-cap50",
+ "note": "lead 00:19Z: live-test config (045d, --memory 50g) cold (cachectl drop only)",
+ "created": 1794603124.6855657,
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:deea01d-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-hotx": {
+   "ref": "autoengine-llama:5d5b093-hotx",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-s0": {
+   "ref": "autoengine-llama:26f35c7-s0",
+   "tool": "/app/llama-server"
+  }
+ },
+ "baseline_step": null,
+ "models": [
+  {
+   "slot": "stock",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "predicted_tg": null,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-s0",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+     "n_max": 2,
+     "bytes": 2786204800
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 50,
+    "env": {}
+   }
+  }
+ ]
+}

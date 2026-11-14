@@ -1,0 +1,75 @@
+{
+ "step": "s0g0-aaaa2",
+ "a": "s0g0-fn-m14",
+ "b": "s0g0-fn-m14",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    18.07979405976274,
+    17.785951194392972
+   ],
+   "b": [
+    19.002902420888358,
+    18.897693322970646
+   ],
+   "pair_diffs": [
+    0.0511,
+    0.0625
+   ],
+   "mean_diff": 0.0568,
+   "pairs_agree": true,
+   "secondary_mean_diff": {
+    "tg": 0.002,
+    "pp": 0.193
+   },
+   "regressions": [],
+   "verdict": "cache-unstable",
+   "reason": "major faults in a measured window; rerun under C1",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 18.01399471090844,
+     "tg_4k": 18.07979405976274,
+     "pp": 177.12958327275135,
+     "smoke": 8,
+     "load": 2.69873046875,
+     "c1": "majflt 3001008 | MemAvail 31.81->23.44 GB | load 2.7->11.14 | resident 0.9194 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": 18.350465134884683,
+     "tg_4k": 19.002902420888358,
+     "pp": 252.6412321950363,
+     "smoke": 8,
+     "load": 7.8193359375,
+     "c1": "majflt 836107 | MemAvail 31.6->23.57 GB | load 8.41->9.35 | resident 0.9098 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "A2",
+     "tg": 18.266587591825232,
+     "tg_4k": 17.785951194392972,
+     "pp": 242.51465173096676,
+     "smoke": 8,
+     "load": 6.7900390625,
+     "c1": "majflt 2825826 | MemAvail 31.75->21.72 GB | load 7.29->11.98 | resident 0.846 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B2",
+     "tg": 17.997420804013313,
+     "tg_4k": 18.897693322970646,
+     "pp": 232.73001833143297,
+     "smoke": 8,
+     "load": 10.03759765625,
+     "c1": "majflt 5915928 | MemAvail 31.46->22.92 GB | load 10.04->9.39 | resident 0.7988 | CACHE-UNSTABLE"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "at": "2026-11-14T01:57Z"
+}

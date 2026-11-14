@@ -1,0 +1,11 @@
+{
+ "step": "s0w-warm-2",
+ "baseline_step": null,
+ "engine": "ae-llama-s0",
+ "feature": "s0-cap50",
+ "note": "lead 00:19Z: live-test config (045d, --memory 50g) after cachectl prewarm",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [],
+ "at": "2026-11-14T00:45Z"
+}

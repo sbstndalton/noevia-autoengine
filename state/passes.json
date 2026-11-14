@@ -47,6 +47,11 @@
  "Qwen3.8-27B-UD-Q4_K_XL-048b85@onebuild": [
   "4c3d6eb9199c"
  ],
+ "Qwen3.8-27B-UD-Q4_K_XL-048b85@s0-g0-leadin": [
+  "6d856f861350",
+  "668839f2c448",
+  "80e62acaf49b"
+ ],
  "Qwen3.8-27B-UD-Q4_K_XL-2384e7@27b-stock": [
   "086dd2c31e2b",
   "d1dc39a27640"
@@ -72,6 +77,15 @@
   "aea50f93ffd4",
   "1e800475bda7",
   "4dbe24827ba6"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@s0-cap31": [
+  "37ff2585bfbe",
+  "49c5089a9c66"
+ ],
+ "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@s0-cap50": [
+  "35499d894099",
+  "61111c557dee",
+  "df9dd7b106a4"
  ],
  "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599@tier-budget": [
   "7b41043c47b3"
