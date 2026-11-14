@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 
 EVALS = os.path.expanduser("~/noevia-work/evals")
@@ -37,6 +38,12 @@ def meminfo(path: str = "/proc/meminfo") -> dict:
     except (OSError, ValueError):
         pass
     return out
+
+
+# a measured window whose 1-min load average went above this is NOISY: it supports no speed claim (lead 2026-11-14
+# 10:37Z; image builds on the P-cores spoiled 0526/0528). AE_NOISY_LOAD overrides; AE_LOAD_SAMPLE_S the sampling period.
+NOISY_LOAD = float(os.environ.get("AE_NOISY_LOAD", "6"))
+LOAD_SAMPLE_S = float(os.environ.get("AE_LOAD_SAMPLE_S", "5"))
 
 
 def loadavg(path: str = "/proc/loadavg") -> list[float] | None:
@@ -323,10 +330,30 @@ class RunRecord:
 
     def window_start(self) -> None:
         self.rec["window_start"] = _snap(self.gguf, self.container, True, self.ncm)
+        # 1-min load sampled through the measured window (every run, in scope or not: host load is noise for all)
+        self._loads: list[float] = []
+        self._stop = threading.Event()
+
+        def sample():
+            while not self._stop.wait(LOAD_SAMPLE_S):
+                la = loadavg()
+                if la:
+                    self._loads.append(la[0])
+        self._sampler = threading.Thread(target=sample, daemon=True)
+        self._sampler.start()
 
     def finish(self) -> dict:
         end = _snap(self.gguf, self.container, True, self.ncm)
         self.rec["window_end"] = end
+        if getattr(self, "_sampler", None):
+            self._stop.set()
+            self._sampler.join(timeout=LOAD_SAMPLE_S + 5)
+        seen = list(getattr(self, "_loads", []))
+        for snap in (self.rec.get("window_start") or {}, end):
+            if snap.get("loadavg"):
+                seen.append(snap["loadavg"][0])
+        self.rec["load_max_window"] = max(seen) if seen else None
+        self.rec["noisy"] = bool(seen) and max(seen) > NOISY_LOAD
         w0 = (self.rec.get("window_start") or {}).get("majflt")
         w1 = end.get("majflt")
         self.rec["majflt_window"] = (w1 - w0) if isinstance(w0, int) and isinstance(w1, int) else None
@@ -346,4 +373,5 @@ def summary_line(rec: dict | None) -> str:
     fr = ((we.get("residency") or {}).get("classes") or {}).get("cpu_experts") or (we.get("residency") or {}).get("file") or {}
     return (f"majflt {rec.get('majflt_window')} | MemAvail {ws.get('MemAvailable_gb')}->{we.get('MemAvailable_gb')} GB | "
             f"load {(ws.get('loadavg') or [None])[0]}->{(we.get('loadavg') or [None])[0]} | "
-            f"resident {fr.get('fraction')}" + (" | CACHE-UNSTABLE" if rec.get("cache_unstable") else ""))
+            f"resident {fr.get('fraction')}" + (f" | load max {rec['load_max_window']}" if rec.get("load_max_window") is not None else "")
+            + (" | CACHE-UNSTABLE" if rec.get("cache_unstable") else "") + (" | NOISY" if rec.get("noisy") else ""))
