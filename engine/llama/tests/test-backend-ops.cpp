@@ -10666,6 +10666,11 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         // one mask row for all rows and streams (QSA)
         test_cases.emplace_back(new test_top_k_mask(type, 1001, 4, 70, 16, 3, true, 7, 1, 1, false, true));
         test_cases.emplace_back(new test_top_k_mask(type, 512, 8, 16, 32, 7, true, 5, 1, 4, false, true));
+        // Flash-Next QSA at 64K: kpool 48, 42 picks, 47 tail cells, one mask row for all rows, verify (3) and ubatch (1024)
+        for (int64_t nb : {3, 1024}) {
+            test_cases.emplace_back(new test_top_k_mask(type, 65536, 48, 65536/48, 42, 47, true, nb, 1, 1, true, true));
+            test_cases.emplace_back(new test_top_k_mask(type, 65536, 48, 65536/48, 42, 47, true, nb, 1, 1, false, true));
+        }
     }
 
     // glu ops
