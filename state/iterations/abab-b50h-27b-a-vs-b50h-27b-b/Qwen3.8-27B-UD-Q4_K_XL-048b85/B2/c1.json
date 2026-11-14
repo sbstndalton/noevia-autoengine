@@ -1,0 +1,128 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": false,
+ "previous_job": {
+  "job": "0042-0475-autoengine-rowcost",
+  "ended": "2026-11-13T20:57:18Z",
+  "model": null,
+  "current": "0042-0500-b50-sonnet-harness-abab-abab-b50h-27b-a-vs-b50h-27b-b"
+ },
+ "before_load": {
+  "t": 1794613372.6,
+  "MemFree_gb": 26.65,
+  "MemAvailable_gb": 48.47,
+  "Cached_gb": 21.6,
+  "SwapFree_gb": 72.0,
+  "loadavg": [
+   1.38,
+   1.4,
+   0.97
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17659408384,
+    "fraction": 1.0,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 715165696,
+     "fraction": 1.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  }
+ },
+ "window_start": {
+  "t": 1794613381.9,
+  "MemFree_gb": 25.81,
+  "MemAvailable_gb": 47.62,
+  "Cached_gb": 21.6,
+  "SwapFree_gb": 72.0,
+  "loadavg": [
+   1.24,
+   1.37,
+   0.96
+  ],
+  "majflt": 0,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17659408384,
+    "fraction": 1.0,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 715165696,
+     "fraction": 1.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  }
+ },
+ "window_end": {
+  "t": 1794613525.5,
+  "MemFree_gb": 16.51,
+  "MemAvailable_gb": 39.2,
+  "Cached_gb": 22.24,
+  "SwapFree_gb": 72.0,
+  "loadavg": [
+   1.68,
+   1.54,
+   1.09
+  ],
+  "majflt": 0,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17659408384,
+    "fraction": 1.0,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 715165696,
+     "fraction": 1.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  }
+ },
+ "majflt_window": 0,
+ "majflt_total": 0,
+ "mem_available_min_gb": 39.2,
+ "cache_unstable": false
+}

@@ -1,0 +1,10 @@
+{
+ "step": "abab-b50h-27b-a-vs-b50h-27b-b",
+ "a": "b50h-27b-a",
+ "b": "b50h-27b-b",
+ "metric": "tg_4k",
+ "slots": [
+  "dense"
+ ],
+ "created": 1794602764.7199056
+}

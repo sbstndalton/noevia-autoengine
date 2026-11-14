@@ -2224,7 +2224,7 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-13T20:09:55Z",
+ "updated_at": "2026-11-13T23:45:31Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
