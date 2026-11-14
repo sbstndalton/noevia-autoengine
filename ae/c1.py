@@ -384,7 +384,8 @@ _PROMPT = re.compile(r"prompt eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
 _EVAL = re.compile(r"\|\s+eval time =\s*([\d.]+) ms /\s*(\d+) tokens")
 _T_MMAP = re.compile(r"AE_LOAD_TIMING mmap setup ([\d.]+) s")
 _T_LOOP = re.compile(r"AE_LOAD_TIMING upload loop ([\d.]+) s \(tensor_set ([\d.]+) s, staging waits ([\d.]+) s, "
-                     r"file reads ([\d.]+) s\)")
+                     r"file reads ([\d.]+) s\)(?:, \d+ tensors of a ([\d.]+) GiB model)?")
+_T_BUF = re.compile(r"([\w.\-]+) ([\d.]+) s ([\d.]+) GiB")
 
 
 def log_secs(stamp: str) -> float:
@@ -410,8 +411,12 @@ def cold_from_log(text: str) -> dict:
         if (tm := _T_MMAP.search(line)):        # AE_LOAD_TIMING=1 (council r2 item 4): one entry per mapping / load call
             out["load_timing"].append({"mmap_s": float(tm.group(1))})
         elif (tm := _T_LOOP.search(line)):
-            out["load_timing"].append(dict(zip(("loop_s", "tensor_set_s", "staging_wait_s", "file_read_s"),
-                                               map(float, tm.groups()))))
+            e = dict(zip(("loop_s", "tensor_set_s", "staging_wait_s", "file_read_s"), map(float, tm.groups()[:4])))
+            if tm.group(5):     # model size (tells the draft's line from the main model's) and seconds per buffer type
+                e["model_gib"] = float(tm.group(5))
+                e["per_buffer"] = {b: {"s": float(x), "gib": float(g)}
+                                   for b, x, g in _T_BUF.findall(line.split("per buffer: ", 1)[-1])}
+            out["load_timing"].append(e)
         if "load_model: loading model" in line and t0 is None:
             t0 = t
         elif "load_model: initializing" in line and t1 is None:

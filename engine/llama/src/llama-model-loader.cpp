@@ -1701,13 +1701,9 @@ bool llama_model_loader::load_all_data(
     const auto ae_t0 = std::chrono::steady_clock::now();
     double ae_t_set = 0.0, ae_t_wait = 0.0, ae_t_read = 0.0;
     size_t ae_in_place = 0;
-    std::map<std::string, size_t> ae_copied; // bytes per destination buffer type
+    // seconds (the whole per-tensor step: faults, reads, copy, repack) and bytes per destination buffer type
+    std::map<std::string, std::pair<double, size_t>> ae_per;
     auto ae_tick = [&]() { return ae_timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}; };
-    auto ae_count = [&](const ggml_tensor * t, size_t n) {
-        if (ae_timing) {
-            ae_copied[t->buffer ? ggml_backend_buft_name(ggml_backend_buffer_get_type(t->buffer)) : "?"] += n;
-        }
-    };
 
     std::vector<std::future<std::pair<ggml_tensor *, bool>>> validation_result;
 
@@ -1842,6 +1838,7 @@ bool llama_model_loader::load_all_data(
         }
 
         size_t n_size = ggml_nbytes(cur);
+        const auto ae_tt = ae_tick();
 
         const bool from_mapping = use_mmap || lazy.has(cur);
 
@@ -1889,7 +1886,6 @@ bool llama_model_loader::load_all_data(
                 ggml_backend_tensor_set(cur, data, 0, n_size);
                 if (ae_timing) {
                     ae_t_set += ae_secs_since(ae_ts);
-                    ae_count(cur, n_size);
                 }
                 if (ae_env_on("AE_LOAD_HYGIENE") && cur->buffer && !ggml_backend_buffer_is_host(cur->buffer)) {
                     mapping->dontneed_fragment(weight->offs, weight->offs + n_size); // on a GPU now: drop its file pages
@@ -1904,7 +1900,6 @@ bool llama_model_loader::load_all_data(
                 file->read_raw(cur->data, n_size);
                 if (ae_timing) {
                     ae_t_read += ae_secs_since(ae_tr);
-                    ae_count(cur, n_size);
                 }
                 if (check_tensors) {
                     validation_result.emplace_back(std::async(std::launch::async, [cur, n_size] {
@@ -1969,7 +1964,6 @@ bool llama_model_loader::load_all_data(
 
                         data_read += data_to_copy;
                         bytes_read += read_size;
-                        ae_count(cur, data_to_copy);
 
                         ++buffer_idx;
                         buffer_idx %= n_buffers;
@@ -2001,8 +1995,7 @@ bool llama_model_loader::load_all_data(
                     ggml_backend_tensor_set(cur, data, 0, n_size);
                     if (ae_timing) {
                         ae_t_set += ae_secs_since(ae_tr);
-                        ae_count(cur, n_size);
-                    }
+                        }
                     if (check_tensors && !ggml_validate_row_data(cur->type, data, n_size)) {
                         throw std::runtime_error(format("tensor '%s' has invalid data", ggml_get_name(cur)));
                     }
@@ -2010,6 +2003,11 @@ bool llama_model_loader::load_all_data(
             }
         }
 
+        if (ae_timing) {
+            auto & e = ae_per[cur->buffer ? ggml_backend_buft_name(ggml_backend_buffer_get_type(cur->buffer)) : "?"];
+            e.first  += ae_secs_since(ae_tt);
+            e.second += n_size;
+        }
         size_done += n_size;
     }
 
@@ -2022,12 +2020,13 @@ bool llama_model_loader::load_all_data(
     if (ae_timing) {
         ae_t_wait += ae_secs_since(ae_tf);
         std::string per;
-        for (const auto & [name, n] : ae_copied) {
-            per += format("%s%s %.2f GiB", per.empty() ? "" : ", ", name.c_str(), n / 1073741824.0);
+        for (const auto & [name, e] : ae_per) {
+            per += format("%s%s %.3f s %.2f GiB", per.empty() ? "" : ", ", name.c_str(), e.first, e.second / 1073741824.0);
         }
         LLAMA_LOG_INFO("%s: AE_LOAD_TIMING upload loop %.3f s (tensor_set %.3f s, staging waits %.3f s, file reads %.3f s), "
-            "%zu tensors, in place %.2f GiB, copied: %s\n", __func__, ae_secs_since(ae_t0), ae_t_set, ae_t_wait, ae_t_read,
-            tensors.size(), ae_in_place / 1073741824.0, per.empty() ? "none" : per.c_str());
+            "%zu tensors of a %.2f GiB model (%zu files), in place %.2f GiB, per buffer: %s\n", __func__,
+            ae_secs_since(ae_t0), ae_t_set, ae_t_wait, ae_t_read, tensors.size(), size_data / 1073741824.0, files.size(),
+            ae_in_place / 1073741824.0, per.empty() ? "none" : per.c_str());
     }
     for (auto * buf : host_buffers) {
         ggml_backend_buffer_free(buf);

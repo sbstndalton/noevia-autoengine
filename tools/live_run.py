@@ -308,6 +308,8 @@ def preload_for(cachectl: str, m: dict) -> list[str]:
         if opt in fl:
             d = fl[fl.index(opt) + 1]
             a += ["--draft", MODELS_DIR + d[2:] if d.startswith("/m/") else d]
+    if "--no-repack" in fl:
+        a.append("--no-repack")
     return a
 
 

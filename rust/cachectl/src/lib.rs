@@ -131,6 +131,8 @@ pub fn prewarm_plan(tensors: &[gguf::Tensor], n_cpu_moe: u32, rank: &[(u32, u32,
 /// tensor of the main GGUF except the CPU experts (read later by `prewarm`, needed only at the first request) and the
 /// per-layer embedding table (a lazy range, never read at load), then each extra file (the `--model-draft` GGUF) whole.
 /// `token_embd` stays in: today's load reads it too (MAP_POPULATE on the 27B, WILLNEED on Flash-Next).
+/// With `repack`, the CPU experts ggml-cpu repacks at load stay in too: the load copies them out of the mapping (lead
+/// 11:51Z: prewarm skips them since r2-hygiene, so without this nothing reads those 5.71 GiB ahead).
 /// Extra file `i` is shard `n_main_shards + i` in `ranges`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PreloadPlan {
@@ -139,12 +141,19 @@ pub struct PreloadPlan {
     pub extra_bytes: u64,
 }
 
-pub fn preload_skips(name: &str, n_cpu_moe: u32) -> bool {
-    name == "per_layer_token_embd.weight" || classify(name, n_cpu_moe) == Class::CpuExperts
+/// ggml-cpu's x86 AVX2 repack predicate (Q4_0, Q4_K, IQ4_NL, MXFP4 with `ne[1] % 8 == 0`; `shape` in GGUF order).
+/// The same rule as r2-hygiene's `repacked_on_avx2`; use that one once both branches are in master.
+fn preload_repacked(ggml_type: u32, shape: &[u64]) -> bool {
+    matches!(ggml_type, 2 | 12 | 20 | 39) && shape.get(1).is_some_and(|n| n % 8 == 0)
 }
 
-pub fn preload_plan(g: &gguf::Gguf, n_cpu_moe: u32, extra_sizes: &[u64]) -> PreloadPlan {
-    let main: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(&t.name, n_cpu_moe))
+pub fn preload_skips(t: &gguf::Tensor, n_cpu_moe: u32, repack: bool) -> bool {
+    t.name == "per_layer_token_embd.weight"
+        || (classify(&t.name, n_cpu_moe) == Class::CpuExperts && !(repack && preload_repacked(t.ggml_type, &t.shape)))
+}
+
+pub fn preload_plan(g: &gguf::Gguf, n_cpu_moe: u32, repack: bool, extra_sizes: &[u64]) -> PreloadPlan {
+    let main: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(t, n_cpu_moe, repack))
         .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();
     let mut ranges = merge_ranges(&main);
     let main_bytes = ranges.iter().map(|r| r.len).sum();
@@ -730,10 +739,10 @@ mod tests {
                         ts.iter().filter(|t| t.shard == 1).map(|t| t.offset + t.nbytes).max().unwrap());
         ts.push(gguf::Tensor { name: "per_layer_token_embd.weight".into(), shape: vec![4, 9], ggml_type: 0, shard: 1, offset: o1, nbytes: 77 });
         let g = gguf::Gguf { paths: vec!["a".into(), "b".into()], tensors: ts.clone() };
-        let p = preload_plan(&g, 4, &[500, 0]);
+        let p = preload_plan(&g, 4, true, &[500, 0]);
         let bm = cover_once(&p.ranges, &[o0, o1 + 77, 500]);
         for t in &ts {
-            let want = !preload_skips(&t.name, 4);
+            let want = !preload_skips(t, 4, true);
             assert!(bm[t.shard][t.offset as usize..(t.offset + t.nbytes) as usize].iter().all(|x| *x == want), "{}", t.name);
         }
         assert!(bm[2].iter().all(|x| *x), "the draft file is read whole");
@@ -743,7 +752,7 @@ mod tests {
         assert_eq!(p.ranges.last().unwrap().shard, 2);
         assert!(p.ranges.windows(2).all(|w| (w[0].shard, w[0].off) < (w[1].shard, w[1].off)));
         // no CPU experts at ncm 0: the main part is the whole data section minus the PLE table, in one range per shard
-        let p0 = preload_plan(&g, 0, &[]);
+        let p0 = preload_plan(&g, 0, true, &[]);
         assert_eq!(p0.ranges.len(), 2);
         assert_eq!(p0.ranges[1], Range { shard: 1, off: 32, len: o1 - 32 });
     }
@@ -759,13 +768,13 @@ mod tests {
             eprintln!("skip: no Flash-Next GGUF here");
             return;
         };
-        let plan = preload_plan(&g, 42, &[dm.len()]);
+        let plan = preload_plan(&g, 42, true, &[dm.len()]);
         // every planned byte is a tensor byte of a preloaded tensor (or the draft), each once; nothing of the skipped
-        let mut want: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(&t.name, 42))
+        let mut want: Vec<Range> = g.tensors.iter().filter(|t| !preload_skips(t, 42, true))
             .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();
         want.push(Range { shard: g.paths.len(), off: 0, len: dm.len() });
         assert_eq!(plan.ranges, merge_ranges(&want));
-        let skipped: Vec<Range> = g.tensors.iter().filter(|t| preload_skips(&t.name, 42))
+        let skipped: Vec<Range> = g.tensors.iter().filter(|t| preload_skips(t, 42, true))
             .map(|t| Range { shard: t.shard, off: t.offset, len: t.nbytes }).collect();
         for s in &skipped {
             for r in plan.ranges.iter().filter(|r| r.shard == s.shard) {
@@ -775,6 +784,11 @@ mod tests {
         let n_tensor: u64 = want.iter().map(|r| r.len).sum();
         assert_eq!(plan.main_bytes + plan.extra_bytes, n_tensor, "no byte twice (tensor ranges are disjoint)");
         let cpu: u64 = g.tensors.iter().filter(|t| classify(&t.name, 42) == Class::CpuExperts).map(|t| t.nbytes).sum();
+        // the repacked CPU experts (13 IQ4_NL tensors, 5.71 GiB) are in; --no-repack takes them out again
+        let rep: u64 = g.tensors.iter().filter(|t| classify(&t.name, 42) == Class::CpuExperts && !preload_skips(t, 42, true))
+            .map(|t| t.nbytes).sum();
+        assert!((rep as f64 / (1u64 << 30) as f64 - 5.71).abs() < 0.05, "repacked {rep}");
+        assert_eq!(preload_plan(&g, 42, false, &[dm.len()]).main_bytes, plan.main_bytes - rep);
         let ple = g.tensors.iter().find(|t| t.name == "per_layer_token_embd.weight").expect("PLE table").nbytes;
         assert!(cpu > 30 * GB && ple > 10 * GB, "cpu {cpu} ple {ple}");
         eprintln!("flash-next preload: main {:.2} GB + draft {:.2} GB in {} ranges; skipped cpu_experts {:.2} GB, PLE {:.2} GB",
@@ -790,7 +804,7 @@ mod tests {
         };
         let len = std::fs::metadata(&p).unwrap().len();
         let start = g.tensors.iter().map(|t| t.offset).min().unwrap();
-        let plan = preload_plan(&g, 0, &[]);
+        let plan = preload_plan(&g, 0, true, &[]);
         assert_eq!(plan.ranges, vec![Range { shard: 0, off: start, len: len - start }]);
         assert_eq!(plan.extra_bytes, 0);
     }

@@ -10,8 +10,9 @@
 //!                                                                          read the ranked CPU experts (pread); threads > 1:
 //!                                                                          sorted + merged ranges on N readers; 1: rank order
 //!   cachectl preload   --gguf FIRST_SHARD [--n-cpu-moe N] [--draft DRAFT.gguf] [--threads 8] [--chunk-mib 8] [--max-mbps M] [--dry-run]
+//!                      [--no-repack]                                       (the launch has --no-repack: no repacked experts)
 //!                                                                          read what the load reads (all but the CPU experts
-//!                                                                          and the PLE table, then the draft whole), file
+//!                                                                          not repacked at load and the PLE table, then the draft whole), file
 //!                                                                          order, <= 8 readers, idle I/O class (council r2 item 4)
 //!   cachectl sample    --gguf FIRST_SHARD [--n-cpu-moe N] --container NAME --out FILE.jsonl
 //!                      [--interval-s 5] --deadline-s S                    one JSON line per interval until S or exit
@@ -232,7 +233,7 @@ fn main() {
             let (g, ncm) = load(&a);
             let draft = a.get("draft").map(PathBuf::from);
             let draft_len = draft.as_ref().map(|d| std::fs::metadata(d).unwrap_or_else(|e| die(format!("{d:?}: {e}"))).len());
-            let plan = cachectl::preload_plan(&g, ncm, draft_len.as_slice());
+            let plan = cachectl::preload_plan(&g, ncm, a.get("no-repack").is_none(), draft_len.as_slice());
             let threads = (a.num("threads", 8.0) as usize).clamp(1, 8);
             let chunk = (a.num("chunk-mib", 8.0) * (1u64 << 20) as f64) as u64;
             if a.get("dry-run").is_some() {

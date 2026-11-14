@@ -526,10 +526,16 @@ class ColdStartLog(unittest.TestCase):
         """AE_LOAD_TIMING=1 (council r2 item 4): the loader's two log lines, as llama.cpp prints them."""
         log = ("0.00.512.001 I llama_model_loader: AE_LOAD_TIMING mmap setup 0.412 s (2 files, populate off)\n"
                "0.06.100.000 I load_all_data: AE_LOAD_TIMING upload loop 4.218 s (tensor_set 3.901 s, staging waits 0.000 s, "
-               "file reads 0.000 s), 1222 tensors, in place 36.60 GiB, copied: SYCL0 5.10 GiB, SYCL1 4.60 GiB\n")
+               "file reads 0.000 s), 1222 tensors of a 70.12 GiB model (2 files), in place 36.60 GiB, per buffer: "
+               "CPU_Mapped 0.010 s 30.89 GiB, CPU_REPACK 2.400 s 5.71 GiB, SYCL0 1.200 s 5.10 GiB, SYCL1 0.600 s 4.60 GiB\n"
+               "0.07.000.000 I load_all_data: AE_LOAD_TIMING upload loop 0.700 s (tensor_set 0.690 s, staging waits 0.000 s, "
+               "file reads 0.000 s)\n")
         p = c1.cold_from_log(log)
-        self.assertEqual(p["load_timing"], [{"mmap_s": 0.412}, {"loop_s": 4.218, "tensor_set_s": 3.901,
-                                                                "staging_wait_s": 0.0, "file_read_s": 0.0}])
+        self.assertEqual(p["load_timing"][0], {"mmap_s": 0.412})
+        self.assertEqual(p["load_timing"][1]["model_gib"], 70.12)
+        self.assertEqual(p["load_timing"][1]["per_buffer"]["CPU_REPACK"], {"s": 2.4, "gib": 5.71})
+        self.assertEqual(sorted(p["load_timing"][1]["per_buffer"]), ["CPU_Mapped", "CPU_REPACK", "SYCL0", "SYCL1"])
+        self.assertEqual(p["load_timing"][2], {"loop_s": 0.7, "tensor_set_s": 0.69, "staging_wait_s": 0.0, "file_read_s": 0.0})
         self.assertEqual(c1.cold_summary(p)["load_timing"], p["load_timing"])
 
 
