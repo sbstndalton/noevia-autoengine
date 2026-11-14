@@ -377,7 +377,22 @@
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "master ad04263 (linkstall ad49a5d + iq4reorder caa0608 merged; first compile of the merged tree 0552: tbo MUL_MAT iq4 138/138 + GET_ROWS 17/17 both cards, IQ4_REORDER=1)",
+   "src": "master ffd1ebc (linkstall + iq4reorder + r2-topkmask merged; 0567 tbo TOP_K_MASK 46/46, MUL_MAT iq4 138/138, GET_ROWS iq4 17/17 both cards, switches 0 and 1)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-bf16det": {
+   "ref": "autoengine-llama:e67dcda-bf16det",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch bf16det e67dcda = master 7b6fd87 + bf16nc f653d76 (GGML_SYCL_BF16_NCOLS) + b27cb239 (GGML_SYCL_DNN_DETERMINISTIC) + [FA-KERNEL] log; council r4 item 2 job 0904 det055",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
