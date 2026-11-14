@@ -43,12 +43,14 @@ pub fn config_id(cfg: &Value) -> String {
     hex[..12].to_string()
 }
 
+/// `env` starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
+/// after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts).
 pub fn base_config(_m: &ModelProfile, gguf_rel: &str, ctx: i64, rules: &Rules) -> Value {
     json!({
         "engine": "llamacpp", "image": rules.fact_s("baseline_image", "prod"), "gguf": gguf_rel,
         "devices": [0], "split_mode": "none", "tensor_split": null, "n_cpu_moe": 0,
         "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": true, "kv_type": "f16", "kv_offload": true,
-        "spec": null, "threads": null, "no_warmup": false, "mem_limit_gb": null, "env": {}
+        "spec": null, "threads": null, "no_warmup": false, "mem_limit_gb": null, "env": {"AE_LOAD_HYGIENE": "1"}
     })
 }
 

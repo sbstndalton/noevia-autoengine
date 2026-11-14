@@ -524,6 +524,62 @@
     9,
     9
    ]
+  },
+  {
+   "step": "7 27B master measured_best + B50LINK=2 vs without",
+   "ref": "27b-ms-best",
+   "cand": "27b-ms-link",
+   "mode": "identity",
+   "pass": true,
+   "checks": {
+    "tokens_identical": true,
+    "logprob_within_1e-3": true,
+    "smoke_answers_identical": true,
+    "repeats_identical": true,
+    "acceptance_same": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "7' same, step-3 criteria",
+   "ref": "27b-ms-best",
+   "cand": "27b-ms-link",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
   }
  ],
  "needles": {
@@ -838,6 +894,46 @@
      "2.50",
      "5.03",
      "6.39"
+    ]
+   }
+  ],
+  "27b-ms-best": [
+   {
+    "ts": "2026-11-14T17:08:24Z",
+    "memavail_gb": 46.6,
+    "loadavg": [
+     "1.68",
+     "1.89",
+     "3.86"
+    ]
+   },
+   {
+    "ts": "2026-11-14T17:09:55Z",
+    "memavail_gb": 44.6,
+    "loadavg": [
+     "2.72",
+     "2.14",
+     "3.76"
+    ]
+   }
+  ],
+  "27b-ms-link": [
+   {
+    "ts": "2026-11-14T17:09:55Z",
+    "memavail_gb": 44.6,
+    "loadavg": [
+     "2.72",
+     "2.14",
+     "3.76"
+    ]
+   },
+   {
+    "ts": "2026-11-14T17:11:30Z",
+    "memavail_gb": 45.9,
+    "loadavg": [
+     "2.49",
+     "2.23",
+     "3.63"
     ]
    }
   ]
