@@ -254,9 +254,41 @@ def phase_followups(cfg, images, outdir):
             msgs.append({"role": "assistant", "content": r.pop("full")})
         short = [t["ttft_s"] for t in res["turns"][1:] if t["ttft_s"]]
         res["followup_ttft_median_s"] = sorted(short)[len(short) // 2] if short else None
+        # council r5 (opus-4 E8a): fresh 71- and 76-token prompts; the -lv 4 slice shows the batch split
+        res["fresh"] = []
+        for j, target in enumerate((71, 76, 71, 76)):
+            text = sized_user_text(target, 40 + j)
+            mark = len(srv.log_text())
+            r = chat_msgs([{"role": "user", "content": text}], 16)
+            time.sleep(0.5)
+            new = srv.log_text()[mark:]
+            r.pop("full")
+            r["target_prompt_tokens"] = target
+            r["prompt_batches"] = len(re.findall(r"main/do_checkpoint = ", new))
+            r["log"] = grep(new, r"n_batch \(effective\)|main/do_checkpoint|checkpoint|memory_seq_rm|prompt eval time", 24)
+            res["fresh"].append(r)
     finally:
         srv.stop()
     return res
+
+
+def sized_user_text(target, seed):
+    """A QA-named user message whose full chat-templated prompt is exactly `target` tokens (or the closest below)."""
+    rng = random.Random(seed)
+    words = ["QA-Tester:"] + [rng.choice(["note", "item", "list", "check", "value", "entry", "record", "line"])
+                              for _ in range(200)]
+    best = None
+    for k in range(4, 200):
+        text = " ".join(words[:k]) + "?"
+        prompt = post("/apply-template", {"messages": [{"role": "user", "content": text}],
+                                          "chat_template_kwargs": {"enable_thinking": False}}, 60)["prompt"]
+        n = len(post("/tokenize", {"content": prompt, "add_special": True, "parse_special": True}, 60)["tokens"])
+        if n > target:
+            break
+        best = text
+        if n == target:
+            break
+    return best
 
 
 def chat_msgs(messages, max_tokens):
