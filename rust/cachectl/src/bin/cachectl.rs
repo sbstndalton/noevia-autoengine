@@ -6,6 +6,7 @@
 //!   cachectl faults    (--pid N | --cgroup DIR | --container NAME)        major-fault counter (take a delta)
 //!   cachectl drop      --gguf FIRST_SHARD [--n-cpu-moe N] [--class a,b]   posix_fadvise(DONTNEED) ("cold", rule 7)
 //!   cachectl prewarm   --gguf FIRST_SHARD --rank hot.tsv [--n-cpu-moe N] [--budget-gb X] [--threads 8] [--chunk-mib 8] [--dry-run]
+//!                      [--max-mbps M]                                      read-rate cap over all readers (default none)
 //!                                                                          read the ranked CPU experts (pread); threads > 1:
 //!                                                                          sorted + merged ranges on N readers; 1: rank order
 //!   cachectl sample    --gguf FIRST_SHARD [--n-cpu-moe N] --container NAME --out FILE.jsonl
@@ -200,21 +201,27 @@ fn main() {
                 return;
             }
             let files: Vec<File> = g.paths.iter().map(|p| File::open(p).unwrap_or_else(|e| die(e))).collect();
+            let max_mbps = a.get("max-mbps").map(|v| v.parse::<f64>().unwrap_or_else(|_| usage()));
+            let pacer = cachectl::Pacer::new(max_mbps);
             let t0 = Instant::now();
             let done = if threads <= 1 {
                 // today's path: rank order, one expert slice at a time, 4 MiB preads, queue depth 1
                 let mut buf = vec![0u8; 4 << 20];
                 plan.legacy.iter()
-                    .map(|r| sys::read_through(&files[r.shard], r.off, r.len, &mut buf).unwrap_or_else(|x| die(x)))
+                    .map(|r| {
+                        pacer.take(r.len);
+                        sys::read_through(&files[r.shard], r.off, r.len, &mut buf).unwrap_or_else(|x| die(x))
+                    })
                     .sum()
             } else {
-                cachectl::prewarm_read(&files, &plan.ranges, threads, chunk).unwrap_or_else(|x| die(x))
+                cachectl::prewarm_read(&files, &plan.ranges, threads, chunk, &pacer).unwrap_or_else(|x| die(x))
             };
             let secs = t0.elapsed().as_secs_f64();
             println!(
-                "{{\"prewarmed_bytes\":{done},\"experts\":{},\"secs\":{secs:.1},\"threads\":{},\"ranges\":{},\"unique_bytes\":{},\"gb_per_s\":{:.2}}}",
+                "{{\"prewarmed_bytes\":{done},\"experts\":{},\"secs\":{secs:.1},\"threads\":{},\"ranges\":{},\"unique_bytes\":{},\"gb_per_s\":{:.2},\"max_mbps\":{}}}",
                 plan.experts, threads.max(1), if threads <= 1 { plan.legacy.len() } else { plan.ranges.len() }, plan.bytes,
-                done as f64 / GB as f64 / secs.max(1e-6)
+                done as f64 / GB as f64 / secs.max(1e-6),
+                max_mbps.map(|m| m.to_string()).unwrap_or_else(|| "null".into())
             );
         }
         "sample" => {

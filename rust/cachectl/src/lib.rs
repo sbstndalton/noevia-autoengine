@@ -159,10 +159,35 @@ pub fn split_ranges(rs: &[Range], chunk: u64) -> Vec<Range> {
     out
 }
 
+/// A read-rate cap shared by all prewarm readers (`--max-mbps`; the NVMe scheduler is `none`, so ionice does not
+/// protect Kev/Laya). `take(n)` books n bytes and sleeps until the running total fits `rate` bytes/s since the start.
+pub struct Pacer {
+    rate: Option<u64>,
+    t0: std::time::Instant,
+    booked: std::sync::atomic::AtomicU64,
+}
+
+impl Pacer {
+    /// `max_mbps` in MB/s (10^6 bytes); None or 0 = no cap.
+    pub fn new(max_mbps: Option<f64>) -> Pacer {
+        let rate = max_mbps.filter(|m| *m > 0.0 && m.is_finite()).map(|m| (m * 1e6) as u64).filter(|r| *r > 0);
+        Pacer { rate, t0: std::time::Instant::now(), booked: std::sync::atomic::AtomicU64::new(0) }
+    }
+    pub fn take(&self, n: u64) {
+        let Some(rate) = self.rate else { return };
+        let total = self.booked.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+        let due = std::time::Duration::from_secs_f64(total as f64 / rate as f64);
+        if let Some(wait) = due.checked_sub(self.t0.elapsed()) {
+            std::thread::sleep(wait);
+        }
+    }
+}
+
 /// Read `ranges` through the page cache (pread into a scratch buffer) on `threads` workers. Work items are `chunk`-byte
 /// pieces taken in file order from a shared counter, so the disk sees `threads` nearby requests at once instead of
 /// queue depth 1. Returns the bytes read; the first error stops all workers.
-pub fn prewarm_read(files: &[std::fs::File], ranges: &[Range], threads: usize, chunk: u64) -> std::io::Result<u64> {
+pub fn prewarm_read(files: &[std::fs::File], ranges: &[Range], threads: usize, chunk: u64, pacer: &Pacer)
+                    -> std::io::Result<u64> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     let items = split_ranges(ranges, chunk);
     let next = AtomicUsize::new(0);
@@ -172,7 +197,7 @@ pub fn prewarm_read(files: &[std::fs::File], ranges: &[Range], threads: usize, c
     let parts: Vec<std::io::Result<u64>> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..threads)
             .map(|_| {
-                let (items, next, stop) = (&items, &next, &stop);
+                let (items, next, stop, pacer) = (&items, &next, &stop, pacer);
                 sc.spawn(move || {
                     let mut buf = vec![0u8; buf_len];
                     let mut done = 0u64;
@@ -183,6 +208,7 @@ pub fn prewarm_read(files: &[std::fs::File], ranges: &[Range], threads: usize, c
                             stop.store(true, Ordering::Relaxed);
                             std::io::Error::other(format!("no file for shard {}", r.shard))
                         })?;
+                        pacer.take(r.len);
                         match sys::read_through(f, r.off, r.len, &mut buf) {
                             Ok(n) => done += n,
                             Err(e) => {
@@ -681,12 +707,32 @@ mod tests {
         let rs = merge_ranges(&[Range { shard: 0, off: 4096, len: 700_000 }, Range { shard: 1, off: 0, len: 299_999 },
                                 Range { shard: 0, off: 900_000, len: 100_000 }]);
         for th in [1, 3, 8] {
-            assert_eq!(prewarm_read(&files, &rs, th, 65_536).unwrap(), 700_000 + 299_999 + 100_000);
+            assert_eq!(prewarm_read(&files, &rs, th, 65_536, &Pacer::new(None)).unwrap(), 700_000 + 299_999 + 100_000);
         }
         // a range past EOF reads what exists; a missing shard is an error
-        assert_eq!(prewarm_read(&files, &[Range { shard: 1, off: 299_000, len: 5000 }], 2, 4096).unwrap(), 1000);
-        assert!(prewarm_read(&files, &[Range { shard: 5, off: 0, len: 10 }], 2, 4096).is_err());
+        assert_eq!(prewarm_read(&files, &[Range { shard: 1, off: 299_000, len: 5000 }], 2, 4096, &Pacer::new(None)).unwrap(), 1000);
+        assert!(prewarm_read(&files, &[Range { shard: 5, off: 0, len: 10 }], 2, 4096, &Pacer::new(None)).is_err());
+        // a 10 MB/s cap on ~1.1 MB takes >= ~0.1 s; the result is unchanged
+        let t = std::time::Instant::now();
+        assert_eq!(prewarm_read(&files, &rs, 4, 65_536, &Pacer::new(Some(10.0))).unwrap(), 700_000 + 299_999 + 100_000);
+        assert!(t.elapsed().as_secs_f64() >= 0.09, "{:?}", t.elapsed());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn pacer_caps_and_off() {
+        let p = Pacer::new(Some(50.0)); // 50 MB/s: 5 MB booked = 0.1 s
+        let t = std::time::Instant::now();
+        for _ in 0..5 {
+            p.take(1_000_000);
+        }
+        let e = t.elapsed().as_secs_f64();
+        assert!((0.09..0.5).contains(&e), "{e}");
+        for off in [None, Some(0.0), Some(f64::INFINITY), Some(-1.0)] {
+            let t = std::time::Instant::now();
+            Pacer::new(off).take(u64::MAX / 2);
+            assert!(t.elapsed().as_secs_f64() < 0.05);
+        }
     }
 
     #[test]
