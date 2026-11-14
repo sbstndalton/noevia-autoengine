@@ -4740,11 +4740,13 @@ private:
 
         // yield to the queue, so we can still handle metrics tasks while decoding
         // note: the sync is done here too, so that the wait is also covered by the yield
+        // b50-link: the status after the sync fails this batch (-3, "Compute error.") before any token is sampled
+        // from a pass that ran on invalid data
         int ret = 0;
         queue_tasks.yield_to_queue([&]() {
             ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
             if (ret == 0 && has_output) {
-                llama_synchronize(ctx_tgt);
+                ret = llama_synchronize_status(ctx_tgt);
             }
         });
 

@@ -13,6 +13,8 @@ pub mod ring;
 pub mod devring;
 pub mod prof;
 pub mod xchg;
+#[cfg(test)]
+mod xchg_sim; // no-GPU fault-injection harness of the exchange (b50-linkstall)
 
 #[cfg(feature = "trace")]
 pub mod trace;

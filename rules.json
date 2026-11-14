@@ -336,6 +336,36 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-iq4ro": {
+   "ref": "autoengine-llama:caa0608-iq4ro",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch iq4reorder caa0608 = master tree + llama.cpp #31998 IQ4_NL/IQ4_XS reorder port (GGML_SYCL_IQ4_REORDER, default off); tbo MUL_MAT 138/138 + GET_ROWS 17/17 both cards at 0 and 1 (0527)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-iq4glu": {
+   "ref": "autoengine-llama:b609a41-iq4glu",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch iq4glu b609a41 = iq4reorder caa0608 + reordered fused gate+up for same-type IQ4_XS (council r1 item 4, under GGML_SYCL_IQ4_REORDER); tbo MUL_MAT_VEC_FUSION iq4_xs 22/22 + MUL_MAT iq4 138/138 both cards at 0/1 (0530)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
@@ -2361,7 +2391,7 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-14T05:21:07Z",
+ "updated_at": "2026-11-14T10:06:11Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
