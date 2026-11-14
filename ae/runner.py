@@ -275,7 +275,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
     try:
         c = bench.Client(f"http://127.0.0.1:{PORT}")
         t0 = time.time()
-        res["load_s"] = round(c.wait_healthy(1200 if tiered else 600, alive=lambda: p.poll() is None), 1)
+        res["load_s"] = round(c.wait_healthy(1200 if tiered else 600, alive=lambda: p.poll() is None, log_path=slog), 2)
+        res["t_ready_log"] = c.t_ready_log
         log(f"healthy after {res['load_s']} s")
         _assert_own_server(c, cfg)
         slow = (predicted_tg is not None and predicted_tg < 5.0)
