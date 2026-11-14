@@ -271,6 +271,13 @@ public:
     server_tokens clone() const;
 };
 
+// autoengine (--ctx-checkpoint-tail): how many tokens before the end of the prompt the last near-end checkpoint is taken.
+// tail = n_tokens - pos(last end-of-generation token), i.e. the chat-template tail that closes the last message and opens
+// the reply. The checkpoint goes tail + 1 tokens before the end, one token before that end-of-generation token, so a prompt
+// that extends or edits the last message (its last token may re-tokenize) can resume there.
+// Returns tail + 1 when 4 <= tail + 1 <= 64, else 4 (the upstream offset), e.g. for a long assistant prefill.
+int server_checkpoint_tail_offset(const server_tokens & tokens, const std::function<bool(llama_token)> & is_eog);
+
 
 //
 // tokenizer and input processing utils
