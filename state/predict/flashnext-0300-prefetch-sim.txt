@@ -1,0 +1,54 @@
+3591 decode tokens (train 2412 / test 1179), 48 MoE layers
+counted 1148 held-out tokens after warm-up 300; SSD 4 GB/s, compute 66 ms/token, window 5.50 MB/layer
+cap_GB  config                   demand_MB  prefetch_MB  useful  stall_ms  token_ms  gain
+16      none                           56.1          0.0    0.00     14.03     80.03   +0.0%
+16      oracle m10 cancel               8.4         47.7    1.00      2.09     68.09  +17.5%
+16      oracle m10 unlimited            1.6         54.6    1.00      0.39     66.39  +20.5%
+16      hint@recall37 m10 cancel       37.5         34.2    0.59      9.38     75.38   +6.2%
+16      hint@recall37 m20 cancel       38.7         59.0    0.35      9.67     75.67   +5.8%
+16      hint@recall50 m10 cancel       30.8         38.5    0.69      7.71     73.71   +8.6%
+16      hint@recall50 m20 cancel       32.0         62.7    0.43      8.00     74.00   +8.1%
+16      hint@recall70 m10 cancel       21.2         43.9    0.81      5.30     71.30  +12.2%
+16      hint@recall70 m20 cancel       22.4         67.3    0.54      5.61     71.61  +11.8%
+16      mix m10 cancel                 54.1         22.0    0.19     13.53     79.53   +0.6%
+16      mix m10 nocancel               53.6         23.5    0.20     13.74     79.74   +0.4%
+16      mix m16 cancel                 53.0         37.7    0.16     13.26     79.26   +1.0%
+16      mix m16 nocancel               52.1         42.3    0.16     14.16     80.16   -0.2%
+16      mix m32 cancel                 53.4         85.0    0.11     13.35     79.35   +0.9%
+16      mix m32 nocancel               50.6        113.6    0.11     19.22     85.22   -6.1%
+16      mix m16 cancel cold-insert     55.9        132.4    0.00     13.98     79.98   +0.1%
+16      mix m16 nocancel touch         54.2         23.4    0.24     14.18     80.18   -0.2%
+20      none                           35.1          0.0    0.00      8.79     74.79   +0.0%
+20      oracle m10 cancel               3.6         31.6    1.00      0.89     66.89  +11.8%
+20      oracle m10 unlimited            0.8         34.4    1.00      0.20     66.20  +13.0%
+20      hint@recall37 m10 cancel       22.9         19.9    0.63      5.71     71.71   +4.3%
+20      hint@recall37 m20 cancel       23.2         33.2    0.38      5.79     71.79   +4.2%
+20      hint@recall50 m10 cancel       18.6         23.1    0.73      4.64     70.64   +5.9%
+20      hint@recall50 m20 cancel       18.9         36.3    0.47      4.73     70.73   +5.7%
+20      hint@recall70 m10 cancel       12.4         27.4    0.84      3.10     69.10   +8.2%
+20      hint@recall70 m20 cancel       12.6         40.2    0.58      3.15     69.15   +8.1%
+20      mix m10 cancel                 34.0         10.9    0.16      8.51     74.51   +0.4%
+20      mix m10 nocancel               33.9         11.3    0.16      8.58     74.58   +0.3%
+20      mix m16 cancel                 33.3         19.1    0.13      8.33     74.33   +0.6%
+20      mix m16 nocancel               33.2         20.4    0.13      8.60     74.60   +0.3%
+20      mix m32 cancel                 32.7         47.4    0.09      8.18     74.18   +0.8%
+20      mix m32 nocancel               32.2         55.2    0.10      9.90     75.90   -1.5%
+20      mix m16 cancel cold-insert     35.0        102.5    0.00      8.75     74.75   +0.0%
+20      mix m16 nocancel touch         34.1         10.6    0.20      8.73     74.73   +0.1%
+32      none                           10.2          0.0    0.00      2.55     68.55   +0.0%
+32      oracle m10 cancel               0.6          9.6    1.00      0.14     66.14   +3.6%
+32      oracle m10 unlimited            0.1         10.1    1.00      0.03     66.03   +3.8%
+32      hint@recall37 m10 cancel        6.1          4.5    0.78      1.52     67.52   +1.5%
+32      hint@recall37 m20 cancel        5.7          5.4    0.61      1.42     67.42   +1.7%
+32      hint@recall50 m10 cancel        4.9          5.6    0.85      1.21     67.21   +2.0%
+32      hint@recall50 m20 cancel        4.5          6.5    0.69      1.13     67.13   +2.1%
+32      hint@recall70 m10 cancel        3.2          7.2    0.91      0.79     66.79   +2.6%
+32      hint@recall70 m20 cancel        2.9          8.0    0.76      0.73     66.73   +2.7%
+32      mix m10 cancel                  9.4          1.3    0.13      2.34     68.34   +0.3%
+32      mix m10 nocancel                9.3          1.3    0.14      2.34     68.34   +0.3%
+32      mix m16 cancel                  8.9          2.1    0.11      2.23     68.23   +0.5%
+32      mix m16 nocancel                8.9          2.1    0.12      2.23     68.23   +0.5%
+32      mix m32 cancel                  7.9          4.3    0.08      1.98     67.98   +0.8%
+32      mix m32 nocancel                7.8          4.4    0.08      2.00     68.00   +0.8%
+32      mix m16 cancel cold-insert      9.9         27.6    0.00      2.47     68.47   +0.1%
+32      mix m16 nocancel touch          8.9          1.4    0.15      2.23     68.23   +0.5%

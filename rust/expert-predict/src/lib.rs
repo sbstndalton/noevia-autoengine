@@ -12,6 +12,7 @@
 //! expert) row_k x (id u16, P(e'|e) * 65535 u16), id 0xFFFF = unused.
 
 pub mod ffi;
+pub mod sim;
 
 pub use verify_batch::trace;
 
