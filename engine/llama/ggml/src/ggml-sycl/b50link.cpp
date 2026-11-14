@@ -1,0 +1,450 @@
+// b50-link device ring wiring (see b50link.hpp). The tag/slot/size policy, error fallback, counters and the
+// bridge allocation live in Rust (libb50link.so, b50l_devring_*); here are only the two SYCL kernels and the glue.
+#include "b50link.hpp"
+
+#include <sycl/ext/oneapi/backend/level_zero.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dlfcn.h>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+struct devring_call {   // = rust DevringCall
+    uint64_t *       put[2];
+    const uint64_t * take[2];
+    uint32_t         tag;
+    uint32_t         mode;   // 0 legacy, 1 two kernels, 2 fused
+};
+
+struct devring_api {
+    void * (*new_)(void *, size_t, uint32_t, uint32_t, uint32_t);
+    size_t (*bytes)(uint32_t, uint32_t);
+    uint32_t (*next)(const void *, uint32_t, devring_call *);
+    uint32_t * (*err_word)(const void *, uint32_t);
+    void (*disable)(const void *);
+    void (*free_)(void *);
+    void * (*alloc_bridge)(void *, void *, void *, size_t, uint32_t, void **);
+    void (*free_bridge)(void *, void *);
+};
+
+using u64 = uint64_t;
+using u32 = uint32_t;
+template <class T>
+using dev_ref = sycl::atomic_ref<T, sycl::memory_order::relaxed, sycl::memory_scope::device,
+                                 sycl::access::address_space::global_space>;
+template <class T>
+using sys_ref = sycl::atomic_ref<T, sycl::memory_order::relaxed, sycl::memory_scope::system,
+                                 sycl::access::address_space::global_space>;
+
+inline u64 ll_word(float v, u32 tag) { return ((u64) tag << 32) | (u64) sycl::bit_cast<u32>(v); }
+
+// card side of one exchange: words out, then the peer's words in (spin on the tag), out += peer
+void put(sycl::queue * q, float * out, u64 * box, u32 tag, int64_t n) {
+    q->parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) { sys_ref<u64>(box[i]).store(ll_word(out[i], tag)); });
+}
+// The wait: spin on the word's tag; every 64 loads also look at the card's sticky abort word (device memory). On the
+// spin limit (~1.8 s at 2^20 PCIe loads) the item sets abort + the ring's error word and gives up; every later take on
+// that card then exits at once, so a broken ring cannot hold a card for long. The host sees the error word on the next
+// allreduce and switches to the legacy exchange for good (the sums of the timed-out call are wrong).
+inline bool spin_word(const u64 * p, u32 tag, u32 lim, u32 * abort, u32 * err, u64 & w) {
+    u32 k = 0;
+    while ((u32) ((w = sys_ref<u64>(*const_cast<u64 *>(p)).load()) >> 32) != tag) {
+        if ((++k & 63) == 0 && (k >= lim || dev_ref<u32>(*abort).load() != 0)) {
+            dev_ref<u32>(*abort).store(1u);
+            sys_ref<u32>(*err).store(1u);
+            return false;
+        }
+    }
+    return true;
+}
+void take(sycl::queue * q, float * out, const u64 * box, u32 tag, int64_t n, u32 * abort, u32 * err, u32 lim) {
+    q->parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
+        if (dev_ref<u32>(*abort).load() != 0) return;
+        u64 w;
+        if (spin_word(box + i, tag, lim, abort, err, w)) out[i] += sycl::bit_cast<float>((u32) w);
+    });
+}
+// one launch, one work-group (no cross-group residency assumption): each item puts then takes its own indices
+void fused(sycl::queue * q, float * out, u64 * mine, const u64 * peer, u32 tag, int64_t n, u32 * abort, u32 * err,
+           u32 lim) {
+    const int64_t wg = n >= 1024 ? 1024 : ((n + 31) / 32) * 32;
+    q->parallel_for(sycl::nd_range<1>(wg, wg), [=](sycl::nd_item<1> it) {
+        const int64_t t = it.get_local_id(0);
+        for (int64_t i = t; i < n; i += wg) sys_ref<u64>(mine[i]).store(ll_word(out[i], tag));
+        if (dev_ref<u32>(*abort).load() != 0) return;
+        for (int64_t i = t; i < n; i += wg) {
+            u64 w;
+            if (!spin_word(peer + i, tag, lim, abort, err, w)) return;
+            out[i] += sycl::bit_cast<float>((u32) w);
+        }
+    });
+}
+
+u32 env_u32(const char * name, u32 def) {
+    const char * e = std::getenv(name);
+    return (e && *e) ? (u32) std::strtoul(e, nullptr, 0) : def;
+}
+
+}  // namespace
+
+struct ggml_sycl_b50link_devring {
+    devring_api api{};
+    void *      lib = nullptr;
+    void *      ring = nullptr;
+    void *      mem = nullptr;
+    void *      bridge_ctx = nullptr;   // ze context when the memory came from b50l_devring_alloc_bridge
+    u32         flags = 0;
+    u32 *       err[2] = {};
+    u32 *       abort_[2] = {};   // per-card sticky abort word, device memory of that card
+    sycl::queue * q[2] = {};
+    u32         spin_lim = 0;
+};
+
+static bool devring_enqueue(ggml_sycl_b50link_devring * r, sycl::queue * q0, sycl::queue * q1, float * out0,
+                            float * out1, int64_t nelem) {
+    devring_call c;
+    if (r->api.next(r->ring, (uint32_t) nelem, &c) == 0) {
+        return false;
+    }
+    if (c.mode == 2) {
+        fused(q0, out0, c.put[0], c.take[0], c.tag, nelem, r->abort_[0], r->err[0], r->spin_lim);
+        fused(q1, out1, c.put[1], c.take[1], c.tag, nelem, r->abort_[1], r->err[1], r->spin_lim);
+    } else {
+        // both puts before either take: no host wait sits between a card's take and the peer's put
+        put(q0, out0, c.put[0], c.tag, nelem);
+        put(q1, out1, c.put[1], c.tag, nelem);
+        take(q0, out0, c.take[0], c.tag, nelem, r->abort_[0], r->err[0], r->spin_lim);
+        take(q1, out1, c.take[1], c.tag, nelem, r->abort_[1], r->err[1], r->spin_lim);
+    }
+    return true;
+}
+
+// wait for an event with a deadline (init only). false on timeout.
+static bool wait_deadline(sycl::event & e, double secs) {
+    const auto t0 = std::chrono::steady_clock::now();
+    while (e.get_info<sycl::info::event::command_execution_status>() != sycl::info::event_command_status::complete) {
+        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > secs) return false;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    return true;
+}
+
+static void devring_release(ggml_sycl_b50link_devring * r) {
+    if (r->ring) r->api.free_(r->ring);
+    for (int d = 0; d < 2; ++d) {
+        if (r->abort_[d]) sycl::free(r->abort_[d], *r->q[d]);
+        r->abort_[d] = nullptr;
+    }
+    if (r->mem) {
+        if (r->api.free_bridge) r->api.free_bridge(r->bridge_ctx, r->mem);
+    }
+    r->ring = r->mem = r->bridge_ctx = nullptr;
+}
+
+// one exchange per mode on known data, both queues, deadline-bounded; true when both cards hold the exact sums
+static bool devring_self_test(ggml_sycl_b50link_devring * r, sycl::queue * q0, sycl::queue * q1, u32 fused_max,
+                              std::string & why) {
+    for (int64_t n : { (int64_t) 4096, (int64_t) (fused_max ? fused_max : 64) }) {
+        std::vector<float> a(n), b(n), r0(n), r1(n);
+        for (int64_t i = 0; i < n; ++i) { a[i] = 0.25f * (float) (i % 977); b[i] = 1.0f + 0.5f * (float) (i % 613); }
+        float * d0 = sycl::malloc_device<float>(n, *q0);
+        float * d1 = sycl::malloc_device<float>(n, *q1);
+        q0->memcpy(d0, a.data(), n * 4).wait();
+        q1->memcpy(d1, b.data(), n * 4).wait();
+        const bool ok_enq = devring_enqueue(r, q0, q1, d0, d1, n);
+        sycl::event e0 = q0->ext_oneapi_submit_barrier();
+        sycl::event e1 = q1->ext_oneapi_submit_barrier();
+        const bool done = ok_enq && wait_deadline(e0, 20.0) && wait_deadline(e1, 20.0);
+        bool exact = false;
+        if (done) {
+            q0->memcpy(r0.data(), d0, n * 4).wait();
+            q1->memcpy(r1.data(), d1, n * 4).wait();
+            exact = *r->err[0] == 0 && *r->err[1] == 0;
+            for (int64_t i = 0; exact && i < n; ++i) exact = r0[i] == a[i] + b[i] && r1[i] == b[i] + a[i];
+        }
+        if (!done) {
+            // a stuck spin ends at the spin limit; give it that long before freeing anything it may touch
+            why = ok_enq ? "self-test timed out" : "ring refused the self-test size";
+            q0->wait(); q1->wait();
+        }
+        sycl::free(d0, *q0);
+        sycl::free(d1, *q1);
+        if (!done) return false;
+        if (!exact) { why = "self-test sums wrong (err " + std::to_string(*r->err[0]) + "/" + std::to_string(*r->err[1]) + ")"; return false; }
+    }
+    return true;
+}
+
+ggml_sycl_b50link_devring * ggml_sycl_b50link_devring_init(sycl::queue * q0, sycl::queue * q1) {
+    const char * on = std::getenv("GGML_SYCL_B50LINK");
+    if (!on || std::strcmp(on, "1") != 0) return nullptr;
+    auto * r = new ggml_sycl_b50link_devring;
+    std::string why;
+    do {
+        const char * env = std::getenv("B50LINK_LIB");
+        std::string path = (env && *env) ? env : "/app/libb50link.so";
+        r->lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!r->lib && !(env && *env)) r->lib = dlopen("libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        if (!r->lib) { const char * e = dlerror(); why = std::string("dlopen: ") + (e ? e : "?"); break; }
+        bool miss = false;
+        auto sym = [&](const char * n) { void * p = dlsym(r->lib, n); if (!p) { why = std::string("missing ") + n; miss = true; } return p; };
+        r->api.new_         = (decltype(r->api.new_)) sym("b50l_devring_new");
+        r->api.bytes        = (decltype(r->api.bytes)) sym("b50l_devring_bytes");
+        r->api.next         = (decltype(r->api.next)) sym("b50l_devring_next");
+        r->api.err_word     = (decltype(r->api.err_word)) sym("b50l_devring_err_word");
+        r->api.disable      = (decltype(r->api.disable)) sym("b50l_devring_disable");
+        r->api.free_        = (decltype(r->api.free_)) sym("b50l_devring_free");
+        r->api.alloc_bridge = (decltype(r->api.alloc_bridge)) sym("b50l_devring_alloc_bridge");
+        r->api.free_bridge  = (decltype(r->api.free_bridge)) sym("b50l_devring_free_bridge");
+        if (miss) break;
+
+        // F32 small path only (the caller routes < 32768 elements here; bigger ones stay on the BF16 exchange)
+        const u32 max_words = env_u32("GGML_SYCL_B50LINK_MAX_WORDS", 32768);
+        const u32 n_slot    = env_u32("GGML_SYCL_B50LINK_SLOTS", 4);
+        const u32 fused_max = env_u32("GGML_SYCL_B50LINK_FUSED_MAX", 0);
+        r->spin_lim         = env_u32("GGML_SYCL_B50LINK_SPIN", 1u << 20);
+        const size_t bytes  = r->api.bytes(max_words, n_slot);
+
+        // host memory in a Level Zero context over both cards: reachable from both cards' kernels whether the engine
+        // shares one SYCL context or keeps one per card (the 27B config). The allocation bias decides whether a
+        // card's stores reach memory while its kernel still runs (probe s0 vis3): 2 = BIAS_UNCACHED.
+        const u32 flags = r->flags = env_u32("GGML_SYCL_B50LINK_ALLOC_FLAGS", 2);
+        {
+            namespace s = sycl;
+            auto drv = s::get_native<s::backend::ext_oneapi_level_zero>(q0->get_device().get_platform());
+            auto z0  = s::get_native<s::backend::ext_oneapi_level_zero>(q0->get_device());
+            auto z1  = s::get_native<s::backend::ext_oneapi_level_zero>(q1->get_device());
+            r->mem = r->api.alloc_bridge((void *) drv, (void *) z0, (void *) z1, bytes, flags, &r->bridge_ctx);
+        }
+        if (!r->mem) { why = "ring memory allocation failed"; break; }
+        r->ring = r->api.new_(r->mem, bytes, max_words, n_slot, fused_max);
+        if (!r->ring) { why = "b50l_devring_new failed"; break; }
+        r->err[0] = r->api.err_word(r->ring, 0);
+        r->err[1] = r->api.err_word(r->ring, 1);
+        r->q[0] = q0;
+        r->q[1] = q1;
+        r->abort_[0] = sycl::malloc_device<u32>(1, *q0);
+        r->abort_[1] = sycl::malloc_device<u32>(1, *q1);
+        if (!r->abort_[0] || !r->abort_[1]) { why = "abort word allocation failed"; break; }
+        q0->memset(r->abort_[0], 0, 4).wait();
+        q1->memset(r->abort_[1], 0, 4).wait();
+        if (!devring_self_test(r, q0, q1, fused_max, why)) {
+            r->api.disable(r->ring);
+            break;
+        }
+        std::fprintf(stderr, "b50link devring: active (bridge host memory, alloc flags 0x%x, %u words max, %u slots, "
+                     "fused <= %u words, spin %u)\n", r->flags, max_words, n_slot, fused_max, r->spin_lim);
+        return r;
+    } while (false);
+    std::fprintf(stderr, "b50link devring: OFF, legacy exchange (%s)\n", why.c_str());
+    devring_release(r);
+    if (r->lib) dlclose(r->lib);
+    delete r;
+    return nullptr;
+}
+
+bool ggml_sycl_b50link_devring_allreduce(ggml_sycl_b50link_devring * r, sycl::queue * q0, sycl::queue * q1,
+                                         float * out0, float * out1, int64_t nelem) {
+    return r && devring_enqueue(r, q0, q1, out0, out1, nelem);
+}
+
+void ggml_sycl_b50link_devring_free(ggml_sycl_b50link_devring * r) {
+    if (!r) return;
+    devring_release(r);   // prints the ring report
+    // keep libb50link.so loaded: process exit is near, and its report already ran
+    delete r;
+}
+
+// ---- per-op profile glue -----------------------------------------------------------------------------------------
+#include "ggml.h"
+
+namespace {
+struct prof_api {
+    bool on = false;
+    void (*add)(const char *, uint64_t, uint64_t) = nullptr;
+};
+const prof_api & prof() {
+    static const prof_api p = [] {
+        prof_api a;
+        const char * e = std::getenv("GGML_SYCL_OP_PROFILE");
+        if (!e || std::strcmp(e, "1") != 0) return a;
+        const char * env = std::getenv("B50LINK_LIB");
+        void * h = dlopen((env && *env) ? env : "/app/libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        if (!h) h = dlopen("libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        a.add = h ? (void (*)(const char *, uint64_t, uint64_t)) dlsym(h, "b50l_prof_add") : nullptr;
+        a.on = a.add != nullptr;
+        std::fprintf(stderr, "b50link op profile: %s\n", a.on ? "ON (queue synced after every op: timings only)" : "requested but libb50link.so/b50l_prof_add missing");
+        return a;
+    }();
+    return p;
+}
+}  // namespace
+
+bool ggml_sycl_b50link_prof_on() { return prof().on; }
+
+void ggml_sycl_b50link_prof_record(const char * op, const ggml_tensor * node, int fused, int dev, uint64_t ns, uint64_t over_ns) {
+    if (!prof().on) return;
+    char key[256];
+    if (op) {   // caller-labelled span (the allreduce)
+        std::snprintf(key, sizeof key, "%s|dev%d|rows%lld|%lldB", op, dev, node ? (long long) node->ne[1] : 0LL,
+                      node ? (long long) ggml_nbytes(node) : 0LL);
+    } else {
+        long long rows = node->ne[1];
+        char detail[96] = "";
+        if ((node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && node->src[0] && node->src[1]) {
+            rows = node->src[1]->ne[1];
+            std::snprintf(detail, sizeof detail, "%s %lldx%lld", ggml_type_name(node->src[0]->type),
+                          (long long) node->src[0]->ne[0], (long long) node->src[0]->ne[1]);
+        } else if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[0]) {
+            rows = node->src[0]->ne[1];
+            std::snprintf(detail, sizeof detail, "kv%lld", node->src[1] ? (long long) node->src[1]->ne[1] : 0LL);
+        }
+        char fz[16] = "";
+        if (fused) std::snprintf(fz, sizeof fz, "+fused%d", fused);
+        std::snprintf(key, sizeof key, "%s%s|dev%d|rows%lld|%s", ggml_op_name(node->op), fz, dev, rows, detail);
+    }
+    prof().add(key, ns, over_ns);
+}
+
+// ---- S2.1 event-ordered exchange glue ------------------------------------------------------------------------------
+namespace {
+struct xchg_slot_c {   // = rust XchgSlot
+    void * out[2];
+    void * inp[2];
+    void * go[2];
+};
+struct xchg_api {
+    void * (*new_)(void *, void *, uint32_t, size_t);
+    uint32_t (*next_slot)(const void *);
+    uint32_t (*arm)(void *, size_t, xchg_slot_c *);
+    void (*post)(const void *, uint32_t, size_t, void *, void *);
+    uint32_t (*err)(const void *);
+    void (*free_)(void *);
+};
+}  // namespace
+
+struct ggml_sycl_b50link_xchg {
+    xchg_api api{};
+    void * lib = nullptr;
+    void * x = nullptr;
+    uint32_t slots = 0;
+    sycl::context ctx[2];
+    std::vector<sycl::event> d2h[2], h2d[2];   // per slot: keeps the D2H native events alive; H2D = reuse guard
+    std::vector<bool> used[2];
+    uint64_t guard_waits = 0;
+    bool disabled = false;
+    ggml_sycl_b50link_xchg(const sycl::context & a, const sycl::context & b) : ctx{ a, b } {}
+};
+
+bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
+                                     const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]) {
+    if (!x || x->disabled) return false;
+    if (x->api.err(x->x) != 0) {
+        x->disabled = true;
+        std::fprintf(stderr, "b50link xchg: relay error %u: legacy exchange from now on\n", x->api.err(x->x));
+        return false;
+    }
+    // reuse guard: this slot's previous H2D copies must be done (then the relay and both GPUs are done with it)
+    const uint32_t s = x->api.next_slot(x->x);
+    for (int d = 0; d < 2; ++d) {
+        if (x->used[d][s] && x->h2d[d][s].get_info<sycl::info::event::command_execution_status>() !=
+                                 sycl::info::event_command_status::complete) {
+            ++x->guard_waits;
+            x->h2d[d][s].wait();
+        }
+    }
+    xchg_slot_c sl;
+    if (x->api.arm(x->x, nbytes, &sl) == 0) return false;
+    sycl::event e0 = q0->memcpy(sl.out[0], src0, nbytes);
+    sycl::event e1 = q1->memcpy(sl.out[1], src1, nbytes);
+    namespace s1 = sycl;
+    void * n0 = (void *) s1::get_native<s1::backend::ext_oneapi_level_zero>(e0);
+    void * n1 = (void *) s1::get_native<s1::backend::ext_oneapi_level_zero>(e1);
+    x->api.post(x->x, s, nbytes, n0, n1);
+    using s1::ext::oneapi::level_zero::ownership;
+    sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
+    sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
+    sycl::event h0 = q0->submit([&](sycl::handler & h) { h.depends_on(g0); h.memcpy(dst0, sl.inp[0], nbytes); });
+    sycl::event h1 = q1->submit([&](sycl::handler & h) { h.depends_on(g1); h.memcpy(dst1, sl.inp[1], nbytes); });
+    x->d2h[0][s] = e0; x->d2h[1][s] = e1;
+    x->h2d[0][s] = h0; x->h2d[1][s] = h1;
+    x->used[0][s] = x->used[1][s] = true;
+    out[0] = h0;
+    out[1] = h1;
+    return true;
+}
+
+ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::queue * q1) {
+    const char * on = std::getenv("GGML_SYCL_B50LINK");
+    if (!on || std::strcmp(on, "2") != 0) return nullptr;
+    std::string why;
+    auto * x = new ggml_sycl_b50link_xchg(q0->get_context(), q1->get_context());
+    do {
+        if (q0->get_context() == q1->get_context()) { why = "queues share one SYCL context (this mode is for separate contexts)"; break; }
+        const char * env = std::getenv("B50LINK_LIB");
+        x->lib = dlopen((env && *env) ? env : "/app/libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        if (!x->lib && !(env && *env)) x->lib = dlopen("libb50link.so", RTLD_NOW | RTLD_LOCAL);
+        if (!x->lib) { const char * e = dlerror(); why = std::string("dlopen: ") + (e ? e : "?"); break; }
+        bool miss = false;
+        auto sym = [&](const char * n) { void * p = dlsym(x->lib, n); if (!p) { why = std::string("missing ") + n; miss = true; } return p; };
+        x->api.new_      = (decltype(x->api.new_)) sym("b50l_xchg_new");
+        x->api.next_slot = (decltype(x->api.next_slot)) sym("b50l_xchg_next_slot");
+        x->api.arm       = (decltype(x->api.arm)) sym("b50l_xchg_arm");
+        x->api.post      = (decltype(x->api.post)) sym("b50l_xchg_post");
+        x->api.err       = (decltype(x->api.err)) sym("b50l_xchg_err");
+        x->api.free_     = (decltype(x->api.free_)) sym("b50l_xchg_free");
+        if (miss) break;
+        x->slots = env_u32("GGML_SYCL_B50LINK_SLOTS", 192);
+        const size_t bytes = env_u32("GGML_SYCL_B50LINK_SLOT_BYTES", 128 * 1024);
+        namespace s1 = sycl;
+        void * c0 = (void *) s1::get_native<s1::backend::ext_oneapi_level_zero>(q0->get_context());
+        void * c1 = (void *) s1::get_native<s1::backend::ext_oneapi_level_zero>(q1->get_context());
+        x->x = x->api.new_(c0, c1, x->slots, bytes);
+        if (!x->x) { why = "b50l_xchg_new failed"; break; }
+        for (int d = 0; d < 2; ++d) { x->d2h[d].resize(x->slots); x->h2d[d].resize(x->slots); x->used[d].assign(x->slots, false); }
+        // self-test: a few exchanges of known data, deadline-bounded, then exact compare
+        const int64_t n = 4096;
+        std::vector<float> a(n), b(n), r0(n), r1(n);
+        for (int64_t i = 0; i < n; ++i) { a[i] = 0.25f * (float) (i % 977); b[i] = 1.0f + 0.5f * (float) (i % 613); }
+        float * s0 = sycl::malloc_device<float>(n, *q0), * s1d = sycl::malloc_device<float>(n, *q1);
+        float * d0 = sycl::malloc_device<float>(n, *q0), * d1 = sycl::malloc_device<float>(n, *q1);
+        q0->memcpy(s0, a.data(), n * 4).wait();
+        q1->memcpy(s1d, b.data(), n * 4).wait();
+        bool ok = true;
+        for (int k = 0; k < 3 && ok; ++k) {
+            sycl::event ev[2];
+            ok = ggml_sycl_b50link_xchg_exchange(x, q0, q1, d0, s1d, d1, s0, n * 4, ev) &&
+                 wait_deadline(ev[0], 10.0) && wait_deadline(ev[1], 10.0);
+        }
+        if (ok) {
+            q0->memcpy(r0.data(), d0, n * 4).wait();
+            q1->memcpy(r1.data(), d1, n * 4).wait();
+            for (int64_t i = 0; ok && i < n; ++i) ok = r0[i] == b[i] && r1[i] == a[i];
+            if (!ok) why = "self-test data wrong";
+        } else if (why.empty()) {
+            why = "self-test did not complete (relay error " + std::to_string(x->api.err(x->x)) + ")";
+        }
+        q0->wait(); q1->wait();
+        sycl::free(s0, *q0); sycl::free(s1d, *q1); sycl::free(d0, *q0); sycl::free(d1, *q1);
+        if (!ok) break;
+        std::fprintf(stderr, "b50link xchg: active (event-ordered exchange, %u slots x %zu bytes, self-test passed)\n", x->slots, bytes);
+        return x;
+    } while (false);
+    std::fprintf(stderr, "b50link xchg: OFF, legacy exchange (%s)\n", why.c_str());
+    if (x->x) { q0->wait(); q1->wait(); x->api.free_(x->x); }
+    delete x;
+    return nullptr;
+}
+
+void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x) {
+    if (!x) return;
+    std::fprintf(stderr, "b50link xchg: guard_waits=%llu\n", (unsigned long long) x->guard_waits);
+    if (x->x) x->api.free_(x->x);
+    delete x;
+}

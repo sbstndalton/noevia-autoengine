@@ -58,6 +58,7 @@
 
 #include "ggml.h"
 #include "ggml-sycl.h"
+#include "b50link.hpp"
 #include "ggml-impl.h"
 #include "ggml-backend-impl.h"
 
@@ -130,6 +131,7 @@ int g_ggml_sycl_xmx_max_cols = GGML_SYCL_XMX_MAX_COLS_DEFAULT;
 int g_ggml_sycl_xmx_glu_max_cols = GGML_SYCL_XMX_GLU_MAX_COLS;
 int g_ggml_sycl_prioritize_dmmv = 0;
 int g_ggml_sycl_xmx_gather_types = GGML_SYCL_XMX_GATHER_TYPES_DEFAULT;
+int g_ggml_sycl_iq4nl_ncols = 1;
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_dynamic_precision = GGML_SYCL_DYNAMIC_PRECISION_DEFAULT;
@@ -483,6 +485,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_prioritize_dmmv = ggml_sycl_get_env("GGML_SYCL_PRIORITIZE_DMMV", 0);
         g_ggml_sycl_graph_eviction_timeout = ggml_sycl_get_env("GGML_SYCL_GRAPH_EVICTION_TIMEOUT", 10);
         g_ggml_sycl_xmx_gather_types = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_TYPES", GGML_SYCL_XMX_GATHER_TYPES_DEFAULT);
+        g_ggml_sycl_iq4nl_ncols = ggml_sycl_get_env("GGML_SYCL_IQ4NL_NCOLS", 1);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_xmx_gather_shapes = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_SHAPES", GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT);
         g_ggml_sycl_dynamic_precision =
@@ -608,6 +611,7 @@ static void ggml_check_sycl() try {
 
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_OPT: %d\n", g_ggml_sycl_enable_optimize);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_TYPES: %d\n", g_ggml_sycl_xmx_gather_types);
+        GGML_LOG_INFO("  GGML_SYCL_IQ4NL_NCOLS: %d\n", g_ggml_sycl_iq4nl_ncols);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_SHAPES: %d\n", g_ggml_sycl_xmx_gather_shapes);
         GGML_LOG_INFO("  GGML_SYCL_DYNAMIC_PRECISION: %s\n",
@@ -6855,6 +6859,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
             continue;
         }
 
+        ggml_sycl_op_prof_scope prof_scope(sycl_ctx->stream(), node, i, sycl_ctx->device); // GGML_SYCL_OP_PROFILE=1 only
         const int nodes_to_skip = ggml_sycl_fuse(*sycl_ctx, cgraph, i);
         if (nodes_to_skip != 0) {
             i += nodes_to_skip;
@@ -8103,6 +8108,9 @@ struct ggml_backend_sycl_comm_context {
                                        void * dst0, const void * src1, void * dst1, const void * src0,
                                        size_t nbytes);
     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
+    ggml_sycl_b50link_devring * devring = nullptr; // b50-link device ring (GGML_SYCL_B50LINK=1), else null
+    ggml_sycl_b50link_xchg *    xrelay  = nullptr; // b50-link S2.1 event-ordered exchange (GGML_SYCL_B50LINK=2), else null
+    bool null_xchg = false; // GGML_SYCL_B50LINK_NULL=1: skip every allreduce (timing ceiling only, OUTPUT INVALID)
 
     void free_host() {
         for (int i = 0; i < 2; ++i) {
@@ -8228,6 +8236,18 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
     return { e_h2d_0, e_h2d_1, 0 };
 }
 
+// b50-link S2.1: the separate-context exchange without the two host waits (rust/b50-link src/xchg.rs); falls
+// back to ggml_sycl_comm_exchange when the relay refuses (too big for a slot, relay error).
+static ggml_sycl_comm_xchg ggml_sycl_comm_exchange_b50l(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
+                                             void * dst0, const void * src1, void * dst1, const void * src0,
+                                             size_t nbytes) {
+    sycl::event ev[2];
+    if (ggml_sycl_b50link_xchg_exchange(comm->xrelay, q0, q1, dst0, src1, dst1, src0, nbytes, ev)) {
+        return { { ev[0], ev[1] }, 1 };
+    }
+    return ggml_sycl_comm_exchange(comm, q0, q1, dst0, src1, dst1, src0, nbytes);
+}
+
 void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends) try {
     for (size_t i = 0; i < n_backends; ++i) {
         if (!ggml_backend_is_sycl(backends[i])) {
@@ -8256,6 +8276,17 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
                        ? ggml_sycl_comm_exchange_fast
                        : ggml_sycl_comm_exchange;
 #endif
+    ctx->devring = ggml_sycl_b50link_devring_init(sctx0->stream(), sctx1->stream());
+    if (ctx->comm_exchange == ggml_sycl_comm_exchange) {
+        ctx->xrelay = ggml_sycl_b50link_xchg_init(sctx0->stream(), sctx1->stream());
+        if (ctx->xrelay) {
+            ctx->comm_exchange = ggml_sycl_comm_exchange_b50l;
+        }
+    }
+    if (const char * e = std::getenv("GGML_SYCL_B50LINK_NULL"); e && std::strcmp(e, "1") == 0) {
+        ctx->null_xchg = true;
+        GGML_LOG_WARN("%s: GGML_SYCL_B50LINK_NULL=1: allreduce skipped, model OUTPUT IS INVALID (timing only)\n", __func__);
+    }
     return ctx;
 }
 catch (const sycl::exception &) { return nullptr; }
@@ -8275,6 +8306,10 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
         try {
             sctx0->stream()->wait();
             sctx1->stream()->wait();
+            ggml_sycl_b50link_devring_free(comm_ctx->devring);
+            comm_ctx->devring = nullptr;
+            ggml_sycl_b50link_xchg_free(comm_ctx->xrelay);
+            comm_ctx->xrelay = nullptr;
             comm_ctx->free_host();
         } catch (...) { /* best effort during shutdown */ }
     }
@@ -8312,7 +8347,7 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 
     const int64_t nelem  = ggml_nelements(tensors[0]);
     const size_t  nbytes = ggml_nbytes(tensors[0]);
-    if (nelem == 0) {
+    if (nelem == 0 || comm_ctx->null_xchg) {
         return true;
     }
 
@@ -8332,6 +8367,7 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     }
     uint8_t * buf0 = comm_ctx->buf0->get();
     uint8_t * buf1 = comm_ctx->buf1->get();
+    ggml_sycl_xchg_prof_scope xchg_prof(q0, q1, tensors[0]); // GGML_SYCL_OP_PROFILE=1 only
 
     // The exchange returns per-device H2D completion events. The add kernels below depend
     // on them; in-order queues already order same-queue work, so this only matters if the exchange
@@ -8376,6 +8412,10 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     static constexpr int64_t BF16_THRESHOLD = 32768;
 
     if (nelem < BF16_THRESHOLD) {
+        // b50-link device ring: the same sum, exchanged device-side with no host wait (false = not taken)
+        if (comm_ctx->devring && ggml_sycl_b50link_devring_allreduce(comm_ctx->devring, q0, q1, out0, out1, nelem)) {
+            return true;
+        }
         // FP32 small path: exchange + one add kernel per device.
         float * tmp0 = (float *) buf0;
         float * tmp1 = (float *) buf1;

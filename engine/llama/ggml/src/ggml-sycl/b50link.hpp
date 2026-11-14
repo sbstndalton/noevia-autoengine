@@ -1,0 +1,90 @@
+// b50-link device-side tagged ring for the N=2 tensor-split allreduce (li57; rust/b50-link src/devring.rs).
+// Opt-in: GGML_SYCL_B50LINK=1. The cards exchange their partial sums through tagged 64-bit words in host memory
+// both can reach, spinning on the tag device-side: no host wait per allreduce. Any failure -> the legacy exchange.
+#pragma once
+
+#include <sycl/sycl.hpp>
+
+#include <chrono>
+#include <cstdint>
+
+struct ggml_sycl_b50link_devring;
+
+// null when off (flag unset), when libb50link.so / the memory / the self-test fails (reason logged)
+ggml_sycl_b50link_devring * ggml_sycl_b50link_devring_init(sycl::queue * q0, sycl::queue * q1);
+// true: the sum is enqueued on both queues (in place, out_d += peer); false: caller uses the legacy exchange
+bool ggml_sycl_b50link_devring_allreduce(ggml_sycl_b50link_devring * r, sycl::queue * q0, sycl::queue * q1,
+                                         float * out0, float * out1, int64_t nelem);
+// caller has drained both queues
+void ggml_sycl_b50link_devring_free(ggml_sycl_b50link_devring * r);
+
+// ---- per-op GPU time profile (li67 step 0; GGML_SYCL_OP_PROFILE=1, slow: syncs after every op) ---------------------
+// Accumulation + report in Rust (libb50link.so b50l_prof_*, $B50LINK_OUT/prof-<pid>.tsv). The scope times one graph
+// node (plus the nodes a fusion consumed): wait for the queue at scope end, then once more on the empty queue to
+// measure the sync overhead the report subtracts.
+struct ggml_tensor;
+bool ggml_sycl_b50link_prof_on();
+void ggml_sycl_b50link_prof_record(const char * op, const ggml_tensor * node, int fused, int dev, uint64_t ns, uint64_t over_ns);
+
+struct ggml_sycl_op_prof_scope {
+    const bool            on;
+    sycl::queue *         q;
+    const ggml_tensor *   node;
+    const int             start;
+    const int &           i;
+    const int             dev;
+    std::chrono::steady_clock::time_point t0;
+    ggml_sycl_op_prof_scope(sycl::queue * q_, const ggml_tensor * node_, const int & i_, int dev_)
+        : on(ggml_sycl_b50link_prof_on()), q(q_), node(node_), start(i_), i(i_), dev(dev_) {
+        if (on) t0 = std::chrono::steady_clock::now();
+    }
+    ~ggml_sycl_op_prof_scope() {
+        if (!on) return;
+        q->wait();
+        const auto t1 = std::chrono::steady_clock::now();
+        q->wait();
+        const auto t2 = std::chrono::steady_clock::now();
+        ggml_sycl_b50link_prof_record(nullptr, node, i - start, dev,
+            (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count(),
+            (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count());
+    }
+};
+
+// the cross-card allreduce as one span (both queues drained before and after)
+struct ggml_sycl_xchg_prof_scope {
+    const bool          on;
+    sycl::queue *       q0;
+    sycl::queue *       q1;
+    const ggml_tensor * t;
+    std::chrono::steady_clock::time_point t0;
+    ggml_sycl_xchg_prof_scope(sycl::queue * a, sycl::queue * b, const ggml_tensor * t_)
+        : on(ggml_sycl_b50link_prof_on()), q0(a), q1(b), t(t_) {
+        if (!on) return;
+        q0->wait();
+        q1->wait();
+        t0 = std::chrono::steady_clock::now();
+    }
+    ~ggml_sycl_xchg_prof_scope() {
+        if (!on) return;
+        q0->wait();
+        q1->wait();
+        const auto t1 = std::chrono::steady_clock::now();
+        q0->wait();
+        q1->wait();
+        const auto t2 = std::chrono::steady_clock::now();
+        ggml_sycl_b50link_prof_record("ALLREDUCE", t, 0, 2,
+            (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count(),
+            (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count());
+    }
+};
+
+// ---- S2.1: event-ordered exchange for separate SYCL contexts (GGML_SYCL_B50LINK=2; rust/b50-link src/xchg.rs) ------
+// dst0 <- src1 and dst1 <- src0 through pinned host staging with no host wait on the enqueue thread: a Rust relay
+// thread polls the D2H events, cross-copies and host-signals each card's own-context go event that its H2D waits on.
+struct ggml_sycl_b50link_xchg;
+ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::queue * q1);
+// true: both H2D copies enqueued, completion events in out[0], out[1]; false: use the legacy exchange
+bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
+                                     const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]);
+// caller has drained both queues
+void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);
