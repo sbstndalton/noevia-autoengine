@@ -48,7 +48,8 @@ pub struct Config {
 
 impl Config {
     /// None = off. GGML_SYCL_XCHG_CHUNKS=N (1..=64), GGML_SYCL_XCHG_MIN_BYTES, GGML_SYCL_XCHG_COPY_THREADS (1|2,
-    /// default 2), test hooks GGML_SYCL_XCHG_FAULT_AT=N and GGML_SYCL_XCHG_FAIL_INIT=1.
+    /// default 2), test hooks GGML_SYCL_XCHG_FAULT_AT=N and GGML_SYCL_XCHG_FAIL_INIT=1. (Check mode
+    /// GGML_SYCL_XCHG_VERIFY=1 is read by the C++ side: it reads both cards back after each exchange, see `verify`.)
     pub fn from_env() -> Option<Config> {
         let get = |k: &str| std::env::var(k).ok();
         Self::parse(&get)
@@ -113,6 +114,8 @@ pub struct Stats {
     pub bytes: AtomicU64,
     pub skipped: AtomicU64, // below min_bytes or disabled: today's path
     pub fails: AtomicU64,
+    pub verified: AtomicU64,  // check mode GGML_SYCL_XCHG_VERIFY=1: exchanges compared byte for byte
+    pub bad: AtomicU64,       // ... of which differed
     pub wait_ns: AtomicU64, // host waits for D2H chunks
     pub copy_ns: AtomicU64, // host copies (compute thread side, includes waiting for the helper)
     pub total_ns: AtomicU64,
@@ -126,6 +129,8 @@ pub struct XpipeStatsC {
     pub bytes: u64,
     pub skipped: u64,
     pub fails: u64,
+    pub verified: u64,
+    pub bad: u64,
     pub wait_us: u64,
     pub copy_us: u64,
     pub total_us: u64,
@@ -343,6 +348,32 @@ impl Xpipe {
         Ok(())
     }
 
+    /// Check mode: `dst` and `src` are host copies of both cards' exchange destination and source, read back after
+    /// the exchange completed. dst_0 must equal src_1 and dst_1 must equal src_0, byte for byte. Returns the number of
+    /// differing bytes (0 = exact) and logs the first few bad exchanges.
+    pub fn verify(&self, dst: [&[u8]; 2], src: [&[u8]; 2]) -> u64 {
+        let mut bad = 0u64;
+        let mut first = None;
+        for card in 0..2 {
+            for (i, (a, b)) in dst[card].iter().zip(src[1 - card]).enumerate() {
+                if a != b {
+                    bad += 1;
+                    first.get_or_insert((card, i));
+                }
+            }
+        }
+        let n = self.stats.verified.fetch_add(1, Relaxed) + 1;
+        if bad > 0 {
+            let k = self.stats.bad.fetch_add(1, Relaxed) + 1;
+            if k <= 5 {
+                let (card, off) = first.unwrap();
+                eprintln!("b50link xpipe ERROR: verify: exchange {n} ({} bytes): {bad} bytes differ, first on card {card} at \
+                           byte {off}", dst[0].len());
+            }
+        }
+        bad
+    }
+
     pub fn stats_c(&self) -> XpipeStatsC {
         let s = &self.stats;
         XpipeStatsC {
@@ -351,6 +382,8 @@ impl Xpipe {
             bytes: s.bytes.load(Relaxed),
             skipped: s.skipped.load(Relaxed),
             fails: s.fails.load(Relaxed),
+            verified: s.verified.load(Relaxed),
+            bad: s.bad.load(Relaxed),
             wait_us: s.wait_ns.load(Relaxed) / 1000,
             copy_us: s.copy_ns.load(Relaxed) / 1000,
             total_us: s.total_ns.load(Relaxed) / 1000,
@@ -422,9 +455,21 @@ pub unsafe extern "C" fn b50l_xpipe_free(p: *mut Xpipe) {
         return;
     }
     let s = (*p).stats_c();
-    eprintln!("b50link xpipe report: runs={} chunks={} MB={} skipped={} fails={} wait_us={} copy_us={} total_us={}",
-              s.runs, s.chunks, s.bytes >> 20, s.skipped, s.fails, s.wait_us, s.copy_us, s.total_us);
+    eprintln!("b50link xpipe report: runs={} chunks={} MB={} skipped={} fails={} verified={} bad={} wait_us={} copy_us={} \
+               total_us={}", s.runs, s.chunks, s.bytes >> 20, s.skipped, s.fails, s.verified, s.bad, s.wait_us, s.copy_us,
+              s.total_us);
     drop(Box::from_raw(p));
+}
+
+/// Check mode (GGML_SYCL_XCHG_VERIFY=1): see `Xpipe::verify`. Returns the number of differing bytes.
+#[no_mangle]
+pub unsafe extern "C" fn b50l_xpipe_verify(p: *const Xpipe, dst0: *const u8, dst1: *const u8, src0: *const u8,
+                                           src1: *const u8, nbytes: usize) -> u64 {
+    if p.is_null() || dst0.is_null() || dst1.is_null() || src0.is_null() || src1.is_null() {
+        return 0;
+    }
+    let sl = |q: *const u8| std::slice::from_raw_parts(q, nbytes);
+    (*p).verify([sl(dst0), sl(dst1)], [sl(src0), sl(src1)])
 }
 
 #[cfg(test)]
@@ -485,6 +530,20 @@ mod tests {
             }
         }
         drop(h);
+    }
+
+    #[test]
+    fn verify_counts_differing_bytes() {
+        let p = Xpipe::new(Config { chunks: 4, min_bytes: 0, threads: 1, fault_at: 0, fail_init: false }).unwrap();
+        let (s0, s1) = (vec![1u8; 4096], vec![2u8; 4096]);
+        assert_eq!(p.verify([&s1, &s0], [&s0, &s1]), 0);
+        let mut d0 = s1.clone();
+        d0[17] = 9;
+        d0[4095] = 9;
+        assert_eq!(p.verify([&d0, &s0], [&s0, &s1]), 2);
+        let st = p.stats_c();
+        assert_eq!((st.verified, st.bad), (2, 1));
+        assert_eq!(unsafe { b50l_xpipe_verify(&*p, s1.as_ptr(), s0.as_ptr(), s0.as_ptr(), s1.as_ptr(), 4096) }, 0);
     }
 
     #[test]

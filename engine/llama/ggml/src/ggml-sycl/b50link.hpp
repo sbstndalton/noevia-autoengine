@@ -109,6 +109,8 @@ ggml_sycl_b50link_xpipe * ggml_sycl_b50link_xpipe_init(sycl::queue * q0, sycl::q
 bool ggml_sycl_b50link_xpipe_exchange(ggml_sycl_b50link_xpipe * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
                                       const void * src1, void * dst1, const void * src0, size_t nbytes, void * out0,
                                       void * out1, void * in0, void * in1, sycl::event ev[2]);
+// Check mode GGML_SYCL_XCHG_VERIFY=1 (slow, tests only): after each chunked exchange both cards' dst and src are read
+// back and compared byte for byte in Rust (ERROR line + report counters verified/bad).
 // waits both second queues (before the staging is freed or reallocated)
 void ggml_sycl_b50link_xpipe_drain(ggml_sycl_b50link_xpipe * x);
 void ggml_sycl_b50link_xpipe_free(ggml_sycl_b50link_xpipe * x);
