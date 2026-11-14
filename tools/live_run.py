@@ -143,6 +143,23 @@ class Host:
             return 0, f"{type(e).__name__}: {e}"
 
 
+class no_signals:
+    """Ignore SIGINT/SIGTERM/SIGHUP inside the block (main thread only; nests), so an interrupt cannot cut a restore short."""
+    SIGS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+    def __enter__(self):
+        self.old = {}
+        if threading.current_thread() is threading.main_thread():
+            for sg in self.SIGS:
+                self.old[sg] = signal.signal(sg, signal.SIG_IGN)
+        return self
+
+    def __exit__(self, *exc):
+        for sg, hd in self.old.items():
+            signal.signal(sg, hd)
+        return False
+
+
 def hhmm_today(now: dt.datetime, hhmm: str) -> dt.datetime:
     h, m = map(int, hhmm.split(":"))
     return now.replace(hour=h, minute=m, second=0, microsecond=0)
@@ -393,11 +410,18 @@ class Runner:
 
     # ---- logging
     def log(self, msg: str) -> None:
+        """Never raises: a dead pty (SIGHUP, EIO on stdout) or a full disk must not skip a restore."""
         line = f"{self.h.now().strftime('%Y-%m-%dT%H:%M:%SZ')} {msg}"
         with self.lock:
-            with open(self.log_path, "a") as f:
-                f.write(line + "\n")
-        print(line, flush=True)
+            try:
+                with open(self.log_path, "a") as f:
+                    f.write(line + "\n")
+            except OSError:
+                pass
+        try:
+            print(line, flush=True)
+        except (OSError, ValueError):
+            pass
 
     def verdict(self, step: str, ok: bool, detail: str = "") -> int:
         self.log(f"VERDICT {step}: {'PASS' if ok else 'FAIL'}{' - ' + detail if detail else ''}")
@@ -552,6 +576,12 @@ class Runner:
             free = self.h.disk_free_gb(path)
             if free is None or free < DF_FLOOR_GB:
                 fails.append(f"{label} {path}: {free} GB free < {DF_FLOOR_GB}")
+        rc, _ = self.h.run(["journalctl", "-k", "-n", "1", "--no-pager"], 20)
+        if rc != 0:
+            fails.append("journalctl -k is not readable (the watchdog's GPU-error trigger needs it)")
+        rc, out = self.h.run(["docker", "inspect", "-f", "{{.State.Health.Status}}", PROD], 20)
+        if rc != 0 or out.strip() not in ("healthy", "starting", "unhealthy"):
+            fails.append(f"production health status unreadable ({out.strip()[:80]}); restore could not confirm health")
         rc, out = self.h.run(["ss", "-ltn"], 20)
         if rc != 0:
             fails.append("ss -ltn failed")
@@ -686,14 +716,14 @@ class Runner:
         return None
 
     def abort_restore(self, reason: str) -> None:
-        with self.lock:
+        with self.lock:      # held through rm/start: launch_healthy checks + runs under the same lock
             if self.abort.is_set():
                 return
             self.abort_reason = reason
             self.abort.set()
-        self.log(f"ABORT: {reason}: docker rm -f {LIVE}, docker start {PROD}")
-        self.docker("rm", "-f", LIVE, timeout=120)
-        self.docker("start", PROD, timeout=120)
+            self.log(f"ABORT: {reason}: docker rm -f {LIVE}, docker start {PROD}")
+            self.docker("rm", "-f", LIVE, timeout=120)
+            self.docker("start", PROD, timeout=120)
 
     def start_watchdog(self) -> None:
         if self._wd and self._wd.is_alive():
@@ -766,8 +796,13 @@ class Runner:
         tries = [None] + ([RETRY_CTX] if model == "27b" else [])
         for i, ctx in enumerate(tries):
             self.expect_live = False        # a start-up exit is handled here, not by the watchdog
-            self.check_abort()              # never (re)create ae-live after the watchdog restored production
-            rc, out = self.docker("run", *build_run_argv(frozen, model, self.gid or _gid(), ctx=ctx)[2:], timeout=120)
+            argv = build_run_argv(frozen, model, self.gid or _gid(), ctx=ctx)[2:]
+            with self.lock:                 # never (re)create ae-live after an abort, nor next to a running production
+                self.check_abort()
+                if self.prod_running() is not False:
+                    self.abort_restore("production is running (or unreadable) right before docker run ae-live")
+                    self.check_abort()
+                rc, out = self.docker("run", *argv, timeout=120)
             if rc != 0:
                 res["error"] = f"docker run failed: {out.strip()[:200]}"
                 return False
@@ -937,15 +972,8 @@ class Runner:
     # ---- restore
     def restore(self) -> int:
         """Ctrl-C / SIGTERM / SIGHUP are ignored while restoring, so a second interrupt cannot leave production stopped."""
-        old = {}
-        if threading.current_thread() is threading.main_thread():
-            for sg in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-                old[sg] = signal.signal(sg, signal.SIG_IGN)
-        try:
+        with no_signals():
             return self._restore()
-        finally:
-            for sg, hd in old.items():
-                signal.signal(sg, hd)
 
     def _restore(self) -> int:
         self.log("restore: removing ae-live, starting production")
@@ -1027,8 +1055,11 @@ class Runner:
                  f"128K {long('27b')} | {self.state_dir}/ | prod restored {zs}"]
         for ln in lines:
             self.log("REPORT " + ln)
-        with open(os.path.join(self.state_dir, "report.txt"), "w") as f:
-            f.write("\n".join(lines) + "\n")
+        try:
+            with open(os.path.join(self.state_dir, "report.txt"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+        except OSError as e:
+            self.log(f"WARN report.txt not written: {e}")
 
     # ---- all
     def _all_inner(self) -> int:
@@ -1071,9 +1102,10 @@ class Runner:
             self.log(f"interrupted: {type(e).__name__}: {e}")
             raise
         finally:
-            self.stop_watchdog()
-            if self.prod_stop_attempted or self.abort.is_set():
-                rrc = self.restore()
+            with no_signals():
+                self.stop_watchdog()
+                if self.prod_stop_attempted or self.abort.is_set():
+                    rrc = self.restore()
         return result or rrc
 
 
@@ -1095,7 +1127,7 @@ def _default_checks(c, model: str, log):
                                 vram_fn=lambda: live_test.vram_resident_gib(LIVE))
 
 
-def main(argv=None) -> int:
+def main(argv=None, host: Host | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["preflight", "stop-prod", "run-27b", "run-flashnext", "restore", "all"])
     ap.add_argument("--frozen", default=os.path.join(ROOT, "state", "live", "frozen.json"))
@@ -1103,7 +1135,7 @@ def main(argv=None) -> int:
     ap.add_argument("--ignore-window", action="store_true", help="drill only: skip the 09:55Z / slot / ban time guards")
     ap.add_argument("--no-hold", action="store_true", help="stop ae-live right after the checks (no owner-chat hold)")
     a = ap.parse_args(argv)
-    host = Host()
+    host = host or Host()
     sd = a.state_dir or os.path.join(ROOT, "state", "live", host.now().strftime("%Y-%m-%d"))
     from live_test import LC_FILLER
     r = Runner(host, sd, a.frozen, a.ignore_window, make_client=_default_client, checks_fn=_default_checks,
@@ -1133,15 +1165,17 @@ def main(argv=None) -> int:
         except Aborted:
             return 2
         finally:
-            r.stop_watchdog()
-            if r.abort.is_set():
-                r.restore()
+            with no_signals():
+                r.stop_watchdog()
+                if r.abort.is_set():
+                    r.restore()
     except FrozenError as e:
         return r.verdict(a.step, False, f"frozen.json: {e}")
     except KeyboardInterrupt as e:
-        r.log(f"interrupted: {e}")
-        if a.step.startswith("run-"):
-            r.restore()
+        with no_signals():
+            r.log(f"interrupted: {e}")
+            if a.step.startswith("run-") or r.prod_stop_attempted:
+                r.restore()
         return 2
 
 

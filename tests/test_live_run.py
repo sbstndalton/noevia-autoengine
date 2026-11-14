@@ -935,3 +935,81 @@ class ReviewFixTests(unittest.TestCase):
         r2 = make_runner(h2)
         self.assertEqual(r2.stop_prod(), 1)
         self.assertIn("not idle 60 s", open(r2.log_path).read())
+
+
+class FableReviewTests(unittest.TestCase):
+    """Fable review of 55fd94a: F1 log can't raise, F2 standalone stop-prod restores on interrupt, F3 signals ignored in
+    the finally, F4 locked check-then-run with a fresh production check, F5 preflight proves the two probes."""
+
+    def test_f1_print_eio_still_restores(self):
+        from unittest import mock
+        h = FakeHost("2026-11-14T10:30:00")
+        h.prod_running = False
+        r = make_runner(h)
+        with mock.patch("builtins.print", side_effect=OSError(5, "Input/output error")):
+            r.abort_restore("ae-live exited unexpectedly")
+            self.assertTrue(h.prod_running)
+            h.prod_running = False
+            self.assertEqual(r.restore(), 0)
+        self.assertTrue(h.prod_running)
+
+    def test_f2_standalone_stop_prod_interrupted_restores(self):
+        import signal
+        h = FakeHost("2026-11-14T09:56:00")
+        orig = h.docker
+
+        def docker(a):
+            if a[:2] == ["stop", lr.PROD]:
+                h.prod_running = False
+                raise KeyboardInterrupt("ctrl-c during docker stop")
+            return orig(a)
+        h.docker = docker
+        saved = {sg: signal.getsignal(sg) for sg in (signal.SIGTERM, signal.SIGHUP)}
+        try:
+            d = tempfile.mkdtemp(prefix="liverun-main-")
+            rc = lr.main(["stop-prod", "--state-dir", d, "--frozen", EXAMPLE], host=h)
+        finally:
+            for sg, hd in saved.items():
+                signal.signal(sg, hd)
+        self.assertEqual(rc, 2)
+        self.assertTrue(h.prod_running)
+        self.assertIn(f"start {lr.PROD}", docker_cmds(h))
+
+    def test_f3_all_finally_restores_with_signals_ignored(self):
+        import signal
+        h = FakeHost()
+        r = make_runner(h)
+        seen = []
+        orig_stop = r.stop_watchdog
+        r.stop_watchdog = lambda: (seen.append(signal.getsignal(signal.SIGINT)), orig_stop())[1]
+        r.checks_fn = lambda c, m, log: (_ for _ in ()).throw(KeyboardInterrupt("ctrl-c"))
+        with self.assertRaises(KeyboardInterrupt):
+            r.all()
+        self.assertEqual(seen, [signal.SIG_IGN])
+        self.assertTrue(h.prod_running)
+
+    def test_f4_production_started_before_docker_run(self):
+        h = FakeHost("2026-11-14T11:20:00")
+        h.prod_running = False
+        orig = h.run
+
+        def run(argv, timeout=60):
+            if "prewarm" in argv:
+                h.prod_running = True       # someone ran docker start during the prewarm
+            return orig(argv, timeout)
+        h.run = run
+        r = make_runner(h, hold=False)
+        with self.assertRaises(lr.Aborted):
+            r.run_model("flashnext", lr.load_frozen(EXAMPLE, h))
+        self.assertEqual([c for c in docker_cmds(h) if c.startswith("run")], [])
+        self.assertIn("right before docker run", r.abort_reason)
+
+    def test_f5_preflight_proves_probes(self):
+        for fail, needle in (({"journalctl -k -n 1"}, "journalctl -k is not readable"),
+                             ({"docker inspect -f {{.State.Health.Status}}"}, "health status unreadable")):
+            with self.subTest(needle):
+                h = FakeHost()
+                h.fail = fail
+                r = make_runner(h)
+                self.assertEqual(r.preflight(), 1)
+                self.assertIn(needle, open(r.log_path).read())
