@@ -20,7 +20,11 @@
    "measure": "speed",
    "env": {
     "LLAMA_MTP_DRAFT_VOCAB": 98304
-   }
+   },
+   "rounds": [
+    1
+   ],
+   "note": "load-log check only: qwen4exp is not in the trim gate (llama-model.cpp:2176)"
   }
  ]
 }
