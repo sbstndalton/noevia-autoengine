@@ -360,7 +360,8 @@ class TestVramAndWarmup(unittest.TestCase):
     def test_warmup_cmds_and_flashnext_cap(self):
         pre, resi = ll.warmup_cmds()
         self.assertEqual(pre[1], "prewarm")
-        self.assertEqual(pre[-2:], ["--n-cpu-moe", "42"])
+        self.assertEqual(pre[pre.index("--n-cpu-moe") + 1], "42")
+        self.assertEqual(pre[pre.index("--threads") + 1], ll.PREWARM_THREADS)   # council r1 item 3 (8; 1 = old reader)
         self.assertIn("--rank", pre)
         self.assertEqual(resi[1], "residency")
         self.assertNotIn("--rank", resi)
