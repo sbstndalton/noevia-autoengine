@@ -2,7 +2,7 @@
  "step": "r2pre-27b-hyg",
  "engine": "ae-llama-r2pre",
  "feature": "freeze-acceptance-2",
- "note": "council r5 (r2-preload 0612 addition): r2pre-27b with AE_LOAD_HYGIENE=1, for the hygiene-on 27B -> 27B restart",
+ "note": "council r5 (r2-preload 0612 addition): r2pre-27b with AE_LOAD_HYGIENE=1, for the hygiene-on 27B -> 27B restart; -lv 4 so the AE_LOAD_TIMING lines (libllama INFO) reach server.log",
  "created": 1794655396.3356497,
  "engines": {
   "combo": {
@@ -290,7 +290,10 @@
      "AE_LOAD_TIMING": "1",
      "AE_LOAD_HYGIENE": "1"
     },
-    "extra_args": []
+    "extra_args": [
+     "-lv",
+     "4"
+    ]
    }
   }
  ],
