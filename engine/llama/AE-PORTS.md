@@ -73,3 +73,13 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
 - GPU verify (after 13:05Z): syntax check, image, test-backend-ops MUL_MAT + GET_ROWS iq4_nl/iq4_xs with
   GGML_SYCL_IQ4_REORDER=1 (and =0 as control), then 27B ABAB 0 vs 1 on the frozen config.
 - Status: merged on CPU only; not yet compiled.
+
+## Reordered fused gate + up for same-type IQ4_XS (council r1 item 4, branch iq4glu off iq4reorder)
+- Wiring only, on the #31998 port: `reorder_vec_dot_iq4_32` gets `activations` / `load32` / `apply` (the split
+  `dot32`: same dp4a sums and multiply order), IQ4_NL / IQ4_XS get `load_activations`; `ggml_sycl_mul_mat_vec_q_glu_reorder`
+  takes IQ4_XS at 1..8 columns; `ggml_sycl_mul_mat_glu_fused` treats same-type IQ4_XS as `reorder_pair` when
+  `GGML_SYCL_IQ4_REORDER=1`. Mixed iq4_xs / q5_K pairs stay on the plain kernel. Switch off = unchanged.
+- Tests: test-backend-ops MUL_MAT_VEC_FUSION iq4_xs (8704 x 5120 and 33 x 512, 1..8 columns, SWIGLU/GEGLU), run at
+  GGML_SYCL_IQ4_REORDER 0 (plain fused kernel) and 1 (reordered fused kernel).
+- Ship gate (VERIFIED-PLAN item 4): fused iq4_xs < 300 us/call in the op profile; 27B ABAB >= +2.5 % @4K in both
+  pairs over iq4reorder alone; G2 pass; smoke >= 9/10.

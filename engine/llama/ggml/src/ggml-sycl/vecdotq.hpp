@@ -1996,6 +1996,35 @@ struct reorder_vec_dot_iq4_32 {
         }
         return w.d * (float) ds8[0] * (sumi1 + sumi2);
     }
+
+    // the split dot32 for the fused gate + up kernel (one activation load, two weights; GGML_SYCL_IQ4_REORDER):
+    // same dp4a sums and the same multiply order as dot32, so each product is bit-identical to the unfused GEMV
+    struct activations {
+        int   u[8];
+        float d8;
+    };
+
+    static __dpct_inline__ activations load32(const int8_t * q8, const sycl::half2 ds8) {
+        activations a;
+        const int * u = (const int *) q8;
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            a.u[j] = u[j];
+        }
+        a.d8 = (float) ds8[0];
+        return a;
+    }
+
+    __dpct_inline__ static float apply(const weights & w, const activations & a) {
+        int sumi1 = 0;
+        int sumi2 = 0;
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            sumi1 = dpct::dp4a(w.v[j + 0], a.u[j + 0], sumi1);
+            sumi2 = dpct::dp4a(w.v[j + 4], a.u[j + 4], sumi2);
+        }
+        return w.d * a.d8 * (sumi1 + sumi2);
+    }
 };
 
 template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_NL> : reorder_vec_dot_iq4_32 {
@@ -2011,6 +2040,11 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_NL> : reorder_vec_dot_iq
     __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
                                      const int & /* iqs */) {
         return dot32(w, q8_1_quant_ptr, *q8_1_ds);
+    }
+
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
+                                                        const int & /* iqs */) {
+        return load32(q8_1_quant_ptr, *q8_1_ds);
     }
 
     __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
@@ -2039,6 +2073,11 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_XS> : reorder_vec_dot_iq
     __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
                                      const int & iqs) {
         return dot32(w, q8_1_quant_ptr + (iqs / 4) * QK8_1, q8_1_ds[iqs / 4]);
+    }
+
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
+                                                        const int & iqs) {
+        return load32(q8_1_quant_ptr + (iqs / 4) * QK8_1, q8_1_ds[iqs / 4]);
     }
 
     __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,

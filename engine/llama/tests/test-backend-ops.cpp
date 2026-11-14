@@ -13176,6 +13176,19 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // Same-type IQ4_XS gate + up: the plain-layout fused kernel, or with GGML_SYCL_IQ4_REORDER=1 the reordered one
+    // (27B FFN shape: 8704 rows, k 5120), 1..8 columns as in MTP verify; plus a small shape with a partial row group
+    for (ggml_glu_op glu_op : {GGML_GLU_OP_SWIGLU, GGML_GLU_OP_GEGLU}) {
+        for (int64_t m_batch : {1, 2, 3, 4, 5, 6, 7, 8}) {
+            test_cases.emplace_back(new test_mul_mat_vec_fusion(GGML_TYPE_IQ4_XS, glu_op, m_batch, 8704, 5120,
+                false, 16, 8, false, false, true, false, { 1, 1 }));
+        }
+        for (int64_t m_batch : {1, 3}) {
+            test_cases.emplace_back(new test_mul_mat_vec_fusion(GGML_TYPE_IQ4_XS, glu_op, m_batch, 33, 512,
+                false, 16, 8, false, false, true, false, { 1, 1 }));
+        }
+    }
+
     // Fused row-pair coverage: minimum rows, an even pair, and an odd tail.
     // TODO: the max_nmse_err() for these cases is not estimated correctly causing sporadic false failures.
     //for (ggml_glu_op glu_op : { GGML_GLU_OP_SWIGLU, GGML_GLU_OP_GEGLU }) {
