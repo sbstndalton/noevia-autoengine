@@ -2,7 +2,7 @@
  "step": "r1kv-27b-gqapad-on",
  "engine": "ae-llama-kvonce",
  "feature": "fa-gqa-pad",
- "note": "r1-kv-once ABAB: 27B frozen config (048b85), GGML_SYCL_FA_GQA_PAD=1, image 372971e-kvonce",
+ "note": "r1-kv-once ABAB: 27B frozen config (048b85), GGML_SYCL_FA_GQA_PAD=1, image 4c7aed5-kvonce",
  "created": 1794651226.0654,
  "engines": {
   "combo": {
@@ -254,7 +254,7 @@
    "tool": "/app/llama-server"
   },
   "ae-llama-kvonce": {
-   "ref": "autoengine-llama:372971e-kvonce",
+   "ref": "autoengine-llama:4c7aed5-kvonce",
    "tool": "/app/llama-server"
   }
  },

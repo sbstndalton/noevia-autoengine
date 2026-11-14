@@ -338,7 +338,7 @@
    }
   },
   "ae-llama-kvonce": {
-   "ref": "autoengine-llama:372971e-kvonce",
+   "ref": "autoengine-llama:4c7aed5-kvonce",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -347,7 +347,7 @@
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "branch r1-kv-once 372971e = master e99f69b + GGML_SYCL_FA_GQA_PAD (tile FA: GQA ratio 6 padded to an 8-wide tile, one block per KV head; default off); council r1 item 6",
+   "src": "branch r1-kv-once 4c7aed5 = master e99f69b + GGML_SYCL_FA_GQA_PAD (tile FA, default 0; 1 = GQA ratio 6 padded to an 8-wide tile, 2 = exact 6-wide tile for hs 256; one block per KV head); council r1 item 6",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
