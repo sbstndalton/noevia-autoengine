@@ -1,0 +1,29 @@
+{
+ "step": "025c-flashnext-iq3-headoff-fix",
+ "baseline_step": null,
+ "engine": "ae-llama-vbatch5",
+ "feature": "iq3-accept",
+ "note": "025a re-run on 877f31c (tier role payload fix 7c61e33): IQ3_XXS acceptance (li48): GSQ-RCO IQ3_XXS head off on our build be61f4c (Q2_0 tier) with SSD_SYCL_TIER_VERIFY=1 layers 64 (IQ decode check); smoke + G2 + 4K (vs UD 020a 13.6 @4K)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 14.053189965892669,
+   "pp": 51.37109718013238,
+   "ram_peak_gb": 26.12,
+   "vram_gib": [
+    11.89,
+    12.21
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 13.372301265998576,
+   "load": 2.4677734375,
+   "draft_acceptance": null,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-13T14:16Z"
+}

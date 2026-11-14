@@ -1,0 +1,26 @@
+{
+ "step": "018b-flashnext-ssdport-mtp2",
+ "baseline_step": "018a-flashnext-ssdport-headoff",
+ "engine": "ae-llama-ssd",
+ "feature": "ssdport",
+ "note": "Flash-Next on our build + ported SSD tier + MTP head n=2 on GPU0 (verify batches still use mmap experts: baseline for the verify-batch work) (vs 018a); GPU0 tier budget 5 GiB (8 in 018a) to make room for the 2.8 GB MTP head on GPU0",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": 26.68,
+   "vram_gib": [
+    0.0,
+    1.51
+   ],
+   "error": "ConnectionResetError: [Errno 104] Connection reset by peer",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T06:58Z"
+}

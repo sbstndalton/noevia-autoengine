@@ -1,0 +1,44 @@
+{
+ "step": "031c-gen-qwen35-9b",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "generalise",
+ "note": "li49 generalisation check: default build autoengine-llama:bf05bb7-ring, planner config ae-llama/one-card+mtp (prior: 005b 50.7 t/s (trimmed MTP))",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "generalise",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 51.26473861657021,
+   "pp": 1245.8127059352819,
+   "ram_peak_gb": 11.39,
+   "vram_gib": [
+    7.88
+   ],
+   "error": null,
+   "smoke": 7,
+   "tg_4k": 52.312964884742904,
+   "load": 0.984375,
+   "draft_acceptance": 0.41348973607038125,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 50.742779129935926,
+    "pp": 1215.6733605728582
+   },
+   "ratio": {
+    "tg": 1.01,
+    "pp": 1.025
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T16:11Z"
+}

@@ -1,0 +1,45 @@
+{
+ "step": "040c-v1-27b-stock",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "yardstick-v1",
+ "note": "ae-speed v1 re-baseline: 27B V3.1 STOCK reference (combo llama.cpp, default layer split, built-in MTP n=3)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 13.003526832615826,
+   "pp": 366.59853013660086,
+   "ram_peak_gb": 9.56,
+   "vram_gib": [
+    11.36,
+    9.95
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 12.423783778051504,
+   "load": 1.703125,
+   "draft_acceptance": 0.47151898734177217,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.417980319522844,
+    "pp": 403.74367345242666
+   },
+   "ratio": {
+    "tg": 0.607,
+    "pp": 0.908
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T17:18Z"
+}

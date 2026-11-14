@@ -1,0 +1,45 @@
+{
+ "step": "044d-27b-layer-mtp2",
+ "baseline_step": "041a-27b-mtp-n2",
+ "engine": "ae-llama",
+ "feature": "27b-dflash",
+ "note": "27B LAYER split + built-in MTP n=2: the like-for-like partner of 044c",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 13.02935725473078,
+   "pp": 375.8615961885754,
+   "ram_peak_gb": 9.5,
+   "vram_gib": [
+    9.39,
+    11.77
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 13.183026663792344,
+   "load": 0.79248046875,
+   "draft_acceptance": 0.5714285714285714,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 22.375838599023016,
+    "pp": 413.5714598000819
+   },
+   "ratio": {
+    "tg": 0.582,
+    "pp": 0.909
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T18:27Z"
+}

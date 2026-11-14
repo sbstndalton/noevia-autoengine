@@ -1,0 +1,45 @@
+{
+ "step": "030b-final-27b-default",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "final-default",
+ "note": "Phase 1 goal 3 final run: 27B V3.1 on the ONE default build, planner best-predicted config (tensor split + MTP n=3)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 21.331223401101383,
+   "pp": 413.1793001519513,
+   "ram_peak_gb": 27.46,
+   "vram_gib": [
+    10.28,
+    10.26
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 20.944937246377503,
+   "load": 6.15966796875,
+   "draft_acceptance": 0.4492307692307692,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.417980319522844,
+    "pp": 403.74367345242666
+   },
+   "ratio": {
+    "tg": 0.996,
+    "pp": 1.023
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T16:05Z"
+}

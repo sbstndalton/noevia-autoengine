@@ -1,0 +1,48 @@
+{
+ "step": "048b-live-flashnext",
+ "baseline_step": null,
+ "engine": "ae-llama-live",
+ "feature": "freeze-acceptance",
+ "note": "freeze acceptance: Flash-Next 045d config (ncm 42 -ts 26,22 MTP n=2, pin off) on the frozen image, --memory 50g, after cachectl prewarm (b50-opus-s0 0507: 19.0-19.2 @4K warm)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 18.1330606413983,
+   "pp": 228.46159224744758,
+   "ram_peak_gb": 37.25,
+   "vram_gib": [
+    3.74,
+    11.95
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 18.203383496444545,
+   "load": 2.24755859375,
+   "draft_acceptance": 0.6069868995633187,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 17.95509562111546,
+    "pp": 245.73971435099799
+   },
+   "ratio": {
+    "tg": 1.01,
+    "pp": 0.93
+   },
+   "verdict": "revert",
+   "c1": "majflt 164784 | MemAvail 47.79->38.79 GB | load 2.25->15.47 | resident 0.931 | CACHE-UNSTABLE",
+   "cache_unstable": true,
+   "note": "cache-unstable (major faults in the measured window): supports no claim, rerun under C1"
+  }
+ ],
+ "at": "2026-11-14T02:55Z"
+}

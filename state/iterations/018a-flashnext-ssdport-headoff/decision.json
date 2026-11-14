@@ -1,0 +1,23 @@
+{
+ "step": "018a-flashnext-ssdport-headoff",
+ "baseline_step": "015r-flashnext-ssd-tier-g2fix",
+ "engine": "ae-llama-ssd",
+ "feature": "ssdport",
+ "note": "ssdport validation: Flash-Next on OUR combo build with the ported InferSSD sink + SYCL tier (image fd1c917-ssd), 015r flags, head off (vs 015r InferSSD 12.4)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RemoteDisconnected: Remote end closed connection without response",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T06:47Z"
+}

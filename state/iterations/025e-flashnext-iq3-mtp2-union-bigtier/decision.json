@@ -1,0 +1,29 @@
+{
+ "step": "025e-flashnext-iq3-mtp2-union-bigtier",
+ "baseline_step": "025d-flashnext-iq3-mtp2-union-fix",
+ "engine": "ae-llama-vbatch5",
+ "feature": "iq3-goal1",
+ "note": "025d + SSD-tier budgets = learned free VRAM - 1.5 GiB per card (025d had GPU0 5 GiB fixed) (vs 025d 13.96 @4K)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 12.34156144082707,
+   "pp": 50.373908196706736,
+   "ram_peak_gb": 27.01,
+   "vram_gib": [
+    14.44,
+    14.42
+   ],
+   "error": "server log: 1.53.084.034 E ggml_gallocr_reserve_n_impl: failed to allocate SYCL0 buffer of size 2318395392",
+   "smoke": 8,
+   "tg_4k": 14.483118337357444,
+   "load": 10.4931640625,
+   "draft_acceptance": 0.5714285714285714,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T15:22Z"
+}

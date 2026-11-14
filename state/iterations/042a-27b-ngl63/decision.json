@@ -1,0 +1,45 @@
+{
+ "step": "042a-27b-ngl63",
+ "baseline_step": "040b-v1-27b-default",
+ "engine": "ae-llama",
+ "feature": "work-split",
+ "note": "li56 #2 (WORK-SPLITS exp 1): 27B default config with the last layers on the CPU (-ngl 63), threads 8: CPU cost per layer for hybrid dense splits (vs 040b)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 17.86369966387172,
+   "pp": 235.11003082898577,
+   "ram_peak_gb": 28.33,
+   "vram_gib": [
+    9.91,
+    9.89
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 17.936430071017444,
+   "load": 6.091796875,
+   "draft_acceptance": 0.4171597633136095,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.37379920856308,
+    "pp": 412.8212041541094
+   },
+   "ratio": {
+    "tg": 0.836,
+    "pp": 0.57
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T17:39Z"
+}

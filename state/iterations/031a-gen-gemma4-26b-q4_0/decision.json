@@ -1,0 +1,44 @@
+{
+ "step": "031a-gen-gemma4-26b-q4_0",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "generalise",
+ "note": "li49 generalisation check: default build autoengine-llama:bf05bb7-ring, planner config ae-llama/one-card+mtp (prior: 008b 47.2 t/s (b303 build, MTP n2 + Q4_0 reorder))",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "generalise",
+   "model": "gemma-4-26B_q4_0-it-417f6c",
+   "tg": 52.43919529930345,
+   "pp": 1051.1868847726755,
+   "ram_peak_gb": 18.49,
+   "vram_gib": [
+    15.43
+   ],
+   "error": null,
+   "smoke": 10,
+   "tg_4k": 48.760467483935436,
+   "load": 1.4208984375,
+   "draft_acceptance": 0.5220883534136547,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 47.242092932706974,
+    "pp": 1038.5366597259476
+   },
+   "ratio": {
+    "tg": 1.11,
+    "pp": 1.012
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T16:08Z"
+}

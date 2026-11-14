@@ -1,0 +1,204 @@
+{
+ "config": {
+  "engine": "llamacpp",
+  "image": "ae-llama",
+  "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "tensor",
+  "tensor_split": null,
+  "n_cpu_moe": 0,
+  "ctx": 32768,
+  "ubatch": 1024,
+  "batch": 2048,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": {
+   "type": "draft-mtp",
+   "n_max": 2
+  },
+  "threads": null,
+  "no_warmup": false,
+  "mem_limit_gb": null,
+  "env": {
+   "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+   "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+  }
+ },
+ "image": "autoengine-llama:deea01d-ring",
+ "mem_start_gb": 48.86,
+ "outdir": "/home/sebastian/noevia-work/autoengine/state/cache-check",
+ "cache_ram": {
+  "flags": "--cache-ram 8192",
+  "log": "/home/sebastian/noevia-work/autoengine/state/cache-check/server-p1-cache-ram.log",
+  "mem_before_gb": 48.86,
+  "health_s": 9.0,
+  "mem_loaded_gb": 48.0,
+  "P_tokens": 3638,
+  "suffix_tokens": 28,
+  "cold": {
+   "ttft_s": 8.535,
+   "total_s": 8.818,
+   "prompt_tokens": 3650,
+   "prompt_n_evaluated": 3650,
+   "cache_n": 0,
+   "prompt_ms": 8423.197,
+   "prompt_per_s": 433.3,
+   "out": "Based on the text provided, here is"
+  },
+  "repeat_same": {
+   "ttft_s": 0.242,
+   "total_s": 0.525,
+   "prompt_tokens": 3650,
+   "prompt_n_evaluated": 4,
+   "cache_n": 3646,
+   "prompt_ms": 231.20600000000002,
+   "prompt_per_s": 17.3,
+   "out": "Based on the text provided, here is"
+  },
+  "unrelated_Q": {
+   "ttft_s": 9.339,
+   "total_s": 9.737,
+   "prompt_tokens": 3596,
+   "prompt_n_evaluated": 3596,
+   "cache_n": 0,
+   "prompt_ms": 7314.869000000001,
+   "prompt_per_s": 491.6,
+   "out": "To determine the total time and number o"
+  },
+  "P_plus_suffix_after_Q": {
+   "ttft_s": 4.552,
+   "total_s": 4.835,
+   "prompt_tokens": 3679,
+   "prompt_n_evaluated": 1057,
+   "cache_n": 2622,
+   "prompt_ms": 2457.488,
+   "prompt_per_s": 430.1,
+   "out": "Based on the text provided, here is"
+  },
+  "P_again_after_suffix": {
+   "ttft_s": 2.262,
+   "total_s": 2.546,
+   "prompt_tokens": 3650,
+   "prompt_n_evaluated": 999,
+   "cache_n": 2651,
+   "prompt_ms": 2250.779,
+   "prompt_per_s": 443.8,
+   "out": "Based on the text provided, here is"
+  },
+  "mem_end_gb": 46.01,
+  "log_cache_lines": []
+ },
+ "slot_save": {
+  "flags": "--slot-save-path /slots (+ docker -v host:/slots)",
+  "mem_before_gb": 48.89,
+  "health_a_s": 9.0,
+  "prefix_tokens": 31224,
+  "cold_prefill": {
+   "ttft_s": 67.681,
+   "total_s": 68.007,
+   "prompt_tokens": 31252,
+   "prompt_n_evaluated": 31252,
+   "cache_n": 0,
+   "prompt_ms": 67528.762,
+   "prompt_per_s": 462.8,
+   "out": "The first topic mentioned is a stack of"
+  },
+  "save": {
+   "id_slot": 0,
+   "filename": "prefix.bin",
+   "n_saved": 31259,
+   "n_written": 2648997304,
+   "timings": {
+    "save_ms": 17076.863
+   }
+  },
+  "save_s": 17.08,
+  "slot_file_mb": 2526.3,
+  "same_server_repeat": {
+   "ttft_s": 0.288,
+   "total_s": 0.614,
+   "prompt_tokens": 31252,
+   "prompt_n_evaluated": 4,
+   "cache_n": 31248,
+   "prompt_ms": 240.481,
+   "prompt_per_s": 16.6,
+   "out": "The first topic mentioned is a stack of"
+  },
+  "health_b_s": 12.0,
+  "restore": {
+   "id_slot": 0,
+   "filename": "prefix.bin",
+   "n_restored": 31259,
+   "n_read": 2648997304,
+   "timings": {
+    "restore_ms": 1897.188
+   }
+  },
+  "restore_s": 1.9,
+  "after_restore_same_prompt": {
+   "ttft_s": 0.295,
+   "total_s": 0.619,
+   "prompt_tokens": 31252,
+   "prompt_n_evaluated": 4,
+   "cache_n": 31248,
+   "prompt_ms": 245.951,
+   "prompt_per_s": 16.3,
+   "out": "The first topic mentioned is a stack of"
+  },
+  "after_restore_new_question": {
+   "ttft_s": 3.4,
+   "total_s": 3.521,
+   "prompt_tokens": 31244,
+   "prompt_n_evaluated": 1020,
+   "cache_n": 30224,
+   "prompt_ms": 3362.385,
+   "prompt_per_s": 303.4,
+   "out": "documented"
+  },
+  "mem_end_gb": 47.15,
+  "log_lines": [
+   "0.12.609.270 I slot load_slot_ch: id  0 | task -1 | restored 2 context checkpoint(s) from '/slots/prefix.bin'",
+   "0.12.839.620 I slot load_slot_dr: id  0 | task -1 | restored the draft state (122.841 MiB) from '/slots/prefix.bin'"
+  ]
+ },
+ "cache_reuse": {
+  "flags": "--cache-reuse 256",
+  "log": "/home/sebastian/noevia-work/autoengine/state/cache-check/server-p3-cache-reuse.log",
+  "mem_before_gb": 48.94,
+  "health_s": 9.0,
+  "A_cold": {
+   "ttft_s": 8.369,
+   "total_s": 8.675,
+   "prompt_tokens": 3574,
+   "prompt_n_evaluated": 3574,
+   "cache_n": 0,
+   "prompt_ms": 8260.415,
+   "prompt_per_s": 432.7,
+   "out": "Based on the detailed log provided, here"
+  },
+  "B_middle_differs": {
+   "ttft_s": 9.082,
+   "total_s": 9.368,
+   "prompt_tokens": 3410,
+   "prompt_n_evaluated": 3410,
+   "cache_n": 0,
+   "prompt_ms": 7091.973,
+   "prompt_per_s": 480.8,
+   "out": "Based on the text provided, here is"
+  },
+  "log_reuse_lines": [
+   "0.17.705.724 I slot print_timing: id  0 | task 5 |    graphs reused =          2",
+   "0.27.073.278 I slot print_timing: id  0 | task 13 |    graphs reused =          3"
+  ],
+  "mem_end_gb": 46.44,
+  "log_support_lines": [
+   "docker run --rm --name ae-run -e GGML_SYCL_DEV2DEV_MEMCPY=2 -e SYCL_ENABLE_DEFAULT_CONTEXTS=0 --device /dev/dri/renderD128 --device /dev/dri/renderD129 --group-add 993 -p 127.0.0.1:18295:8080 -v /srv/noevia-models:/m:ro --entrypoint /app/llama-server autoengine-llama:deea01d-ring -m /m/candidates/hf",
+   "0.07.587.557 W srv    load_model: cache_reuse is not supported by this context, it will be disabled"
+  ]
+ },
+ "mem_end_gb": 48.95
+}

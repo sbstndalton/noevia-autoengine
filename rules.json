@@ -321,6 +321,66 @@
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
+  },
+  "ae-llama-bf16nc": {
+   "ref": "autoengine-llama:f653d76-bf16nc",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch bf16nc f653d76 = 51da580-live tree + GGML_SYCL_BF16_NCOLS (BF16 2..8-column mat-vec, default off) + F8_E4M3 supports_op fix; tbo 242/242 (0525)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-iq4ro": {
+   "ref": "autoengine-llama:caa0608-iq4ro",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch iq4reorder caa0608 = master tree + llama.cpp #31998 IQ4_NL/IQ4_XS reorder port (GGML_SYCL_IQ4_REORDER, default off); tbo MUL_MAT 138/138 + GET_ROWS 17/17 both cards at 0 and 1 (0527)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-iq4glu": {
+   "ref": "autoengine-llama:b609a41-iq4glu",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch iq4glu b609a41 = iq4reorder caa0608 + reordered fused gate+up for same-type IQ4_XS (council r1 item 4, under GGML_SYCL_IQ4_REORDER); tbo MUL_MAT_VEC_FUSION iq4_xs 22/22 + MUL_MAT iq4 138/138 both cards at 0/1 (0530)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-master": {
+   "ref": "autoengine-llama:ad04263-master",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "master ad04263 (linkstall ad49a5d + iq4reorder caa0608 merged; first compile of the merged tree 0552: tbo MUL_MAT iq4 138/138 + GET_ROWS 17/17 both cards, IQ4_REORDER=1)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
   }
  },
  "engines": {
@@ -1786,6 +1846,29 @@
     "pp": 154.6
    },
    "src": "state/iterations/048b-live-flashnext"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "048c-live-27b-iq4nl:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-live",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 2
+   },
+   "measured": {
+    "tg": 24.62058577632394,
+    "pp": 408.90654242586595
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/048c-live-27b-iq4nl"
   }
  ],
  "levers": [
@@ -2275,6 +2358,18 @@
    ],
    "source": "iteration",
    "src": "state/iterations/048b-live-flashnext: measured 18.1 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.631,
+   "candidate_ids": [
+    "048c-live-27b-iq4nl:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/048c-live-27b-iq4nl: measured 24.6 / predicted 15.1"
   }
  ],
  "buffers": [
@@ -2311,12 +2406,12 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-14T03:40:07Z",
+ "updated_at": "2026-11-14T15:57:59Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
     "engine": "llamacpp",
-    "image": "ae-llama",
+    "image": "ae-llama-live",
     "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
     "devices": [
      0,
@@ -2342,25 +2437,25 @@
     },
     "threads": 16,
     "no_warmup": true,
-    "mem_limit_gb": 31,
+    "mem_limit_gb": 50,
     "env": {}
    },
    "measured": {
-    "tg": 17.96,
-    "tg_4k": 19.33,
-    "pp": 245.7,
-    "yardstick": "ae-speed-v1"
+    "tg": 18.1,
+    "tg_4k": 18.4,
+    "pp": 240.8,
+    "yardstick": "ae-speed-v1",
+    "src_measure": "0517 B1/B2 (51da580-live, 50g, prewarmed): @4K 18.29/18.55, short 18.2/18.0, smoke 8"
    },
-   "src": "045d-flashnext-hotx-off-2",
+   "src": "0517-B",
    "label": "ae-llama/measured-best",
    "source": "learned",
-   "note": "state/iterations/045d-flashnext-hotx-off-2: beat 045c-flashnext-hotx-on-margin (hot-expert GPU pin, AE_HOT_EXPERTS, margin 4200 MiB) @4K 17.672125809471453 -> 19.33",
-   "unconfirmed": "one warm-cache run (page-cache swing 14.3-19.3 @4K, ITERATIONS 20:40Z); re-baseline under protocol C1 at G0"
+   "note": "live-20261114 freeze: 045d config (ncm 42 -ts 26,22 MTP n=2, pin off) on 51da580-live, --memory 50g, cachectl prewarm first. 0517 old/new image ABAB neutral (-1.8 %, pairs disagree). ncm34 -ts 41,8 (0522) not kept: @4K pairs disagree (+22.8/-8.2), prefill +15 % both pairs."
   },
   "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
    "config": {
     "engine": "llamacpp",
-    "image": "ae-llama-live",
+    "image": "ae-llama-iq4ro",
     "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
     "devices": [
      0,
@@ -2385,21 +2480,22 @@
     "env": {
      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
-     "GGML_SYCL_B50LINK": "2",
-     "GGML_SYCL_IQ4NL_NCOLS": "1"
-    }
+     "GGML_SYCL_IQ4NL_NCOLS": "1",
+     "GGML_SYCL_IQ4_REORDER": "1"
+    },
+    "extra_args": []
    },
    "measured": {
-    "tg": 25.4,
-    "tg_4k": 25.1,
-    "pp": 411.3,
+    "tg": 25.94,
+    "tg_4k": 26.06,
+    "pp": 407.8,
     "yardstick": "ae-speed-v1",
-    "confirming_runs": 3
+    "confirming_runs": 2
    },
-   "src": "048a-live-27b",
-   "label": "ae-llama/measured-best",
+   "src": "abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on",
+   "label": "ae-llama-iq4ro/measured-best",
    "source": "confirmed",
-   "note": "b50-link 0511 ABAB (IQ4NL_NCOLS + B50LINK=2: 23.93 -> 27.22 @4K, smoke 7=7, both pairs agree) + freeze acceptance 048a on autoengine-llama:51da580-live (25.4 short / 25.1 @4K / pp 411 / smoke 9, load 5); 128K fit 0513: -c 135168 loads, VRAM 13.9/13.9 GiB, 13.1 t/s @128K"
+   "note": "two confirming runs abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B1 + abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B2 (@4K 26.49, 25.63): beat 048c @4K 24.3. Quality 0550 (demo_quality job3): top-1 0.9949, KL 1.1e-4, smoke 9 = 9, acceptance 0.73 = 0.73; one near-tie flip at gap 0.153 (> 0.1) accepted by the lead 15:50Z as numeric noise of the reordered summation. iq4glu (fused iq4_xs) was +1.9 % @4K over this in 0551 (< +2.5 % gate): not shipped. B50LINK unset; frozen.json (demo) unchanged."
   }
  },
  "measured_best_pending": {}

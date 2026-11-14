@@ -1,0 +1,30 @@
+{
+ "step": "d00-27b-v31-base",
+ "baseline_step": "017c-27b-ours-tensor-ctx0-rerun",
+ "engine": "ae-llama-b303",
+ "feature": "dense-base",
+ "note": "b50-dense baseline: the 017c config (our build, tensor split, MTP n=3) on the V3.1 GGUF (017c used the pre-V3.1 file); reference for every d-step",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 21.333224826940782,
+   "pp": 407.97913964875136,
+   "ram_peak_gb": 26.82,
+   "vram_gib": [
+    10.28,
+    10.26
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 25.200246345945743,
+   "load": 1.6376953125,
+   "draft_acceptance": 0.4492307692307692,
+   "verdict": "revert",
+   "note": "swapped 208.8 MB: failed run, lower the memory plan"
+  }
+ ],
+ "at": "2026-11-13T08:48Z"
+}

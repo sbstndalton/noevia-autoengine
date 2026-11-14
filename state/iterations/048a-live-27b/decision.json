@@ -1,0 +1,47 @@
+{
+ "step": "048a-live-27b",
+ "baseline_step": null,
+ "engine": "ae-llama-live",
+ "feature": "freeze-acceptance",
+ "note": "freeze acceptance (li69/lead 01:18Z): 27B 041a config on the frozen image 51da580-live with GGML_SYCL_IQ4NL_NCOLS=1 + GGML_SYCL_B50LINK=2 (link 0511: 27.22 @4K)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 25.434300093428554,
+   "pp": 411.30787527548335,
+   "ram_peak_gb": 26.84,
+   "vram_gib": [
+    10.2,
+    10.19
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 25.13016442538285,
+   "load": 4.88671875,
+   "draft_acceptance": 0.5829787234042553,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 22.375838599023016,
+    "pp": 413.5714598000819
+   },
+   "ratio": {
+    "tg": 1.137,
+    "pp": 0.995
+   },
+   "verdict": "revert",
+   "c1": "majflt 6463 | MemAvail 48.47->39.17 GB | load 4.89->2.19 | resident 0.9651",
+   "note": "swapped 240.1 MB: failed run, lower the memory plan"
+  }
+ ],
+ "at": "2026-11-14T02:50Z"
+}

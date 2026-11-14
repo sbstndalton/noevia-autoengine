@@ -1,0 +1,42 @@
+{
+ "step": "010c-flashnext-unsloth",
+ "baseline_step": "010b-flashnext-ours",
+ "engine": "ae-unsloth",
+ "feature": "unsloth-ab",
+ "note": "Flash-Next UD-Q4_K_XL on the Unsloth fork d1331fad, same config as 010b (vs 010b)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 193.66980995170002,
+   "pp": 478.44873057712556,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": null,
+   "smoke": 0,
+   "quality": {
+    "pass": false,
+    "checks": {
+     "g2": false,
+     "smoke": false
+    },
+    "reasons": [
+     "G2 too few aligned positions (8)",
+     "smoke 0/10 vs reference 9/10"
+    ]
+   },
+   "base": {
+    "tg": 7.499702542045791,
+    "pp": 42.93664559438331
+   },
+   "ratio": {
+    "tg": 25.824,
+    "pp": 11.143
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T04:15Z"
+}

@@ -1,0 +1,45 @@
+{
+ "step": "021b-27b-backend-sampling",
+ "baseline_step": "017c-27b-ours-tensor-ctx0-rerun",
+ "engine": "ae-llama-b303",
+ "feature": "backend-sampling",
+ "note": "li44 item B (WICI-TRANSPORT-IDEAS.md): 017c config + -bs (backend/GPU-side sampling; with MTP n=3 a round copies 4 rows of 248k logits) (vs 017c 23.1)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 23.326646367679093,
+   "pp": 418.2917342726032,
+   "ram_peak_gb": 19.01,
+   "vram_gib": [
+    10.23,
+    10.21
+   ],
+   "error": null,
+   "smoke": 7,
+   "tg_4k": 23.822993512276156,
+   "load": 6.5634765625,
+   "draft_acceptance": 0.4434250764525994,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 23.087123999070858,
+    "pp": 407.4179090779753
+   },
+   "ratio": {
+    "tg": 1.01,
+    "pp": 1.027
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T14:28Z"
+}

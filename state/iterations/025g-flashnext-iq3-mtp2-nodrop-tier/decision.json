@@ -1,0 +1,45 @@
+{
+ "step": "025g-flashnext-iq3-mtp2-nodrop-tier",
+ "baseline_step": "025f-flashnext-iq3-mtp2-union-nodrop",
+ "engine": "ae-llama-vbatch6",
+ "feature": "tier-budget",
+ "note": "025f + tier budgets = learned free \u2212 margin (GPU0 margin = learned compute buffer + 512 MiB, 025e fix) (vs 025f)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 14.298870686732414,
+   "pp": 49.590175401187636,
+   "ram_peak_gb": 21.29,
+   "vram_gib": [
+    13.29,
+    14.43
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 13.831350138231292,
+   "load": 2.904296875,
+   "draft_acceptance": 0.6238938053097345,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 13.637995289228753,
+    "pp": 50.20211580482609
+   },
+   "ratio": {
+    "tg": 1.048,
+    "pp": 0.988
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T15:52Z"
+}

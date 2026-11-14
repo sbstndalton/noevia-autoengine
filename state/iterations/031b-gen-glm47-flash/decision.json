@@ -1,0 +1,26 @@
+{
+ "step": "031b-gen-glm47-flash",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "generalise",
+ "note": "li49 generalisation check: default build autoengine-llama:bf05bb7-ring, planner config ae-llama/tensor (prior: 000 28.2 t/s (stock combo))",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "generalise",
+   "model": "GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "tg_4k": null,
+   "load": null,
+   "draft_acceptance": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T16:09Z"
+}

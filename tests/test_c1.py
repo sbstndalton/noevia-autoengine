@@ -163,6 +163,56 @@ class TestRunRecord(unittest.TestCase):
         self.assertIn("CACHE-UNSTABLE", c1.summary_line(self._record(True, 1, 9)))
         self.assertEqual(c1.summary_line(None), "no C1 record")
 
+    def test_noise_is_pcore_busy_minus_own_container(self):
+        stat = "cpu  1 1 1 1 1 0 0 0 0 0\n" + "".join(
+            f"cpu{i} {{u}} 0 0 {{i}} 0 0 0 0 0 0\n" for i in range(24))
+        def mk(u, idle):
+            return stat.format(u=u, i=idle)
+        with tempfile.TemporaryDirectory() as d:
+            p0, p1 = os.path.join(d, "s0"), os.path.join(d, "s1")
+            open(p0, "w").write(mk(100, 1000)); open(p1, "w").write(mk(300, 1100))
+            cpus = c1.cpu_list("0-15")
+            self.assertEqual(cpus, list(range(16)))
+            self.assertEqual(c1.cpu_list("0-1,4"), [0, 1, 4])
+            b0, b1 = c1.cpu_busy_jiffies(cpus, p0), c1.cpu_busy_jiffies(cpus, p1)
+            self.assertEqual(b1[0] - b0[0], 16 * 200)
+            self.assertIsNone(c1.cpu_busy_jiffies([0, 99], p0))              # a missing CPU: unmeasurable
+        # 16 x 200 jiffies over 2 s at HZ 100 = 16 busy cores; the container used 15 s of CPU: noise 8.5
+        self.assertEqual(c1.noise_cores(b0, b1, 0, 15_000_000, 2.0, 16, hz=100), 8.5)
+        self.assertEqual(c1.noise_cores(b0, b1, 0, 40_000_000, 2.0, 16, hz=100), 0.0)   # clamped
+        self.assertEqual(c1.noise_cores(b0, b1, None, None, 2.0, 16, hz=100), 16.0)     # no container: all busy
+        self.assertIsNone(c1.noise_cores(None, b1, 0, 1, 2.0, 16))
+
+    def test_noisy_follows_noise_not_load(self):
+        def rec_with(noise):
+            with mock.patch.object(c1, "noise_cores", return_value=noise), \
+                    mock.patch.object(c1, "loadavg", return_value=[17.0, 9.0, 5.0]):
+                return self._record(False, 100, 100)
+        r = rec_with(0.4)                     # high load (own -t 16 + E-core build) but little other P-core work
+        self.assertFalse(r["noisy"])
+        self.assertEqual(r["load_max_window"], 17.0)
+        self.assertIn("noise 0.4 cores", c1.summary_line(r))
+        self.assertNotIn("NOISY", c1.summary_line(r))
+        r = rec_with(2.3)
+        self.assertTrue(r["noisy"])
+        self.assertIn("NOISY", c1.summary_line(r))
+        self.assertFalse(rec_with(None)["noisy"])                                    # unmeasurable: not claimed
+
+    def test_sampler_catches_a_load_spike_for_the_log(self):
+        vals = iter([[1.0]] * 2 + [[12.0]] * 50)
+        with mock.patch.object(c1, "LOAD_SAMPLE_S", 0.01), \
+                mock.patch.object(c1, "loadavg", side_effect=lambda *a: next(vals, [1.0])), \
+                mock.patch.object(c1, "previous_job", return_value={"job": "j"}), \
+                mock.patch.object(c1, "residency", return_value={}), \
+                mock.patch.object(c1, "server_majflt", return_value=None), \
+                mock.patch.object(c1, "container_cpu_usec", return_value=None):
+            rr = c1.RunRecord("/x/m.gguf", "ae-run", False)
+            rr.window_start()
+            import time as _t
+            _t.sleep(0.2)
+            rec = rr.finish()
+        self.assertEqual(rec["load_max_window"], 12.0)
+        self.assertIn("noise_cores", rec)
 
 def run(tg, tg4k, pp, **kw):
     return dict({"yardstick": "ae-speed-v1", "tg": tg, "tg_4k": tg4k, "pp": pp}, **kw)
@@ -208,6 +258,14 @@ class TestAbabVerdict(unittest.TestCase):
         r = self.V([run(1, 10, 1), run(1, 20, 1), run(1, 10, 1, c1={"cache_unstable": True}), run(1, 20, 1)])
         self.assertEqual(r["verdict"], "cache-unstable")
 
+    def test_noisy_run_supports_no_claim(self):
+        r = self.V([run(1, 10, 1), run(1, 20, 1, c1={"noisy": True, "noise_cores": 2.4, "load_max_window": 8.2}),
+                    run(1, 10, 1), run(1, 20, 1)])
+        self.assertEqual(r["verdict"], "noisy")
+        self.assertEqual((r["load_max"], r["noise_cores"]), ([None, 8.2, None, None], [None, 2.4, None, None]))
+        quiet = [run(1, 10, 1, c1={"noisy": False, "load_max_window": 2.0}), run(1, 20, 1), run(1, 10, 1), run(1, 20, 1)]
+        self.assertEqual(self.V(quiet)["verdict"], "better")
+
     def test_metric_and_secondary_regressions(self):
         runs = [run(10, 10, 100), run(9, 11, 80), run(10, 10, 100), run(9, 11, 80)]
         r = self.V(runs)
@@ -231,6 +289,10 @@ class TestRunAbab(unittest.TestCase):
         tiny_moe(os.path.join(self.ae, "models", self.G), n_layers=4, n_expert=8)
         self.addCleanup(lambda: setattr(iterate, "AE", old[0]) or setattr(iterate, "MODELS_ROOT", old[1]))
         self.rules_img = "ae-llama"
+        from ae import qgate                     # G2 taken as passed here; tests/test_qgate.py covers the gate
+        g = mock.patch.object(qgate, "g2_pass", return_value={"step": "qa", "cand": "qa"})
+        g.start()
+        self.addCleanup(g.stop)
         for step, ncm in (("s-a", 42), ("s-b", 30)):
             cfg = {"engine": "llamacpp", "image": "ae-llama", "gguf": self.G, "devices": [0, 1], "n_cpu_moe": ncm,
                    "split_mode": "layer", "spec": {"type": "draft-mtp", "n_max": 2}, "env": {}}

@@ -1,0 +1,45 @@
+{
+ "step": "045e-flashnext-hotx-on-2",
+ "baseline_step": "045d-flashnext-hotx-off-2",
+ "engine": "ae-llama-hotx",
+ "feature": "hotx-confirm",
+ "note": "hotx confirmation pair: pin ON (045c config), back to back with 045d",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 17.880816338103642,
+   "pp": 222.37641154522612,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    11.88,
+    15.12
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 15.945088501915182,
+   "load": 4.59814453125,
+   "draft_acceptance": 0.6140350877192983,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 17.95509562111546,
+    "pp": 245.73971435099799
+   },
+   "ratio": {
+    "tg": 0.996,
+    "pp": 0.905
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T20:09Z"
+}

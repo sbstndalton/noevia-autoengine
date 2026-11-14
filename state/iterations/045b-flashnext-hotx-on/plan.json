@@ -1,0 +1,78 @@
+{
+ "engine": "ae-llama-hotx",
+ "note": "hot-expert GPU pin ON: AE_HOT_EXPERTS (0300-trace ranking, top ~20 % = 60 % of routes) on the GPU that runs each layer (AE_HOT_EXPERTS_DEVICE=layer), 043a config (vs 045a)",
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:deea01d-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-hotx": {
+   "ref": "autoengine-llama:5d5b093-hotx",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "stock",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "predicted_tg": null,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-hotx",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+     "n_max": 2,
+     "bytes": 2786204800
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {
+     "AE_HOT_EXPERTS": "/hotx/flashnext-0300-hot.tsv",
+     "AE_HOT_EXPERTS_DEVICE": "layer"
+    },
+    "mounts": [
+     "/home/sebastian/noevia-work/autoengine-hotx/state/hotx:/hotx:ro"
+    ]
+   }
+  }
+ ],
+ "step": "045b-flashnext-hotx-on",
+ "created": 1794596493.057921,
+ "feature": "hotx",
+ "baseline_step": "045a-flashnext-hotx-off"
+}

@@ -1,0 +1,45 @@
+{
+ "step": "042b-27b-ngl59",
+ "baseline_step": "040b-v1-27b-default",
+ "engine": "ae-llama",
+ "feature": "work-split",
+ "note": "li56 #2: as 042a with -ngl 59 (more layers on the CPU) (vs 040b)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 15.100897255589283,
+   "pp": 144.79858026979542,
+   "ram_peak_gb": 10.64,
+   "vram_gib": [
+    9.38,
+    9.36
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 15.049205525790413,
+   "load": 3.38330078125,
+   "draft_acceptance": 0.41348973607038125,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.37379920856308,
+    "pp": 412.8212041541094
+   },
+   "ratio": {
+    "tg": 0.707,
+    "pp": 0.351
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T17:44Z"
+}

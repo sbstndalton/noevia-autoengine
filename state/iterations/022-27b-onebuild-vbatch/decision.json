@@ -1,0 +1,29 @@
+{
+ "step": "022-27b-onebuild-vbatch",
+ "baseline_step": "017c-27b-ours-tensor-ctx0-rerun",
+ "engine": "ae-llama-vbatch4",
+ "feature": "onebuild",
+ "note": "Phase 1 goal 3 (one default build): the 27B 017c config (tensor split + MTP n=3, SYCL_ENABLE_DEFAULT_CONTEXTS=0) on the vbatch image be61f4c (ssdport + verify batches) with no SSD flags: must match 017c (vs 017c 23.1) (V3.1 GGUF, the 0310 checkpoint file)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 21.417980319522844,
+   "pp": 403.74367345242666,
+   "ram_peak_gb": 16.6,
+   "vram_gib": [
+    10.28,
+    10.26
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 14.486921735802532,
+   "load": 3.0546875,
+   "draft_acceptance": 0.4492307692307692,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-13T13:53Z"
+}

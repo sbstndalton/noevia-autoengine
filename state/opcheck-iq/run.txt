@@ -1,0 +1,49 @@
+== tier-decode (cap 1500s): /src/build-opcheck/bin/test-ae-tier-iq-decode --threads 8 --type q2_0 --type q2_K --type q4_0 --type iq3_xxs --shape qwen3.8-flash-next:2560:640 --shape deepseek-v4-flash-like:4096:2048
+== tier-decode rc=1 in 13s
+DEVICE 0 Intel(R) Arc(TM) Pro B50 Graphics backend=2
+DEVICE 1 Intel(R) Arc(TM) Pro B50 Graphics backend=2
+SUMMARY shape=qwen3.8-flash-next fmt=q4_0/q4_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=3.707e-02 worst_rel_q81=3.077e-04 tol=q81 status=OK
+SUMMARY shape=qwen3.8-flash-next fmt=q2_0/q2_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=3.672e-02 worst_rel_q81=1.234e-04 tol=q81 status=OK
+SUMMARY shape=qwen3.8-flash-next fmt=iq3_xxs/q2_0 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id worst_rel=4.214e-02 worst_rel_q81=2.459e-05 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+SUMMARY shape=deepseek-v4-flash-like fmt=q4_0/q4_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=3.482e-02 worst_rel_q81=2.327e-03 tol=q81 status=FAIL
+SUMMARY shape=deepseek-v4-flash-like fmt=q2_K/q2_K up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=2.148e-04 worst_rel_q81=2.148e-04 tol=plain status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=iq3_xxs/iq3_xxs up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert worst_rel=7.841e-08 worst_rel_q81=7.841e-08 tol=plain status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=q2_0/q2_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=5.202e-02 worst_rel_q81=1.361e-04 tol=q81 status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=iq3_xxs/q2_0 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id worst_rel=4.160e-02 worst_rel_q81=1.506e-07 tol=q81 status=OK
+TOTAL ok=220 fail=4 skip=0 missing=0 max_rel=1.0e-02 max_rel_q81=1.0e-03 sum_cap=1.0e-01
+== tbo-SYCL0-MUL_MAT_ID (cap 600s): /src/build-opcheck/bin/test-backend-ops test -b SYCL0 -o MUL_MAT_ID -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL0-MUL_MAT_ID rc=0 in 7s
+  199/199 tests passed
+4/4 backends passed
+== tbo-SYCL0-MUL_MAT (cap 600s): /src/build-opcheck/bin/test-backend-ops test -b SYCL0 -o MUL_MAT -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL0-MUL_MAT rc=0 in 8s
+  290/290 tests passed
+4/4 backends passed
+== tbo-SYCL1-MUL_MAT_ID (cap 600s): /src/build-opcheck/bin/test-backend-ops test -b SYCL1 -o MUL_MAT_ID -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL1-MUL_MAT_ID rc=0 in 6s
+  199/199 tests passed
+4/4 backends passed
+== tbo-SYCL1-MUL_MAT (cap 600s): /src/build-opcheck/bin/test-backend-ops test -b SYCL1 -o MUL_MAT -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL1-MUL_MAT rc=0 in 7s
+  290/290 tests passed
+4/4 backends passed
+== tbo-SYCL0-MUL_MAT_ID-opt0 (cap 600s): env GGML_SYCL_ENABLE_OPT=0 /src/build-opcheck/bin/test-backend-ops test -b SYCL0 -o MUL_MAT_ID -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL0-MUL_MAT_ID-opt0 rc=0 in 6s
+  199/199 tests passed
+4/4 backends passed
+== tbo-SYCL0-MUL_MAT-opt0 (cap 600s): env GGML_SYCL_ENABLE_OPT=0 /src/build-opcheck/bin/test-backend-ops test -b SYCL0 -o MUL_MAT -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL0-MUL_MAT-opt0 rc=0 in 8s
+  290/290 tests passed
+4/4 backends passed
+== tbo-SYCL1-MUL_MAT_ID-opt0 (cap 600s): env GGML_SYCL_ENABLE_OPT=0 /src/build-opcheck/bin/test-backend-ops test -b SYCL1 -o MUL_MAT_ID -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL1-MUL_MAT_ID-opt0 rc=0 in 7s
+  199/199 tests passed
+4/4 backends passed
+== tbo-SYCL1-MUL_MAT-opt0 (cap 600s): env GGML_SYCL_ENABLE_OPT=0 /src/build-opcheck/bin/test-backend-ops test -b SYCL1 -o MUL_MAT -p type_a=(q2_0|q2_K|q4_0|iq3_xxs),
+== tbo-SYCL1-MUL_MAT-opt0 rc=0 in 8s
+  290/290 tests passed
+4/4 backends passed

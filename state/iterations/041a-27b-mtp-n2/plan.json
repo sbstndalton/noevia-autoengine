@@ -1,0 +1,66 @@
+{
+ "step": "041a-27b-mtp-n2",
+ "engine": "ae-llama",
+ "feature": "27b-mtp-n",
+ "note": "li55 Strata #4: 27B default (tensor + MTP) with draft n=2 instead of 3 (verify cost vs acceptance on the B50), ae-speed v1 (vs 040b n=3)",
+ "created": 1794589318.8923988,
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:deea01d-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:deea01d-ring",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "final",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "predicted_tg": 22.15,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama",
+    "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 2
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+    }
+   }
+  }
+ ],
+ "baseline_step": "040b-v1-27b-default"
+}

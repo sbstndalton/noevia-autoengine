@@ -1,0 +1,6 @@
+0096-autoengine-build-vbatch-q2.job
+0096-autoengine-iter-025a-flashnext-iq3-headoff.job needs-image autoengine-llama:be61f4c-vbatch
+0096-autoengine-iter-025b-flashnext-iq3-mtp2-union.job needs-image autoengine-llama:be61f4c-vbatch
+0096-autoengine-iter-022-27b-onebuild-vbatch.job
+0096-autoengine-iter-021-27b-sycl-graph.job
+0096-autoengine-iter-021b-27b-backend-sampling.job

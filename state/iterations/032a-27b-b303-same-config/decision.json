@@ -1,0 +1,45 @@
+{
+ "step": "032a-27b-b303-same-config",
+ "baseline_step": "030b-final-27b-default",
+ "engine": "ae-llama-b303",
+ "feature": "27b-gap",
+ "note": "li52 (1) 27B gap: the 030b config (tensor + MTP n=3, V3.1 file) on the OLD 27B image autoengine-llama:b303b74-b50 (0310 checkpoint image), same harness: does the single build regress, or is 20.9 vs 26.1 a harness difference? (vs 030b)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 21.325144841545065,
+   "pp": 406.1939214270252,
+   "ram_peak_gb": 27.58,
+   "vram_gib": [
+    10.28,
+    10.26
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 20.795486209238792,
+   "load": 1.53857421875,
+   "draft_acceptance": 0.4492307692307692,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.331223401101383,
+    "pp": 413.1793001519513
+   },
+   "ratio": {
+    "tg": 1.0,
+    "pp": 0.983
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T16:35Z"
+}

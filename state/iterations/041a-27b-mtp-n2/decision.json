@@ -1,0 +1,45 @@
+{
+ "step": "041a-27b-mtp-n2",
+ "baseline_step": "040b-v1-27b-default",
+ "engine": "ae-llama",
+ "feature": "27b-mtp-n",
+ "note": "li55 Strata #4: 27B default (tensor + MTP) with draft n=2 instead of 3 (verify cost vs acceptance on the B50), ae-speed v1 (vs 040b n=3)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 22.375838599023016,
+   "pp": 413.5714598000819,
+   "ram_peak_gb": 27.88,
+   "vram_gib": [
+    10.2,
+    10.18
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 21.611696558301343,
+   "load": 5.54638671875,
+   "draft_acceptance": 0.5829787234042553,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.37379920856308,
+    "pp": 412.8212041541094
+   },
+   "ratio": {
+    "tg": 1.047,
+    "pp": 1.002
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T17:28Z"
+}

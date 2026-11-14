@@ -1,0 +1,49 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.204.444 I srv  llama_server: initializing ...
+0.00.204.459 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.204.536 I srv  init_listene: The UI is disabled
+0.00.204.537 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.204.614 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.206.270 I srv    load_model: loading model '/m/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf'
+0.00.206.370 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+0.00.356.050 W model has unused tensor blk.64.attn_norm.weight (size = 20480 bytes) -- ignoring
+0.00.356.055 W model has unused tensor blk.64.post_attention_norm.weight (size = 20480 bytes) -- ignoring
+0.00.356.059 W model has unused tensor blk.64.attn_q.weight (size = 51609600 bytes) -- ignoring
+0.00.356.060 W model has unused tensor blk.64.attn_k.weight (size = 5570560 bytes) -- ignoring
+0.00.356.062 W model has unused tensor blk.64.attn_v.weight (size = 5570560 bytes) -- ignoring
+0.00.356.066 W model has unused tensor blk.64.attn_output.weight (size = 25804800 bytes) -- ignoring
+0.00.356.068 W model has unused tensor blk.64.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.356.069 W model has unused tensor blk.64.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.356.070 W model has unused tensor blk.64.ffn_gate.weight (size = 73113600 bytes) -- ignoring
+0.00.356.072 W model has unused tensor blk.64.ffn_down.weight (size = 73113600 bytes) -- ignoring
+0.00.356.073 W model has unused tensor blk.64.ffn_up.weight (size = 73113600 bytes) -- ignoring
+0.00.356.075 W model has unused tensor blk.64.nextn.eh_proj.weight (size = 43008000 bytes) -- ignoring
+0.00.356.077 W model has unused tensor blk.64.nextn.enorm.weight (size = 20480 bytes) -- ignoring
+0.00.356.089 W model has unused tensor blk.64.nextn.hnorm.weight (size = 20480 bytes) -- ignoring
+0.00.356.095 W model has unused tensor blk.64.nextn.shared_head_norm.weight (size = 20480 bytes) -- ignoring
+0.06.864.731 I cmn          init: llama threadpool init, n_threads = 4
+0.07.501.317 I common_speculative_init_result: loading draft model '/m/candidates/hf-downloads/qwen3.8-27b-dflash2/Qwen3.8-27B-DFlash2-BF16.gguf'
+0.10.226.043 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+0.10.226.065 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash'
+0.10.226.066 I common_speculative_impl_draft_dflash: - n_max=7, n_min=0, p_min=0.00
+0.10.226.066 I common_speculative_impl_draft_dflash: - block_size=8, mask_token_id=248070, n_extract=5, sample_from_anchor=true
+0.10.226.210 I common_speculative_impl_draft_dflash: DFlash target features via device buffer
+/src/ggml/src/ggml-backend-meta.cpp:573: GGML_ASSERT(src_ss[0].axis != GGML_BACKEND_SPLIT_AXIS_0) failed
+/app/libggml-base.so.0(+0x13898)[0x7e33a9d52898]
+/app/libggml-base.so.0(+0x13875)[0x7e33a9d52875]
+/app/libggml-base.so.0(ggml_abort+0x109)[0x7e33a9d517b9]
+/app/libggml-base.so.0(+0x49f9e)[0x7e33a9d88f9e]
+/app/libggml-base.so.0(+0x54152)[0x7e33a9d93152]
+/app/libggml-base.so.0(+0x50e45)[0x7e33a9d8fe45]
+/app/libggml-base.so.0(ggml_gallocr_alloc_graph+0x7b8)[0x7e33a9d71af8]
+/app/libggml-base.so.0(ggml_backend_sched_alloc_graph+0x345)[0x7e33a9d7f8f5]
+/app/libllama.so.0(_ZN13llama_context14process_ubatchERK12llama_ubatch14llm_graph_typeP22llama_memory_context_iR11ggml_status+0x241)[0x7e33bab18c81]
+/app/libllama.so.0(_ZN13llama_context6decodeERK15llama_batch_ext+0xb36)[0x7e33bab1ba46]
+/app/libllama-common.so.0(_Z25common_context_can_seq_rmP13llama_context+0x171)[0x7e33bb28fd41]
+/app/libllama-server-impl.so(_ZN19server_context_impl10load_modelER13common_params+0x1938)[0x7e33bb6de9c8]
+/app/libllama-server-impl.so(+0xa2b96)[0x7e33bb5f6b96]
+/app/libllama-server-impl.so(_Z12llama_serveriPPc+0xd8)[0x7e33bb5f4048]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7e33a91fa1ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7e33a91fa28b]
+/app/llama-server[0x408425]

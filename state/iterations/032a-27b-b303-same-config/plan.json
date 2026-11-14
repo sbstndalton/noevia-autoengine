@@ -1,0 +1,70 @@
+{
+ "step": "032a-27b-b303-same-config",
+ "engine": "ae-llama-b303",
+ "feature": "27b-gap",
+ "note": "li52 (1) 27B gap: the 030b config (tensor + MTP n=3, V3.1 file) on the OLD 27B image autoengine-llama:b303b74-b50 (0310 checkpoint image), same harness: does the single build regress, or is 20.9 vs 26.1 a harness difference? (vs 030b)",
+ "created": 1794587140.330877,
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "final",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "predicted_tg": 22.15,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-b303",
+    "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 3
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+    }
+   }
+  }
+ ],
+ "baseline_step": "030b-final-27b-default"
+}

@@ -1,0 +1,43 @@
+Elapsed Time: 49.686s
+
+Hottest Host Tasks
+Host Task                                     Task Time  % of Elapsed Time(%)  Task Count
+--------------------------------------------  ---------  --------------------  ----------
+zeEventHostSynchronize                           0.793s                  1.6%       6,564
+zeCommandListAppendMemoryFill                    0.280s                  0.6%          50
+zeCommandListAppendLaunchKernelWithArguments     0.163s                  0.3%      55,377
+zeModuleCreate                                   0.093s                  0.2%          43
+zeCommandListAppendMemoryCopy                    0.064s                  0.1%      11,628
+[Others]                                         0.070s                  0.1%         263
+
+Hottest GPU Computing Tasks
+Computing Task                                                                                                                                                                                                                                                  Total Time  Instance Count
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------  --------------
+reorder_qw_q5_k_moe(unsigned char*, unsigned long, long, sycl::_V1::queue*)::{lambda()#1}                                                                                                                                                                           0.486s             373
+dequantize_mul_mat_vec_q6_K_sycl_reorder_esimd(void const*, float const*, float*, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)1>)#1}                                      0.238s             792
+q8_0_esimd_launch<(int)8, esimd_dmmv_row_pair_policy>(void, esimd_dmmv_row_pair_policy const&, float const*, int, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)1>)#1}      0.214s           1,386
+q8_0_esimd_launch<(int)8, esimd_dmmv_row_pair_policy>(void, esimd_dmmv_row_pair_policy const&, float const*, int, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)1>)#1}      0.197s             528
+dequantize_mul_mat_vec_q6_K_sycl_reorder_esimd(void const*, float const*, float*, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)1>)#1}                                      0.184s           1,254
+[Others]                                                                                                                                                                                                                                                            1.086s          51,044
+Collection and Platform Info
+    Application Command Line: /app/llama-bench "-m" "/m/candidates/hf-downloads/nemotron-bolt-74b/UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf" "-ngl" "99" "-fa" "1" "-sm" "layer" "-ts" "135/43" "-ncmoe" "46" "-ub" "2048" "-p" "0" "-n" "32" "-r" "1" 
+    Operating System: 7.0.0-42-generic DISTRIB_ID=Ubuntu DISTRIB_RELEASE=24.04 DISTRIB_CODENAME=noble DISTRIB_DESCRIPTION="Ubuntu 24.04.5 LTS"
+    Computer Name: c141c32ba8cf
+    Result Size: 41.2 MB 
+    Collection start time: 22:08:52 12/11/2026 UTC
+    Collection stop time: 22:09:44 12/11/2026 UTC
+    Collector Type: User-mode sampling and tracing
+    CPU
+        Name: Intel(R) microarchitecture code named Arrowlake-S
+        Frequency: 3.072 GHz
+        Logical CPU Count: 24
+    GPU
+        GPU 0: 0:4:0.0 : Display controller: Intel Corporation Device 0xe212
+            Vendor: Intel Corporation
+        GPU 1: 0:8:0.0 : Display controller: Intel Corporation Device 0xe212
+            Vendor: Intel Corporation
+
+If you want to skip descriptions of detected performance issues in the report,
+enter: vtune -report summary -report-knob show-issues=false -r <my_result_dir>.
+Alternatively, you may view the report in the csv format: vtune -report
+<report_name> -format=csv.

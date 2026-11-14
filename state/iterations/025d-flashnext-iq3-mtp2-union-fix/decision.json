@@ -1,0 +1,45 @@
+{
+ "step": "025d-flashnext-iq3-mtp2-union-fix",
+ "baseline_step": "025c-flashnext-iq3-headoff-fix",
+ "engine": "ae-llama-vbatch5",
+ "feature": "iq3-goal1",
+ "note": "025b (GOAL 1 run) re-run on 877f31c: GOAL 1 run (li48/li50): GSQ-RCO IQ3_XXS + MTP head n=2, verify batches through the sink in union mode (AE_VERIFY_MODE=union), MTP experts auto, GPU0 tier 5 GiB (vs 025a head off)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 10.904614807390951,
+   "pp": 50.30522462102729,
+   "ram_peak_gb": 23.36,
+   "vram_gib": [
+    11.9,
+    12.25
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 13.962983493466455,
+   "load": 5.89501953125,
+   "draft_acceptance": 0.6515837104072398,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 14.053189965892669,
+    "pp": 51.37109718013238
+   },
+   "ratio": {
+    "tg": 0.776,
+    "pp": 0.979
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T14:25Z"
+}

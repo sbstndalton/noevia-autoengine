@@ -311,13 +311,13 @@ class TestRustPlan(unittest.TestCase):
                     if ctx == 131072:
                         self.assertFalse(any(v["label"].endswith("/measured-best") for v in py["variants"]))
                     else:
-                        self.assertEqual(best["label"], "ae-llama/measured-best", (hname, ctx))
-                        self.assertEqual(py["variants"][0]["label"], "ae-llama/measured-best")
+                        self.assertEqual(best["label"], "ae-llama-live/measured-best", (hname, ctx))
+                        self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best")
         hname, hwf, hw = self.hws[0]
         py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        want = {"image": "ae-llama", "devices": [0, 1], "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42,
-                "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 31,
+        want = {"image": "ae-llama-live", "devices": [0, 1], "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42,
+                "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 50,
                 "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800}}
         self.assertEqual({k: best[k] for k in want}, want)
         mb = self.rules.data["measured_best"][IQ3_KEY]["measured"]     # live data: learn() may improve it (045c)
@@ -325,7 +325,7 @@ class TestRustPlan(unittest.TestCase):
                          (round(mb["tg"], 2), round(mb["pp"], 1), "measured-best"))
         self.assertEqual(best["predicted"]["measured"]["tg_4k"], mb["tg_4k"])
         # reference and ablation are the ones planned without the override (prod/tiered; the physics best's spec ablation)
-        self.assertEqual([c["label"] for c in py["candidates"]], ["prod/tiered", "ae-llama/measured-best", "upstream/tiered+mtp"])
+        self.assertEqual([c["label"] for c in py["candidates"]], ["prod/tiered", "ae-llama-live/measured-best", "upstream/tiered+mtp"])
         self.assertEqual(py["candidates"][2]["role"], "ablation:spec")
         print(f"\nflash-next measured-best parity: {n} plan comparisons; best {best['label']} "
               f"tg {best['predicted']['tg']} pp {best['predicted']['pp']}")
@@ -435,10 +435,15 @@ class TestRustPlan(unittest.TestCase):
         py, rs = self.plan_pair(Q27V31, None, True, hwf, hw)
         self.assertEqual(diffs(py, rs), [])
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        self.assertEqual(best["label"], "ae-llama/measured-best")
+        from ae.store import model_key
+        mb_img = self.rules.data["measured_best"][model_key(Q27V31)]["config"]["image"]   # live: learn() moves it
+        self.assertEqual(best["label"], f"{mb_img}/measured-best")
         self.assertEqual((best["split_mode"], best["spec"]), ("tensor", {"type": "draft-mtp", "n_max": 2}))
         self.assertEqual(best["env"].get("SYCL_ENABLE_DEFAULT_CONTEXTS"), "0")
-        self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"]), (22.38, 413.6))
+        mb = self.rules.data["measured_best"][model_key(Q27V31)]["measured"]     # live-20261114 freeze: 048c
+        self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"]), (round(mb["tg"], 2), round(mb["pp"], 1)))
+        self.assertEqual(best["env"].get("GGML_SYCL_IQ4NL_NCOLS"), "1")
+        self.assertNotIn("GGML_SYCL_B50LINK", best["env"])
         self.assertFalse(any(v.get("tiered_by") or v["image"] == "ae-llama-ssd" for v in py["variants"]))
         bare = self._bare_rules()
         py0, rs0 = self.plan_pair(Q27V31, None, True, hwf, hw, bare[0], bare[1])
@@ -446,9 +451,17 @@ class TestRustPlan(unittest.TestCase):
         best0 = next(c for c in py0["candidates"] if c["role"] == "best-predicted")
         self.assertEqual(best0["label"], "ae-llama/tensor+mtp")
         strip = lambda c: {k: v for k, v in c.items() if k not in ("label", "predicted", "role")}   # noqa: E731
-        self.assertEqual(strip(best0), strip(best))              # the same config; the enumerated duplicate is dropped
-        self.assertEqual(len(py["variants"]), len(py0["variants"]))
-        self.assertEqual([c["label"] for c in py["candidates"]][::2], [c["label"] for c in py0["candidates"]][::2])
+        # the freeze (and later learned bests) moved the measured best to another image + env flags: the same shape
+        # as the physics best, only image and env differ, so it is a distinct config and no enumerated variant is dropped
+        shape = lambda c: {k: v for k, v in strip(c).items()                                  # noqa: E731
+                           if k not in ("image", "env") and not (k == "extra_args" and not v)}
+        self.assertEqual(shape(best0), shape(best))
+        self.assertEqual((best0["image"], best["image"]), ("ae-llama", mb_img))
+        self.assertEqual(len(py["variants"]), len(py0["variants"]) + 1)
+        # reference unchanged; the spec ablation follows the measured best onto its image
+        self.assertEqual(py["candidates"][0]["label"], py0["candidates"][0]["label"])
+        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace("ae-llama/", f"{mb_img}/")
+                                                                       for c in py0["candidates"]][2:])
 
     # ---- rules.measured_best (measured beats predicted)
     def _bare_rules(self):
@@ -495,7 +508,7 @@ class TestRustPlan(unittest.TestCase):
             return Rules(data)
 
         def disabled(e, d):
-            d["images"]["ae-llama"]["disabled"] = True
+            d["images"][e["config"]["image"]]["disabled"] = True
 
         def foreign(e, d):
             e["config"]["gguf"] = Q27V31
@@ -508,7 +521,7 @@ class TestRustPlan(unittest.TestCase):
             e["config"] = {k: v for k, v in ref.items() if k not in ("label", "predicted", "role")}
 
         cases = [("as-is", self.rules, {}, True), ("images", self.rules, {"available_images": ["prod", "upstream"]}, False),
-                 ("images-by-ref", self.rules, {"available_images": [self.rules.images["ae-llama"]["ref"]]}, True),
+                 ("images-by-ref", self.rules, {"available_images": [self.rules.images["ae-llama-live"]["ref"]]}, True),
                  ("ctx-above", self.rules, {"ctx": 65536}, False), ("ctx-below", self.rules, {"ctx": 16384}, True),
                  ("disabled", edited(disabled), {}, False), ("foreign-gguf", edited(foreign), {}, False),
                  ("malformed", edited(malformed), {}, False), ("as-reference", edited(as_reference), {}, True),

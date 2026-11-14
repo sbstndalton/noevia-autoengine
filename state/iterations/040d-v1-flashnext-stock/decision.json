@@ -1,0 +1,45 @@
+{
+ "step": "040d-v1-flashnext-stock",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "yardstick-v1",
+ "note": "ae-speed v1 re-baseline: Flash-Next IQ3_XXS STOCK reference (combo llama.cpp, planner combo/tiered+mtp) with the measured working stock layout -ts 26,22 --n-cpu-moe 42 -ub 1024 (b50-sonnet / HAND_TUNED)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 17.138341968970035,
+   "pp": 183.62394746039473,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    3.74,
+    11.95
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 13.175564907508079,
+   "load": 1.5712890625,
+   "draft_acceptance": 0.611353711790393,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 14.505424435087306,
+    "pp": 49.89697020398743
+   },
+   "ratio": {
+    "tg": 1.182,
+    "pp": 3.68
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T17:25Z"
+}

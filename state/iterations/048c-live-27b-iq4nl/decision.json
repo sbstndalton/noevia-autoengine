@@ -1,0 +1,47 @@
+{
+ "step": "048c-live-27b-iq4nl",
+ "baseline_step": null,
+ "engine": "ae-llama-live",
+ "feature": "freeze-acceptance-2",
+ "note": "freeze 27B claim number (lead 04:31Z): 041a + GGML_SYCL_IQ4NL_NCOLS=1, B50LINK unset, on 51da580-live",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 24.62058577632394,
+   "pp": 408.90654242586595,
+   "ram_peak_gb": 27.73,
+   "vram_gib": [
+    10.2,
+    10.18
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 24.30714834688324,
+   "load": 5.29296875,
+   "draft_acceptance": 0.5829787234042553,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 22.375838599023016,
+    "pp": 413.5714598000819
+   },
+   "ratio": {
+    "tg": 1.1,
+    "pp": 0.989
+   },
+   "verdict": "revert",
+   "c1": "majflt 5607 | MemAvail 47.28->38.41 GB | load 5.29->2.13 | resident 1.0",
+   "note": "swapped 207.6 MB: failed run, lower the memory plan"
+  }
+ ],
+ "at": "2026-11-14T05:21Z"
+}

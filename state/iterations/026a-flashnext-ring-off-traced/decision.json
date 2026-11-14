@@ -1,0 +1,26 @@
+{
+ "step": "026a-flashnext-ring-off-traced",
+ "baseline_step": "025f-flashnext-iq3-mtp2-union-nodrop",
+ "engine": "ae-llama-ring",
+ "feature": "b50link-ring",
+ "note": "b50-link A/B: 025f config on bf05bb7-ring, ring OFF, b50-link trace shim on (host-wait call sites)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "ConnectionResetError: [Errno 104] Connection reset by peer",
+   "smoke": null,
+   "tg_4k": null,
+   "load": null,
+   "draft_acceptance": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T15:52Z"
+}

@@ -1,0 +1,44 @@
+{
+ "step": "015-flashnext-ssd-tier",
+ "baseline_step": "010b-flashnext-ours",
+ "engine": "ae-tier-check",
+ "feature": "flagship-ssd",
+ "note": "superseded by 015r (same config, fixed G2): keep",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 12.798304452571017,
+   "pp": 61.83690887661517,
+   "ram_peak_gb": 21.12,
+   "vram_gib": [
+    12.66,
+    12.76
+   ],
+   "error": null,
+   "smoke": 9,
+   "quality": {
+    "pass": false,
+    "checks": {
+     "g2": false,
+     "smoke": true
+    },
+    "reasons": [
+     "G2 too few aligned positions (44)"
+    ]
+   },
+   "base": {
+    "tg": 7.499702542045791,
+    "pp": 42.93664559438331
+   },
+   "ratio": {
+    "tg": 1.707,
+    "pp": 1.44
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T04:36Z"
+}

@@ -1,0 +1,61 @@
+02:51:00 step 048b-live-flashnext big MoE (SSD tier, draft head) Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599 on ae-llama-live
+02:51:22 healthy after 21.1 s
+02:51:23 warm-up
+02:52:27 decode 0: 17.97 t/s wall (256 tokens)
+02:52:41 decode 1: 18.90 t/s wall (256 tokens)
+02:52:56 decode 2: 18.13 t/s wall (256 tokens)
+02:53:13 prefill 0: 218.5 t/s wall over 3650 tokens (ttft 16.705431699752808)
+02:53:28 prefill 1: 238.4 t/s wall over 3683 tokens (ttft 15.446792602539062)
+02:53:50 decode @4K 0: 18.97 t/s wall after 3663 prompt tokens
+02:54:12 decode @4K 1: 17.44 t/s wall after 3666 prompt tokens
+02:55:24 G2: 24 prompts, probs=yes
+02:55:38 smoke 8/10
+{
+ "step": "048b-live-flashnext",
+ "baseline_step": null,
+ "engine": "ae-llama-live",
+ "feature": "freeze-acceptance",
+ "note": "freeze acceptance: Flash-Next 045d config (ncm 42 -ts 26,22 MTP n=2, pin off) on the frozen image, --memory 50g, after cachectl prewarm (b50-opus-s0 0507: 19.0-19.2 @4K warm)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 18.1330606413983,
+   "pp": 228.46159224744758,
+   "ram_peak_gb": 37.25,
+   "vram_gib": [
+    3.74,
+    11.95
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 18.203383496444545,
+   "load": 2.24755859375,
+   "draft_acceptance": 0.6069868995633187,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 17.95509562111546,
+    "pp": 245.73971435099799
+   },
+   "ratio": {
+    "tg": 1.01,
+    "pp": 0.93
+   },
+   "verdict": "revert",
+   "c1": "majflt 164784 | MemAvail 47.79->38.79 GB | load 2.25->15.47 | resident 0.931 | CACHE-UNSTABLE",
+   "cache_unstable": true,
+   "note": "cache-unstable (major faults in the measured window): supports no claim, rerun under C1"
+  }
+ ],
+ "at": "2026-11-14T02:55Z",
+ "learned": 1
+}

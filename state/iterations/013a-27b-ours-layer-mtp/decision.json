@@ -1,0 +1,26 @@
+{
+ "step": "013a-27b-ours-layer-mtp",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "dense-27b",
+ "note": "Qwen3.8-27B UD-Q4_K_XL on our image: layer split, built-in MTP + trimmed draft head",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 14.84199514344869,
+   "pp": 378.70263203236624,
+   "ram_peak_gb": 27.28,
+   "vram_gib": [
+    11.3,
+    10.3
+   ],
+   "error": null,
+   "smoke": 7,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-13T04:18Z"
+}

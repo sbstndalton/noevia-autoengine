@@ -1,0 +1,29 @@
+{
+ "step": "019b-flashnext-vbatch-mtp2",
+ "baseline_step": "019a-flashnext-vbatch-headoff",
+ "engine": "ae-llama-vbatch",
+ "feature": "vbatch",
+ "note": "vbatch: MTP head n=2, verify batches through the sink (AE_VERIFY_MAX=4, rows mode), MTP experts AE_MTP_EXPERTS=auto; GPU0 tier 5 GiB (vs 019a head off)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": 23.4,
+   "vram_gib": [
+    4.7,
+    1.51
+   ],
+   "error": "ConnectionResetError: [Errno 104] Connection reset by peer",
+   "smoke": null,
+   "tg_4k": null,
+   "load": null,
+   "draft_acceptance": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T08:12Z"
+}

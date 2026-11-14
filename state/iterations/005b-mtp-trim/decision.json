@@ -1,0 +1,41 @@
+{
+ "step": "005b-mtp-trim",
+ "baseline_step": "005a-own-llama-build",
+ "engine": "ae-llama",
+ "feature": "mtp-trim",
+ "note": "PR 31037 trimmed MTP draft head, LLAMA_MTP_DRAFT_VOCAB=98304 (vs 005a)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 50.742779129935926,
+   "pp": 1215.6733605728582,
+   "ram_peak_gb": 4.95,
+   "vram_gib": [
+    7.88
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 43.6209159667238,
+    "pp": 1221.3173235291179
+   },
+   "ratio": {
+    "tg": 1.163,
+    "pp": 0.995
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-12T21:32Z"
+}

@@ -1,0 +1,30 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.01.102.161 I srv  llama_server: initializing ...
+0.01.102.172 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.01.102.971 I srv  init_listene: The UI is disabled
+0.01.102.973 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.01.103.047 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.01.105.898 I srv    load_model: loading model '/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf'
+0.01.637.255 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.19.323.065 W resolve_fused_ops: layer 3 is assigned to device SYCL0 but fused top-k mask is assigned to device CPU (usually due to missing support)
+0.19.323.070 W resolve_fused_ops: fused top-k mask not supported, set to disabled
+0.19.339.263 W llama_hot_experts: ranking /hotx/flashnext-0300-hot.tsv: 23031 entries
+0.19.339.294 W llama_hot_experts: SYCL0: budget 11228 MiB (free 13682 of 16304 MiB, this context 3540 MiB, margin 1536 MiB, cap none)
+0.19.339.302 W llama_hot_experts: SYCL1: budget 5902 MiB (free 7666 of 16304 MiB, this context 8866 MiB, margin 1536 MiB, cap none)
+0.19.341.558 W llama_hot_experts: skipped ranking entries: 0 invalid/repeated, 2653 of layers not pinnable (experts not in host memory, or no device), 0 over AE_HOT_EXPERTS_K=0, 9684 over budget, 0 of layers below AE_HOT_EXPERTS_MIN_K=1
+0.22.994.086 W llama_hot_experts: SYCL0: 11222.03 MiB of hot experts (plan 11227.10 MiB)
+0.22.994.090 W llama_hot_experts: SYCL1: 5898.67 MiB of hot experts (plan 5901.48 MiB)
+0.22.994.092 W llama_hot_experts: pinned 10694 experts of 42 layers (89.1% of their ranked routes); these layers run their routed experts as a device pass plus a host pass
+0.23.020.336 I cmn          init: llama threadpool init, n_threads = 16
+0.23.022.506 I common_speculative_init_result: loading draft model '/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf'
+0.24.555.129 E ggml_sycl_free_mem_enough: SYCL1: cannot allocate 2305 MiB: 14765 MiB already allocated, 1478 MiB usable (1766 MiB free of 16303 MiB), set GGML_SYCL_BMG_VRAM_CHECK=0 to disable this check
+0.24.555.141 E [SYCL-MEMTRACE] alloc FAILED:  2305.678 MiB buffer
+0.24.555.142 E ggml_backend_sycl_buffer_type_alloc_buffer: can't allocate 2417679104 Bytes of memory on device
+0.24.555.143 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate SYCL1 buffer of size 2417679104
+0.24.600.999 E llama_model_load: error loading model: unable to allocate SYCL1 buffer
+0.24.601.015 E llama_model_load_from_file_impl: failed to load model
+0.24.601.019 E common_speculative_init_result: failed to load draft model, '/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf'
+0.24.601.026 E srv    load_model: failed to load draft model, '/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf'
+0.24.601.039 I srv    operator(): operator(): cleaning up before exit...
+0.24.603.624 E srv  server_run_i: exiting due to model loading error

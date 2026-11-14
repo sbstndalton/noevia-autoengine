@@ -1,0 +1,99 @@
+{
+ "step": "026f-flashnext-ring-on-2",
+ "engine": "ae-llama-ssd",
+ "feature": "b50link-ring-confirm",
+ "note": "b50-link ring A/B (no shim): default config + GGML_SYCL_B50LINK_RING=1 (tier uploads via the b50-link ring) (confirmation pair, pass 2; with the 512-token tier warm-up)",
+ "created": 1794588369.186702,
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "final",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "predicted_tg": 13.96,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-ssd",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     83,
+     15
+    ],
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+     "n_max": 2,
+     "bytes": 2786204800
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {
+     "AE_VERIFY_MAX": "4",
+     "AE_MTP_EXPERTS": "auto",
+     "AE_VERIFY_MODE": "union",
+     "GGML_SYCL_MOE_Q4_0_REORDER": "1",
+     "GGML_SYCL_B50LINK_RING": "1",
+     "B50LINK_LIB": "/m/b50-link/shim/libb50link.so"
+    },
+    "tiered_by": "inferssd-sink",
+    "extra_args": [
+     "--ssd-expert-source",
+     "[\"/ae/ssd/experts.tsv\"]",
+     "--fit",
+     "off",
+     "--defer-experts",
+     "--no-repack",
+     "--cache-ram",
+     "0",
+     "--ssd-host-headroom-mib",
+     "22528",
+     "--ssd-host-budget-mib",
+     "20000",
+     "--ssd-vram-budget",
+     "6858735616",
+     "--ssd-vram-budget-pinned",
+     "14150533120",
+     "--spec-draft-device",
+     "SYCL0"
+    ],
+    "mounts": [
+     "/home/sebastian/noevia-work/autoengine/state/ssd/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599:/ae/ssd:ro"
+    ]
+   }
+  }
+ ],
+ "baseline_step": "026e-flashnext-ring-off-2"
+}
