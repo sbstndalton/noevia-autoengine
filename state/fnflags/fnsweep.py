@@ -163,6 +163,7 @@ def run(spec_path: str) -> None:
     out_dir = os.path.join(WT, "state", "fnflags", spec["name"])
     os.makedirs(out_dir, exist_ok=True)
     base, images = base_config()
+    images.update(spec.get("images") or {})      # extra images an arm selects with set.image
     orig = bench.measure_openai
     for rnd in range(1, int(spec.get("rounds", 2)) + 1):
         for arm in spec["arms"]:
