@@ -5,7 +5,10 @@ Per model: the measured_best config with ctx 135168 (Flash-Next: the live cap 50
 + 160 decoded tokens (ignore_eos, greedy), then record per-card VRAM (xe fdinfo of our process), MemAvailable (min
 over the run), container RAM peak, prefill and decode t/s. If the 27B fails to load or OOMs, retry once with the KV
 in host RAM (--no-kv-offload; owner rule: KV offload before KV quantisation). Writes state/fit128k/result.json.
-Synthetic text only. stdlib only. Usage: fit128k.py [27b|flashnext ...]
+Synthetic text only. stdlib only. Usage: fit128k.py [--long] [27b|flashnext ...]
+--long (council r5 item 7): replace the random-word "Summarise" prompt by the ae-speed v1.1 `long` probe on natural
+text (bench.long_probe: frozen corpus v1 at 64K and 128K, story + summary instruction + needle on one cached prefix);
+results go to state/fit128k/result-long.json.
 """
 import json, os, subprocess, sys, threading, time, urllib.request
 
@@ -13,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from ae.rules import Rules                                  # noqa: E402
 from ae.launch import server_argv                           # noqa: E402
-from ae.bench import synth_text                             # noqa: E402
+from ae.bench import long_probe, synth_text                 # noqa: E402
 from ae.runner import container_mem_peak_gb, vram_fdinfo_gib  # noqa: E402
 
 NAME, PORT = "ae-run", 18295
@@ -89,7 +92,7 @@ def long_prompt():
     return txt, n
 
 
-def probe(rules, tag, spec, kv_host=False):
+def probe(rules, tag, spec, kv_host=False, long=False):
     cfg = json.loads(json.dumps(rules.data["measured_best"][spec["key"]]["config"]))
     cfg.update(spec["set"])
     cfg["ctx"] = CTX
@@ -108,18 +111,22 @@ def probe(rules, tag, spec, kv_host=False):
             res["load_s"] = wait_healthy()
             res["vram_after_load_gib"] = vram_fdinfo_gib(NAME)
             print(tag, "healthy", res["load_s"], res["vram_after_load_gib"], flush=True)
-            txt, n = long_prompt()
-            res["prompt_tokens_target"] = n
-            t0 = time.time()
-            d = http("/completion", {"prompt": txt, "n_predict": NGEN, "temperature": 0.0, "top_k": 1, "seed": 42,
-                                     "ignore_eos": True, "cache_prompt": False}, timeout=3000)
-            t = d.get("timings") or {}
-            res.update({"wall_s": round(time.time() - t0, 1), "prompt_n": t.get("prompt_n"),
-                        "pp_tps": round(t.get("prompt_per_second", 0), 1), "tg_n": t.get("predicted_n"),
-                        "tg_tps": round(t.get("predicted_per_second", 0), 2),
-                        "draft_n": t.get("draft_n"), "draft_acc": t.get("draft_n_accepted"),
-                        "text_head": (d.get("content") or "")[:160]})
-            print(tag, "128K", res["prompt_n"], "pp", res["pp_tps"], "tg", res["tg_tps"], flush=True)
+            if long:
+                res["long"] = long_probe(BASE, log=lambda m: print(tag, m, flush=True))
+                res["tg_n"] = res["long"]["128k"]["story"]["tg_n"]
+            else:
+                txt, n = long_prompt()
+                res["prompt_tokens_target"] = n
+                t0 = time.time()
+                d = http("/completion", {"prompt": txt, "n_predict": NGEN, "temperature": 0.0, "top_k": 1, "seed": 42,
+                                         "ignore_eos": True, "cache_prompt": False}, timeout=3000)
+                t = d.get("timings") or {}
+                res.update({"wall_s": round(time.time() - t0, 1), "prompt_n": t.get("prompt_n"),
+                            "pp_tps": round(t.get("prompt_per_second", 0), 1), "tg_n": t.get("predicted_n"),
+                            "tg_tps": round(t.get("predicted_per_second", 0), 2),
+                            "draft_n": t.get("draft_n"), "draft_acc": t.get("draft_n_accepted"),
+                            "text_head": (d.get("content") or "")[:160]})
+                print(tag, "128K", res["prompt_n"], "pp", res["pp_tps"], "tg", res["tg_tps"], flush=True)
         res["mem_min_gb"] = round(mm.min, 1)
         res["vram_peak_gib"] = mm.vram
         res["vram_headroom_gib"] = {k: round(16.0 - v, 2) for k, v in mm.vram.items()}
@@ -145,15 +152,18 @@ def main():
         sys.exit(f"MemAvailable {memavail_gb():.1f} GB < 30 GB")
     os.makedirs(OUT, exist_ok=True)
     rules = Rules.load(os.path.join(ROOT, "rules.json"))
-    path = os.path.join(OUT, "result.json")
+    args = sys.argv[1:]
+    long = "--long" in args
+    args = [x for x in args if x != "--long"]
+    path = os.path.join(OUT, "result-long.json" if long else "result.json")
     out = json.load(open(path)) if os.path.exists(path) else {}
-    for tag in (sys.argv[1:] or list(MODELS)):
+    for tag in (args or list(MODELS)):
         if out.get(tag, {}).get("ok"):
             continue                                          # resumable
-        r = probe(rules, tag, MODELS[tag])
+        r = probe(rules, tag, MODELS[tag], long=long)
         if not r["ok"] and tag == "27b":
             out[tag + "-gpu-kv"] = r
-            r = probe(rules, tag, MODELS[tag], kv_host=True)
+            r = probe(rules, tag, MODELS[tag], kv_host=True, long=long)
         out[tag] = r
         with open(path, "w") as f:
             json.dump(out, f, indent=1)

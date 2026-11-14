@@ -33,6 +33,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from ae import bench                                         # noqa: E402  (ready_log_s)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 PROD = "noevia-inference-llama-1"
@@ -266,6 +267,13 @@ def prewarm_for(argv: list[str], m: dict) -> list[str]:
     return a
 
 
+def drop_gpu_pages_argv(cachectl: str, m: dict) -> list[str]:
+    """cachectl drop of the GPU-class file pages (dense, gpu_experts) of a model whose container just exited (council r2
+    item 2): they were only read to upload the weights, and a 27B session left 17.7 GB of them in the page cache over
+    Flash-Next's CPU experts. CPU experts and lookup tables stay cached."""
+    return prewarm_for([cachectl, "drop", "--gguf", "", "--n-cpu-moe", "0", "--class", "dense,gpu_experts"], m)
+
+
 # ------------------------------------------------------------------ needle blocks
 def build_haystack(target_tokens: int, depths, vaults, tok_per_sentence: float, filler: list[str]):
     import random
@@ -400,6 +408,7 @@ class Runner:
         self.arm_iso = ""
         self.journal_since = ""
         self.prod_stop_attempted = False
+        self.frozen_models: dict = {}       # frozen.json models of the run in progress (page drop at container exit)
         self.restored = False
         self.restored_at = None
         self._wd: threading.Thread | None = None
@@ -765,20 +774,30 @@ class Runner:
     def wait_healthy(self, limit: float = HEALTH_WAIT_S) -> bool:
         """True when /health answers 200; False on timeout or when ae-live exited during start-up (the caller retries or
         skips; start-up exits are not an abort). Only the watchdog aborts, and only once expect_live is set."""
-        end = self.h.now() + dt.timedelta(seconds=limit)
+        # council r5 item 2: /health every 0.25 s (was 5 s, so start-up read up to 5 s late); the container check stays
+        # on its 5 s timer. health_s / t_ready_log (the log's "model loaded" time) are kept for the result.
+        t0 = self.h.now()
+        end = t0 + dt.timedelta(seconds=limit)
+        next_state = t0
+        self.health_s = self.t_ready_log = None
         while self.h.now() < end:
             self.check_abort()
-            st = self.live_state()
-            if st is None or not st["running"]:
-                self.log(f"{LIVE} exited during start-up ({'OOM-killed' if st and st['oom'] else st})")
-                rc, logs = self.h.run(["docker", "logs", "--tail", "40", LIVE], 30)
-                self.log("docker logs tail: " + logs.strip()[-1500:].replace("\n", " | "))
-                return False
+            if self.h.now() >= next_state:
+                st = self.live_state()
+                next_state = self.h.now() + dt.timedelta(seconds=5)
+                if st is None or not st["running"]:
+                    self.log(f"{LIVE} exited during start-up ({'OOM-killed' if st and st['oom'] else st})")
+                    rc, logs = self.h.run(["docker", "logs", "--tail", "40", LIVE], 30)
+                    self.log("docker logs tail: " + logs.strip()[-1500:].replace("\n", " | "))
+                    return False
             code, _ = self.h.http_get(f"{BASE}/health", 10)
             if code == 200:
                 self.healthy_once = True
+                self.health_s = round((self.h.now() - t0).total_seconds(), 2)
+                rc, logs = self.h.run(["docker", "logs", LIVE], 30)
+                self.t_ready_log = bench.ready_log_s(logs) if rc == 0 else None
                 return True
-            self.h.sleep(5)
+            self.h.sleep(0.25)
         return False
 
     def flashnext_mem_wait(self) -> float | None:
@@ -811,6 +830,7 @@ class Runner:
             if self.wait_healthy():
                 self.expect_live = True
                 res["ctx_used"] = ctx or ctx_of(frozen["models"][model]["flags"])
+                res["health_s"], res["t_ready_log"] = self.health_s, self.t_ready_log
                 return True
             self.docker("rm", "-f", LIVE, timeout=60)
             res["error"] = f"server not healthy within {HEALTH_WAIT_S:.0f} s" + (f" (retried at -c {RETRY_CTX})" if i else "")
@@ -854,6 +874,7 @@ class Runner:
                 self.check_abort()
                 self.h.sleep(min(10.0, (start_dt - self.h.now()).total_seconds()))
         m = frozen["models"][model]
+        self.frozen_models = frozen["models"]
         res: dict = {"model": model, "image": frozen["image"], "started": self.h.now().isoformat()}
         try:
             res["cache_label"] = self.cache_label(m["gguf"])
@@ -958,6 +979,10 @@ class Runner:
         if not self.abort.is_set():
             rc, _ = self.docker("stop", "-t", "30", LIVE, timeout=120)
             self.docker("rm", "-f", LIVE, timeout=60)
+            if model in self.frozen_models:
+                import live_launch
+                rc, out = self.h.run(drop_gpu_pages_argv(live_launch.CACHECTL, self.frozen_models[model]), 120)
+                self.log(f"cachectl drop dense,gpu_experts rc {rc}: {out.strip()[-200:]}")
         self.save(f"{model}.json", res)
         self.results[model] = res
         nd = (res.get("needles") or {}).get("long") or {}
