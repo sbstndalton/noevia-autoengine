@@ -169,8 +169,15 @@ def measure_layout(base_url: str, log=print, tiered: bool = False, slow: bool = 
     return res
 
 
+def measure_load(base_url: str, log=print, tiered: bool = False, slow: bool = False, quick: bool = False) -> dict:
+    """Load only (council r5 item 3): the buffer lines are in the server log; one short request proves it serves."""
+    c = bench.OpenAIClient(base_url)
+    r = c.chat_stream(bench.synth_text(40, 900), 16, ignore_eos=True)
+    return {"t_start": time.time(), "kind": "load", "loadavg_start": list(os.getloadavg()), "probe_tokens": r.get("completion_tokens")}
+
+
 ORIG_MEASURE = bench.measure_openai
-MEASURES = {"speed": None, "ttft": measure_ttft, "long": measure_long, "layout": measure_layout}
+MEASURES = {"speed": None, "ttft": measure_ttft, "long": measure_long, "layout": measure_layout, "load": measure_load}
 
 
 def run(spec_path: str) -> None:
@@ -213,8 +220,8 @@ def run(spec_path: str) -> None:
             res["log_counts"] = {k: slog.count(k) for k in ("MTP draft head trimmed to", "[FA-SPARSE]", "OVERFLOW",
                                                             "failed to allocate", "GGML_ASSERT")}
             res["log_lines"] = [ln[:240] for ln in slog.splitlines()
-                                if any(k in ln for k in ("trimmed to", "compute buffer size", "failed to allocate", "GGML_ASSERT", "model buffer size",
-                                                         "OVERFLOW", "n_threads", "CPU_Mapped model buffer"))][:60]
+                                if any(k in ln for k in ("trimmed to", "compute buffer size", "sched_reserve", "h_nextn", "failed to allocate", "GGML_ASSERT", "model buffer size",
+                                                         "OVERFLOW", "n_threads", "CPU_Mapped model buffer"))][:200]
             with open(out, "w") as f:
                 json.dump(res, f, indent=1, default=str)
             runner.log(f"fnsweep {tag}: error {res.get('error')} tg {res.get('tg')} @4K {res.get('tg_4k')} "
