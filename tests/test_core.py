@@ -692,6 +692,27 @@ class TestLaunch(unittest.TestCase):
         self.assertIn("--kl-divergence", pa)
         self.assertNotIn("--spec-type", pa)
 
+    def test_fit_off_for_pinned_plans(self):
+        base = {"engine": "llamacpp", "image": "prod", "gguf": "models/x.gguf", "devices": [0, 1],
+                "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42, "ctx": 65536, "ubatch": 1024,
+                "batch": 1024}
+
+        def args(**kw):
+            return server_argv(dict(base, **kw), RULES.images, "ae-run", 18295)
+        a = args()
+        self.assertEqual(a[a.index("-fit") + 1], "off")
+        self.assertLess(a.index("-fit"), a.index("-c"))
+        self.assertIn("-fit", args(tensor_split=None))                        # --n-cpu-moe alone pins placement
+        self.assertIn("-fit", args(tensor_split=None, n_cpu_moe=0, override_tensor=["exps=CPU"]))
+        self.assertIn("-fit", args(devices=[0], tensor_split=None))           # one card + --n-cpu-moe
+        self.assertNotIn("-fit", args(split_mode="tensor", tensor_split=None, n_cpu_moe=0))
+        self.assertNotIn("-fit", args(split_mode="tensor"))                    # fit aborts at once under -sm tensor
+        self.assertNotIn("-fit", args(tensor_split=None, n_cpu_moe=0))         # nothing pinned but -ngl
+        self.assertNotIn("-fit", args(devices=[0], tensor_split=[1], n_cpu_moe=0))   # no -ts on one card
+        self.assertNotIn("-fit", args(ctx=0))                                  # fit may size an auto context
+        own = args(extra_args=["--fit", "off", "--defer-experts"])           # the SSD tier sets it itself
+        self.assertEqual(own.count("--fit") + own.count("-fit"), 1)
+
     def test_config_id_ignores_annotations(self):
         a = {"engine": "llamacpp", "x": 1}
         self.assertEqual(config_id(a), config_id(dict(a, label="l", predicted={"tg": 1})))

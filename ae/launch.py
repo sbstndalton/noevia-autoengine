@@ -42,7 +42,21 @@ def model_args(cfg: dict) -> list[str]:
         a += ["-t", str(cfg["threads"])]
     if cfg.get("no_warmup"):
         a += ["--no-warmup"]
+    if fit_off(cfg):
+        a += ["-fit", "off"]
     return a
+
+
+def fit_off(cfg: dict) -> bool:
+    """-fit off for a pinned plan (council r3 item 2): -ngl 99 + a placement flag (-ts, -ot, --n-cpu-moe) + a set -c,
+    split mode not tensor. llama_params_fit can then change nothing (n_ctx set by the user, n_gpu_layers != default
+    -> abort, common/fit.cpp) but still measures the model and the draft: 0.44 s on Flash-Next. Under tensor split it
+    aborts at once; extra_args that already set -fit win."""
+    tensor = len(cfg["devices"]) > 1 and cfg.get("split_mode") == "tensor"
+    placed = bool((len(cfg["devices"]) > 1 and cfg.get("tensor_split")) or cfg.get("n_cpu_moe")
+                  or cfg.get("override_tensor"))
+    own = any(str(x) in ("-fit", "--fit") for x in cfg.get("extra_args") or [])
+    return placed and bool(cfg.get("ctx")) and not tensor and not own
 
 
 def server_args(cfg: dict, alias: str | None = None) -> list[str]:

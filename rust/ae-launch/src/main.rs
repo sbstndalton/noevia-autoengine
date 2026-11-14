@@ -44,7 +44,23 @@ fn model_args(c: &Value) -> Vec<String> {
     if c["kv_offload"].as_bool() == Some(false) { a.push("--no-kv-offload".into()); }
     if let Some(t) = c["threads"].as_i64() { if t > 0 { a.push("-t".into()); a.push(t.to_string()); } }
     if c["no_warmup"].as_bool().unwrap_or(false) { a.push("--no-warmup".into()); }
+    if fit_off(c) { a.push("-fit".into()); a.push("off".into()); }
     a
+}
+
+/// -fit off for a pinned plan (council r3 item 2; mirrors ae/launch.py fit_off): -ngl 99 + a placement flag + a set
+/// -c, split mode not tensor. llama_params_fit can change nothing then but still measures the models (0.44 s on
+/// Flash-Next). extra_args that already set -fit win.
+fn fit_off(c: &Value) -> bool {
+    let devs = c["devices"].as_array().map(|d| d.len()).unwrap_or(1);
+    let tensor = devs > 1 && c["split_mode"].as_str() == Some("tensor");
+    let ts = devs > 1 && c["tensor_split"].as_array().map(|t| !t.is_empty()).unwrap_or(false);
+    let ncm = c["n_cpu_moe"].as_i64().map(|n| n > 0).unwrap_or(false);
+    let ot = c["override_tensor"].as_array().map(|o| !o.is_empty()).unwrap_or(false);
+    let ctx = c["ctx"].as_i64().map(|n| n != 0).unwrap_or(false);
+    let own = c["extra_args"].as_array().map(|x| x.iter().any(|e| { let e = s(e); e == "-fit" || e == "--fit" }))
+        .unwrap_or(false);
+    (ts || ncm || ot) && ctx && !tensor && !own
 }
 
 fn server_args(c: &Value, alias: Option<&str>) -> Vec<String> {
