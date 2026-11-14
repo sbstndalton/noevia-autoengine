@@ -1,0 +1,12 @@
+{
+ "step": "abab-051a-flashnext-bf16nc-off-vs-051b-flashnext-bf16nc-on",
+ "a": "051a-flashnext-bf16nc-off",
+ "b": "051b-flashnext-bf16nc-on",
+ "metric": "tg_4k",
+ "slots": [
+  "big MoE (SSD tier, draft head)"
+ ],
+ "created": 1794649413.6805496,
+ "pre_a": null,
+ "pre_b": null
+}
