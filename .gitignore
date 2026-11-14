@@ -10,3 +10,4 @@ engine/llama/build-ae/
 engine/llama-unsloth/
 rules.json.lock
 rules.json.tmp
+state/profile/vt-*/
