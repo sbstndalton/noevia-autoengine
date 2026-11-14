@@ -1,0 +1,21 @@
+[package]
+name = "prompt-spill"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine (council r3 item 6): spill llama-server prompt-cache states above --cache-ram to NVMe; LRU byte budget, atomic rename, crc32, O_DIRECT (fadvise DONTNEED fallback), C ABI spill_*"
+license = "MIT"
+
+[lib]
+name = "prompt_spill"
+path = "src/lib.rs"
+# staticlib: linked into llama-server like rust/verify-batch (header include/prompt_spill.h)
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+crc32fast = "1.5"
+
+[profile.release]
+panic = "abort"
+debug = false
+opt-level = 3
