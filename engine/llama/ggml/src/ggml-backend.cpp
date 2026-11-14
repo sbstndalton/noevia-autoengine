@@ -775,6 +775,25 @@ void ggml_backend_synchronize(ggml_backend_t backend) {
     backend->iface.synchronize(backend);
 }
 
+enum ggml_status ggml_backend_take_async_status(ggml_backend_t backend) {
+    GGML_ASSERT(backend);
+    if (ggml_backend_is_meta(backend)) {
+        enum ggml_status st = GGML_STATUS_SUCCESS;
+        for (size_t i = 0; i < ggml_backend_meta_n_backends(backend); ++i) {
+            // ask every backend: they may share one failure record, which reports it once
+            if (ggml_backend_take_async_status(ggml_backend_meta_simple_backend(backend, i)) != GGML_STATUS_SUCCESS) {
+                st = GGML_STATUS_FAILED;
+            }
+        }
+        return st;
+    }
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+    ggml_backend_reg_t reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+    typedef enum ggml_status (*take_async_status_t)(ggml_backend_t);
+    auto fn = reg ? (take_async_status_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_take_async_status") : nullptr;
+    return fn ? fn(backend) : GGML_STATUS_SUCCESS;
+}
+
 ggml_backend_graph_plan_t ggml_backend_graph_plan_create(ggml_backend_t backend, struct ggml_cgraph * cgraph) {
     GGML_ASSERT(backend);
     GGML_ASSERT(backend->iface.graph_plan_create != NULL);

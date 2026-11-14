@@ -163,6 +163,37 @@ class TestRunRecord(unittest.TestCase):
         self.assertIn("CACHE-UNSTABLE", c1.summary_line(self._record(True, 1, 9)))
         self.assertEqual(c1.summary_line(None), "no C1 record")
 
+    def test_loaded_host_marks_the_run_noisy(self):
+        with mock.patch.object(c1, "loadavg", return_value=[9.5, 7.0, 5.0]):
+            rec = self._record(False, 100, 100)
+        self.assertEqual(rec["load_max_window"], 9.5)
+        self.assertTrue(rec["noisy"])
+        self.assertIn("load max 9.5", c1.summary_line(rec))
+        self.assertIn("NOISY", c1.summary_line(rec))
+        with mock.patch.object(c1, "loadavg", return_value=[2.0, 2.0, 2.0]):
+            rec = self._record(False, 100, 100)
+        self.assertFalse(rec["noisy"])
+        self.assertNotIn("NOISY", c1.summary_line(rec))
+        with mock.patch.object(c1, "loadavg", return_value=None):
+            rec = self._record(False, 100, 100)
+        self.assertIsNone(rec["load_max_window"])                                  # unreadable: not claimed noisy
+        self.assertFalse(rec["noisy"])
+
+    def test_sampler_catches_a_spike_inside_the_window(self):
+        vals = iter([[1.0]] * 2 + [[12.0]] * 50)
+        with mock.patch.object(c1, "LOAD_SAMPLE_S", 0.01), \
+                mock.patch.object(c1, "loadavg", side_effect=lambda *a: next(vals, [1.0])), \
+                mock.patch.object(c1, "previous_job", return_value={"job": "j"}), \
+                mock.patch.object(c1, "residency", return_value={}), \
+                mock.patch.object(c1, "server_majflt", return_value=None):
+            rr = c1.RunRecord("/x/m.gguf", "ae-run", False)
+            rr.window_start()
+            import time as _t
+            _t.sleep(0.2)
+            rec = rr.finish()
+        self.assertEqual(rec["load_max_window"], 12.0)
+        self.assertTrue(rec["noisy"])
+
 
 def run(tg, tg4k, pp, **kw):
     return dict({"yardstick": "ae-speed-v1", "tg": tg, "tg_4k": tg4k, "pp": pp}, **kw)
@@ -207,6 +238,13 @@ class TestAbabVerdict(unittest.TestCase):
     def test_cache_unstable_run_supports_no_claim(self):
         r = self.V([run(1, 10, 1), run(1, 20, 1), run(1, 10, 1, c1={"cache_unstable": True}), run(1, 20, 1)])
         self.assertEqual(r["verdict"], "cache-unstable")
+
+    def test_noisy_run_supports_no_claim(self):
+        r = self.V([run(1, 10, 1), run(1, 20, 1, c1={"noisy": True, "load_max_window": 8.2}), run(1, 10, 1), run(1, 20, 1)])
+        self.assertEqual(r["verdict"], "noisy")
+        self.assertEqual(r["load_max"], [None, 8.2, None, None])
+        quiet = [run(1, 10, 1, c1={"noisy": False, "load_max_window": 2.0}), run(1, 20, 1), run(1, 10, 1), run(1, 20, 1)]
+        self.assertEqual(self.V(quiet)["verdict"], "better")
 
     def test_metric_and_secondary_regressions(self):
         runs = [run(10, 10, 100), run(9, 11, 80), run(10, 10, 100), run(9, 11, 80)]
