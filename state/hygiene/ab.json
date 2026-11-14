@@ -1,0 +1,43 @@
+{
+ "name": "ab",
+ "rounds": 2,
+ "baseline": "hyg0",
+ "note": "r2 item 2 step 0 + (a): AE_LOAD_HYGIENE 0 vs 1 on the frozen Flash-Next config (no lock), same image; C1 drop + prewarm per launch, ABAB 2 pairs; step 0 = CPU_REPACK model buffer line in the hyg0 server log",
+ "images": {
+  "ae-llama-hygiene": {
+   "ref": "autoengine-llama:f24220c-hygiene",
+   "tool": "/app/llama-server"
+  }
+ },
+ "arms": [
+  {
+   "id": "hyg0",
+   "measure": "speed",
+   "set": {
+    "image": "ae-llama-hygiene"
+   },
+   "env": {
+    "AE_LOAD_HYGIENE": 0
+   },
+   "rounds": [
+    1,
+    2
+   ]
+  },
+  {
+   "id": "hyg1",
+   "measure": "speed",
+   "set": {
+    "image": "ae-llama-hygiene"
+   },
+   "env": {
+    "AE_LOAD_HYGIENE": 1
+   },
+   "rounds": [
+    1,
+    2
+   ],
+   "vs": "hyg0"
+  }
+ ]
+}
