@@ -1697,7 +1697,10 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 } else {
                     merged = true;
                 }
-                SPC_INF("draft-mtp: merged catch-up (LLAMA_MTP_MERGED_CATCHUP=%s): %s\n", env, merged ? "on" : "off");
+            }
+            if (env) {
+                SPC_INF("draft-mtp: merged catch-up (LLAMA_MTP_MERGED_CATCHUP=%s): %s, target h rows on the %s\n",
+                        env, merged ? "on" : "off", dev_rows ? "device" : "host");
             }
         }
     }
