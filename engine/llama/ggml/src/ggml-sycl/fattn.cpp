@@ -11,6 +11,7 @@
 //
 
 
+#include <atomic>
 #include <sycl/sycl.hpp>
 #include "dpct/helper.hpp"
 #include "common.hpp"
@@ -342,6 +343,22 @@ void ggml_sycl_flash_attn_ext(ggml_backend_sycl_context & ctx, ggml_tensor * dst
     }
 
     const best_fattn_kernel fk = ggml_sycl_get_best_fattn_kernel(ggml_sycl_get_device(), dst);
+    {
+        // autoengine (council r4 item 2): one line the first time each kernel serves decode (1 query row) or
+        // prefill (> 1 row), so a run's log shows which attention kernel its prefill takes; a few lines per process
+        static std::atomic<uint32_t> fa_seen{0};
+        const bool     prefill = dst->src[0]->ne[1] > 1;
+        const int      idx     = fk == BEST_FATTN_KERNEL_VEC ? 0 : fk == BEST_FATTN_KERNEL_DPAS ? 1 :
+                                 fk == BEST_FATTN_KERNEL_ONEDNN ? 2 : fk == BEST_FATTN_KERNEL_TILE ? 3 :
+                                 fk == BEST_FATTN_KERNEL_MKL ? 4 : 5;
+        const uint32_t bit     = 1u << (idx * 2 + (prefill ? 1 : 0));
+        if (!(fa_seen.fetch_or(bit) & bit)) {
+            static const char * names[] = { "VEC", "DPAS", "ONEDNN", "TILE", "MKL", "NONE" };
+            GGML_LOG_INFO("[FA-KERNEL] first use: %s for %s (q rows %lld, n_kv %lld, D %lld, device %d)\n", names[idx],
+                          prefill ? "prefill" : "decode", (long long) dst->src[0]->ne[1], (long long) dst->src[1]->ne[1],
+                          (long long) dst->src[1]->ne[0], ggml_sycl_get_device());
+        }
+    }
     switch (fk) {
         case BEST_FATTN_KERNEL_NONE:
             GGML_ABORT("Not support Flash-Attention");
