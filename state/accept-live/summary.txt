@@ -1,0 +1,5 @@
+test-backend-ops MUL_MAT-iq4_nl rc=0 0 OK 0 FAIL
+test-backend-ops MUL_MAT_ID rc=139 0 OK 0 FAIL
+048a rc=0
+prewarm rc=0 {"prewarmed_bytes":34639616000,"experts":20378,"secs":36.4}
+048b rc=0
