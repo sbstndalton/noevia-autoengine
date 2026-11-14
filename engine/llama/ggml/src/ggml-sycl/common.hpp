@@ -97,7 +97,7 @@ enum ggml_sycl_xmx_gather_type {
 };
 static constexpr int GGML_SYCL_XMX_GATHER_TYPES_DEFAULT = ~0;
 extern int g_ggml_sycl_xmx_gather_types;
-// 1: IQ4_NL mat-vec with 2..8 columns reads each weight block once for all columns (was one pass per column)
+// 1 (default): IQ4_NL mat-vec with 2..8 columns reads each weight block once for all columns; 0: one pass per column
 extern int g_ggml_sycl_iq4nl_ncols;
 
 enum ggml_sycl_mmid_sched_bit {
