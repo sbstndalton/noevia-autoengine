@@ -1,0 +1,12 @@
+{
+ "step": "abab-053-iq4glu",
+ "a": "053a-27b-iq4ro-on",
+ "b": "053b-27b-iq4glu-on",
+ "metric": "tg_4k",
+ "slots": [
+  "dense"
+ ],
+ "created": 1794657659.4101546,
+ "pre_a": null,
+ "pre_b": null
+}
