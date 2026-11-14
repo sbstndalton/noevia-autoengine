@@ -12196,6 +12196,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_0,   GGML_TYPE_F32, 1024, 10, false, 256, n, 128));
     }
     test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q4_0, GGML_TYPE_F32, 32, 2, false, 2880, 32, 2880));
+    // Qwen3.8-Flash-Next Q2_0 ffn_down_exps (512 experts, 10 used, 640 -> 2560), with and without
+    // skipped (-1) slots: the grouped MoE GEMM under GGML_SYCL_MMID_Q2_0=1, the per-expert loop otherwise
+    for (int n : {3, 32, 1024}) {
+        for (bool skip : {false, true}) {
+            test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q2_0, GGML_TYPE_F32, 512, 10, false, 2560, n, 640, 0, false, skip));
+        }
+    }
 
     // multiple blocks per row: exercises the block-stride loop and the
     // per-expert base offset, which k == 256 alone leaves untested
@@ -13646,6 +13653,11 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
         for (int bs : {1, 2, 3, 4, 8}) {
             test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, m, bs, 4096, {1, 1}, {1, 1}));
         }
+    }
+
+    // Qwen3.8-Flash-Next Q2_0 ffn_down_exps prefill (GGML_SYCL_MMID_Q2_0 0 vs 1)
+    for (int bs : {32, 1024}) {
+        test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_Q2_0, GGML_TYPE_F32, 512, 10, false, 2560, bs, 640));
     }
 
     // qwen3-30b-a3b

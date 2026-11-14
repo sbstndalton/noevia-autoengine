@@ -135,6 +135,8 @@ int g_ggml_sycl_iq4nl_ncols = 1;
 int g_ggml_sycl_iq4_reorder = 0;      // GGML_SYCL_IQ4_REORDER: SoA reorder + reordered MMVQ for 2D IQ4_NL / IQ4_XS weights (llama.cpp #31998 port, default off)
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
+int g_ggml_sycl_mmid_q2_0 = 0;
+int g_ggml_sycl_mmid_stats = 0;
 int g_ggml_sycl_dynamic_precision = GGML_SYCL_DYNAMIC_PRECISION_DEFAULT;
 int g_ggml_sycl_dynamic_required_precision = GGML_SYCL_DYNAMIC_PRECISION_F32;
 static const char * ggml_sycl_dynamic_precision_names[] = { "F16", "BF16", "TF32", "F32" };
@@ -490,6 +492,8 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_iq4nl_ncols = ggml_sycl_get_env("GGML_SYCL_IQ4NL_NCOLS", 1);
         g_ggml_sycl_iq4_reorder = ggml_sycl_get_env("GGML_SYCL_IQ4_REORDER", 0);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
+        g_ggml_sycl_mmid_q2_0 = ggml_sycl_get_env("GGML_SYCL_MMID_Q2_0", 0);
+        g_ggml_sycl_mmid_stats = ggml_sycl_get_env("GGML_SYCL_MMID_STATS", 0);
         g_ggml_sycl_xmx_gather_shapes = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_SHAPES", GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT);
         g_ggml_sycl_dynamic_precision =
             ggml_sycl_get_env_precision("GGML_SYCL_DYNAMIC_PRECISION", GGML_SYCL_DYNAMIC_PRECISION_DEFAULT);
@@ -618,6 +622,8 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_IQ4NL_NCOLS: %d\n", g_ggml_sycl_iq4nl_ncols);
         GGML_LOG_INFO("  GGML_SYCL_IQ4_REORDER: %d\n", g_ggml_sycl_iq4_reorder);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
+        GGML_LOG_INFO("  GGML_SYCL_MMID_Q2_0: %d\n", g_ggml_sycl_mmid_q2_0);
+        GGML_LOG_INFO("  GGML_SYCL_MMID_STATS: %d\n", g_ggml_sycl_mmid_stats);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_SHAPES: %d\n", g_ggml_sycl_xmx_gather_shapes);
         GGML_LOG_INFO("  GGML_SYCL_DYNAMIC_PRECISION: %s\n",
                       ggml_sycl_dynamic_precision_names[g_ggml_sycl_dynamic_precision]);
@@ -5926,6 +5932,31 @@ static bool ggml_sycl_mul_mat_id_device_sched_eligible(const ggml_tensor * dst) 
            src1->nb[1] == sizeof(float)*src1->ne[0] && dst->nb[1] == sizeof(float)*dst->ne[0];
 }
 
+// GGML_SYCL_MMID_STATS=1 (log only): MUL_MAT_ID calls per path in one graph compute, printed and reset at
+// its end. loop_q2_0 counts the per-expert loop calls with Q2_0 weights, loop_mm the matmuls the loop issued.
+enum mmid_stat {
+    MMID_STAT_MMVQ, MMID_STAT_SCHED, MMID_STAT_GROUPED, MMID_STAT_LOOP, MMID_STAT_LOOP_Q2_0, MMID_STAT_LOOP_MM,
+    MMID_STAT_MAX_TOKENS, MMID_STAT_N
+};
+static thread_local int64_t g_mmid_stats[MMID_STAT_N];
+
+static void mmid_stat_add(mmid_stat k, int64_t v = 1) {
+    if (g_ggml_sycl_mmid_stats) {
+        g_mmid_stats[k] += v;
+    }
+}
+
+static void mmid_stats_flush(int device) {
+    int64_t * c = g_mmid_stats;
+    if (c[MMID_STAT_MMVQ] + c[MMID_STAT_SCHED] + c[MMID_STAT_GROUPED] + c[MMID_STAT_LOOP] > 0) {
+        GGML_LOG_INFO("mmid_stats SYCL%d: mmvq %lld sched %lld grouped %lld loop %lld (q2_0 %lld) loop_mm %lld max_tokens %lld\n",
+                      device, (long long) c[MMID_STAT_MMVQ], (long long) c[MMID_STAT_SCHED],
+                      (long long) c[MMID_STAT_GROUPED], (long long) c[MMID_STAT_LOOP], (long long) c[MMID_STAT_LOOP_Q2_0],
+                      (long long) c[MMID_STAT_LOOP_MM], (long long) c[MMID_STAT_MAX_TOKENS]);
+    }
+    std::fill(c, c + MMID_STAT_N, 0);
+}
+
 static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
                                  ggml_tensor *dst) try {
     scope_op_debug_print scope_dbg_print(__func__, dst, /*num_src=*/3);
@@ -5940,9 +5971,13 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
 
     const int64_t n_as = ne02;
     const int64_t n_ids = ids->ne[0];
+    if (g_ggml_sycl_mmid_stats) {
+        g_mmid_stats[MMID_STAT_MAX_TOKENS] = std::max(g_mmid_stats[MMID_STAT_MAX_TOKENS], ids->ne[1]);
+    }
 
     if (ne12 == 1) {
         if (ggml_sycl_mul_mat_id_mmvq_fused(ctx, src0, src1, ids, dst)) {
+            mmid_stat_add(MMID_STAT_MMVQ);
             return;
         }
     }
@@ -5964,6 +5999,7 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
         if (ggml_sycl_grouped_dequant_gemm_device(src0->type, reordered, src0->data, nb02, src1_rows,
                 ggml_sycl_src1_prec(dst), dst_rows, (const int32_t *) ids->data, ids->nb[1], n_as, n_ids,
                 ids->ne[1], ne01, ne10, ctx.pool(), stream)) {
+            mmid_stat_add(MMID_STAT_SCHED);
             // the device schedule drops skipped slots (id == -1), so their dst rows are zeroed here
             const char * ids_data = (const char *) ids->data;
             const size_t ids_nb1  = ids->nb[1];
@@ -5988,6 +6024,7 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
 
     std::vector<char> ids_host(ggml_nbytes(ids));
     const char * ids_dev = (const char *) ids->data;
+    const bool q2_0_src0 = src0->type == GGML_TYPE_Q2_0;
 
     SYCL_CHECK(CHECK_TRY_ERROR(
         stream->memcpy(ids_host.data(), ids_dev, ggml_nbytes(ids))));
@@ -6043,8 +6080,11 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
             dst_row.data = dst_original + i1*nb1 + i2*nb2;
 
             ggml_sycl_mul_mat(ctx, &src0_row, &src1_row, &dst_row);
+            mmid_stat_add(MMID_STAT_LOOP_MM);
             }
         }
+        mmid_stat_add(MMID_STAT_LOOP);
+        mmid_stat_add(MMID_STAT_LOOP_Q2_0, q2_0_src0);
     } else {
         const int64_t n_routed_rows = ids->ne[1] * n_ids;
         ggml_sycl_pool_alloc<char> src1_contiguous(ctx.pool(), sizeof(float)*n_routed_rows*ne10);
@@ -6131,6 +6171,8 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
                                                      expert_row_offsets.data(), n_as, ne01, ne10, n_routed_rows,
                                                      ctx.mmid_tile_schedule_host, ctx.pool(), stream);
         }
+        mmid_stat_add(grouped ? MMID_STAT_GROUPED : MMID_STAT_LOOP);
+        mmid_stat_add(MMID_STAT_LOOP_Q2_0, !grouped && q2_0_src0);
 
         for (int64_t i02 = 0; i02 < n_as && !grouped; i02++) {
             const int64_t num_src1_rows = expert_row_counts[i02];
@@ -6159,6 +6201,7 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
             dst_row.nb[3] = num_src1_rows*nb1;
 
             ggml_sycl_mul_mat(ctx, &src0_row, &src1_row, &dst_row);
+            mmid_stat_add(MMID_STAT_LOOP_MM);
         }
 
         if (n_valid_rows > 0) {
@@ -7353,6 +7396,9 @@ static ggml_status ggml_backend_sycl_graph_compute(ggml_backend_t backend, ggml_
 #endif
     {
         ggml_backend_sycl_graph_compute_impl(sycl_ctx, cgraph);
+    }
+    if (g_ggml_sycl_mmid_stats) {
+        mmid_stats_flush(sycl_ctx->device);
     }
     return GGML_STATUS_SUCCESS;
 }
