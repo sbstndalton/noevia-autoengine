@@ -1,0 +1,136 @@
+{
+ "model": "27b",
+ "base": "http://127.0.0.1:18302",
+ "started": "20261114T003825Z",
+ "needle_ctx": 32768,
+ "needles": 1,
+ "checks": {
+  "needles": {
+   "ctx": 32768,
+   "needles": 1,
+   "prompt_tokens": 32777,
+   "slot_file": "live-Qwen3.8-27B-UD-Q4_K_XL.gguf-32768-1n-358af792.bin",
+   "estimate": "slot restore (seconds to ~1 min) + one question; no prefill",
+   "mode": "restored",
+   "restore_s": 0.7032561302185059,
+   "restore_reply": {
+    "n_restored": 32801,
+    "n_read": 2756450032,
+    "timings": {
+     "restore_ms": 701.999
+    }
+   },
+   "answer": "Vault 23: ELY-7227",
+   "ttft_s": 0.2694680690765381,
+   "tg": 25.571048404059123,
+   "tg_server": 25.576810358608196,
+   "prompt_tokens_server": 32789,
+   "wall_s": 1.442305326461792,
+   "cached_tokens": 32785,
+   "recall": 1.0,
+   "missed": []
+  }
+ },
+ "mem": [
+  {
+   "check": "needles",
+   "before_gb": 41.381771087646484,
+   "after_gb": 41.0825309753418,
+   "min_gb": 41.0825309753418,
+   "seconds": 1.5
+  }
+ ],
+ "errors": {},
+ "crashes": 0,
+ "thresholds": {
+  "tg_4k": 20.0,
+  "tg_short": 21.0,
+  "ttft_warm": 2.0,
+  "needles": 3,
+  "tg_128k": 15.0
+ },
+ "gpu_error_lines_delta": null,
+ "table": [
+  {
+   "name": "decode @4K",
+   "value": null,
+   "op": ">=",
+   "limit": 20.0,
+   "unit": "t/s",
+   "status": "SKIP"
+  },
+  {
+   "name": "decode short",
+   "value": null,
+   "op": ">=",
+   "limit": 21.0,
+   "unit": "t/s",
+   "status": "SKIP"
+  },
+  {
+   "name": "warm TTFT (chat turns 2-8, median)",
+   "value": null,
+   "op": "<=",
+   "limit": 2.0,
+   "unit": "s",
+   "status": "SKIP"
+  },
+  {
+   "name": "tool call well-formed + follow-up",
+   "value": null,
+   "op": "==",
+   "limit": true,
+   "unit": "",
+   "status": "SKIP"
+  },
+  {
+   "name": "chat history recall (turn 8)",
+   "value": null,
+   "op": "==",
+   "limit": true,
+   "unit": "",
+   "status": "SKIP"
+  },
+  {
+   "name": "needles @32K (1 needle)",
+   "value": 1,
+   "op": ">=",
+   "limit": 1,
+   "unit": "",
+   "status": "PASS"
+  },
+  {
+   "name": "decode @32K (info; threshold is for 128K)",
+   "value": 25.576810358608196,
+   "op": "info",
+   "limit": null,
+   "unit": "t/s",
+   "status": "INFO"
+  },
+  {
+   "name": "crashes",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "unit": "",
+   "status": "PASS"
+  },
+  {
+   "name": "MemAvailable minimum",
+   "value": 41.0825309753418,
+   "op": ">=",
+   "limit": 18.0,
+   "unit": "GB",
+   "status": "PASS"
+  },
+  {
+   "name": "VRAM headroom >= 0.4 GiB/card",
+   "value": null,
+   "op": "",
+   "limit": 0.4,
+   "unit": "GiB",
+   "status": "MANUAL"
+  }
+ ],
+ "overall": "PASS"
+}

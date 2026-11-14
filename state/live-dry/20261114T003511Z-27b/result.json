@@ -1,0 +1,305 @@
+{
+ "model": "27b",
+ "base": "http://127.0.0.1:18302",
+ "started": "20261114T003511Z",
+ "needle_ctx": 32768,
+ "needles": 1,
+ "checks": {
+  "chat": {
+   "turns": [
+    {
+     "turn": 1,
+     "ttft_s": 1.6514880657196045,
+     "tg": 24.55382221349431,
+     "tg_server": 24.48759703210324,
+     "prompt_tokens": 45,
+     "completion_tokens": 23,
+     "text": "Acknowledged, I am ready to assist with the Lantern-QA project, codename 'Harbor Owl'."
+    },
+    {
+     "turn": 2,
+     "ttft_s": 0.669973611831665,
+     "tg": 27.476350833012397,
+     "tg_server": 27.477811667078836,
+     "prompt_tokens": 113,
+     "completion_tokens": 20,
+     "text": "M1 'Intake form', M2 'Report export', M3 'Audit log'"
+    },
+    {
+     "turn": 3,
+     "ttft_s": 0.6737613677978516,
+     "tg": 24.301515037161217,
+     "tg_server": 24.302766422274637,
+     "prompt_tokens": 183,
+     "completion_tokens": 39,
+     "text": "You should consult the Lead Developer or the Engineering Manager responsible for the backend services. They will have the visibility into the technical dependencies causing the blockage for ticket QA-1042."
+    },
+    {
+     "turn": 4,
+     "ttft_s": 0.5920603275299072,
+     "tg": 27.108408972515964,
+     "tg_server": 27.11161853350243,
+     "prompt_tokens": 256,
+     "completion_tokens": 46,
+     "text": "M1 'Intake form' is complete, but M2 'Report export' remains blocked by ticket QA-1042. We are currently coordinating with the engineering team to resolve the dependency and unblock progress."
+    },
+    {
+     "turn": 5,
+     "ttft_s": 0.5805661678314209,
+     "tg": 23.478880920107567,
+     "tg_server": 23.479369318526246,
+     "prompt_tokens": 334,
+     "completion_tokens": 56,
+     "text": "1. Verify that valid synthetic data inputs are accepted and correctly persisted to the database.\n2. Confirm that invalid or malformed synthetic data triggers appropriate error messages without crashing the application.\n3. Ensure that required fields are enforced by rejecting submissions where mandatory synthetic data is missing."
+    },
+    {
+     "turn": 6,
+     "ttft_s": 0.5929903984069824,
+     "tg": 25.999685927052425,
+     "tg_server": 25.999500231828875,
+     "prompt_tokens": 422,
+     "completion_tokens": 19,
+     "text": "391. This is the product of multiplying 17 by 23."
+    },
+    {
+     "turn": 7,
+     "ttft_s": 0.5852382183074951,
+     "tg": 26.401108512471794,
+     "tg_server": 26.400348078435435,
+     "prompt_tokens": 471,
+     "completion_tokens": 53,
+     "text": "Milestone M1, 'Intake form,' has been successfully completed. However, Milestone M2, 'Report export,' is currently impeded by ticket QA-1042, and we are actively engaging the engineering team to resolve this dependency."
+    },
+    {
+     "turn": 8,
+     "ttft_s": 0.6074070930480957,
+     "tg": 25.87251024438205,
+     "tg_server": 25.8745892408958,
+     "prompt_tokens": 561,
+     "completion_tokens": 24,
+     "text": "The project's codename is 'Harbor Owl' and ticket QA-1042 blocks M2."
+    }
+   ],
+   "history_recall": true,
+   "ttft_warm_median": 0.5929903984069824,
+   "ttft_warm_max": 0.6737613677978516
+  },
+  "speed": {
+   "short": [
+    {
+     "tg": 21.17266152998554,
+     "tg_server": 21.172925258826556,
+     "ttft_s": 0.7172343730926514,
+     "prompt_tokens": 24,
+     "completion_tokens": 256
+    },
+    {
+     "tg": 22.80812795663479,
+     "tg_server": 22.808225665836954,
+     "ttft_s": 0.5475289821624756,
+     "prompt_tokens": 23,
+     "completion_tokens": 256
+    },
+    {
+     "tg": 21.959370911994057,
+     "tg_server": 21.959275447248007,
+     "ttft_s": 0.5558137893676758,
+     "prompt_tokens": 25,
+     "completion_tokens": 256
+    }
+   ],
+   "at_4k": [
+    {
+     "tg": 22.535033447189534,
+     "tg_server": 22.535583153462706,
+     "pp": 440.98876733710705,
+     "pp_server": 453.9476154613839,
+     "ttft_s": 8.306334018707275,
+     "prompt_tokens": 3663,
+     "completion_tokens": 128
+    },
+    {
+     "tg": 20.639166846222775,
+     "tg_server": 20.63932838650344,
+     "pp": 382.8204435028381,
+     "pp_server": 489.3178940590721,
+     "ttft_s": 9.57629108428955,
+     "prompt_tokens": 3666,
+     "completion_tokens": 128
+    },
+    {
+     "tg": 20.988489276211666,
+     "tg_server": 20.987919551817022,
+     "pp": 382.9324948039441,
+     "pp_server": 488.9738649840161,
+     "ttft_s": 9.620494604110718,
+     "prompt_tokens": 3684,
+     "completion_tokens": 128
+    }
+   ],
+   "tg_short": 21.959370911994057,
+   "tg_4k": 20.988489276211666,
+   "pp_4k": 382.9324948039441,
+   "ttft_4k": 9.57629108428955
+  },
+  "tools": {
+   "call_ok": true,
+   "detail": "ok",
+   "arguments": {
+    "ticket_id": "QA-1042"
+   },
+   "tool_call": {
+    "type": "function",
+    "function": {
+     "name": "qa_ticket_status",
+     "arguments": "{\"ticket_id\":\"QA-1042\"}"
+    },
+    "id": "JxUX6XgRHC4kxi0cnXVvp0Jbomrj82Zz"
+   },
+   "final_text": "Ticket QA-1042 is currently **blocked**, and it's owned by the **integration lead**.",
+   "followup_ok": true
+  },
+  "needles": {
+   "ctx": 32768,
+   "needles": 1,
+   "prompt_tokens": 32777,
+   "slot_file": "live-Qwen3.8-27B-UD-Q4_K_XL.gguf-32768-1n-358af792.bin",
+   "estimate": "full prefill: >= 1 min at the 4K prefill rate (383 t/s), likely 2-4x longer at depth (the one past 128K run on the 27B took ~6900 s = 115 min)",
+   "mode": "prefill",
+   "restore_error": "HTTPError: HTTP Error 400: Bad Request",
+   "answer": "Vault 23: ELY-7227",
+   "ttft_s": 71.35882449150085,
+   "tg": 25.26741162845219,
+   "tg_server": 25.266296234690202,
+   "prompt_tokens_server": 32789,
+   "wall_s": 71.85041356086731,
+   "cached_tokens": 0,
+   "recall": 1.0,
+   "missed": [],
+   "saved": true
+  }
+ },
+ "mem": [
+  {
+   "check": "chat",
+   "before_gb": 48.966148376464844,
+   "after_gb": 45.54640579223633,
+   "min_gb": 45.54640579223633,
+   "seconds": 16.7
+  },
+  {
+   "check": "speed",
+   "before_gb": 45.54640579223633,
+   "after_gb": 42.230220794677734,
+   "min_gb": 42.230220794677734,
+   "seconds": 82.0
+  },
+  {
+   "check": "tools",
+   "before_gb": 42.230220794677734,
+   "after_gb": 41.223716735839844,
+   "min_gb": 41.223716735839844,
+   "seconds": 5.9
+  },
+  {
+   "check": "needles",
+   "before_gb": 41.223716735839844,
+   "after_gb": 41.433555603027344,
+   "min_gb": 41.223716735839844,
+   "seconds": 89.3
+  }
+ ],
+ "errors": {},
+ "crashes": 0,
+ "thresholds": {
+  "tg_4k": 20.0,
+  "tg_short": 21.0,
+  "ttft_warm": 2.0,
+  "needles": 3,
+  "tg_128k": 15.0
+ },
+ "gpu_error_lines_delta": null,
+ "table": [
+  {
+   "name": "decode @4K",
+   "value": 20.988489276211666,
+   "op": ">=",
+   "limit": 20.0,
+   "unit": "t/s",
+   "status": "PASS"
+  },
+  {
+   "name": "decode short",
+   "value": 21.959370911994057,
+   "op": ">=",
+   "limit": 21.0,
+   "unit": "t/s",
+   "status": "PASS"
+  },
+  {
+   "name": "warm TTFT (chat turns 2-8, median)",
+   "value": 0.5929903984069824,
+   "op": "<=",
+   "limit": 2.0,
+   "unit": "s",
+   "status": "PASS"
+  },
+  {
+   "name": "tool call well-formed + follow-up",
+   "value": true,
+   "op": "==",
+   "limit": true,
+   "unit": "",
+   "status": "PASS"
+  },
+  {
+   "name": "chat history recall (turn 8)",
+   "value": true,
+   "op": "==",
+   "limit": true,
+   "unit": "",
+   "status": "PASS"
+  },
+  {
+   "name": "needles @32K (1 needle)",
+   "value": 1,
+   "op": ">=",
+   "limit": 1,
+   "unit": "",
+   "status": "PASS"
+  },
+  {
+   "name": "decode @32K (info; threshold is for 128K)",
+   "value": 25.266296234690202,
+   "op": "info",
+   "limit": null,
+   "unit": "t/s",
+   "status": "INFO"
+  },
+  {
+   "name": "crashes",
+   "value": 0,
+   "op": "==",
+   "limit": 0,
+   "unit": "",
+   "status": "PASS"
+  },
+  {
+   "name": "MemAvailable minimum",
+   "value": 41.223716735839844,
+   "op": ">=",
+   "limit": 18.0,
+   "unit": "GB",
+   "status": "PASS"
+  },
+  {
+   "name": "VRAM headroom >= 0.4 GiB/card",
+   "value": null,
+   "op": "",
+   "limit": 0.4,
+   "unit": "GiB",
+   "status": "MANUAL"
+  }
+ ],
+ "overall": "PASS"
+}
