@@ -1,0 +1,12 @@
+{
+ "step": "abab-r2pre-27b-today-vs-preload",
+ "a": "r2pre-27b",
+ "b": "r2pre-27b",
+ "metric": "tg_4k",
+ "slots": [
+  "dense"
+ ],
+ "created": 1794692622.2951045,
+ "pre_a": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0",
+ "pre_b": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0; o=state/r2preload/bg27-$(date +%H%M%S).json; echo preload-out $o; setsid nohup timeout 900 /home/sebastian/noevia-work/agents/r2-preload-files/cachectl preload --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0 --threads 8 > $o 2>&1 < /dev/null &"
+}

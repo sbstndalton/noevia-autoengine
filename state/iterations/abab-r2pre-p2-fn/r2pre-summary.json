@@ -1,0 +1,455 @@
+{
+ "rows": [
+  {
+   "run": "A1",
+   "t_load_s": 12.3,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 34.34
+      }
+     }
+    },
+    {
+     "loop_s": 1.991,
+     "tensor_set_s": 1.959,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL0": {
+       "s": 1.989,
+       "gib": 1.76
+      }
+     }
+    },
+    {
+     "loop_s": 7.855,
+     "tensor_set_s": 7.779,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 7.853,
+       "gib": 7.71
+      }
+     }
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 26.82
+      }
+     }
+    },
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.33
+      }
+     }
+    },
+    {
+     "loop_s": 1.396,
+     "tensor_set_s": 1.382,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 1.396,
+       "gib": 2.25
+      }
+     }
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped",
+    "SYCL0",
+    "SYCL1"
+   ],
+   "t_healthy_s": 13.82,
+   "t_preload_s": null,
+   "t_prewarm_s": 11.2,
+   "tg": 18.221620877713942,
+   "tg_4k": 18.345866023949984,
+   "pp": 241.8155814173578,
+   "smoke": 8,
+   "g2_texts": "9d05189302d2",
+   "g1_text": "b0dde2fe4439",
+   "acc": 0.618421052631579,
+   "load_max": 15.71,
+   "noisy": false,
+   "c1": "majflt 54934 | MemAvail 41.88->35.47 GB | load 6.87->15.71 | resident 0.9517 | noise 0.0 cores | load max 15.71 | CACHE-UNSTABLE",
+   "error": null
+  },
+  {
+   "run": "A2",
+   "t_load_s": 12.4,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 34.34
+      }
+     }
+    },
+    {
+     "loop_s": 2.043,
+     "tensor_set_s": 2.01,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL0": {
+       "s": 2.041,
+       "gib": 1.76
+      }
+     }
+    },
+    {
+     "loop_s": 7.864,
+     "tensor_set_s": 7.786,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 7.862,
+       "gib": 7.71
+      }
+     }
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 26.82
+      }
+     }
+    },
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.33
+      }
+     }
+    },
+    {
+     "loop_s": 1.338,
+     "tensor_set_s": 1.322,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 1.337,
+       "gib": 2.25
+      }
+     }
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped",
+    "SYCL0",
+    "SYCL1"
+   ],
+   "t_healthy_s": 14.07,
+   "t_preload_s": null,
+   "t_prewarm_s": 11.6,
+   "tg": 18.393028081217253,
+   "tg_4k": 19.29608333870071,
+   "pp": 248.50287051730334,
+   "smoke": 8,
+   "g2_texts": "3346da82f029",
+   "g1_text": "b0dde2fe4439",
+   "acc": 0.592274678111588,
+   "load_max": 17.3,
+   "noisy": false,
+   "c1": "majflt 37961 | MemAvail 43.14->35.34 GB | load 10.89->17.3 | resident 0.9559 | noise 0.0 cores | load max 17.3 | CACHE-UNSTABLE",
+   "error": null
+  },
+  {
+   "run": "B1",
+   "t_load_s": 3.7,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 34.34
+      }
+     }
+    },
+    {
+     "loop_s": 0.372,
+     "tensor_set_s": 0.291,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL0": {
+       "s": 0.371,
+       "gib": 1.76
+      }
+     }
+    },
+    {
+     "loop_s": 1.629,
+     "tensor_set_s": 1.273,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 1.627,
+       "gib": 7.71
+      }
+     }
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 26.82
+      }
+     }
+    },
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.33
+      }
+     }
+    },
+    {
+     "loop_s": 0.477,
+     "tensor_set_s": 0.375,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 0.477,
+       "gib": 2.25
+      }
+     }
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped",
+    "SYCL0",
+    "SYCL1"
+   ],
+   "t_healthy_s": 6.03,
+   "t_preload_s": 3.82,
+   "t_prewarm_s": 9.7,
+   "tg": 18.568475306848,
+   "tg_4k": 18.346736658183936,
+   "pp": 242.78530321750483,
+   "smoke": 8,
+   "g2_texts": "1424f96912bb",
+   "g1_text": "b0dde2fe4439",
+   "acc": 0.6140350877192983,
+   "load_max": 16.15,
+   "noisy": false,
+   "c1": "majflt 82874 | MemAvail 41.34->35.55 GB | load 13.07->15.61 | resident 0.9405 | noise 0.0 cores | load max 16.15 | CACHE-UNSTABLE",
+   "error": null
+  },
+  {
+   "run": "B2",
+   "t_load_s": 3.6,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 34.34
+      }
+     }
+    },
+    {
+     "loop_s": 0.362,
+     "tensor_set_s": 0.282,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL0": {
+       "s": 0.361,
+       "gib": 1.76
+      }
+     }
+    },
+    {
+     "loop_s": 1.571,
+     "tensor_set_s": 1.238,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 1.57,
+       "gib": 7.71
+      }
+     }
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 70.62,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 26.82
+      }
+     }
+    },
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.33
+      }
+     }
+    },
+    {
+     "loop_s": 0.491,
+     "tensor_set_s": 0.382,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 2.58,
+     "per_buffer": {
+      "SYCL1": {
+       "s": 0.491,
+       "gib": 2.25
+      }
+     }
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped",
+    "SYCL0",
+    "SYCL1"
+   ],
+   "t_healthy_s": 5.28,
+   "t_preload_s": 3.73,
+   "t_prewarm_s": 9.5,
+   "tg": 18.110882034765996,
+   "tg_4k": 19.27800397484252,
+   "pp": 253.9523486856791,
+   "smoke": 8,
+   "g2_texts": "89f755c2bea1",
+   "g1_text": "b0dde2fe4439",
+   "acc": 0.6017316017316018,
+   "load_max": 15.74,
+   "noisy": false,
+   "c1": "majflt 49517 | MemAvail 42.52->35.42 GB | load 14.21->15.74 | resident 0.9517 | noise 0.0 cores | load max 15.74 | CACHE-UNSTABLE",
+   "error": null
+  }
+ ],
+ "load_ratio_B_over_A": [
+  0.301,
+  0.29
+ ],
+ "gate_load": true,
+ "identical": {
+  "g2_texts": false,
+  "g1_text": true
+ },
+ "loader_order": [
+  "CPU_Mapped",
+  "SYCL0",
+  "SYCL1"
+ ],
+ "loader_order_ok": true
+}

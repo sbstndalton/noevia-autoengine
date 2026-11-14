@@ -1,0 +1,215 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": false,
+ "previous_job": {
+  "job": "0042-0611-r1p27-fnprof",
+  "ended": "2026-11-14T21:43:22Z",
+  "model": null,
+  "current": "0042-0612-r2-preload-27b"
+ },
+ "before_load": {
+  "t": 1794692622.6,
+  "MemFree_gb": 3.15,
+  "MemAvailable_gb": 44.88,
+  "Cached_gb": 40.99,
+  "SwapFree_gb": 60.78,
+  "loadavg": [
+   2.46,
+   3.06,
+   5.62
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 11665408,
+    "fraction": 0.0007,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 671744,
+     "fraction": 0.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 0,
+     "fraction": 0.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 0,
+     "fraction": 0.0
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794692622.8,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 16933249024,
+     "resident": 671744,
+     "frac": 0.0
+    },
+    "cpu_lookup": {
+     "bytes": 715161600,
+     "resident": 0,
+     "frac": 0.0
+    }
+   },
+   "total": {
+    "bytes": 17648410624,
+    "resident": 671744,
+    "frac": 0.0
+   },
+   "mem_available": 48134275072,
+   "cached": 44011601920,
+   "mlocked": 10006528
+  }
+ },
+ "window_start": {
+  "t": 1794692654.7,
+  "MemFree_gb": 27.99,
+  "MemAvailable_gb": 45.32,
+  "Cached_gb": 16.83,
+  "SwapFree_gb": 60.34,
+  "loadavg": [
+   2.89,
+   3.11,
+   5.55
+  ],
+  "majflt": 7198,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 16946843648,
+    "fraction": 0.9596,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 13201408,
+     "fraction": 0.0185
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794692655.2,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 16933249024,
+     "resident": 16933249024,
+     "frac": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715161600,
+     "resident": 13201408,
+     "frac": 0.0185
+    }
+   },
+   "total": {
+    "bytes": 17648410624,
+    "resident": 16946450432,
+    "frac": 0.9602
+   },
+   "mem_available": 48616296448,
+   "cached": 18081042432,
+   "mlocked": 10006528
+  },
+  "cachectl_faults": {
+   "at": 1794692655.2,
+   "source": "/sys/fs/cgroup/system.slice/docker-8e4eac27eb3870661e7f2938b9bf406a7513259a75bb6e7f4eba016f839613a8.scope",
+   "majflt": 7198
+  }
+ },
+ "window_end": {
+  "t": 1794692882.9,
+  "MemFree_gb": 15.26,
+  "MemAvailable_gb": 34.65,
+  "Cached_gb": 18.68,
+  "SwapFree_gb": 60.46,
+  "loadavg": [
+   8.45,
+   6.12,
+   6.24
+  ],
+  "majflt": 10694,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17081790464,
+    "fraction": 0.9673,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 137547776,
+     "fraction": 0.1923
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794692883.4,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 16933249024,
+     "resident": 16933249024,
+     "frac": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715161600,
+     "resident": 137547776,
+     "frac": 0.1923
+    }
+   },
+   "total": {
+    "bytes": 17648410624,
+    "resident": 17070796800,
+    "frac": 0.9673
+   },
+   "mem_available": 37162962944,
+   "cached": 20058230784,
+   "mlocked": 10006528
+  },
+  "cachectl_faults": {
+   "at": 1794692883.4,
+   "source": "/sys/fs/cgroup/system.slice/docker-8e4eac27eb3870661e7f2938b9bf406a7513259a75bb6e7f4eba016f839613a8.scope",
+   "majflt": 10694
+  }
+ },
+ "load_max_window": 9.62,
+ "noise_cores": 0.68,
+ "noise_cpus": "0-15",
+ "own_cpu_measured": true,
+ "noisy": false,
+ "majflt_window": 3496,
+ "majflt_total": 10694,
+ "mem_available_min_gb": 34.65,
+ "cache_unstable": false
+}

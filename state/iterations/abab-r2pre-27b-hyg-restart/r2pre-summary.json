@@ -1,0 +1,205 @@
+{
+ "rows": [
+  {
+   "run": "A1",
+   "t_load_s": 8.1,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.67
+      }
+     }
+    },
+    {
+     "loop_s": 7.191,
+     "tensor_set_s": 6.671,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {}
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped"
+   ],
+   "t_healthy_s": 9.0,
+   "t_preload_s": null,
+   "t_prewarm_s": null,
+   "tg": 23.80440684457461,
+   "tg_4k": 23.959551817003113,
+   "pp": 400.70268620213767,
+   "smoke": 9,
+   "g2_texts": "0654d7b79890",
+   "g1_text": "6d703c012280",
+   "acc": 0.5829787234042553,
+   "load_max": 2.15,
+   "noisy": false,
+   "c1": "majflt 0 | MemAvail 42.11->33.83 GB | load 1.76->1.7 | resident 0.0419 | noise 0.59 cores | load max 2.15",
+   "error": null
+  },
+  {
+   "run": "A2",
+   "t_load_s": 15.2,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.67
+      }
+     }
+    },
+    {
+     "loop_s": 14.351,
+     "tensor_set_s": 14.224,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {}
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped"
+   ],
+   "t_healthy_s": 18.0,
+   "t_preload_s": null,
+   "t_prewarm_s": null,
+   "tg": 23.700972826861946,
+   "tg_4k": 23.304271628847545,
+   "pp": 399.0664366980417,
+   "smoke": 9,
+   "g2_texts": "0654d7b79890",
+   "g1_text": "6d703c012280",
+   "acc": 0.5829787234042553,
+   "load_max": 4.38,
+   "noisy": false,
+   "c1": "majflt 0 | MemAvail 42.4->34.37 GB | load 2.78->3.41 | resident 0.0463 | noise 1.05 cores | load max 4.38",
+   "error": null
+  },
+  {
+   "run": "B1",
+   "t_load_s": 15.1,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.67
+      }
+     }
+    },
+    {
+     "loop_s": 14.245,
+     "tensor_set_s": 14.111,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {}
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped"
+   ],
+   "t_healthy_s": 18.0,
+   "t_preload_s": null,
+   "t_prewarm_s": null,
+   "tg": 23.808216739840756,
+   "tg_4k": 23.68164943419707,
+   "pp": 398.5391744937183,
+   "smoke": 9,
+   "g2_texts": "0654d7b79890",
+   "g1_text": "6d703c012280",
+   "acc": 0.5829787234042553,
+   "load_max": 2.91,
+   "noisy": false,
+   "c1": "majflt 0 | MemAvail 42.29->34.13 GB | load 1.72->2.91 | resident 0.0452 | noise 0.96 cores | load max 2.91",
+   "error": null
+  },
+  {
+   "run": "B2",
+   "t_load_s": 15.3,
+   "load_timing": [
+    {
+     "mmap_s": 0.0
+    },
+    {
+     "loop_s": 0.0,
+     "tensor_set_s": 0.0,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {
+      "CPU_Mapped": {
+       "s": 0.0,
+       "gib": 0.67
+      }
+     }
+    },
+    {
+     "loop_s": 14.372,
+     "tensor_set_s": 14.25,
+     "staging_wait_s": 0.0,
+     "file_read_s": 0.0,
+     "model_gib": 16.44,
+     "per_buffer": {}
+    }
+   ],
+   "load_order": [
+    "CPU_Mapped"
+   ],
+   "t_healthy_s": 18.0,
+   "t_preload_s": null,
+   "t_prewarm_s": null,
+   "tg": 23.694028446324975,
+   "tg_4k": 23.964046880461403,
+   "pp": 397.0771816102689,
+   "smoke": 9,
+   "g2_texts": "0654d7b79890",
+   "g1_text": "6d703c012280",
+   "acc": 0.5829787234042553,
+   "load_max": 3.81,
+   "noisy": false,
+   "c1": "majflt 0 | MemAvail 42.39->34.61 GB | load 3.6->1.74 | resident 0.046 | noise 0.51 cores | load max 3.81",
+   "error": null
+  }
+ ],
+ "load_ratio_B_over_A": [
+  1.864,
+  1.007
+ ],
+ "gate_load": false,
+ "identical": {
+  "g2_texts": true,
+  "g1_text": true
+ },
+ "loader_order": [
+  "CPU_Mapped"
+ ],
+ "loader_order_ok": true
+}

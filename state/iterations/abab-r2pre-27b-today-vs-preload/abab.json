@@ -1,0 +1,91 @@
+{
+ "step": "abab-r2pre-27b-today-vs-preload",
+ "a": "r2pre-27b",
+ "b": "r2pre-27b",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    23.752562317765502,
+    24.050826577028594
+   ],
+   "b": [
+    23.440664798079304,
+    23.39010611143336
+   ],
+   "pair_diffs": [
+    -0.0131,
+    -0.0275
+   ],
+   "mean_diff": -0.0203,
+   "pairs_agree": true,
+   "secondary_mean_diff": {
+    "tg": -0.0155,
+    "pp": -0.0138
+   },
+   "regressions": [],
+   "load_max": [
+    9.62,
+    12.93,
+    6.32,
+    2.51
+   ],
+   "noise_cores": [
+    0.68,
+    1.99,
+    0.51,
+    0.46
+   ],
+   "verdict": "noisy",
+   "reason": "other work above 1.5 cores on CPUs 0-15 in a measured window (per run [0.68, 1.99, 0.51, 0.46], load max [9.62, 12.93, 6.32, 2.51]); re-measure on a quiet host",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 24.107446408620035,
+     "tg_4k": 23.752562317765502,
+     "pp": 395.8445496817675,
+     "smoke": 9,
+     "load": 2.88525390625,
+     "c1": "majflt 3496 | MemAvail 45.32->34.65 GB | load 2.89->8.45 | resident 0.9673 | noise 0.68 cores | load max 9.62"
+    },
+    {
+     "tag": "B1",
+     "tg": 23.32472192474861,
+     "tg_4k": 23.440664798079304,
+     "pp": 384.26068357346105,
+     "smoke": 9,
+     "load": 10.16455078125,
+     "c1": "majflt 0 | MemAvail 42.47->31.64 GB | load 10.09->8.54 | resident 1.0 | noise 1.99 cores | load max 12.93 | NOISY"
+    },
+    {
+     "tag": "A2",
+     "tg": 23.831741609354747,
+     "tg_4k": 24.050826577028594,
+     "pp": 402.43637369293566,
+     "smoke": 9,
+     "load": 6.3203125,
+     "c1": "majflt 2424 | MemAvail 42.28->34.17 GB | load 6.32->2.54 | resident 1.0 | noise 0.51 cores | load max 6.32"
+    },
+    {
+     "tag": "B2",
+     "tg": 23.864749845276496,
+     "tg_4k": 23.39010611143336,
+     "pp": 403.08769736535737,
+     "smoke": 9,
+     "load": 2.509765625,
+     "c1": "majflt 0 | MemAvail 42.13->33.83 GB | load 2.51->1.85 | resident 1.0 | noise 0.46 cores | load max 2.51"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0",
+  "B": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0; o=state/r2preload/bg27-$(date +%H%M%S).json; echo preload-out $o; setsid nohup timeout 900 /home/sebastian/noevia-work/agents/r2-preload-files/cachectl preload --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0 --threads 8 > $o 2>&1 < /dev/null &"
+ },
+ "at": "2026-11-14T22:01Z"
+}
