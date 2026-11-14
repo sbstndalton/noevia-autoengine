@@ -1,0 +1,49 @@
+Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.
+[claude-code:unrecognized_model] {"model":"claude-fable-5-2","query_source":"sdk"}
+**Scope limits:** I could not read `VBATCH.md` / `SSD-PORT.md` (worktree reads were denied), and the diff omits files it depends on: `ggml-alloc.c` (`ggml_gallocr_set_auto_reserve`, `set_host_prefault`), `ggml-backend.h`, `common/common.cpp`, `common/inferssd/options.*` and the vendored dirs. Line numbers below are lines in `vbatch-hooks.diff`.
+
+## 1. Default-off safety
+Within this diff, no flags means no SSD runtime, no sink nodes and no changed ubatch, reserve or sync behaviour. Hooks that run unconditionally:
+
+| Hook | diff line | Effect when off |
+|---|---|---|
+| `common_ssd_prepare(params)` | 17 | Source not in diff; unverified |
+| Scheduler fields, `prepared_graph` checks, `auto_reserve=true` | 121-157, 257, 268 | Flag tests only |
+| CPU work buffer rewrite | 385-401 | Same free-before-grow; OOM now returns `ALLOC_FAILED` instead of throwing |
+| ~18 extra `strcmp` in `get_proc_address` | 469-520 | Init only |
+| `GGML_SYCL_PINNED_*` | 550-582 | Atomic add on pool alloc if `GGML_SYCL_SSD_TIER` is built |
+| `dup(fd)` per mmapped model file | 731 | One extra fd per shard; no result change |
+| `reserve_compute_graph`, `sched_reserve` token count | 1210, 1006 | Fall straight through to the original calls |
+| `drop_expert_mmap_pages_after_prompt()` on every multi-token decode | 1501 | Empty-vector check |
+| Five new `graph_params` fields in the reuse compare | 1565, 2050 | Constants |
+| `build_moe_prefetch_hint` (qwen4exp) | 2535 | Returns nullptr, no nodes |
+| Server `request_begin` / `prefill_done` / `request_end`, preload, `verify_commit` | 4352-4414 | Early return on `!cpu_sink_enabled` / zero epoch |
+
+`AE_VERIFY_*` and `AE_MTP_EXPERTS` are only read behind the sink or `--defer-experts`.
+
+One hole: `LLAMA_ARG_DEFER_EXPERTS` (line 60) is neither `--ssd-*` nor `AE_*`. Set alone, it forces warmup off, pins MoE experts to CPU mmap ignoring `-ot` (2283-2297), and drops their pages after every prompt, with no sink.
+
+## 2 and 3. Ranked findings
+
+1. **High (review gap).** `ggml-alloc.c` changes sit on every graph allocation and are not in the diff. Default-off cannot be signed off without them.
+2. **Medium, SSD on.** `decode()` drops all expert pages when `n_tokens_all > 1` (1501). Verify batches are now 2–4 tokens, so every verify step does an madvise + fadvise sweep plus an INFO log line (3642). With the default `AE_MTP_EXPERTS=sink`, that evicts the MTP head's mapped experts, so each draft re-reads them from disk. Gate on `!cpu_sink_decode_active`.
+3. **Medium, SSD on.** Exceptions escape `llama_decode`, which has no try/catch on master (`src/llama-context.cpp:5158`).
+   - **DeepSeek4/41:** a 2–4 row decode batch now enters the sink branch (1941) and throws `token_batch` (3471, 1961); before vbatch it fell through to `MUL_MAT_ID`.
+   - **LoRA:** an adapter applied after load throws the `lora` refusal at decode time (1957).
+   - **Sink init:** `begin()` → `initialize()` (2922) is unguarded in `process_ubatch`, unlike `prepare_graph` (1581).
+4. **Medium, SSD on.** Nothing in the hooks caps the draft at `AE_VERIFY_MAX-1`. A longer draft runs `MUL_MAT_ID` over the dropped mmaps (1369): correct but very slow. Confirm the launch config or the Rust policy caps it.
+5. **Low.** `cpu_sink_step_valid` is only cleared inside the `cpu_sink_cache_batch_decode` block (1418-1426), so prefill never resets it. The step counter continues across requests, contrary to the comment at 3339-3342.
+6. **Low.** `n_accepted` semantics are right: `accepted.size()` is row 0 plus accepted drafts, restore passes 0, replay passes all. The restore predicate (4412) duplicates `use_ckpt_tgt` and can drift. With `-ub` below the verify rows, the batch splits into two `aeb_begin`s and the commit count is misapplied (heat only).
+7. **Low.** `aeb_*` state is process-global with no epoch on `aeb_plan`. A 0-row last layer is handled (1934). A decode ubatch above the max whose cropped last layer has 4 rows or fewer builds a sink node in a non-decode cache phase (1941 vs 3329).
+8. **Info.** Any sink read error is `GGML_ABORT` (3230). Node and runtime lifetime and destruction order look right (750-771, 1807-1810). Whether the SYCL provider keeps `&services` past the context is outside the diff.
+
+**27B dense, no flags, `-sm tensor`, MTP:** `n_expert == 0` and a null `ssd_runtime` mean nothing in this diff changes results, graphs or sync. The only differences are the dup'd fd and no-op calls, subject to finding 1. The MTP context never gets a runtime (830-835).
+
+## Verdict
+Fix first:
+- Review `ggml-alloc.c`, `common.cpp` and `common_ssd_prepare` for default-off behaviour (finding 1).
+- Stop the page drop on verify batches (finding 2).
+- Catch or fall through on decode-time refusals (finding 3).
+- Confirm the draft cap (finding 4).
+
+For the dense 27B with no flags, the reviewed hooks are safe to make default once the first item is done.

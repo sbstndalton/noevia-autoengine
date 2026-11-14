@@ -1,0 +1,45 @@
+{
+ "step": "d01a-27b-mtp-n2",
+ "baseline_step": "d00-27b-v31-base",
+ "engine": "ae-llama-b303",
+ "feature": "dense-mtp-n",
+ "note": "b50-dense lever 1: built-in MTP n=2 on the d00 config (V3.1, n=3)",
+ "decision": "revert",
+ "detail": "revert: @4K 25.2 -> 23.9 (goal metric, lead 09:13Z); bench 21.3 -> 22.0",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 21.998087495762807,
+   "pp": 408.39198566147877,
+   "ram_peak_gb": 10.65,
+   "vram_gib": [
+    10.2,
+    10.18
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 23.9475606762617,
+   "load": 2.2197265625,
+   "draft_acceptance": 0.5829787234042553,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.333224826940782,
+    "pp": 407.97913964875136
+   },
+   "ratio": {
+    "tg": 1.031,
+    "pp": 1.001
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T08:50Z"
+}

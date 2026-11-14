@@ -1,0 +1,68 @@
+{
+ "engine": "combo",
+ "note": "ae-speed v1 re-baseline: Flash-Next IQ3_XXS STOCK reference (combo llama.cpp, planner combo/tiered+mtp) with the measured working stock layout -ts 26,22 --n-cpu-moe 42 -ub 1024 (b50-sonnet / HAND_TUNED)",
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "stock",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "predicted_tg": null,
+   "config": {
+    "engine": "llamacpp",
+    "image": "combo",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+     "n_max": 2,
+     "bytes": 2786204800
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {}
+   }
+  }
+ ],
+ "step": "040d-v1-flashnext-stock",
+ "created": 1794588749.6885755,
+ "feature": "yardstick-v1",
+ "baseline_step": null
+}

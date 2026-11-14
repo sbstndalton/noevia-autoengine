@@ -1,0 +1,42 @@
+{
+ "step": "017c-27b-ours-tensor-ctx0-rerun",
+ "baseline_step": "013b-27b-prod-tensor-mtp",
+ "engine": "ae-llama-b303",
+ "feature": "27b-tensor-ours",
+ "note": "017b re-run with per-container swap accounting (017b: 22.8 t/s, gate pass, but judged swapped from the host-wide pswpin 858 MB while host MemAvailable stayed >= 38.4 GB) (vs 013b prod 19.2)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 23.087123999070858,
+   "pp": 407.4179090779753,
+   "ram_peak_gb": 20.2,
+   "vram_gib": [
+    10.23,
+    10.21
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 19.179109610977072,
+    "pp": 382.46720204831274
+   },
+   "ratio": {
+    "tg": 1.204,
+    "pp": 1.065
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T06:34Z"
+}

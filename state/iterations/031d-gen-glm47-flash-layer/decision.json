@@ -1,0 +1,45 @@
+{
+ "step": "031d-gen-glm47-flash-layer",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "generalise",
+ "note": "li49 generalisation check: default build autoengine-llama:bf05bb7-ring, planner config ae-llama/layer (prior: 000 28.2 t/s (stock combo)) (031b: tensor split unsupported for deepseek2; planner now excludes it)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "generalise",
+   "model": "GLM-4.7-Flash-UD-Q4_K_XL-116057",
+   "tg": 28.441491470963154,
+   "pp": 1207.223476923142,
+   "ram_peak_gb": 18.89,
+   "vram_gib": [
+    11.56,
+    7.87
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 24.568070842539655,
+   "load": 5.24072265625,
+   "draft_acceptance": null,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 28.194869109784783,
+    "pp": 1201.6982526952725
+   },
+   "ratio": {
+    "tg": 1.009,
+    "pp": 1.005
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T16:32Z"
+}

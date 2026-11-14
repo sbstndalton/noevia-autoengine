@@ -1,0 +1,23 @@
+{
+ "step": "017a-27b-ours-tensor-ctx0",
+ "baseline_step": "013b-27b-prod-tensor-mtp",
+ "engine": "ae-llama-b303",
+ "feature": "27b-tensor-ours",
+ "note": "27B on our build b303b74: tensor split + built-in MTP n=3 + trimmed head, with SYCL_ENABLE_DEFAULT_CONTEXTS=0 (forces the old host-staged allreduce exchange instead of the cross-device-barrier fast path of upstream 2c93f0b6e, the suspected cmdlist_hw.inl:3310 abort) (vs 013b prod 19.2)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T05:56Z"
+}

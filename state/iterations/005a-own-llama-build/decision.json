@@ -1,0 +1,41 @@
+{
+ "step": "005a-own-llama-build",
+ "baseline_step": "004b-all-on-gpu0",
+ "engine": "ae-llama",
+ "feature": "mtp-trim",
+ "note": "our combo llama.cpp build (engine/llama + PR 31037/31415 code), trim OFF: must equal 004b",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 43.6209159667238,
+   "pp": 1221.3173235291179,
+   "ram_peak_gb": 11.1,
+   "vram_gib": [
+    7.45
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 43.520304585465034,
+    "pp": 1205.1475375470054
+   },
+   "ratio": {
+    "tg": 1.002,
+    "pp": 1.013
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-12T21:31Z"
+}

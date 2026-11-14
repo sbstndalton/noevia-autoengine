@@ -1,3 +1,117 @@
-vtune: Error: Cannot collect GPU hardware metrics because neither libigdmd.so nor libmd.so was found. Make sure you have installed Metrics Discovery API library from https://github.com/intel/metrics-discovery. See Error Message: Cannot Collect GPU Hardware Metrics help topic for more details.
-vtune: Error: Result path `/work/vt-gemma4-26b' does not exist.
-vtune: Error: Result path `/work/vt-gemma4-26b' does not exist.
+vtune: Collection started. To stop the collection, either press CTRL-C or enter from another console window: vtune -r /work/vt-gemma4-26b -command stop.
+Build with Macros:
+  GGML_SYCL_DNNL: yes
+  GGML_SYCL_F16: yes
+  GGML_SYCL_FORCE_MMQ: no
+  GGML_SYCL_SUPPORT_XMX: yes
+  GGML_SYCL_GRAPH: yes
+  GGML_SYCL_SUPPORT_LEVEL_ZERO_API: yes
+  GGML_SYCL_SUPPORT_VMM: yes
+Running with Environment Variables:
+  GGML_SYCL_DEBUG: 0
+  GGML_SYCL_DEV_DEBUG: 0
+  GGML_SYCL_DEV2DEV_MEMCPY: 0 (SYCL API)
+  GGML_SYCL_GET_MEM_API: 0 (Level Zero API)
+  GGML_SYCL_ENABLE_DNN: 1
+  GGML_SYCL_FA_ONEDNN: 1
+  GGML_SYCL_FA_ONEDNN_MAX_KV: 0
+  GGML_SYCL_ENABLE_MKL_FA: 1
+  GGML_SYCL_FA_DPAS: 1
+  GGML_SYCL_MEMTRACE: 0
+  GGML_SYCL_MEMTRACE_STEP: 64
+  GGML_SYCL_ENABLE_FLASH_ATTN: 1
+  GGML_SYCL_ENABLE_GRAPH: 0
+  GGML_SYCL_GRAPH_EVICTION_TIMEOUT: 10
+  GGML_SYCL_ENABLE_OPT: 1
+  GGML_SYCL_XMX_GATHER_TYPES: -1
+  GGML_SYCL_MMID_SCHED: 1
+  GGML_SYCL_XMX_GATHER_SHAPES: 255
+  GGML_SYCL_DYNAMIC_PRECISION: F16
+  GGML_SYCL_DYNAMIC_REQUIRED_PRECISION: F32
+  GGML_SYCL_ENABLE_VMM: 1
+  GGML_SYCL_ENABLE_FUSION: 1
+  GGML_SYCL_UPLOAD_STAGING_SLOTS: 4
+  GGML_SYCL_ENABLE_ESIMD: 1
+  GGML_SYCL_MMVQ_WIDE: 1
+  GGML_SYCL_ENABLE_XMX_ESIMD: 1
+  GGML_SYCL_XMX_MAX_COLS: 80
+  GGML_SYCL_XMX_GLU_MAX_COLS: 16
+  GGML_SYCL_PRIORITIZE_DMMV: 0
+  GGML_SYCL_USE_ASYNC_MEM_OP: 1
+  GGML_SYCL_USE_LEVEL_ZERO_API: 1
+  GGML_SYCL_USM_SYSTEM: 0
+  GGML_SYCL_BMG_VRAM_CHECK: 1
+  GGML_SYCL_ENABLE_HOST_PINNED_MEM: 1
+  GGML_SYCL_HOST_PINNED_MEM_2G: 0
+  GGML_SYCL_SPARSE_FA: 0
+  GGML_SYCL_SPARSE_FA_DEBUG: 0
+  GGML_SYCL_SPARSE_FA_MARGIN: 256
+Found 1 SYCL devices:
+|  |                   |                                       |       |Max    |        |Max  |Global |                     |
+|  |                   |                                       |       |compute|Max work|sub  |mem    |                     |
+|ID|        Device Type|                                   Name|Version|units  |group   |group|size   |       Driver version|
+|--|-------------------|---------------------------------------|-------|-------|--------|-----|-------|---------------------|
+| 0| [level_zero:gpu:0]|             Intel Arc Pro B50 Graphics|   20.1|    128|    1024|   32| 17095M|         1.15.38308+1|
+SYCL Optimization Feature:
+|ID|        Device Type|Reorder|
+|--|-------------------|-------|
+| 0| [level_zero:gpu:0]|      Y|
+| model                          |       size |     params | backend    | ngl |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | --------------: | -------------------: |
+| gemma4 26B.A4B Q4_0            |  13.43 GiB |    25.23 B | SYCL       |  99 |   1 |            tg32 |         31.92 ± 0.00 |
+
+build: unknown (0)
+vtune: Collection stopped.
+vtune: Using result path `/work/vt-gemma4-26b'
+vtune: Executing actions  0 %                                                  vtune: Executing actions  0 % Finalizing results                               vtune: Executing actions  0 % Finalizing the result                            vtune: Executing actions  0 % Clearing the database                            vtune: Executing actions  7 % Clearing the database                            vtune: Executing actions  7 % Loading raw data to the database                 vtune: Executing actions  7 % Loading 'systemcollector-37-f73fb9e6bcba.sc' filevtune: Executing actions 12 % Loading 'systemcollector-37-f73fb9e6bcba.sc' filevtune: Executing actions 12 % Loading '37-42.0.trace' file                     vtune: Executing actions 12 % Loading 'userapicollector-42-109f4f1a.trace' filevtune: Executing actions 12 % Updating precomputed scalar metrics              vtune: Executing actions 14 % Updating precomputed scalar metrics              vtune: Executing actions 14 % Processing profile metrics and debug information vtune: Executing actions 19 % Processing profile metrics and debug information vtune: Executing actions 19 % Setting data model parameters                    vtune: Executing actions 19 % Resolving module symbols                         vtune: Executing actions 19 % Resolving information for dangling locations     vtune: Executing actions 19 % Resolving information for `llama-bench'          vtune: Executing actions 20 % Resolving information for `llama-bench'          vtune: Executing actions 20 % Resolving information for `libstdc++.so.6'       
+vtune: Warning: Cannot locate debugging information for file `/lib/x86_64-linux-gnu/libstdc++.so.6'.
+vtune: Executing actions 21 % Resolving information for `libstdc++.so.6'       vtune: Executing actions 21 % Resolving information for `libze_intel_gpu.so.1' 
+vtune: Warning: Cannot locate debugging information for file `/lib/x86_64-linux-gnu/libze_intel_gpu.so.1'.
+vtune: Executing actions 22 % Resolving information for `libze_intel_gpu.so.1' vtune: Executing actions 22 % Resolving bottom user stack information          vtune: Executing actions 23 % Resolving bottom user stack information          vtune: Executing actions 23 % Resolving thread name information                vtune: Executing actions 24 % Resolving thread name information                vtune: Executing actions 24 % Resolving call target names for dynamic code     vtune: Executing actions 25 % Resolving call target names for dynamic code     vtune: Executing actions 25 % Resolving interrupt name information             vtune: Executing actions 26 % Resolving interrupt name information             vtune: Executing actions 26 % Processing profile metrics and debug information vtune: Executing actions 28 % Processing profile metrics and debug information vtune: Executing actions 29 % Processing profile metrics and debug information vtune: Executing actions 30 % Processing profile metrics and debug information vtune: Executing actions 31 % Processing profile metrics and debug information vtune: Executing actions 32 % Processing profile metrics and debug information vtune: Executing actions 33 % Processing profile metrics and debug information vtune: Executing actions 34 % Processing profile metrics and debug information vtune: Executing actions 35 % Processing profile metrics and debug information vtune: Executing actions 35 % Setting data model parameters                    vtune: Executing actions 35 % Precomputing frequently used data                vtune: Executing actions 35 % Precomputing frequently used data                vtune: Executing actions 36 % Precomputing frequently used data                vtune: Executing actions 38 % Precomputing frequently used data                vtune: Executing actions 39 % Precomputing frequently used data                vtune: Executing actions 40 % Precomputing frequently used data                vtune: Executing actions 41 % Precomputing frequently used data                vtune: Executing actions 41 % Updating precomputed scalar metrics              vtune: Executing actions 42 % Updating precomputed scalar metrics              vtune: Executing actions 42 % Discarding redundant overtime data               vtune: Executing actions 44 % Discarding redundant overtime data               vtune: Executing actions 44 % Saving the result                                vtune: Executing actions 46 % Saving the result                                vtune: Executing actions 48 % Saving the result                                vtune: Executing actions 50 % Saving the result                                vtune: Executing actions 50 % Generating a report                              vtune: Executing actions 50 % Setting data model parameters                    vtune: Executing actions 75 % Setting data model parameters                    vtune: Executing actions 75 % Generating a report                              Elapsed Time: 12.783s
+
+Hottest Host Tasks
+Host Task                                     Task Time  % of Elapsed Time(%)  Task Count
+--------------------------------------------  ---------  --------------------  ----------
+zeCommandListAppendLaunchKernelWithArguments     0.145s                  1.1%      48,908
+zeCommandListAppendMemoryFill                    0.135s                  1.1%         238
+zeModuleCreate                                   0.060s                  0.5%          20
+zeCommandListCreateImmediate                     0.019s                  0.2%          13
+zeMemAllocHost                                   0.016s                  0.1%           8
+[Others]                                         0.029s                  0.2%       5,966
+
+Hottest GPU Computing Tasks
+Computing Task                                                                                                                                                                                                                                                                                                                                                                      Total Time  Instance Count
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------  ----------  --------------
+launch_mul_mat_vec_q_moe<(int)32, (int)4, block_q4_0, (int)2, &(vec_dot_q4_0_q8_1(void const*, block_q8_1 const*, int const&))>(void, void const*, void const*, int const*, float*, int, int, int, unsigned long, unsigned long, unsigned long, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)3>)#1}      0.329s             990
+launch_mul_mat_vec_q_moe<(int)32, (int)4, block_q4_0, (int)2, &(vec_dot_q4_0_q8_1(void const*, block_q8_1 const*, int const&))>(void, void const*, void const*, int const*, float*, int, int, int, unsigned long, unsigned long, unsigned long, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)3>)#1}      0.174s             990
+dequantize_mul_mat_vec_q6_K_sycl_reorder_esimd(void const*, float const*, float*, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)1>)#1}                                                                                                                                                          0.092s              33
+reorder_mul_mat_vec_q4_0_q8_1_sycl(void const*, void const*, float*, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)3>)#1}                                                                                                                                                                       0.056s           1,980
+reorder_mul_mat_vec_q4_0_q8_1_sycl(void const*, void const*, float*, int, int, sycl::_V1::queue*)::{lambda(sycl::_V1::handler&)#1}::operator()(sycl::_V1::handler&) const::{lambda(sycl::_V1::nd_item<(int)3>)#1}                                                                                                                                                                       0.037s           1,980
+[Others]                                                                                                                                                                                                                                                                                                                                                                                0.259s          42,935
+Collection and Platform Info
+    Application Command Line: /app/llama-bench "-m" "/m/models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf" "-ngl" "99" "-fa" "1" "-p" "0" "-n" "32" "-r" "1" 
+    Operating System: 7.0.0-42-generic DISTRIB_ID=Ubuntu DISTRIB_RELEASE=24.04 DISTRIB_CODENAME=noble DISTRIB_DESCRIPTION="Ubuntu 24.04.5 LTS"
+    Computer Name: f73fb9e6bcba
+    Result Size: 32.0 MB 
+    Collection start time: 22:07:48 12/11/2026 UTC
+    Collection stop time: 22:08:02 12/11/2026 UTC
+    Collector Type: User-mode sampling and tracing
+    CPU
+        Name: Intel(R) microarchitecture code named Arrowlake-S
+        Frequency: 3.072 GHz
+        Logical CPU Count: 24
+    GPU
+        GPU 0: 0:4:0.0 : Display controller: Intel Corporation Device 0xe212
+            Vendor: Intel Corporation
+        GPU 1: 0:8:0.0 : Display controller: Intel Corporation Device 0xe212
+            Vendor: Intel Corporation
+
+If you want to skip descriptions of detected performance issues in the report,
+enter: vtune -report summary -report-knob show-issues=false -r <my_result_dir>.
+Alternatively, you may view the report in the csv format: vtune -report
+<report_name> -format=csv.
+vtune: Executing actions 100 % Generating a report                             vtune: Executing actions 100 % done                                            
+vtune: Using result path `/work/vt-gemma4-26b'
+vtune: Executing actions  0 %                                                  vtune: Executing actions  0 % Finalizing results                               vtune: Executing actions 50 % Finalizing results                               vtune: Executing actions 50 % Generating a report                              vtune: Executing actions 50 % Setting data model parameters                    vtune: Executing actions 75 % Setting data model parameters                    vtune: Executing actions 75 % Generating a report                              vtune: Executing actions 100 % Generating a report                             vtune: Executing actions 100 % done                                            
+vtune: Using result path `/work/vt-gemma4-26b'
+vtune: Executing actions  0 %                                                  vtune: Executing actions  0 % Finalizing results                               vtune: Executing actions 50 % Finalizing results                               vtune: Executing actions 50 % Generating a report                              vtune: Executing actions 50 % Setting data model parameters                    vtune: Executing actions 75 % Setting data model parameters                    vtune: Executing actions 75 % Generating a report                              vtune: Executing actions 100 % Generating a report                             vtune: Executing actions 100 % done                                            

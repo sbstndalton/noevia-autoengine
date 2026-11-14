@@ -1,0 +1,43 @@
+{
+ "step": "017b-27b-ours-tensor-ctx0-notrim",
+ "baseline_step": "013b-27b-prod-tensor-mtp",
+ "engine": "ae-llama-b303",
+ "feature": "27b-tensor-ours",
+ "note": "27B on our build b303b74: tensor split + built-in MTP n=3, NO trim (017a hit GGML_ASSERT size % chunk_size_full at load: the trimmed head is copied from a split tensor), SYCL_ENABLE_DEFAULT_CONTEXTS=0 (vs 013b prod 19.2)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 22.827681774868484,
+   "pp": 398.11002825573655,
+   "ram_peak_gb": 27.19,
+   "vram_gib": [
+    10.23,
+    10.21
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 19.179109610977072,
+    "pp": 382.46720204831274
+   },
+   "ratio": {
+    "tg": 1.19,
+    "pp": 1.041
+   },
+   "verdict": "revert",
+   "note": "swapped 857.7 MB: failed run, lower the memory plan"
+  }
+ ],
+ "at": "2026-11-13T06:12Z"
+}

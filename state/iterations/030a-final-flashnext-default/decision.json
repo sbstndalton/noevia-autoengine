@@ -1,0 +1,45 @@
+{
+ "step": "030a-final-flashnext-default",
+ "baseline_step": null,
+ "engine": "ae-llama-ssd",
+ "feature": "final-default",
+ "note": "Phase 1 goal 3 final run: Flash-Next IQ3_XXS on the ONE default build, planner best-predicted config (ssd-tier + MTP n=2, union)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 11.280824670433406,
+   "pp": 50.05634210517928,
+   "ram_peak_gb": 21.05,
+   "vram_gib": [
+    13.29,
+    14.43
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 13.472329296296214,
+   "load": 3.16650390625,
+   "draft_acceptance": 0.611353711790393,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 14.298870686732414,
+    "pp": 49.590175401187636
+   },
+   "ratio": {
+    "tg": 0.789,
+    "pp": 1.009
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T16:02Z"
+}

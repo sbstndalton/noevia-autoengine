@@ -1,0 +1,29 @@
+{
+ "step": "046a-27b-mtp-pmin",
+ "baseline_step": "041a-27b-mtp-n2",
+ "engine": "ae-llama",
+ "feature": "spec-pmin",
+ "note": "li60 DSpark-style confidence-scheduled draft length: MTP n_max 5 + --spec-draft-p-min 0.6 (draft stops when its token prob < 0.6) on the 27B default (vs 041a n=2)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": 18.03,
+   "vram_gib": [
+    9.01,
+    7.92
+   ],
+   "error": "TimeoutError: not healthy after 600 s",
+   "smoke": null,
+   "tg_4k": null,
+   "load": null,
+   "draft_acceptance": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T20:30Z"
+}

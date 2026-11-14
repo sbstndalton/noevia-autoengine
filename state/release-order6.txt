@@ -1,0 +1,7 @@
+0096-autoengine-iter-031a-gen-gemma4-26b-q4_0.job
+0096-autoengine-iter-031b-gen-glm47-flash.job
+0096-autoengine-iter-031c-gen-qwen35-9b.job
+0096-autoengine-iter-026c-flashnext-ring-off.job
+0096-autoengine-iter-026d-flashnext-ring-on.job
+0096-autoengine-iter-031d-gen-glm47-flash-layer.job
+0096-autoengine-iter-032a-27b-b303-same-config.job

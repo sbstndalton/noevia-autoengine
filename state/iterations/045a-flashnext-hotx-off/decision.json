@@ -1,0 +1,45 @@
+{
+ "step": "045a-flashnext-hotx-off",
+ "baseline_step": "043a-flashnext-ours-ncm",
+ "engine": "ae-llama-hotx",
+ "feature": "hotx",
+ "note": "hotx image 5d5b093, pin OFF: control for 045b (043a config: n-cpu-moe -ts 26,22 ncm 42 + MTP n=2)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 17.194007922170982,
+   "pp": 199.64653894118476,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    3.74,
+    11.95
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 14.271763041443077,
+   "load": 1.9150390625,
+   "draft_acceptance": 0.6238938053097345,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 17.379587316594595,
+    "pp": 194.58145199884
+   },
+   "ratio": {
+    "tg": 0.989,
+    "pp": 1.026
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T19:08Z"
+}

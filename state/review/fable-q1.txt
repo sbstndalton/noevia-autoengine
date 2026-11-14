@@ -1,0 +1,11 @@
+Independent code review request (read-only; do not edit anything, do not run builds, docker or GPUs).
+
+Context: /home/sebastian/noevia-work/autoengine is a llama.cpp-based inference engine for 2x Intel Arc Pro B50 (SYCL). Branch `vbatch` (worktree /home/sebastian/noevia-work/autoengine-vbatch) is about to become the DEFAULT engine build. It (1) ports InferSSD's SSD expert sink + a SYCL VRAM expert tier into our llama.cpp tree engine/llama (~20k LOC copied verbatim under ggml/src/ggml-ssd, ggml/src/ggml-cpu/ssd, ggml/src/ggml-sycl/ssd, src/ssd, plus ~1.5k LOC of hooks), and (2) adds "verify batches": MTP speculative-decoding verify batches (1+draft tokens, <=4 rows) routed through the SSD sink (union of experts read once, GPU batch lane), with policy in a Rust crate rust/verify-batch (C ABI). Notes: engine/llama/SSD-PORT.md, engine/llama/VBATCH.md in the worktree.
+
+The hook diff vs master is in /home/sebastian/noevia-work/autoengine/state/review/vbatch-hooks.diff (4.5k lines). Read it, and the VBATCH.md / SSD-PORT.md notes.
+
+Questions, answer concretely with file:line from the diff:
+1. Default-off safety: when NO --ssd-* option is given and AE_* env vars are unset, is behaviour byte-identical to upstream combo (no SSD runtime, no sink graph nodes, no changed ubatch/graph/batch behaviour, no extra syncs)? List every hook that runs unconditionally and whether it can change results or speed.
+2. Correctness risks in the hooks: 0-token graphs, the decode-token rule (DEFAULT vs DECODER graph types), MTP/draft contexts getting or not getting an SSD runtime, the server's verify-commit call (n_accepted for normal / checkpoint restore / replay), memory lifetime, exceptions escaping llama_decode.
+3. Anything that would make the 27B dense model (no SSD flags, -sm tensor, built-in MTP) behave differently from the master build.
+Give a ranked list (severity, file:line, concrete trigger) and a verdict: safe to make default / fix first (list). Under 600 words.

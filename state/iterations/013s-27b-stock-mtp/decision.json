@@ -1,0 +1,42 @@
+{
+ "step": "013s-27b-stock-mtp",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "27b-stock",
+ "note": "Qwen3.8-27B UD-Q4_K_XL on stock combo llama.cpp WITH the built-in MTP head n=3 (li36 headline stock reference; no trimmed head), same layout as 013a",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 14.008882402550055,
+   "pp": 380.72964259811533,
+   "ram_peak_gb": 9.51,
+   "vram_gib": [
+    11.3,
+    9.91
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 19.179109610977072,
+    "pp": 382.46720204831274
+   },
+   "ratio": {
+    "tg": 0.73,
+    "pp": 0.995
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T05:07Z"
+}

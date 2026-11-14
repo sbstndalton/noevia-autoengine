@@ -1,0 +1,2 @@
+0096-autoengine-build-vbatch-nodrop.job
+0096-autoengine-iter-025f-flashnext-iq3-mtp2-union-nodrop.job needs-image autoengine-llama:bf05bb7-vbatch

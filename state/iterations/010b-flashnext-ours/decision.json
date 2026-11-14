@@ -1,0 +1,26 @@
+{
+ "step": "010b-flashnext-ours",
+ "baseline_step": null,
+ "engine": "ae-llama-b303",
+ "feature": "unsloth-ab",
+ "note": "Flash-Next UD-Q4_K_XL on our build b303b74, measured working config -ts 26,22 ncm 42 ub 1024 (baseline for 010c)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 7.499702542045791,
+   "pp": 42.93664559438331,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    4.82,
+    12.69
+   ],
+   "error": null,
+   "smoke": 9,
+   "verdict": "baseline"
+  }
+ ],
+ "at": "2026-11-13T02:43Z"
+}

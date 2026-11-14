@@ -1,0 +1,42 @@
+{
+ "step": "014b-flashnext-mtp-n3",
+ "baseline_step": "014-flashnext-mtp-head",
+ "engine": "ae-llama-b303",
+ "feature": "flashnext-mtp",
+ "note": "Flash-Next + its MTP draft head at n=3 on GPU0 (pass 2; 014 at n=2: +10.7 % decode, -3.8 % prefill) (vs 014, the kept n=2 head)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 7.2939649383306016,
+   "pp": 32.51740249721449,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    7.8,
+    12.83
+   ],
+   "error": null,
+   "smoke": 9,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 8.297340676853933,
+    "pp": 41.32089891877398
+   },
+   "ratio": {
+    "tg": 0.879,
+    "pp": 0.787
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T05:55Z"
+}

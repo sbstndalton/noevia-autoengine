@@ -1,0 +1,299 @@
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+DEVICE 0 Intel(R) Arc(TM) Pro B50 Graphics backend=2
+DEVICE 1 Intel(R) Arc(TM) Pro B50 Graphics backend=2
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=3.248e-02 rel_q81=1.254e-07 max_abs=4.832e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=3.707e-02 rel_q81=3.077e-04 max_abs=8.878e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=3.248e-02 rel_q81=1.254e-07 max_abs=4.832e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=3.707e-02 rel_q81=3.077e-04 max_abs=8.878e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=3.248e-02 rel_q81=1.254e-07 max_abs=4.832e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=3.707e-02 rel_q81=3.077e-04 max_abs=8.878e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=3.047e-02 rel_q81=1.189e-07 max_abs=6.811e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=3.248e-02 rel_q81=1.254e-07 max_abs=4.832e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=3.707e-02 rel_q81=3.077e-04 max_abs=8.878e-02 tol=q81 status=OK
+SUMMARY shape=qwen3.8-flash-next fmt=q4_0/q4_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=3.707e-02 worst_rel_q81=3.077e-04 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=3.547e-02 rel_q81=7.991e-08 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=3.672e-02 rel_q81=1.452e-07 max_abs=5.681e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=3.547e-02 rel_q81=1.234e-04 max_abs=8.171e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=3.547e-02 rel_q81=7.991e-08 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=3.672e-02 rel_q81=1.452e-07 max_abs=5.681e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=3.547e-02 rel_q81=1.234e-04 max_abs=8.171e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=3.547e-02 rel_q81=7.991e-08 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=3.672e-02 rel_q81=1.452e-07 max_abs=5.681e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=3.547e-02 rel_q81=1.234e-04 max_abs=8.171e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=3.547e-02 rel_q81=7.991e-08 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=3.547e-02 rel_q81=1.202e-07 max_abs=8.171e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=3.672e-02 rel_q81=1.452e-07 max_abs=5.681e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=3.547e-02 rel_q81=1.234e-04 max_abs=8.171e-02 tol=q81 status=OK
+SUMMARY shape=qwen3.8-flash-next fmt=q2_0/q2_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=3.672e-02 worst_rel_q81=1.234e-04 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=3.957e-02 rel_q81=9.601e-08 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=3.957e-02 rel_q81=1.063e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=4.214e-02 rel_q81=2.459e-05 max_abs=2.687e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=3.957e-02 rel_q81=1.684e-07 max_abs=3.623e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=3.957e-02 rel_q81=9.601e-08 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=3.957e-02 rel_q81=1.063e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=4.214e-02 rel_q81=2.459e-05 max_abs=2.687e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=3.957e-02 rel_q81=1.684e-07 max_abs=3.623e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=3.957e-02 rel_q81=9.601e-08 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=3.957e-02 rel_q81=1.063e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=4.214e-02 rel_q81=2.459e-05 max_abs=2.687e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=3.957e-02 rel_q81=1.684e-07 max_abs=3.623e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=318336
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=3.957e-02 rel_q81=9.601e-08 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=3.957e-02 rel_q81=1.063e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=3.957e-02 rel_q81=1.116e-07 max_abs=3.567e-02 tol=q81 status=OK
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=4.214e-02 rel_q81=2.459e-05 max_abs=2.687e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=2560 hidden=640 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=1043392
+RESULT shape=qwen3.8-flash-next latent=2560 hidden=640 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=3.957e-02 rel_q81=1.684e-07 max_abs=3.623e-02 tol=q81 status=OK
+SUMMARY shape=qwen3.8-flash-next fmt=iq3_xxs/q2_0 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id worst_rel=4.214e-02 worst_rel_q81=2.459e-05 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=2.838e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=2.957e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=2.900e-02 rel_q81=2.393e-04 max_abs=4.653e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=2.838e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=2.957e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=2.900e-02 rel_q81=2.393e-04 max_abs=4.653e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=2.838e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=2.957e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=2.900e-02 rel_q81=2.393e-04 max_abs=4.653e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=2.838e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=2.957e-02 rel_q81=1.426e-07 max_abs=6.454e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=3.017e-02 rel_q81=1.542e-07 max_abs=6.670e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=2.900e-02 rel_q81=2.393e-04 max_abs=4.653e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q4_0/q4_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q4_0/q4_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=3.482e-02 rel_q81=2.327e-03 max_abs=7.160e-02 tol=q81 status=FAIL
+SUMMARY shape=deepseek-v4-flash-like fmt=q4_0/q4_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=3.482e-02 worst_rel_q81=2.327e-03 tol=q81 status=FAIL
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=9.892e-08 rel_q81=9.892e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=2.148e-04 rel_q81=2.148e-04 max_abs=3.363e-04 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=1.062e-07 rel_q81=1.062e-07 max_abs=2.980e-07 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=9.892e-08 rel_q81=9.892e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=2.148e-04 rel_q81=2.148e-04 max_abs=3.363e-04 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=1.062e-07 rel_q81=1.062e-07 max_abs=2.980e-07 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=9.892e-08 rel_q81=9.892e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=2.148e-04 rel_q81=2.148e-04 max_abs=3.363e-04 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=1.062e-07 rel_q81=1.062e-07 max_abs=2.980e-07 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=9.892e-08 rel_q81=9.892e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=1.004e-07 rel_q81=1.004e-07 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=2.148e-04 rel_q81=2.148e-04 max_abs=3.363e-04 tol=plain status=OK
+[ssd_sycl_engine] format=q2_K/q2_K latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_K/q2_K kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=1.062e-07 rel_q81=1.062e-07 max_abs=2.980e-07 tol=plain status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=q2_K/q2_K up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=2.148e-04 worst_rel_q81=2.148e-04 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=hits1 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=hits2 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=hits3 rel=7.533e-08 rel_q81=7.533e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=hits4 rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=hits4_interleaved rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=hits4_clamp rel=7.841e-08 rel_q81=7.841e-08 max_abs=1.788e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=exact case=rows6 rel=7.686e-08 rel_q81=7.686e-08 max_abs=2.384e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=hits1 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=hits2 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=hits3 rel=7.533e-08 rel_q81=7.533e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=hits4 rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=hits4_interleaved rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=hits4_clamp rel=7.841e-08 rel_q81=7.841e-08 max_abs=1.788e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=0 stride=mixed case=rows6 rel=7.686e-08 rel_q81=7.686e-08 max_abs=2.384e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=hits1 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=hits2 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=hits3 rel=7.533e-08 rel_q81=7.533e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=hits4 rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=hits4_interleaved rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=hits4_clamp rel=7.841e-08 rel_q81=7.841e-08 max_abs=1.788e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=exact case=rows6 rel=7.686e-08 rel_q81=7.686e-08 max_abs=2.384e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=hits1 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=hits2 rel=7.455e-08 rel_q81=7.455e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=hits3 rel=7.533e-08 rel_q81=7.533e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=hits4 rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=hits4_interleaved rel=7.543e-08 rel_q81=7.543e-08 max_abs=2.384e-07 tol=plain status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=hits4_clamp rel=7.841e-08 rel_q81=7.841e-08 max_abs=1.788e-07 tol=plain status=OK
+[ssd_sycl_engine] format=iq3_xxs/iq3_xxs latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/iq3_xxs kernel=mmvq_iq_per_expert/mmvq_iq_per_expert dev=1 stride=mixed case=rows6 rel=7.686e-08 rel_q81=7.686e-08 max_abs=2.384e-07 tol=plain status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=iq3_xxs/iq3_xxs up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_iq_per_expert worst_rel=7.841e-08 worst_rel_q81=7.841e-08 tol=plain status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=3.279e-02 rel_q81=1.413e-07 max_abs=4.239e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=5.202e-02 rel_q81=1.361e-04 max_abs=7.419e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=3.279e-02 rel_q81=1.413e-07 max_abs=4.239e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=5.202e-02 rel_q81=1.361e-04 max_abs=7.419e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=3.279e-02 rel_q81=1.413e-07 max_abs=4.239e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=5.202e-02 rel_q81=1.361e-04 max_abs=7.419e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=2.317e-02 rel_q81=1.283e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=2.317e-02 rel_q81=1.542e-07 max_abs=6.515e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=3.279e-02 rel_q81=1.413e-07 max_abs=4.239e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=q2_0/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=q2_0/q2_0 kernel=mmvq_q8_1_id/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=5.202e-02 rel_q81=1.361e-04 max_abs=7.419e-02 tol=q81 status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=q2_0/q2_0 up_gate_kernel=mmvq_q8_1_id down_kernel=mmvq_q8_1_id worst_rel=5.202e-02 worst_rel_q81=1.361e-04 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits1 rel=3.352e-03 rel_q81=1.105e-07 max_abs=8.374e-03 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits2 rel=3.176e-02 rel_q81=1.506e-07 max_abs=3.264e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits3 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits4 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits4_interleaved rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=hits4_clamp rel=4.160e-02 rel_q81=1.296e-07 max_abs=2.724e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=exact case=rows6 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits1 rel=3.352e-03 rel_q81=1.105e-07 max_abs=8.374e-03 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits2 rel=3.176e-02 rel_q81=1.506e-07 max_abs=3.264e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits3 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits4 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits4_interleaved rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=hits4_clamp rel=4.160e-02 rel_q81=1.296e-07 max_abs=2.724e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=0 stride=mixed case=rows6 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits1 rel=3.352e-03 rel_q81=1.105e-07 max_abs=8.374e-03 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits2 rel=3.176e-02 rel_q81=1.506e-07 max_abs=3.264e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits3 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits4 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits4_interleaved rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=hits4_clamp rel=4.160e-02 rel_q81=1.296e-07 max_abs=2.724e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=exact case=rows6 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=713280
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits1 rel=3.352e-03 rel_q81=1.105e-07 max_abs=8.374e-03 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits2 rel=3.176e-02 rel_q81=1.506e-07 max_abs=3.264e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits3 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits4 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits4_interleaved rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=hits4_clamp rel=4.160e-02 rel_q81=1.296e-07 max_abs=2.724e-02 tol=q81 status=OK
+[ssd_sycl_engine] format=iq3_xxs/q2_0 latent=4096 hidden=2048 input=f32 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id device_bytes=2077312
+RESULT shape=deepseek-v4-flash-like latent=4096 hidden=2048 fmt=iq3_xxs/q2_0 kernel=mmvq_iq_per_expert/mmvq_q8_1_id dev=1 stride=mixed case=rows6 rel=3.842e-02 rel_q81=1.506e-07 max_abs=3.824e-02 tol=q81 status=OK
+SUMMARY shape=deepseek-v4-flash-like fmt=iq3_xxs/q2_0 up_gate_kernel=mmvq_iq_per_expert down_kernel=mmvq_q8_1_id worst_rel=4.160e-02 worst_rel_q81=1.506e-07 tol=q81 status=OK
+TOTAL ok=220 fail=4 skip=0 missing=0 max_rel=1.0e-02 max_rel_q81=1.0e-03 sum_cap=1.0e-01

@@ -1,0 +1,26 @@
+{
+ "step": "044a-27b-dflash2",
+ "baseline_step": "041a-27b-mtp-n2",
+ "engine": "ae-llama",
+ "feature": "27b-dflash",
+ "note": "li58 lead pick 1: 27B default (tensor split) with the DFlash2 drafter (draft-dflash, 5 layers, block 8, n_max 7, BF16 3.9 GB) instead of built-in MTP n=2, ae-speed v1 (vs 041a MTP n=2 22.38 / 21.61 @4K)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "tg_4k": null,
+   "load": null,
+   "draft_acceptance": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T18:21Z"
+}

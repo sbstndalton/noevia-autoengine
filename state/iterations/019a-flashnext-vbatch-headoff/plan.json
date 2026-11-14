@@ -1,0 +1,229 @@
+{
+ "step": "019a-flashnext-vbatch-headoff",
+ "engine": "ae-llama-vbatch",
+ "feature": "vbatch",
+ "note": "vbatch image 614f424 (ssdport + 0-row fix + verify rows), head off: validates the port vs 015r (InferSSD) incl. decode @4K",
+ "created": 1794555650.7311456,
+ "engines": {
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "inferssd-stock": {
+   "ref": "inferssd-sycl:03b8d20a-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier": {
+   "ref": "autoengine-sycl:c9ce66f1-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-dual": {
+   "ref": "autoengine-sycl:9fb86a3b-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama": {
+   "ref": "autoengine-llama:44a3cbb-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4": {
+   "ref": "autoengine-sycl:ead69d3-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-b303": {
+   "ref": "autoengine-llama:b303b74-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-0c24": {
+   "ref": "autoengine-llama:0c24adf-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4b": {
+   "ref": "autoengine-sycl:2a69613-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-unsloth": {
+   "ref": "autoengine-unsloth:d1331fad-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-tier-ds4c": {
+   "ref": "autoengine-sycl:a7b90c0-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-tier-check": {
+   "ref": "autoengine-sycl:49472d7-b50",
+   "tool": "/app/inferssd-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:fd1c917-ssd",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  },
+  "ae-llama-vbatch": {
+   "ref": "autoengine-llama:614f424-vbatch",
+   "tool": "/app/llama-server",
+   "extra_tiered": [
+    "--ssd-expert-source",
+    "{gguf_shards_json}",
+    "--fit",
+    "off",
+    "--defer-experts",
+    "--no-repack",
+    "--cache-ram",
+    "0",
+    "--ssd-host-headroom-mib",
+    "22528"
+   ]
+  }
+ },
+ "models": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "predicted_tg": 15.75,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama-vbatch",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     83,
+     15
+    ],
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": null,
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 31,
+    "env": {},
+    "mounts": [
+     "/home/sebastian/noevia-work/autoengine/state/ssd/Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed:/ae/ssd:ro"
+    ],
+    "extra_args": [
+     "--ssd-expert-source",
+     "[\"/ae/ssd/experts.tsv\"]",
+     "--fit",
+     "off",
+     "--defer-experts",
+     "--no-repack",
+     "--cache-ram",
+     "0",
+     "--ssd-host-headroom-mib",
+     "22528",
+     "--ssd-host-budget-mib",
+     "20000",
+     "--ssd-vram-budget",
+     "8589934592",
+     "--ssd-vram-budget-pinned",
+     "11811160064"
+    ],
+    "tiered_by": "inferssd-sink"
+   }
+  }
+ ],
+ "baseline_step": "015r-flashnext-ssd-tier-g2fix"
+}

@@ -1,0 +1,66 @@
+{
+ "step": "031a-gen-gemma4-26b-q4_0",
+ "engine": "ae-llama",
+ "feature": "generalise",
+ "note": "li49 generalisation check: default build autoengine-llama:bf05bb7-ring, planner config ae-llama/one-card+mtp (prior: 008b 47.2 t/s (b303 build, MTP n2 + Q4_0 reorder))",
+ "created": 1794586012.7429557,
+ "engines": {
+  "ae-llama": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  },
+  "prod": {
+   "ref": "dfd8e9bfdc67",
+   "tool": "/app/llama-server"
+  },
+  "combo": {
+   "ref": "llama-sycl:459ab1cd-combo-b50",
+   "tool": "/app/llama-server"
+  },
+  "upstream": {
+   "ref": "llama-sycl:2cbe0ec4-b50",
+   "tool": "/app/llama-server"
+  },
+  "ae-llama-ssd": {
+   "ref": "autoengine-llama:bf05bb7-ring",
+   "tool": "/app/llama-server"
+  }
+ },
+ "models": [
+  {
+   "slot": "generalise",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "predicted_tg": 35.11,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama",
+    "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+    "devices": [
+     0
+    ],
+    "split_mode": "none",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 32768,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+     "n_max": 2,
+     "bytes": 251939328
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {
+     "GGML_SYCL_MOE_Q4_0_REORDER": "1"
+    }
+   }
+  }
+ ],
+ "baseline_step": null
+}

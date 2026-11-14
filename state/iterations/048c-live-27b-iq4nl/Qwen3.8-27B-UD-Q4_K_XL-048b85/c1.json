@@ -1,0 +1,128 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": false,
+ "previous_job": {
+  "job": "0042-0522-autoengine-abab-abab-049z-live-flashnext-ncm42-vs-049a-l",
+  "ended": "2026-11-14T05:18:23Z",
+  "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "current": "0042-0523-autoengine-iter-048c-live-27b-iq4nl"
+ },
+ "before_load": {
+  "t": 1794633503.6,
+  "MemFree_gb": 10.71,
+  "MemAvailable_gb": 47.78,
+  "Cached_gb": 36.79,
+  "SwapFree_gb": 67.01,
+  "loadavg": [
+   6.91,
+   9.3,
+   8.58
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 10801152,
+    "fraction": 0.0006,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 278528,
+     "fraction": 0.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 0,
+     "fraction": 0.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 0,
+     "fraction": 0.0
+    }
+   }
+  }
+ },
+ "window_start": {
+  "t": 1794633524.7,
+  "MemFree_gb": 28.37,
+  "MemAvailable_gb": 47.28,
+  "Cached_gb": 18.63,
+  "SwapFree_gb": 66.8,
+  "loadavg": [
+   5.29,
+   8.78,
+   8.42
+  ],
+  "majflt": 3302,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17659408384,
+    "fraction": 1.0,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 715165696,
+     "fraction": 1.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  }
+ },
+ "window_end": {
+  "t": 1794633660.6,
+  "MemFree_gb": 18.28,
+  "MemAvailable_gb": 38.41,
+  "Cached_gb": 19.81,
+  "SwapFree_gb": 66.83,
+  "loadavg": [
+   2.13,
+   6.21,
+   7.51
+  ],
+  "majflt": 8909,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17659408384,
+    "fraction": 1.0,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 715165696,
+     "fraction": 1.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  }
+ },
+ "majflt_window": 5607,
+ "majflt_total": 8909,
+ "mem_available_min_gb": 38.41,
+ "cache_unstable": false
+}

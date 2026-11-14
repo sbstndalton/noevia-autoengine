@@ -1,0 +1,939 @@
+GGML_SYCL_DEVICE_ARCH:STRING=bmg_g21
+GGML_SYCL_F16:BOOL=ON
+GGML_SYCL_SSD_TIER:BOOL=ON
+LLAMA_SSD_STORE:BOOL=ON
+== build test-backend-ops
+[  3%] Built target ggml-ssd-linux-ring
+[  6%] Built target ggml-ssd-settings
+[  9%] Built target ggml-ssd-platform
+[ 16%] Built target ggml-base
+[ 16%] Built target ggml-ssd-pool-ring
+[ 16%] Built target ggml-ssd-stream
+[ 16%] Built target ggml-ssd-host
+[ 29%] Built target ggml-cpu
+[ 32%] Building CXX object ggml/src/ggml-sycl/CMakeFiles/ggml-sycl.dir/ssd/sycl-tier.cpp.o
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1503:28: warning: no previous prototype for function 'tier_api' [-Wmissing-prototypes]
+ 1503 | const kimi_vram_tier_api * tier_api() {
+      |                            ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1503:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1503 | const kimi_vram_tier_api * tier_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1508:33: warning: no previous prototype for function 'residency_api' [-Wmissing-prototypes]
+ 1508 | const kimi_vram_residency_api * residency_api() {
+      |                                 ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1508:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1508 | const kimi_vram_residency_api * residency_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1512:32: warning: no previous prototype for function 'deferred_api' [-Wmissing-prototypes]
+ 1512 | const kimi_vram_deferred_api * deferred_api() {
+      |                                ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1512:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1512 | const kimi_vram_deferred_api * deferred_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1516:30: warning: no previous prototype for function 'format_api' [-Wmissing-prototypes]
+ 1516 | const kimi_vram_format_api * format_api() {
+      |                              ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1516:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1516 | const kimi_vram_format_api * format_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1520:31: warning: no previous prototype for function 'prefill_api' [-Wmissing-prototypes]
+ 1520 | const kimi_vram_prefill_api * prefill_api() {
+      |                               ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1520:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1520 | const kimi_vram_prefill_api * prefill_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1526:30: warning: no previous prototype for function 'policy_api' [-Wmissing-prototypes]
+ 1526 | const kimi_vram_policy_api * policy_api() {
+      |                              ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1526:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1526 | const kimi_vram_policy_api * policy_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1531:32: warning: no previous prototype for function 'settings_api' [-Wmissing-prototypes]
+ 1531 | const ssd::gpu::settings_api * settings_api() {
+      |                                ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1531:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1531 | const ssd::gpu::settings_api * settings_api() {
+      |       ^
+      | static 
+7 warnings generated.
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1503:28: warning: no previous prototype for function 'tier_api' [-Wmissing-prototypes]
+ 1503 | const kimi_vram_tier_api * tier_api() {
+      |                            ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1503:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1503 | const kimi_vram_tier_api * tier_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1508:33: warning: no previous prototype for function 'residency_api' [-Wmissing-prototypes]
+ 1508 | const kimi_vram_residency_api * residency_api() {
+      |                                 ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1508:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1508 | const kimi_vram_residency_api * residency_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1512:32: warning: no previous prototype for function 'deferred_api' [-Wmissing-prototypes]
+ 1512 | const kimi_vram_deferred_api * deferred_api() {
+      |                                ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1512:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1512 | const kimi_vram_deferred_api * deferred_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1516:30: warning: no previous prototype for function 'format_api' [-Wmissing-prototypes]
+ 1516 | const kimi_vram_format_api * format_api() {
+      |                              ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1516:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1516 | const kimi_vram_format_api * format_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1520:31: warning: no previous prototype for function 'prefill_api' [-Wmissing-prototypes]
+ 1520 | const kimi_vram_prefill_api * prefill_api() {
+      |                               ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1520:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1520 | const kimi_vram_prefill_api * prefill_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1526:30: warning: no previous prototype for function 'policy_api' [-Wmissing-prototypes]
+ 1526 | const kimi_vram_policy_api * policy_api() {
+      |                              ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1526:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1526 | const kimi_vram_policy_api * policy_api() {
+      |       ^
+      | static 
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1531:32: warning: no previous prototype for function 'settings_api' [-Wmissing-prototypes]
+ 1531 | const ssd::gpu::settings_api * settings_api() {
+      |                                ^
+/src/ggml/src/ggml-sycl/ssd/sycl-tier.cpp:1531:7: note: declare 'static' if the function is not intended to be used outside of this translation unit
+ 1531 | const ssd::gpu::settings_api * settings_api() {
+      |       ^
+      | static 
+7 warnings generated.
+[ 32%] Linking CXX shared library ../../../bin/libggml-sycl.so
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi7ELi8ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 6
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi7ELi7ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 12
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi7ELi3ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi7ELi2ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi7ELi6ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 11
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi6ELi8ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 36
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi6ELi7ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 42
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi6ELi1ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 12
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi6ELi3ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 37
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi6ELi6ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 41
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi6ELi2ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 37
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi3ELi7ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi3ELi3ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 1
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi3ELi6ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi3ELi2ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 5
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi2ELi7ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi2ELi6ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi1ELi8ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 2
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi1ELi7ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 7
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi2ELi2ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 5
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL18flash_attn_ext_vecILi512ELi2ELi1ELi2ELb0ELi16ELi128EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi16ELb1EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj16ELb1EE  compiled SIMD16 allocated 256 regs and spilled around 4
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi64ELi64ELi32ELi1ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 14
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTSZZZL27ggml_mul_mat_q3_K_q8_1_syclPKvS0_PfiiiiiPN4sycl3_V15queueEENKUlT_E_clISt17integral_constantIbLb0EEEEDaS6_ENKUlRNS3_7handlerEE_clESC_EUlNS3_7nd_itemILi3EEEE_  compiled SIMD32 allocated 256 regs and spilled around 59
+
+warning: kernel _ZTSZZZL27ggml_mul_mat_q3_K_q8_1_syclPKvS0_PfiiiiiPN4sycl3_V15queueEENKUlT_E_clISt17integral_constantIbLb1EEEEDaS6_ENKUlRNS3_7handlerEE_clESC_EUlNS3_7nd_itemILi3EEEE_  compiled SIMD32 allocated 256 regs and spilled around 62
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for props_kernel<void lauch_kernel<&void flash_attn_tile<72, 72, 32, 1, false, 32>(char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long), 32, false>(dpct::dim3, dpct::dim3, sycl::_V1::queue*, unsigned int, char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)::'lambda'(sycl::_V1::nd_item<3>) const, 32u, false>'
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Spill memory used = 1536 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_nlLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 1728 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_nlLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 1152 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_nlLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 1344 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_nlLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+warning: Linking two modules of different target triples: '' is 'spir64' whereas 'Deserialized LLVM Module' is 'genx64-unknown-unknown'
+
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTSZL25ggml_sycl_quantize_rows_qI11ggml_bf16_tXadL_Z17cpy_blck_f32_q1_0PKcPcEELi128EEvS2_S3_llllmmmmlllmmmmPN4sycl3_V15queueEEUlNS5_7nd_itemILi1EEEE_  compiled SIMD16 allocated 256 regs and spilled around 23
+
+warning: kernel _ZTSZL25ggml_sycl_quantize_rows_qIN4sycl3_V16detail9half_impl4halfEXadL_Z17cpy_blck_f32_q1_0PKcPcEELi128EEvS6_S7_llllmmmmlllmmmmPNS1_5queueEEUlNS1_7nd_itemILi1EEEE_  compiled SIMD16 allocated 256 regs and spilled around 22
+
+warning: kernel _ZTSZL25ggml_sycl_quantize_rows_qIfXadL_Z17cpy_blck_f32_q1_0PKcPcEELi128EEvS1_S2_llllmmmmlllmmmmPN4sycl3_V15queueEEUlNS4_7nd_itemILi1EEEE_  compiled SIMD16 allocated 256 regs and spilled around 23
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi576ELi512ELi1ELi4ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 22
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi576ELi512ELi2ELi4ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 5
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi576ELi512ELi8ELi4ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 14
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi576ELi512ELi1ELi8ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 5
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi576ELi512ELi4ELi8ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 18
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi576ELi512ELi2ELi16ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 18
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for props_kernel<void lauch_kernel<&void flash_attn_tile<576, 512, 1, 16, false, 32>(char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long), 32, false>(dpct::dim3, dpct::dim3, sycl::_V1::queue*, unsigned int, char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)::'lambda'(sycl::_V1::nd_item<3>) const, 32u, false>'
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for void fused_dequant_gemm_launch<fg_combo<sycl::_V1::detail::half_impl::half, sycl::_V1::detail::half_impl::half, 32, 64, 16, 16>, block_iq4_nl, false>(void const*, fg_combo<sycl::_V1::detail::half_impl::half, sycl::_V1::detail::half_impl::half, 32, 64, 16, 16>::tsb const*, float*, int, int, int, int, int, long, long, sycl::_V1::queue*)::'lambda'(sycl::_V1::handler&)::operator()(sycl::_V1::handler&) const::'lambda'(sycl::_V1::nd_item<2>)'
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q6_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 384
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q6_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 384
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q5_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 392
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q5_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 391
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q4_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q4_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q3_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 391
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q3_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 393
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q2_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 389
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q2_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 389
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q8_0Lb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 389
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE10block_q8_0Lb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 389
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq1_mLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq1_sLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq2_sLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE12block_iq2_xsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE13block_iq2_xxsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE13block_iq3_xxsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE12block_iq4_xsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq3_sLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE12block_iq4_nlLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq1_mLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq1_sLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq2_sLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE12block_iq2_xsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE13block_iq2_xxsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE13block_iq3_xxsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE12block_iq4_xsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE11block_iq3_sLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi16ELi16EE12block_iq4_nlLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 390
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for void fused_dequant_gemm_launch<fg_combo<sycl::_V1::detail::half_impl::half, sycl::_V1::detail::half_impl::half, 32, 64, 32, 16>, block_iq4_nl, false>(void const*, fg_combo<sycl::_V1::detail::half_impl::half, sycl::_V1::detail::half_impl::half, 32, 64, 32, 16>::tsb const*, float*, int, int, int, int, int, long, long, sycl::_V1::queue*)::'lambda'(sycl::_V1::handler&)::operator()(sycl::_V1::handler&) const::'lambda'(sycl::_V1::nd_item<2>)'
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q6_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 408
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q6_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 408
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q5_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 408
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q5_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 407
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q4_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q4_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q3_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 407
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q3_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 408
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q2_KLb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q2_KLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 405
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q8_0Lb1EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 405
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE10block_q8_0Lb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 405
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq1_mLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq1_sLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq2_sLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE12block_iq2_xsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE13block_iq2_xxsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE13block_iq3_xxsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE12block_iq4_xsLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq3_sLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL27grouped_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE12block_iq4_nlLb0EEvPKcmPK27ggml_sycl_grouped_gemm_tilePKNT_3tsbEPfiiillPNS2_5queueE27ggml_sycl_grouped_gemm_rowsENKUlRNS2_7handlerEE_clESM_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq1_mLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq1_sLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq2_sLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE12block_iq2_xsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE13block_iq2_xxsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE13block_iq3_xxsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE12block_iq4_xsLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE11block_iq3_sLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+warning: kernel _ZTSZZL25fused_dequant_gemm_launchI8fg_comboIN4sycl3_V16detail9half_impl4halfES5_Li32ELi64ELi32ELi16EE12block_iq4_nlLb0EEvPKvPKNT_3tsbEPfiiiiillPNS2_5queueEENKUlRNS2_7handlerEE_clESI_EUlNS2_7nd_itemILi2EEEE_  compiled SIMD16 allocated 256 regs and spilled around 406
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for props_kernel<void lauch_kernel<&void flash_attn_tile<128, 128, 32, 1, true, 32>(char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long), 32, false>(dpct::dim3, dpct::dim3, sycl::_V1::queue*, unsigned int, char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)::'lambda'(sycl::_V1::nd_item<3>) const, 32u, false>'
+
+Build succeeded.
+Spill memory used = 3072 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q8_0Li4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2368 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q8_0Li4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3072 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q8_0Li4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2432 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q8_0Li4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2688 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_xsLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2368 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_xsLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2240 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_xsLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2048 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI12block_iq4_xsLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2752 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI11block_iq3_sLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2944 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI11block_iq3_sLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3008 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI11block_iq3_sLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3072 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI11block_iq3_sLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2752 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI13block_iq3_xxsLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2816 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI13block_iq3_xxsLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2688 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI13block_iq3_xxsLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2944 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI13block_iq3_xxsLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 4672 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q3_KLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2944 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q3_KLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 4544 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q3_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2816 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q3_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3072 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q2_KLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3136 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q2_KLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3072 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q2_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3264 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q2_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 4160 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q6_KLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3008 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q6_KLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3968 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q6_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2688 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q6_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 5056 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q5_KLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3072 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q5_KLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 4672 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q5_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2816 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q5_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3136 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q4_KLi4EN4sycl3_V16detail9half_impl4halfELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 3136 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q4_KLi4EN4sycl3_V16detail9half_impl4halfELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2752 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q4_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb0E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Spill memory used = 2816 bytes for kernel _ZTS25grouped_gemm_esimd_kernelI10block_q4_KLi4EN4sycl3_V13ext6oneapi8bfloat16ELb1E17grouped_gemm_archILi16ELi32ELb1EEE
+ Compiling kernel with spill code may degrade performance. Please consider rewriting the kernel to use less registers.
+Compilation from IR - skipping loading of FCL
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+warning: Linking two modules of different target triples: '' is 'spir64' whereas 'Deserialized LLVM Module' is 'genx64-unknown-unknown'
+
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi8ELi1ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 6
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi32ELi1ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 60
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi16ELi2ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 17
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi1ELi4ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 5
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi8ELi4ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 14
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi4ELi8ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 18
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi512ELi512ELi2ELi16ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 18
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for props_kernel<void lauch_kernel<&void flash_attn_tile<512, 512, 1, 16, false, 32>(char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long), 32, false>(dpct::dim3, dpct::dim3, sycl::_V1::queue*, unsigned int, char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)::'lambda'(sycl::_V1::nd_item<3>) const, 32u, false>'
+
+Build succeeded.
+Compilation from IR - skipping loading of FCL
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi256ELi256ELi2ELi1ELb1ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 11
+
+warning: kernel _ZTS12props_kernelIKZL12lauch_kernelIXadL_ZL15flash_attn_tileILi256ELi256ELi2ELi1ELb0ELi32EEvPKcS3_S3_S3_S3_PKiPfPN4sycl3_V13vecIfLi2EEEffffjfiNS9_IjLi3EEEiiiiiiiiiiiliiliiiiilEELi32ELb0EEvN4dpct4dim3ESE_PNS8_5queueEjS3_S3_S3_S3_S3_S5_S6_SB_ffffjfiSC_iiiiiiiiiiiliiliiiiilEUlNS8_7nd_itemILi3EEEE_Lj32ELb0EE  compiled SIMD32 allocated 256 regs and spilled around 6
+
+warning: [RetryManager] Start recompilation of the kernel
+in kernel: 'typeinfo name for props_kernel<void lauch_kernel<&void flash_attn_tile<256, 256, 4, 8, false, 32>(char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long), 32, false>(dpct::dim3, dpct::dim3, sycl::_V1::queue*, unsigned int, char const*, char const*, char const*, char const*, char const*, int const*, float*, sycl::_V1::vec<float, 2>*, float, float, float, float, unsigned int, float, int, sycl::_V1::vec<unsigned int, 3>, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)::'lambda'(sycl::_V1::nd_item<3>) const, 32u, false>'
+
+Build succeeded.
+[100%] Built target ggml-sycl
+[100%] Linking CXX shared library ../../bin/libggml.so
+[100%] Built target ggml
+[100%] Linking CXX executable ../bin/test-backend-ops
+[100%] Built target test-backend-ops
+== build test-ae-tier-iq-decode
+[ 11%] Built target ggml-ssd-platform
+[ 11%] Built target ggml-ssd-linux-ring
+[ 11%] Built target ggml-ssd-settings
+[ 18%] Built target ggml-base
+[ 18%] Built target ggml-ssd-pool-ring
+[ 18%] Built target ggml-ssd-stream
+[ 18%] Built target ggml-ssd-host
+[100%] Built target ggml-sycl
+[100%] Building CXX object tests/CMakeFiles/test-ae-tier-iq-decode.dir/ssd/test-ae-tier-iq-decode.cpp.o
+[100%] Linking CXX executable ../bin/test-ae-tier-iq-decode
+[100%] Built target test-ae-tier-iq-decode
+total 301432
+drwxr-xr-x  2 ubuntu ubuntu      4096 Nov 13 14:01 .
+drwxr-xr-x 12 ubuntu ubuntu      4096 Nov 13 13:58 ..
+lrwxrwxrwx  1 ubuntu ubuntu        17 Nov 13 13:07 libggml-base.so -> libggml-base.so.0
+lrwxrwxrwx  1 ubuntu ubuntu        22 Nov 13 13:07 libggml-base.so.0 -> libggml-base.so.0.29.0
+-rwxr-xr-x  1 ubuntu ubuntu   1297656 Nov 13 13:07 libggml-base.so.0.29.0
+lrwxrwxrwx  1 ubuntu ubuntu        16 Nov 13 13:07 libggml-cpu.so -> libggml-cpu.so.0
+lrwxrwxrwx  1 ubuntu ubuntu        21 Nov 13 13:07 libggml-cpu.so.0 -> libggml-cpu.so.0.29.0
+-rwxr-xr-x  1 ubuntu ubuntu   3688840 Nov 13 13:07 libggml-cpu.so.0.29.0
+lrwxrwxrwx  1 ubuntu ubuntu        17 Nov 13 14:01 libggml-sycl.so -> libggml-sycl.so.0
+lrwxrwxrwx  1 ubuntu ubuntu        22 Nov 13 14:01 libggml-sycl.so.0 -> libggml-sycl.so.0.29.0
+-rwxr-xr-x  1 ubuntu ubuntu 300834272 Nov 13 14:01 libggml-sycl.so.0.29.0
+lrwxrwxrwx  1 ubuntu ubuntu        12 Nov 13 14:01 libggml.so -> libggml.so.0
+lrwxrwxrwx  1 ubuntu ubuntu        17 Nov 13 14:01 libggml.so.0 -> libggml.so.0.29.0
+-rwxr-xr-x  1 ubuntu ubuntu     47152 Nov 13 14:01 libggml.so.0.29.0
+-rwxr-xr-x  1 ubuntu ubuntu    297000 Nov 13 14:01 test-ae-tier-iq-decode
+-rwxr-xr-x  1 ubuntu ubuntu   2486072 Nov 13 14:01 test-backend-ops

@@ -1,0 +1,45 @@
+{
+ "step": "045c-flashnext-hotx-on-margin",
+ "baseline_step": "045a-flashnext-hotx-off",
+ "engine": "ae-llama-hotx",
+ "feature": "hotx",
+ "note": "hot-expert GPU pin ON: AE_HOT_EXPERTS (0300-trace ranking, top ~20 % = 60 % of routes) on the GPU that runs each layer (AE_HOT_EXPERTS_DEVICE=layer), 043a config (vs 045a) with AE_HOT_EXPERTS_MARGIN_MIB=4200 (045b: the pin took 11.2 / 5.9 GiB = 89 % of the ranked routes, then the 2.4 GB MTP draft model failed to allocate on SYCL1)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "stock",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 18.260730335979435,
+   "pp": 233.7165711491374,
+   "ram_peak_gb": 13.47,
+   "vram_gib": [
+    11.88,
+    15.12
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 17.672125809471453,
+   "load": 1.7783203125,
+   "draft_acceptance": 0.5974025974025974,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 17.194007922170982,
+    "pp": 199.64653894118476
+   },
+   "ratio": {
+    "tg": 1.062,
+    "pp": 1.171
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T19:14Z"
+}

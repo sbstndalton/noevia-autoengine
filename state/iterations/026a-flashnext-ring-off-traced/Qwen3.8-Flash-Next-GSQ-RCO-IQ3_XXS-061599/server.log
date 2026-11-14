@@ -1,0 +1,726 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.341.453 I srv  llama_server: initializing ...
+0.00.341.467 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.341.546 I srv  init_listene: The UI is disabled
+0.00.341.546 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.341.613 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.343.345 I srv    load_model: loading model '/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf'
+[moe_stream_batch] GGUF alias: direct reads enabled: /m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
+[moe_stream_batch] GGUF alias: loaded 73728 entries from /ae/ssd/experts.tsv sources=1 skipped_duplicates=0 bad_rows=0 rows=73728
+[ssd.settings] {"values":{"expert.source":["/ae/ssd/experts.tsv"],"cpu.io_cpus":[],"cpu.decode_participants":0,"prefetch.depth":64,"place.costs":{},"prefill.lookahead":1,"vram.budget":5368709120,"vram.budget_pinned":11811160064,"vram.max_slots":0,"vram.reserve_mib":0,"host.headroom_mib":22528,"host.budget_mib":20000,"model.engram_prefetch":0,"model.hc_fused":1},"sources":{"expert.source":{"origin":"cli","location":"--ssd-expert-source","receipt":""},"cpu.io_cpus":{"origin":"default","location":"registry","receipt":""},"cpu.decode_participants":{"origin":"default","location":"registry","receipt":""},"prefetch.depth":{"origin":"default","location":"registry","receipt":""},"place.costs":{"origin":"default","location":"registry","receipt":""},"prefill.lookahead":{"origin":"default","location":"registry","receipt":""},"vram.budget":{"origin":"cli","location":"--ssd-vram-budget","receipt":""},"vram.budget_pinned":{"origin":"cli","location":"--ssd-vram-budget-pinned","receipt":""},"vram.max_slots":{"origin":"default","location":"registry","receipt":""},"vram.reserve_mib":{"origin":"default","location":"registry","receipt":""},"host.headroom_mib":{"origin":"cli","location":"--ssd-host-headroom-mib","receipt":""},"host.budget_mib":{"origin":"cli","location":"--ssd-host-budget-mib","receipt":""},"model.engram_prefetch":{"origin":"default","location":"registry","receipt":""},"model.hc_fused":{"origin":"default","location":"registry","receipt":""}}}
+[ae_verify_batch] max_tokens=4 mode=union
+[ssd_host] budget_mib=20000 (host.budget_mib) planned: cache=18800 MiB (ceiling) pinned=160 MiB staging=528 MiB (freed after load) reserve=512 MiB (cgroup max=31744 MiB, MemAvailable=49614 MiB, headroom=22528 MiB)
+0.01.077.029 W resolve_fused_ops: layer 3 is assigned to device SYCL0 but fused top-k mask is assigned to device CPU (usually due to missing support)
+0.01.077.032 W resolve_fused_ops: fused top-k mask not supported, set to disabled
+[kimi_host_ledger] unified=0 reserve=536870912 margin=23622320128 explicit_reserve=0 reclaimable_file=1 cgroup=/sys/fs/cgroup/
+[kimi_cpu_prefill_cost] rule=makespan cpu_fixed_us=204.000 cpu_route_us=87.000 gpu_fixed_us=25.000 gpu_route_us=8.200 gpu_host_fixed_us=0.000 gpu_host_route_us=0.000 link_gbps=6.740 pageable_gbps=0.000 drive_gbps=0.000 drive_fixed_us=0.000 gpu_token_us=-1.000
+[ssd_sycl_tier] event=create device=0 budget=fixed reserve_mib=0 max_slots=0 stage=C decode_only=1 pinned_device=1 pinned_budget=fixed
+[ssd_io] io_uring unavailable (io_uring_setup (no fallback): Operation not permitted): using the positional-read pool
+[kimi_cpu_sink_schedule] ready_first=1 early_up_gate=1 role_major=1 nonblocking_down_sched=1 poll_us=3000 dynamic_rows=1 dynamic_chunk_rows=64 row_weights= io_cpus=
+[kimi_cpu_sink_prefetch] enabled topk=64 readers=3
+[kimi_cpu_prefill_lookahead] enabled=1
+[kimi_cpu_sink_cache] reclaimable_file=1 active_file_counts_as_headroom=1 inactive_file_counts_as_headroom=1
+[kimi_cpu_sink_cache] fixed_layer_quotas=0 reserve_bytes=536870912
+[kimi_cpu_sink_cache] partial_reclaim=1 reserve_bytes=536870912 mapping=retained_on_known_pressure
+[kimi_cpu_sink] enabled ring_experts=8 n_tokens=1 expert_h2d_bytes=0 cache_budget=18446744073709551615 cache_max_experts_per_layer=512 epoch=1 cache_admission=direct_read fixed_scope=ring_only
+[kimi_cpu_sink_cache] auto_budget=20138930176 unified=0 tier=0 slot_bytes=2342912 cgroup_surplus=20138930176 system_surplus=26183983104 available=49806303232 floor=23622320128 binding=cgroup
+[kimi_cpu_sink_cache] auto_capacity_bytes=19734347776 capacity_cost_bytes=20137332736 surplus_bytes=20138930176 slot_cost_bytes=2383872 metadata_node_storage_bytes=4300800 metadata_guard_bytes=43008000 limit_slots=24576
+[kimi_cpu_sink_cache] reason=load slots=8411 of=24576 slot_bytes=2342912 committed_bytes=19706232832 us=703957 threads=24 pages=populated
+0.02.165.510 I cmn          init: llama threadpool init, n_threads = 16
+0.02.165.605 I common_speculative_init_result: loading draft model '/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf'
+0.02.594.131 W resolve_fused_ops: layer 48 is assigned to device SYCL0 but fused top-k mask is assigned to device CPU (usually due to missing support)
+0.02.594.133 W resolve_fused_ops: fused top-k mask not supported, set to disabled
+[ssd_io] io_uring unavailable (io_uring_setup (no fallback): Operation not permitted): using the positional-read pool
+[kimi_cpu_sink_preload] layers=48 tier_slots=0 tier_experts=0 ram_experts=8411 failed=0 read_bytes=14775394304 us=3444789
+0.06.077.551 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+0.06.322.256 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.06.329.015 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.06.329.045 I srv  server_run_i: model loaded
+0.06.329.050 I srv  server_on_li: listening on http://0.0.0.0:8080
+0.08.090.352 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.08.090.435 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+[kimi_cpu_sink_cache] reason=retain epoch=1 token=0 decode=0 budget_bytes=18446744073709551615 capacity_bytes=19734347776 mapped_bytes=57579405312 committed_bytes=19706232832 enabled_bytes=19734347776 valid_bytes=19706232832 peak_bytes=19706232832 hits=0 misses=0 admitted_bytes=0 evictions=0 admission_skips=0 clears=0 pressure_stops=0 copy_us=0 page_table_estimate_bytes=344514560 last_guard_extra_bytes=0 peak_guard_extra_bytes=20050812928 shrink_ops=0 phase_grows=0 released_bytes=0 refaulted_bytes=0 guard_reclaims=0 shrink_us=0 prefill_hits=0 prefill_misses=0 prefill_hit_bytes=0 prefill_leases=0
+[kimi_cpu_sink_cache] cache_shrink=1 reason=host_room target_slots=8416 before_slots=8423 after_slots=8416 released_bytes=16400384 valid_bytes=19689832448
+[kimi_cpu_prefill_sources] tensor=blk.0.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=81 ram_routes=211 ram_bytes=189775872 ssd_experts=125 ssd_routes=329 ssd_bytes=235151360 ssd_read_us=76231.3
+[kimi_cpu_prefill_lookahead] layer=0 enabled=1 window_us=-1 estimate_us=0 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_layer] layer=0 n_tokens=54 slots=10 unique_experts=206 routed_slots=540 expert_token_pairs=540 max_group_tokens=12 workspace_bytes=5793406 gpu_experts=0 gpu_routes=0 gpu_transient_experts=0 gpu_transient_routes=0 gpu_transient_upload_bytes=0 gpu_transient_upload_us=0.000 gpu_worker_us=0.000 gpu_ssd_transient_candidates=0 gpu_ssd_transient_experts=0 gpu_ssd_transient_routes=0 gpu_ssd_transient_upload_bytes=0 gpu_ssd_transient_upload_us=0.000 ram_experts=81 ram_routes=211 ram_bytes=189775872 ssd_experts=125 ssd_routes=329 ssd_bytes=235151360
+[kimi_cpu_sink_layer] layer=0 calls=1 experts=206 reads=375 bytes=235151360 ring_bytes=18743296 total_us=94124 io_us=89875 compute_us=80206 wait_io_us=10332 input_quantize_us=163 hidden_quantize_us=114 up_gate_us=41102 down_reduce_us=38757 demand_bytes=387518464 cache_hits=81 cache_misses=125 cache_admitted=0 cache_admitted_bytes=0 cache_copy_us=0 cache_fill_read_requests=0 cache_fill_read_bytes=0 ring_read_requests=375 ring_read_bytes=235151360 fixed_read_requests=0 read_completions=375 pending_reads=0 cache_new_slot_bytes=0 read_errors=0 fallback_count=0
+[kimi_cpu_prefill_sources] tensor=blk.1.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=63 ram_routes=177 ram_bytes=147603456 ssd_experts=95 ssd_routes=363 ssd_bytes=125190144 ssd_read_us=43838.5
+[kimi_cpu_prefill_lookahead] layer=1 enabled=1 window_us=14759 estimate_us=14759 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.2.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=62 ram_routes=236 ram_bytes=145260544 ssd_experts=108 ssd_routes=304 ssd_bytes=203141120 ssd_read_us=51337.6
+[kimi_cpu_prefill_lookahead] layer=2 enabled=1 window_us=5718 estimate_us=10239 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+onednn_verbose,v1,info,oneDNN v3.11.4 (commit 0291f89430882d350585d276cc0d0eda623906e9)
+onednn_verbose,v1,info,cpu,runtime:DPC++,nthr:24
+onednn_verbose,v1,info,cpu,isa:Intel AVX2 with Intel DL Boost, float16 and bfloat16 support
+onednn_verbose,v1,info,gpu,runtime:DPC++
+onednn_verbose,v1,info,cpu,engine,sycl cpu device count:1 
+onednn_verbose,v1,info,cpu,engine,0,backend:OpenCL,name:Intel(R) Core(TM) Ultra 9 285HX,driver_version:2026.21.7
+onednn_verbose,v1,info,gpu,engine,sycl gpu device count:2 
+onednn_verbose,v1,info,gpu,engine,0,backend:Level Zero,name:Intel(R) Arc(TM) Pro B50 Graphics,driver_version:1.15.38308,binary_kernels:enabled
+onednn_verbose,v1,info,gpu,engine,1,backend:Level Zero,name:Intel(R) Arc(TM) Pro B50 Graphics,driver_version:1.15.38308,binary_kernels:enabled
+onednn_verbose,v1,info,graph,backend,0:dnnl_backend
+onednn_verbose,v1,primitive,info,template:operation,engine,primitive,implementation,prop_kind,memory_descriptors,attributes,auxiliary,problem_desc,exec_time
+onednn_verbose,v1,graph,info,template:operation,engine,partition_id,partition_kind,op_names,data_formats,logical_tensors,fpmath_mode,implementation,backend,exec_time
+onednn_verbose,v1,common,error,ocl,Error during the build of OpenCL program. Build log:
+2:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+2:271:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _zero)() { \
+   ^
+2:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+2:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:14:1: note: expanded from here
+half_zero
+^
+2:286:42: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                         ^
+2:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+2:274:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _one)() { \
+   ^
+2:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+2:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:15:1: note: expanded from here
+half_one
+^
+2:286:48: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                               ^
+2:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+2:277:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _min)() { \
+   ^
+2:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+2:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:16:1: note: expanded from here
+half_min
+^
+2:286:55: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                                      ^
+./opencl-c-base.h:332:20: note: expanded from macro 'HALF_MAX'
+#define HALF_MAX ((0x1.ffcp15h))
+                   ^
+2:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+2:280:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _max)() { \
+   ^
+2:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+2:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:17:1: note: expanded from here
+half_max
+^
+2:286:65: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                                                ^
+./opencl-c-base.h:332:20: note: expanded from macro 'HALF_MAX'
+#define HALF_MAX ((0x1.ffcp15h))
+                   ^
+2:769:22: error: no matching function for call to 'intel_sub_group_block_read'
+DECLARE_BLOCK_READ(, intel_sub_group_block_read, uint, __local, uint)
+                     ^~~~~~~~~~~~~~~~~~~~~~~~~~
+2:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17444:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint    __ovld __conv intel_sub_group_block_read( const __global uint* p );
+                      ^
+./opencl-c.h:17438:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint    __ovld __conv intel_sub_group_block_read(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17431:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint    __ovld __conv intel_sub_group_block_read(read_only image2d_t, int2);
+                      ^
+2:770:23: error: no matching function for call to 'intel_sub_group_block_read2'
+DECLARE_BLOCK_READ(2, intel_sub_group_block_read2, uint2, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17445:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint2   __ovld __conv intel_sub_group_block_read2( const __global uint* p );
+                      ^
+./opencl-c.h:17439:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint2   __ovld __conv intel_sub_group_block_read2(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17432:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint2   __ovld __conv intel_sub_group_block_read2(read_only image2d_t, int2);
+                      ^
+2:771:23: error: no matching function for call to 'intel_sub_group_block_read4'
+DECLARE_BLOCK_READ(4, intel_sub_group_block_read4, uint4, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17446:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint4   __ovld __conv intel_sub_group_block_read4( const __global uint* p );
+                      ^
+./opencl-c.h:17440:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint4   __ovld __conv intel_sub_group_block_read4(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17433:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint4   __ovld __conv intel_sub_group_block_read4(read_only image2d_t, int2);
+                      ^
+2:772:23: error: no matching function for call to 'intel_sub_group_block_read8'
+DECLARE_BLOCK_READ(8, intel_sub_group_block_read8, uint8, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17447:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint8   __ovld __conv intel_sub_group_block_read8( const __global uint* p );
+                      ^
+./opencl-c.h:17441:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint8   __ovld __conv intel_sub_group_block_read8(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17434:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint8   __ovld __conv intel_sub_group_block_read8(read_only image2d_t, int2);
+                      ^
+2:773:23: error: no matching function for call to 'intel_sub_group_block_write'
+DECLARE_BLOCK_WRITE(, intel_sub_group_block_write, uint, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17463:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write( __global uint* p, uint data );
+                      ^
+./opencl-c.h:17457:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write(read_write image2d_t, int2, uint);
+                      ^
+./opencl-c.h:17450:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write(write_only image2d_t, int2, uint);
+                      ^
+2:774:24: error: no matching function for call to 'intel_sub_group_block_write2'
+DECLARE_BLOCK_WRITE(2, intel_sub_group_block_write2, uint2, __local, uint)
+                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17464:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write2( __global uint* p, uint2 data );
+                      ^
+./opencl-c.h:17458:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write2(read_write image2d_t, int2, uint2);
+                      ^
+./opencl-c.h:17451:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write2(write_only image2d_t, int2, uint2);
+                      ^
+2:775:24: error: no matching function for call to 'intel_sub_group_block_write4'
+DECLARE_BLOCK_WRITE(4, intel_sub_group_block_write4, uint4, __local, uint)
+                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17465:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write4( __global uint* p, uint4 data );
+                      ^
+./opencl-c.h:17459:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write4(read_write image2d_t, int2, uint4);
+                      ^
+./opencl-c.h:17452:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write4(write_only image2d_t, int2, uint4);
+                      ^
+2:776:24: error: no matching function for call to 'intel_sub_group_block_write8'
+DECLARE_BLOCK_WRITE(8, intel_sub_group_block_write8, uint8, __local, uint)
+                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17466:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write8( __global uint* p, uint8 data );
+                      ^
+./opencl-c.h:17460:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write8(read_write image2d_t, int2, uint8);
+                      ^
+./opencl-c.h:17453:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write8(write_only image2d_t, int2, uint8);
+                      ^
+2:778:6: error: no matching function for call to 'intel_sub_group_block_write_us'
+_us, intel_sub_group_block_write_us, ushort, __local, ushort)
+     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17645:27: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void        __ovld __conv intel_sub_group_block_write_us(  __global ushort* p, ushort  data );
+                          ^
+./opencl-c.h:17639:27: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void        __ovld __conv intel_sub_group_block_write_us(read_write image2d_t, int2, ushort);
+                          ^
+./opencl-c.h:17632:27: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void        __ovld __conv intel_sub_group_block_write_us(write_only image2d_t, int2, ushort);
+                          ^
+,src/gpu/intel/ocl/engine.cpp:260
+onednn_verbose,v1,primitive,error,ocl,errcode -11,CL_BUILD_PROGRAM_FAILURE,src/gpu/intel/ocl/engine.cpp:352,src/gpu/intel/ocl/engine.cpp:352
+0.08.914.232 W build_sdpa: oneDNN SDPA partition build failed (could not create a primitive); falling back to TILE kernel
+[kimi_cpu_prefill_sources] tensor=blk.3.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=31 ram_routes=177 ram_bytes=72630272 ssd_experts=90 ssd_routes=363 ssd_bytes=118530048 ssd_read_us=52911.3
+[kimi_cpu_prefill_lookahead] layer=3 enabled=1 window_us=423489 estimate_us=14759 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.4.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=58 ram_routes=199 ram_bytes=135888896 ssd_experts=89 ssd_routes=341 ssd_bytes=167358464 ssd_read_us=53335.5
+[kimi_cpu_prefill_lookahead] layer=4 enabled=1 window_us=7582 estimate_us=11170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.5.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=57 ram_routes=195 ram_bytes=133545984 ssd_experts=92 ssd_routes=345 ssd_bytes=130658304 ssd_read_us=36886.4
+[kimi_cpu_prefill_lookahead] layer=5 enabled=1 window_us=13052 estimate_us=13052 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.6.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=62 ram_routes=197 ram_bytes=145260544 ssd_experts=110 ssd_routes=343 ssd_bytes=144982016 ssd_read_us=47276.2
+[kimi_cpu_prefill_lookahead] layer=6 enabled=1 window_us=7168 estimate_us=10317 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.7.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=57 ram_routes=171 ram_bytes=133545984 ssd_experts=108 ssd_routes=369 ssd_bytes=142340096 ssd_read_us=50360.6
+[kimi_cpu_prefill_lookahead] layer=7 enabled=1 window_us=9684 estimate_us=9684 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.8.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=121 ram_bytes=84344832 ssd_experts=87 ssd_routes=419 ssd_bytes=163635200 ssd_read_us=60475.1
+[kimi_cpu_prefill_lookahead] layer=8 enabled=1 window_us=16214 estimate_us=11368 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.9.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=45 ram_routes=151 ram_bytes=105431040 ssd_experts=80 ssd_routes=389 ssd_bytes=113364992 ssd_read_us=46822.9
+[kimi_cpu_prefill_lookahead] layer=9 enabled=1 window_us=10549 estimate_us=10549 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.10.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=32 ram_routes=161 ram_bytes=74973184 ssd_experts=88 ssd_routes=379 ssd_bytes=124981248 ssd_read_us=44848.0
+[kimi_cpu_prefill_lookahead] layer=10 enabled=1 window_us=21520 estimate_us=11801 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.11.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=101 ram_bytes=84344832 ssd_experts=68 ssd_routes=439 ssd_bytes=89612288 ssd_read_us=41050.5
+[kimi_cpu_prefill_lookahead] layer=11 enabled=1 window_us=20637 estimate_us=13052 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.12.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=42 ram_routes=161 ram_bytes=98402304 ssd_experts=83 ssd_routes=379 ssd_bytes=126373888 ssd_read_us=40833.4
+[kimi_cpu_prefill_lookahead] layer=12 enabled=1 window_us=9096 estimate_us=11801 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.13.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=33 ram_routes=160 ram_bytes=77316096 ssd_experts=60 ssd_routes=380 ssd_bytes=79073280 ssd_read_us=22996.0
+[kimi_cpu_prefill_lookahead] layer=13 enabled=1 window_us=7550 estimate_us=10549 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.14.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=37 ram_routes=182 ram_bytes=86687744 ssd_experts=84 ssd_routes=358 ssd_bytes=119271424 ssd_read_us=35918.5
+[kimi_cpu_prefill_lookahead] layer=14 enabled=1 window_us=9030 estimate_us=10116 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.15.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=140 ram_bytes=84344832 ssd_experts=72 ssd_routes=400 ssd_bytes=109617152 ssd_read_us=31069.0
+[kimi_cpu_prefill_lookahead] layer=15 enabled=1 window_us=13622 estimate_us=10549 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.16.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=32 ram_routes=139 ram_bytes=74973184 ssd_experts=58 ssd_routes=401 ssd_bytes=76423168 ssd_read_us=27525.4
+[kimi_cpu_prefill_lookahead] layer=16 enabled=1 window_us=6685 estimate_us=10116 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.17.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=134 ram_bytes=84344832 ssd_experts=73 ssd_routes=406 ssd_bytes=111165440 ssd_read_us=39089.3
+[kimi_cpu_prefill_lookahead] layer=17 enabled=1 window_us=8153 estimate_us=9684 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.18.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=45 ram_routes=189 ram_bytes=105431040 ssd_experts=72 ssd_routes=351 ssd_bytes=135434240 ssd_read_us=46285.2
+[kimi_cpu_prefill_lookahead] layer=18 enabled=1 window_us=7389 estimate_us=9390 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.19.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=29 ram_routes=156 ram_bytes=67944448 ssd_experts=54 ssd_routes=384 ssd_bytes=76533760 ssd_read_us=24956.4
+[kimi_cpu_prefill_lookahead] layer=19 enabled=1 window_us=5695 estimate_us=9096 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.20.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=34 ram_routes=182 ram_bytes=79659008 ssd_experts=74 ssd_routes=358 ssd_bytes=138952704 ssd_read_us=48690.2
+[kimi_cpu_prefill_lookahead] layer=20 enabled=1 window_us=7937 estimate_us=9063 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.21.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=38 ram_routes=212 ram_bytes=89030656 ssd_experts=71 ssd_routes=328 ssd_bytes=108118016 ssd_read_us=32881.5
+[kimi_cpu_prefill_lookahead] layer=21 enabled=1 window_us=10060 estimate_us=9096 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.22.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=43 ram_routes=128 ram_bytes=100745216 ssd_experts=113 ssd_routes=412 ssd_bytes=212582400 ssd_read_us=74950.4
+[kimi_cpu_prefill_lookahead] layer=22 enabled=1 window_us=13501 estimate_us=9390 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.23.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=45 ram_routes=218 ram_bytes=105431040 ssd_experts=84 ssd_routes=322 ssd_bytes=158011392 ssd_read_us=54208.7
+[kimi_cpu_prefill_lookahead] layer=23 enabled=1 window_us=6202 estimate_us=9096 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.24.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=37 ram_routes=132 ram_bytes=86687744 ssd_experts=72 ssd_routes=408 ssd_bytes=135458816 ssd_read_us=47665.0
+[kimi_cpu_prefill_lookahead] layer=24 enabled=1 window_us=13313 estimate_us=9390 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.25.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=48 ram_routes=196 ram_bytes=112459776 ssd_experts=83 ssd_routes=344 ssd_bytes=117821440 ssd_read_us=49895.8
+[kimi_cpu_prefill_lookahead] layer=25 enabled=1 window_us=15187 estimate_us=9684 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.26.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=26 ram_routes=170 ram_bytes=60915712 ssd_experts=75 ssd_routes=370 ssd_bytes=114184192 ssd_read_us=46785.4
+[kimi_cpu_prefill_lookahead] layer=26 enabled=1 window_us=6842 estimate_us=9390 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.27.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=33 ram_routes=119 ram_bytes=77316096 ssd_experts=67 ssd_routes=421 ssd_bytes=88326144 ssd_read_us=36392.5
+[kimi_cpu_prefill_lookahead] layer=27 enabled=1 window_us=13023 estimate_us=9684 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.28.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=148 ram_bytes=84344832 ssd_experts=84 ssd_routes=392 ssd_bytes=196718592 ssd_read_us=70516.2
+[kimi_cpu_prefill_lookahead] layer=28 enabled=1 window_us=10794 estimate_us=9872 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.29.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=34 ram_routes=146 ram_bytes=79659008 ssd_experts=62 ssd_routes=394 ssd_bytes=122974208 ssd_read_us=38367.5
+[kimi_cpu_prefill_lookahead] layer=29 enabled=1 window_us=18216 estimate_us=10060 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.30.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=43 ram_routes=187 ram_bytes=100745216 ssd_experts=81 ssd_routes=353 ssd_bytes=189591552 ssd_read_us=57557.5
+[kimi_cpu_prefill_lookahead] layer=30 enabled=1 window_us=6680 estimate_us=9872 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.31.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=37 ram_routes=145 ram_bytes=86687744 ssd_experts=81 ssd_routes=395 ssd_bytes=144080896 ssd_read_us=46108.7
+[kimi_cpu_prefill_lookahead] layer=31 enabled=1 window_us=12934 estimate_us=10060 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.32.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=31 ram_routes=137 ram_bytes=72630272 ssd_experts=60 ssd_routes=403 ssd_bytes=140521472 ssd_read_us=48879.7
+[kimi_cpu_prefill_lookahead] layer=32 enabled=1 window_us=12547 estimate_us=10305 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.33.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=40 ram_routes=157 ram_bytes=93716480 ssd_experts=75 ssd_routes=383 ssd_bytes=141070336 ssd_read_us=49781.0
+[kimi_cpu_prefill_lookahead] layer=33 enabled=1 window_us=17773 estimate_us=10549 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.34.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=44 ram_routes=220 ram_bytes=103088128 ssd_experts=72 ssd_routes=320 ssd_bytes=168624128 ssd_read_us=55858.2
+[kimi_cpu_prefill_lookahead] layer=34 enabled=1 window_us=9006 estimate_us=10305 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.35.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=29 ram_routes=149 ram_bytes=67944448 ssd_experts=54 ssd_routes=391 ssd_bytes=117891072 ssd_read_us=33821.1
+[kimi_cpu_prefill_lookahead] layer=35 enabled=1 window_us=8596 estimate_us=10060 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.36.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=31 ram_routes=171 ram_bytes=72630272 ssd_experts=69 ssd_routes=369 ssd_bytes=119119872 ssd_read_us=43448.0
+[kimi_cpu_prefill_lookahead] layer=36 enabled=1 window_us=9845 estimate_us=9953 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.37.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=168 ram_bytes=84344832 ssd_experts=59 ssd_routes=372 ssd_bytes=138153984 ssd_read_us=43319.3
+[kimi_cpu_prefill_lookahead] layer=37 enabled=1 window_us=7671 estimate_us=9845 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.38.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=42 ram_routes=133 ram_bytes=98402304 ssd_experts=111 ssd_routes=407 ssd_bytes=220164096 ssd_read_us=65913.6
+[kimi_cpu_prefill_lookahead] layer=38 enabled=1 window_us=18002 estimate_us=9953 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.39.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=41 ram_routes=210 ram_bytes=96059392 ssd_experts=86 ssd_routes=330 ssd_bytes=161759232 ssd_read_us=56507.1
+[kimi_cpu_prefill_lookahead] layer=39 enabled=1 window_us=6581 estimate_us=9845 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.40.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=42 ram_routes=136 ram_bytes=98402304 ssd_experts=95 ssd_routes=404 ssd_bytes=144613376 ssd_read_us=36949.2
+[kimi_cpu_prefill_lookahead] layer=40 enabled=1 window_us=11588 estimate_us=9953 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.41.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=58 ram_routes=147 ram_bytes=135888896 ssd_experts=110 ssd_routes=393 ssd_bytes=189919232 ssd_read_us=53057.9
+[kimi_cpu_prefill_lookahead] layer=41 enabled=1 window_us=21652 estimate_us=10060 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.42.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=50 ram_routes=247 ram_bytes=117145600 ssd_experts=88 ssd_routes=293 ssd_bytes=174555136 ssd_read_us=50896.8
+[kimi_cpu_prefill_lookahead] layer=42 enabled=1 window_us=38839 estimate_us=10305 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+0.11.925.859 W build_sdpa: oneDNN SDPA partition build failed (could not create a primitive); falling back to TILE kernel
+onednn_verbose,v1,common,error,ocl,Error during the build of OpenCL program. Build log:
+3:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+3:271:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _zero)() { \
+   ^
+3:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+3:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:14:1: note: expanded from here
+half_zero
+^
+3:286:42: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                         ^
+3:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+3:274:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _one)() { \
+   ^
+3:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+3:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:15:1: note: expanded from here
+half_one
+^
+3:286:48: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                               ^
+3:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+3:277:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _min)() { \
+   ^
+3:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+3:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:16:1: note: expanded from here
+half_min
+^
+3:286:55: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                                      ^
+./opencl-c-base.h:332:20: note: expanded from macro 'HALF_MAX'
+#define HALF_MAX ((0x1.ffcp15h))
+                   ^
+3:286:19: error: declaring function return value of type 'half' is not allowed ; did you forget * ?
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                  ^
+3:280:4: note: expanded from macro 'DEF_special_vals'
+dt CONCAT2(dt, _max)() { \
+   ^
+3:238:23: note: expanded from macro 'CONCAT2'
+#define CONCAT2(a, b) CONCAt2(a, b)
+                      ^
+3:237:23: note: expanded from macro 'CONCAt2'
+#define CONCAt2(a, b) a##b
+                      ^
+<scratch space>:17:1: note: expanded from here
+half_max
+^
+3:286:65: error: half precision constant requires cl_khr_fp16
+IF_HALF_SUPPORTED(DEF_special_vals(half, 0.0h, 1.0h, -HALF_MAX, HALF_MAX));
+                                                                ^
+./opencl-c-base.h:332:20: note: expanded from macro 'HALF_MAX'
+#define HALF_MAX ((0x1.ffcp15h))
+                   ^
+3:769:22: error: no matching function for call to 'intel_sub_group_block_read'
+DECLARE_BLOCK_READ(, intel_sub_group_block_read, uint, __local, uint)
+                     ^~~~~~~~~~~~~~~~~~~~~~~~~~
+3:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17444:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint    __ovld __conv intel_sub_group_block_read( const __global uint* p );
+                      ^
+./opencl-c.h:17438:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint    __ovld __conv intel_sub_group_block_read(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17431:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint    __ovld __conv intel_sub_group_block_read(read_only image2d_t, int2);
+                      ^
+3:770:23: error: no matching function for call to 'intel_sub_group_block_read2'
+DECLARE_BLOCK_READ(2, intel_sub_group_block_read2, uint2, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17445:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint2   __ovld __conv intel_sub_group_block_read2( const __global uint* p );
+                      ^
+./opencl-c.h:17439:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint2   __ovld __conv intel_sub_group_block_read2(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17432:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint2   __ovld __conv intel_sub_group_block_read2(read_only image2d_t, int2);
+                      ^
+3:771:23: error: no matching function for call to 'intel_sub_group_block_read4'
+DECLARE_BLOCK_READ(4, intel_sub_group_block_read4, uint4, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17446:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint4   __ovld __conv intel_sub_group_block_read4( const __global uint* p );
+                      ^
+./opencl-c.h:17440:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint4   __ovld __conv intel_sub_group_block_read4(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17433:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint4   __ovld __conv intel_sub_group_block_read4(read_only image2d_t, int2);
+                      ^
+3:772:23: error: no matching function for call to 'intel_sub_group_block_read8'
+DECLARE_BLOCK_READ(8, intel_sub_group_block_read8, uint8, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:715:8: note: expanded from macro 'DECLARE_BLOCK_READ'
+return func(p); \
+       ^~~~
+./opencl-c.h:17447:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+uint8   __ovld __conv intel_sub_group_block_read8( const __global uint* p );
+                      ^
+./opencl-c.h:17441:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint8   __ovld __conv intel_sub_group_block_read8(read_write image2d_t, int2);
+                      ^
+./opencl-c.h:17434:23: note: candidate function not viable: requires 2 arguments, but 1 was provided
+uint8   __ovld __conv intel_sub_group_block_read8(read_only image2d_t, int2);
+                      ^
+3:773:23: error: no matching function for call to 'intel_sub_group_block_write'
+DECLARE_BLOCK_WRITE(, intel_sub_group_block_write, uint, __local, uint)
+                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17463:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write( __global uint* p, uint data );
+                      ^
+./opencl-c.h:17457:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write(read_write image2d_t, int2, uint);
+                      ^
+./opencl-c.h:17450:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write(write_only image2d_t, int2, uint);
+                      ^
+3:774:24: error: no matching function for call to 'intel_sub_group_block_write2'
+DECLARE_BLOCK_WRITE(2, intel_sub_group_block_write2, uint2, __local, uint)
+                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17464:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write2( __global uint* p, uint2 data );
+                      ^
+./opencl-c.h:17458:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write2(read_write image2d_t, int2, uint2);
+                      ^
+./opencl-c.h:17451:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write2(write_only image2d_t, int2, uint2);
+                      ^
+3:775:24: error: no matching function for call to 'intel_sub_group_block_write4'
+DECLARE_BLOCK_WRITE(4, intel_sub_group_block_write4, uint4, __local, uint)
+                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17465:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write4( __global uint* p, uint4 data );
+                      ^
+./opencl-c.h:17459:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write4(read_write image2d_t, int2, uint4);
+                      ^
+./opencl-c.h:17452:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write4(write_only image2d_t, int2, uint4);
+                      ^
+3:776:24: error: no matching function for call to 'intel_sub_group_block_write8'
+DECLARE_BLOCK_WRITE(8, intel_sub_group_block_write8, uint8, __local, uint)
+                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17466:23: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void    __ovld __conv intel_sub_group_block_write8( __global uint* p, uint8 data );
+                      ^
+./opencl-c.h:17460:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write8(read_write image2d_t, int2, uint8);
+                      ^
+./opencl-c.h:17453:23: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void    __ovld __conv intel_sub_group_block_write8(write_only image2d_t, int2, uint8);
+                      ^
+3:778:6: error: no matching function for call to 'intel_sub_group_block_write_us'
+_us, intel_sub_group_block_write_us, ushort, __local, ushort)
+     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3:730:41: note: expanded from macro 'DECLARE_BLOCK_WRITE'
+addr_space p_type *p, data_type data) { \
+                                        ^
+./opencl-c.h:17645:27: note: candidate function not viable: cannot pass pointer to address space '__local' as a pointer to address space '__global' in 1st argument
+void        __ovld __conv intel_sub_group_block_write_us(  __global ushort* p, ushort  data );
+                          ^
+./opencl-c.h:17639:27: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void        __ovld __conv intel_sub_group_block_write_us(read_write image2d_t, int2, ushort);
+                          ^
+./opencl-c.h:17632:27: note: candidate function not viable: requires 3 arguments, but 2 were provided
+void        __ovld __conv intel_sub_group_block_write_us(write_only image2d_t, int2, ushort);
+                          ^
+,src/gpu/intel/ocl/engine.cpp:260
+onednn_verbose,v1,primitive,error,ocl,errcode -11,CL_BUILD_PROGRAM_FAILURE,src/gpu/intel/ocl/engine.cpp:352,src/gpu/intel/ocl/engine.cpp:352
+[kimi_cpu_prefill_sources] tensor=blk.43.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=47 ram_routes=105 ram_bytes=110116864 ssd_experts=83 ssd_routes=435 ssd_bytes=194347008 ssd_read_us=75541.8
+[kimi_cpu_prefill_lookahead] layer=43 enabled=1 window_us=153624 estimate_us=10549 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.44.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=50 ram_routes=182 ram_bytes=117145600 ssd_experts=97 ssd_routes=358 ssd_bytes=212230144 ssd_read_us=70278.4
+[kimi_cpu_prefill_lookahead] layer=44 enabled=1 window_us=13878 estimate_us=10671 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.45.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=48 ram_routes=180 ram_bytes=112459776 ssd_experts=93 ssd_routes=360 ssd_bytes=160649216 ssd_read_us=68752.5
+[kimi_cpu_prefill_lookahead] layer=45 enabled=1 window_us=6359 estimate_us=10549 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.46.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=52 ram_routes=202 ram_bytes=121831424 ssd_experts=92 ssd_routes=338 ssd_bytes=182009856 ssd_read_us=63079.8
+[kimi_cpu_prefill_lookahead] layer=46 enabled=1 window_us=6776 estimate_us=10305 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.47.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=36 ram_routes=204 ram_bytes=84344832 ssd_experts=81 ssd_routes=336 ssd_bytes=177238016 ssd_read_us=52307.8
+[kimi_cpu_prefill_lookahead] layer=47 enabled=1 window_us=6413 estimate_us=10060 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+0.12.496.856 I slot print_timing: id  0 | task 0 | prompt processing, n_tokens =     54, progress = 0.93, t =   4.36 s / 12.38 tokens per second
+[kimi_cpu_sink_cache] cache_shrink=1 reason=prefill_headroom target_slots=8350 before_slots=8416 after_slots=8350 released_bytes=149946368 valid_bytes=19539886080
+[kimi_cpu_sink_cache] cache_shrink=1 reason=prefill_headroom target_slots=8348 before_slots=8350 after_slots=8348 released_bytes=4685824 valid_bytes=19535200256
+[kimi_cpu_prefill_sources] tensor=blk.0.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=11 ram_routes=17 ram_bytes=25772032 ssd_experts=13 ssd_routes=23 ssd_bytes=24453120 ssd_read_us=8029.5
+[kimi_cpu_prefill_lookahead] layer=0 enabled=1 window_us=-1 estimate_us=10060 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.1.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=15 ram_bytes=18743296 ssd_experts=11 ssd_routes=25 ssd_bytes=14495744 ssd_read_us=5026.3
+[kimi_cpu_prefill_lookahead] layer=1 enabled=1 window_us=20379 estimate_us=20379 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.2.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=9 ram_routes=23 ram_bytes=21086208 ssd_experts=9 ssd_routes=17 ssd_bytes=16932864 ssd_read_us=4104.7
+[kimi_cpu_prefill_lookahead] layer=2 enabled=1 window_us=4651 estimate_us=12515 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.3.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=2 ram_routes=4 ram_bytes=4685824 ssd_experts=20 ssd_routes=36 ssd_bytes=26345472 ssd_read_us=8451.3
+[kimi_cpu_prefill_lookahead] layer=3 enabled=1 window_us=3769 estimate_us=4651 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.4.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=17 ram_bytes=18743296 ssd_experts=12 ssd_routes=23 ssd_bytes=22568960 ssd_read_us=5825.8
+[kimi_cpu_prefill_lookahead] layer=4 enabled=1 window_us=5384 estimate_us=5017 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.5.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=4 ram_routes=10 ram_bytes=9371648 ssd_experts=11 ssd_routes=30 ssd_bytes=15626240 ssd_read_us=4990.4
+[kimi_cpu_prefill_lookahead] layer=5 enabled=1 window_us=7170 estimate_us=5384 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.6.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=12 ram_bytes=16400384 ssd_experts=12 ssd_routes=28 ssd_bytes=15822848 ssd_read_us=4916.4
+[kimi_cpu_prefill_lookahead] layer=6 enabled=1 window_us=12175 estimate_us=6277 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.7.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=13 ram_bytes=16400384 ssd_experts=13 ssd_routes=27 ssd_bytes=17145856 ssd_read_us=4238.3
+[kimi_cpu_prefill_lookahead] layer=7 enabled=1 window_us=12750 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.8.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=11 ram_bytes=11714560 ssd_experts=16 ssd_routes=29 ssd_bytes=30081024 ssd_read_us=10414.7
+[kimi_cpu_prefill_lookahead] layer=8 enabled=1 window_us=1533 estimate_us=6277 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.9.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=23 ram_bytes=18743296 ssd_experts=10 ssd_routes=17 ssd_bytes=14168064 ssd_read_us=4071.4
+[kimi_cpu_prefill_lookahead] layer=9 enabled=1 window_us=9617 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.10.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=3 ram_routes=8 ram_bytes=7028736 ssd_experts=14 ssd_routes=32 ssd_bytes=19861504 ssd_read_us=6827.4
+[kimi_cpu_prefill_lookahead] layer=10 enabled=1 window_us=16109 estimate_us=8393 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.11.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=16 ram_bytes=18743296 ssd_experts=12 ssd_routes=24 ssd_bytes=15810560 ssd_read_us=4847.5
+[kimi_cpu_prefill_lookahead] layer=11 enabled=1 window_us=12668 estimate_us=9617 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.12.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=6 ram_routes=9 ram_bytes=14057472 ssd_experts=13 ssd_routes=31 ssd_bytes=19795968 ssd_read_us=5573.6
+[kimi_cpu_prefill_lookahead] layer=12 enabled=1 window_us=13901 estimate_us=10896 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.13.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=15 ram_bytes=11714560 ssd_experts=9 ssd_routes=25 ssd_bytes=11857920 ssd_read_us=3343.2
+[kimi_cpu_prefill_lookahead] layer=13 enabled=1 window_us=11356 estimate_us=11356 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.14.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=16 ram_bytes=16400384 ssd_experts=10 ssd_routes=24 ssd_bytes=14209024 ssd_read_us=4218.7
+[kimi_cpu_prefill_lookahead] layer=14 enabled=1 window_us=7621 estimate_us=10486 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.15.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=3 ram_routes=6 ram_bytes=7028736 ssd_experts=13 ssd_routes=34 ssd_bytes=19791872 ssd_read_us=6043.9
+[kimi_cpu_prefill_lookahead] layer=15 enabled=1 window_us=11327 estimate_us=11327 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.16.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=13 ram_bytes=11714560 ssd_experts=12 ssd_routes=27 ssd_bytes=15798272 ssd_read_us=5081.1
+[kimi_cpu_prefill_lookahead] layer=16 enabled=1 window_us=7505 estimate_us=10472 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.17.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=12 ram_bytes=16400384 ssd_experts=16 ssd_routes=28 ssd_bytes=24375296 ssd_read_us=6239.9
+[kimi_cpu_prefill_lookahead] layer=17 enabled=1 window_us=3888 estimate_us=9617 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.18.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=4 ram_routes=9 ram_bytes=9371648 ssd_experts=10 ssd_routes=31 ssd_bytes=18817024 ssd_read_us=4948.4
+[kimi_cpu_prefill_lookahead] layer=18 enabled=1 window_us=3851 estimate_us=8619 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.19.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=22 ram_bytes=16400384 ssd_experts=8 ssd_routes=18 ssd_bytes=11337728 ssd_read_us=3180.3
+[kimi_cpu_prefill_lookahead] layer=19 enabled=1 window_us=8095 estimate_us=8095 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.20.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=6 ram_routes=16 ram_bytes=14057472 ssd_experts=9 ssd_routes=24 ssd_bytes=16912384 ssd_read_us=4156.4
+[kimi_cpu_prefill_lookahead] layer=20 enabled=1 window_us=3495 estimate_us=7858 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.21.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=21 ram_bytes=16400384 ssd_experts=9 ssd_routes=19 ssd_bytes=13705216 ssd_read_us=3276.2
+[kimi_cpu_prefill_lookahead] layer=21 enabled=1 window_us=4024 estimate_us=7621 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.22.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=9 ram_routes=16 ram_bytes=21086208 ssd_experts=12 ssd_routes=24 ssd_bytes=22609920 ssd_read_us=5329.9
+[kimi_cpu_prefill_lookahead] layer=22 enabled=1 window_us=4355 estimate_us=7563 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.23.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=3 ram_routes=9 ram_bytes=7028736 ssd_experts=14 ssd_routes=31 ssd_bytes=26353664 ssd_read_us=6578.4
+[kimi_cpu_prefill_lookahead] layer=23 enabled=1 window_us=2946 estimate_us=7505 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.24.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=12 ram_bytes=11714560 ssd_experts=10 ssd_routes=28 ssd_bytes=18817024 ssd_read_us=5658.4
+[kimi_cpu_prefill_lookahead] layer=24 enabled=1 window_us=4120 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.25.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=9 ram_routes=21 ram_bytes=21086208 ssd_experts=7 ssd_routes=19 ssd_bytes=9932800 ssd_read_us=2425.4
+[kimi_cpu_prefill_lookahead] layer=25 enabled=1 window_us=4751 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.26.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=4 ram_routes=12 ram_bytes=9371648 ssd_experts=17 ssd_routes=28 ssd_bytes=25886720 ssd_read_us=9026.9
+[kimi_cpu_prefill_lookahead] layer=26 enabled=1 window_us=7789 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.27.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=13 ram_bytes=16400384 ssd_experts=12 ssd_routes=27 ssd_bytes=15818752 ssd_read_us=6000.0
+[kimi_cpu_prefill_lookahead] layer=27 enabled=1 window_us=5331 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.28.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=6 ram_routes=13 ram_bytes=14057472 ssd_experts=14 ssd_routes=27 ssd_bytes=32792576 ssd_read_us=8945.3
+[kimi_cpu_prefill_lookahead] layer=28 enabled=1 window_us=3165 estimate_us=6277 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.29.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=17 ram_bytes=16400384 ssd_experts=13 ssd_routes=23 ssd_bytes=25792512 ssd_read_us=7344.6
+[kimi_cpu_prefill_lookahead] layer=29 enabled=1 window_us=14075 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.30.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=13 ram_routes=19 ram_bytes=30457856 ssd_experts=13 ssd_routes=21 ssd_bytes=30433280 ssd_read_us=8948.3
+[kimi_cpu_prefill_lookahead] layer=30 enabled=1 window_us=16446 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.31.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=4 ram_routes=7 ram_bytes=9371648 ssd_experts=18 ssd_routes=33 ssd_bytes=32022528 ssd_read_us=8954.2
+[kimi_cpu_prefill_lookahead] layer=31 enabled=1 window_us=11719 estimate_us=7505 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.32.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=10 ram_routes=18 ram_bytes=23429120 ssd_experts=13 ssd_routes=22 ssd_bytes=30449664 ssd_read_us=7703.8
+[kimi_cpu_prefill_lookahead] layer=32 enabled=1 window_us=3875 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.33.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=15 ram_bytes=18743296 ssd_experts=15 ssd_routes=25 ssd_bytes=28209152 ssd_read_us=9692.1
+[kimi_cpu_prefill_lookahead] layer=33 enabled=1 window_us=4289 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.34.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=7 ram_bytes=11714560 ssd_experts=15 ssd_routes=33 ssd_bytes=35139584 ssd_read_us=9829.5
+[kimi_cpu_prefill_lookahead] layer=34 enabled=1 window_us=6876 estimate_us=7023 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.35.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=13 ram_routes=21 ram_bytes=30457856 ssd_experts=13 ssd_routes=19 ssd_bytes=28381184 ssd_read_us=7832.4
+[kimi_cpu_prefill_lookahead] layer=35 enabled=1 window_us=14879 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.36.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=12 ram_bytes=11714560 ssd_experts=15 ssd_routes=28 ssd_bytes=25907200 ssd_read_us=7033.7
+[kimi_cpu_prefill_lookahead] layer=36 enabled=1 window_us=15371 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.37.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=5 ram_routes=17 ram_bytes=11714560 ssd_experts=12 ssd_routes=23 ssd_bytes=28090368 ssd_read_us=7489.3
+[kimi_cpu_prefill_lookahead] layer=37 enabled=1 window_us=2619 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.38.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=15 ram_bytes=18743296 ssd_experts=11 ssd_routes=25 ssd_bytes=21815296 ssd_read_us=5057.3
+[kimi_cpu_prefill_lookahead] layer=38 enabled=1 window_us=13922 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.39.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=11 ram_bytes=16400384 ssd_experts=20 ssd_routes=29 ssd_bytes=37621760 ssd_read_us=8712.7
+[kimi_cpu_prefill_lookahead] layer=39 enabled=1 window_us=6107 estimate_us=7170 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.40.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=13 ram_bytes=16400384 ssd_experts=15 ssd_routes=27 ssd_bytes=22839296 ssd_read_us=7273.0
+[kimi_cpu_prefill_lookahead] layer=40 enabled=1 window_us=12588 estimate_us=7337 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_sink_cache] cache_shrink=1 reason=prefill_headroom target_slots=8347 before_slots=8348 after_slots=8347 released_bytes=2342912 valid_bytes=19532857344
+[kimi_cpu_prefill_sources] tensor=blk.41.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=4 ram_routes=9 ram_bytes=9371648 ssd_experts=14 ssd_routes=31 ssd_bytes=24162304 ssd_read_us=6936.7
+[kimi_cpu_prefill_lookahead] layer=41 enabled=1 window_us=15472 estimate_us=7505 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_sink_cache] cache_shrink=1 reason=prefill_headroom target_slots=8334 before_slots=8347 after_slots=8334 released_bytes=30457856 valid_bytes=19502399488
+[kimi_cpu_prefill_sources] tensor=blk.42.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=7 ram_routes=12 ram_bytes=16400384 ssd_experts=14 ssd_routes=28 ssd_bytes=27766784 ssd_read_us=7101.0
+[kimi_cpu_prefill_lookahead] layer=42 enabled=1 window_us=33290 estimate_us=7563 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.43.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=9 ram_routes=15 ram_bytes=21086208 ssd_experts=12 ssd_routes=25 ssd_bytes=28106752 ssd_read_us=8249.2
+[kimi_cpu_prefill_lookahead] layer=43 enabled=1 window_us=12963 estimate_us=7621 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.44.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=9 ram_routes=15 ram_bytes=21086208 ssd_experts=13 ssd_routes=25 ssd_bytes=28446720 ssd_read_us=8086.9
+[kimi_cpu_prefill_lookahead] layer=44 enabled=1 window_us=13625 estimate_us=7705 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.45.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=6 ram_routes=14 ram_bytes=14057472 ssd_experts=12 ssd_routes=26 ssd_bytes=20729856 ssd_read_us=6683.6
+[kimi_cpu_prefill_lookahead] layer=45 enabled=1 window_us=16801 estimate_us=7789 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.46.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=8 ram_routes=17 ram_bytes=18743296 ssd_experts=17 ssd_routes=23 ssd_bytes=33632256 ssd_read_us=8297.5
+[kimi_cpu_prefill_lookahead] layer=46 enabled=1 window_us=11936 estimate_us=7942 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_prefill_sources] tensor=blk.47.ffn_up_exps.weight vram_experts=0 vram_routes=0 ram_gpu_experts=0 ram_gpu_routes=0 ram_gpu_upload_bytes=0 ram_gpu_upload_us=0.000 ssd_gpu_candidates=0 ssd_gpu_experts=0 ssd_gpu_routes=0 ssd_gpu_upload_bytes=0 ssd_gpu_upload_us=0.000 gpu_worker_us=0.000 gpu_expert_us=0.000 gpu_read_wait_us=0.000 gpu_dma_us=0.000 gpu_upload_wait_us=0.000 ring_locked=0 ram_experts=12 ram_routes=18 ram_bytes=28114944 ssd_experts=15 ssd_routes=22 ssd_bytes=32817152 ssd_read_us=8279.1
+[kimi_cpu_prefill_lookahead] layer=47 enabled=1 window_us=4253 estimate_us=7789 drive_us_per_mb=0.000 likely=0 planned=0 issued=0 read=0 failed=0 used=0 unused=0 bytes=0 next_n=0 next_planned=0 no_slot=0 borrowed=0
+[kimi_cpu_sink_cache] cache_shrink=1 reason=host_room target_slots=8332 before_slots=8334 after_slots=8332 released_bytes=4685824 valid_bytes=19497713664
+The program was built for 2 devices
+Build program log for 'Intel(R) Arc(TM) Pro B50 Graphics':
+error: IGC: 
+internal compiler error
+
+Build program log for 'Intel(R) Arc(TM) Pro B50 Graphics':
+
+Exception caught at file:/src/ggml/src/ggml-sycl/ggml-sycl.cpp, line:3441, func:operator()
+SYCL error: CHECK_TRY_ERROR(oneapi::mkl::blas::column_major::gemm( *stream, oneapi::mkl::transpose::trans, oneapi::mkl::transpose::nontrans, row_diff, src1_ncols, ne10, dpct::get_value(&alpha, *stream), src0_ddf_i, ne00, src1_ddf1_i, ne10, dpct::get_value(&beta, *stream), dst_dd_i, ldc)): Exception caught in this line of code.
+  in function ggml_sycl_op_mul_mat_sycl at /src/ggml/src/ggml-sycl/ggml-sycl.cpp:3441
+/src/ggml/src/ggml-sycl/../ggml-sycl/common.hpp:214: SYCL error
+/app/libggml-base.so.0(+0x13898)[0x7e566e80c898]
+/app/libggml-base.so.0(+0x13875)[0x7e566e80c875]
+/app/libggml-base.so.0(ggml_abort+0x109)[0x7e566e80b7b9]
+/app/libggml-sycl.so.0(+0x3135c4)[0x7e566ec375c4]
+/app/libggml-sycl.so.0(_Z25ggml_sycl_op_mul_mat_syclR25ggml_backend_sycl_contextPK11ggml_tensorS3_PS1_PKcPKfS6_PfllllRKPN4sycl3_V15queueE+0x16ff)[0x7e566ecaf85f]
+/app/libggml-sycl.so.0(+0x34fbe5)[0x7e566ec73be5]
+/app/libggml-sycl.so.0(+0x343bf3)[0x7e566ec67bf3]
+/app/libggml-sycl.so.0(+0x3316cb)[0x7e566ec556cb]
+/app/libggml-sycl.so.0(+0x32eb4f)[0x7e566ec52b4f]
+/app/libggml-base.so.0(ggml_backend_sched_graph_compute_async+0xb73)[0x7e566e83a603]
+/app/libllama.so.0(_ZN13llama_context13graph_computeEP11ggml_cgraphb+0x247)[0x7e567f5d1c47]
+/app/libllama.so.0(_ZN13llama_context14process_ubatchERK12llama_ubatch14llm_graph_typeP22llama_memory_context_iR11ggml_status+0x519)[0x7e567f5d0f59]
+/app/libllama.so.0(_ZN13llama_context6decodeERK15llama_batch_ext+0xb36)[0x7e567f5d3a46]
+/app/libllama-common.so.0(_ZN33common_speculative_impl_draft_mtp5draftERSt6vectorI31common_speculative_draft_paramsSaIS1_EE+0x4da)[0x7e567fe2365a]
+/app/libllama-common.so.0(_Z24common_speculative_draftP18common_speculative+0xd6)[0x7e567fe152b6]
+/app/libllama-server-impl.so(_ZN12server_queue14yield_to_queueEOSt8functionIFvvEE+0xb1)[0x7e568013bbe1]
+/app/libllama-server-impl.so(_ZN19server_context_impl10pre_decodeEv+0x1c6)[0x7e56801b3506]
+/app/libllama-server-impl.so(_ZN19server_context_impl12update_slotsEv+0xd8)[0x7e56801b2558]
+/app/libllama-server-impl.so(_ZN12server_queue10start_loopEl+0x165)[0x7e568013c025]
+/app/libllama-server-impl.so(+0xa434c)[0x7e56800b234c]
+/app/libllama-server-impl.so(_Z12llama_serveriPPc+0xd8)[0x7e56800ae048]
+/lib/x86_64-linux-gnu/libc.so.6(+0x2a1ca)[0x7e566dcb41ca]
+/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x8b)[0x7e566dcb428b]
+/app/llama-server[0x408425]
+PLEASE submit a bug report to https://software.intel.com/en-us/support/priority-support and include the crash backtrace and instructions to reproduce the bug.

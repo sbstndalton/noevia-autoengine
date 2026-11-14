@@ -1,0 +1,41 @@
+{
+ "step": "010a-9b-unsloth",
+ "baseline_step": "005b-mtp-trim",
+ "engine": "ae-unsloth",
+ "feature": "unsloth-ab",
+ "note": "Unsloth llama.cpp fork d1331fad (master) on Qwen3.5-9B, same config as 005b (vs 005b, our build)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "7-9B",
+   "model": "Qwen3.5-9B-UD-Q4_K_XL-d02f3d",
+   "tg": 43.64523853440129,
+   "pp": 1096.443400882242,
+   "ram_peak_gb": 11.31,
+   "vram_gib": [
+    7.44
+   ],
+   "error": null,
+   "smoke": 7,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 50.742779129935926,
+    "pp": 1215.6733605728582
+   },
+   "ratio": {
+    "tg": 0.86,
+    "pp": 0.902
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T01:47Z"
+}

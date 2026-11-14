@@ -1,0 +1,26 @@
+{
+ "step": "025b-flashnext-iq3-mtp2-union",
+ "baseline_step": "025a-flashnext-iq3-headoff",
+ "engine": "ae-llama-vbatch4",
+ "feature": "iq3-goal1",
+ "note": "GOAL 1 run (li48/li50): GSQ-RCO IQ3_XXS + MTP head n=2, verify batches through the sink in union mode (AE_VERIFY_MODE=union), MTP experts auto, GPU0 tier 5 GiB (vs 025a head off)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "ConnectionResetError: [Errno 104] Connection reset by peer",
+   "smoke": null,
+   "tg_4k": null,
+   "load": null,
+   "draft_acceptance": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T13:50Z"
+}

@@ -1,0 +1,45 @@
+{
+ "step": "026d-flashnext-ring-on",
+ "baseline_step": "026c-flashnext-ring-off",
+ "engine": "ae-llama-ssd",
+ "feature": "b50link-ring",
+ "note": "b50-link ring A/B (no shim): default config + GGML_SYCL_B50LINK_RING=1 (tier uploads via the b50-link ring)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 14.505424435087306,
+   "pp": 49.89697020398743,
+   "ram_peak_gb": 20.81,
+   "vram_gib": [
+    13.29,
+    14.43
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 14.105801173457177,
+   "load": 7.88818359375,
+   "draft_acceptance": 0.6211453744493393,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 14.587379622640233,
+    "pp": 48.44111365155112
+   },
+   "ratio": {
+    "tg": 0.994,
+    "pp": 1.03
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T16:29Z"
+}

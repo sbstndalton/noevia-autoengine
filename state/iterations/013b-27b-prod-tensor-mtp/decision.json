@@ -1,0 +1,42 @@
+{
+ "step": "013b-27b-prod-tensor-mtp",
+ "baseline_step": "013a-27b-ours-layer-mtp",
+ "engine": "prod",
+ "feature": "dense-27b",
+ "note": "Qwen3.8-27B on the production image: tensor split (DEV2DEV) + built-in MTP (vs 013a)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 19.179109610977072,
+   "pp": 382.46720204831274,
+   "ram_peak_gb": 10.23,
+   "vram_gib": [
+    10.25,
+    10.23
+   ],
+   "error": null,
+   "smoke": 8,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 14.84199514344869,
+    "pp": 378.70263203236624
+   },
+   "ratio": {
+    "tg": 1.292,
+    "pp": 1.01
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T05:04Z"
+}

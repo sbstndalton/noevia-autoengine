@@ -1,0 +1,42 @@
+{
+ "step": "014-flashnext-mtp-head",
+ "baseline_step": "010b-flashnext-ours",
+ "engine": "ae-llama-b303",
+ "feature": "flashnext-mtp",
+ "note": "Flash-Next UD-Q4_K_XL on our build + its MTP draft head (Q4_K_M) at n=2 on GPU0 (--spec-draft-device SYCL0) (vs 010b)",
+ "decision": "keep",
+ "detail": "keep (lead 04:45Z: decode +10.7 % at the same quality; pp -3.8 % is within tiered-prefill noise)",
+ "rows": [
+  {
+   "slot": "flagship SSD-tiered",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 8.297340676853933,
+   "pp": 41.32089891877398,
+   "ram_peak_gb": 33.29,
+   "vram_gib": [
+    7.74,
+    12.78
+   ],
+   "error": null,
+   "smoke": 9,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 7.499702542045791,
+    "pp": 42.93664559438331
+   },
+   "ratio": {
+    "tg": 1.106,
+    "pp": 0.962
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T04:25Z"
+}

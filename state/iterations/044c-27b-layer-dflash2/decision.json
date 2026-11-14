@@ -1,0 +1,45 @@
+{
+ "step": "044c-27b-layer-dflash2",
+ "baseline_step": "044d-27b-layer-mtp2",
+ "engine": "ae-llama",
+ "feature": "27b-dflash",
+ "note": "27B LAYER split + DFlash2 (n_max 7): DFlash target-feature extraction aborts under tensor split (044a/b), so DFlash vs MTP is compared on layer split (vs 044d)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 10.554924037183774,
+   "pp": 375.52085571804366,
+   "ram_peak_gb": 9.54,
+   "vram_gib": [
+    12.83,
+    13.45
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 10.198565467745087,
+   "load": 1.11962890625,
+   "draft_acceptance": 0.23723723723723725,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 13.02935725473078,
+    "pp": 375.8615961885754
+   },
+   "ratio": {
+    "tg": 0.81,
+    "pp": 0.999
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T18:31Z"
+}

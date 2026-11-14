@@ -1,0 +1,45 @@
+{
+ "step": "019a-flashnext-vbatch-headoff",
+ "baseline_step": "015r-flashnext-ssd-tier-g2fix",
+ "engine": "ae-llama-vbatch",
+ "feature": "vbatch",
+ "note": "vbatch image 614f424 (ssdport + 0-row fix + verify rows), head off: validates the port vs 015r (InferSSD) incl. decode @4K",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 2.393652833048951,
+   "pp": 73.41580613011259,
+   "ram_peak_gb": 22.03,
+   "vram_gib": [
+    4.5,
+    1.49
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 2.468927244095948,
+   "load": 12.66162109375,
+   "draft_acceptance": null,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 12.361465793200422,
+    "pp": 56.7237386684849
+   },
+   "ratio": {
+    "tg": 0.194,
+    "pp": 1.294
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T08:11Z"
+}

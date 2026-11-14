@@ -1,0 +1,45 @@
+{
+ "step": "040a-v1-flashnext-default",
+ "baseline_step": null,
+ "engine": "ae-llama-ssd",
+ "feature": "yardstick-v1",
+ "note": "ae-speed v1 re-baseline: Flash-Next IQ3_XXS on the default build deea01d-ring, planner default (ssd-tier + MTP n=2, union, b50-link ring on)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "default",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 13.907673896584662,
+   "pp": 50.02953807204326,
+   "ram_peak_gb": 20.91,
+   "vram_gib": [
+    13.29,
+    14.43
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 13.367125230925765,
+   "load": 2.0185546875,
+   "draft_acceptance": 0.5948275862068966,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 14.505424435087306,
+    "pp": 49.89697020398743
+   },
+   "ratio": {
+    "tg": 0.959,
+    "pp": 1.003
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T17:10Z"
+}

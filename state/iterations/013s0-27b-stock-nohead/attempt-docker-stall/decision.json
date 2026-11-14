@@ -1,0 +1,23 @@
+{
+ "step": "013s0-27b-stock-nohead",
+ "baseline_step": null,
+ "engine": "combo",
+ "feature": "27b-stock",
+ "note": "Qwen3.8-27B on stock combo, no draft head (secondary no-head reference column, li36)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": null,
+   "pp": null,
+   "ram_peak_gb": null,
+   "vram_gib": [],
+   "error": "RuntimeError: server process exited before becoming healthy",
+   "smoke": null,
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T04:53Z"
+}

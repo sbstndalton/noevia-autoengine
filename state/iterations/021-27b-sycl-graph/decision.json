@@ -1,0 +1,45 @@
+{
+ "step": "021-27b-sycl-graph",
+ "baseline_step": "017c-27b-ours-tensor-ctx0-rerun",
+ "engine": "ae-llama-b303",
+ "feature": "sycl-graph",
+ "note": "li44 (async / no-wait idea): 017c config + GGML_SYCL_ENABLE_GRAPH=1 (SYCL command-graph replay instead of per-op submission) (vs 017c 23.1)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-2384e7",
+   "tg": 23.049206177076588,
+   "pp": 406.3393227558324,
+   "ram_peak_gb": 27.5,
+   "vram_gib": [
+    10.23,
+    10.21
+   ],
+   "error": null,
+   "smoke": 7,
+   "tg_4k": 14.413193898115972,
+   "load": 3.71630859375,
+   "draft_acceptance": 0.4434250764525994,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 23.087123999070858,
+    "pp": 407.4179090779753
+   },
+   "ratio": {
+    "tg": 0.998,
+    "pp": 0.997
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T13:57Z"
+}

@@ -1,0 +1,45 @@
+{
+ "step": "040b-v1-27b-default",
+ "baseline_step": null,
+ "engine": "ae-llama",
+ "feature": "yardstick-v1",
+ "note": "ae-speed v1 re-baseline: 27B V3.1 on the default build deea01d-ring (tensor + MTP n=3)",
+ "decision": "revert",
+ "detail": "revert",
+ "rows": [
+  {
+   "slot": "final",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "tg": 21.37379920856308,
+   "pp": 412.8212041541094,
+   "ram_peak_gb": 20.91,
+   "vram_gib": [
+    10.28,
+    10.26
+   ],
+   "error": null,
+   "smoke": 9,
+   "tg_4k": 20.569976615173147,
+   "load": 7.20458984375,
+   "draft_acceptance": 0.4492307692307692,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 21.417980319522844,
+    "pp": 403.74367345242666
+   },
+   "ratio": {
+    "tg": 0.998,
+    "pp": 1.022
+   },
+   "verdict": "revert"
+  }
+ ],
+ "at": "2026-11-13T17:14Z"
+}

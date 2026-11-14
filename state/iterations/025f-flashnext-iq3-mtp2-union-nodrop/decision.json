@@ -1,0 +1,45 @@
+{
+ "step": "025f-flashnext-iq3-mtp2-union-nodrop",
+ "baseline_step": "025d-flashnext-iq3-mtp2-union-fix",
+ "engine": "ae-llama-vbatch6",
+ "feature": "iq3-goal1",
+ "note": "025d on bf05bb7 (Fable review fix: no expert mmap page drop after MTP verify batches) (vs 025d 13.96 @4K head on)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "tg": 13.637995289228753,
+   "pp": 50.20211580482609,
+   "ram_peak_gb": 21.01,
+   "vram_gib": [
+    11.9,
+    12.25
+   ],
+   "error": null,
+   "smoke": 8,
+   "tg_4k": 12.510009574440902,
+   "load": 2.91064453125,
+   "draft_acceptance": 0.5991379310344828,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 10.904614807390951,
+    "pp": 50.30522462102729
+   },
+   "ratio": {
+    "tg": 1.251,
+    "pp": 0.998
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T15:38Z"
+}

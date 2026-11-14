@@ -1,0 +1,42 @@
+{
+ "step": "015r-flashnext-ssd-tier-g2fix",
+ "baseline_step": "010b-flashnext-ours",
+ "engine": "ae-tier-check",
+ "feature": "flagship-ssd",
+ "note": "015 re-run with the fixed G2 (non-streaming logprobs; b50-cache found 015 streamed steps misaligned): Flash-Next on our InferSSD SYCL tier, head off like 010b (vs 010b)",
+ "decision": "keep",
+ "detail": "keep",
+ "rows": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-UD-Q4_K_XL-677aed",
+   "tg": 12.361465793200422,
+   "pp": 56.7237386684849,
+   "ram_peak_gb": 24.29,
+   "vram_gib": [
+    12.66,
+    12.76
+   ],
+   "error": null,
+   "smoke": 9,
+   "quality": {
+    "pass": true,
+    "checks": {
+     "g2": true,
+     "smoke": true
+    },
+    "reasons": []
+   },
+   "base": {
+    "tg": 7.499702542045791,
+    "pp": 42.93664559438331
+   },
+   "ratio": {
+    "tg": 1.648,
+    "pp": 1.321
+   },
+   "verdict": "keep"
+  }
+ ],
+ "at": "2026-11-13T05:28Z"
+}
