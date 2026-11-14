@@ -1,6 +1,28 @@
 # Why Flash-Next is not bit-reproducible run to run (b50-prefetch, 2026-11-14, code reading only)
 
-Status: **strong lead, not confirmed.** No GPU run has tested it yet.
+Status: **CONFIRMED by E1 (job 0042-0529b, 2026-11-14 11:32-11:49Z; live image 51da580-live, 50g ncm42, IQ4NL_NCOLS=1).**
+
+| pair (8 G2 prompts x 256 tokens, top-10 logprobs) | bit-identical | top-1 |
+|---|---|---|
+| DNN on, across launches (fn-flags vs fn-flags2, stored) | 2/8 | 0.997 |
+| DNN on, across launches (fn-flags vs fn-rep) | 2/8 | 0.997 |
+| DNN on, **same server** (fn-rep G2 vs its repeat) | 2/8 | 0.997 |
+| `GGML_SYCL_ENABLE_DNN=0`, across launches (fn-dnn0 vs fn-dnn0-2) | **8/8** | 1.0 |
+| `GGML_SYCL_ENABLE_DNN=0`, same server | **8/8** | 1.0 |
+
+- With DNN on, the 2 identical prompts are the 13- and 14-token ones, as the batch-size analysis predicted. The
+  prompt lengths are 13, 35, 27, 71, 14, 34, 26 and 76 tokens.
+- The noise is inside one process too, so the cause is not launch state; it is the oneDNN GEMM itself.
+- Smoke is 8 in all arms. Draft acceptance: 0.791 (on) vs 0.781 / 0.781 (off).
+- Speed, NOISY (host 1-min load 11-20 during the job): ~3.6K-token prefill 234 / 246 t/s with DNN on vs 246 / 261
+  and 224 / 255 with DNN=0, so no visible prefill cost at 3.6K. G2 decode (with n_probs) is similar.
+- Not measured yet: a quiet-host ae-speed ABAB (@4K decode, prefill), and the 27B, which is deterministic already
+  and whose large prefill GEMMs may need oneDNN.
+- A deterministic oneDNN setting exists: `dnnl::primitive_attr::set_deterministic(true)` (oneDNN >= 3.4). The image
+  is on oneAPI 2026.1; the fork already gates a feature on oneDNN >= 3.12.3 (ggml-sycl.cpp:53). Not tried yet. It
+  would keep oneDNN on and make only its reduction order fixed, so it is the candidate to try if DNN=0 costs speed.
+
+Original analysis (before E1) below.
 
 ## What the data shows
 - Each arm is a fresh server launch, and requests use `cache_prompt: false` (ae/bench.py:100). No Flash-Next run

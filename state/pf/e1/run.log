@@ -1,0 +1,80 @@
+fn-rep healthy 42.7
+fn-rep G2 done, acceptance 0.7913760304375397
+fn-rep G2 repeat done
+fn-rep prefill [{'prompt_n': 3638, 'prompt_per_second': 234.02787118843506}, {'prompt_n': 3671, 'prompt_per_second': 246.35778371142194}]
+fn-rep smoke 8
+fn-dnn0 healthy 27.2
+fn-dnn0 G2 done, acceptance 0.7809943360604154
+fn-dnn0 G2 repeat done
+fn-dnn0 prefill [{'prompt_n': 3638, 'prompt_per_second': 246.21950191107751}, {'prompt_n': 3671, 'prompt_per_second': 260.8257982079399}]
+fn-dnn0 smoke 8
+fn-dnn0-2 healthy 21.2
+fn-dnn0-2 G2 done, acceptance 0.7809943360604154
+fn-dnn0-2 prefill [{'prompt_n': 3638, 'prompt_per_second': 224.1757182696617}, {'prompt_n': 3671, 'prompt_per_second': 254.59816350875244}]
+fn-dnn0-2 smoke 8
+{
+ "rows": [],
+ "needles": {},
+ "hosts": {
+  "fn-rep": [
+   {
+    "ts": "2026-11-14T11:32:24Z",
+    "memavail_gb": 45.2,
+    "loadavg": [
+     "5.38",
+     "12.91",
+     "17.63"
+    ]
+   },
+   {
+    "ts": "2026-11-14T11:39:10Z",
+    "memavail_gb": 47.4,
+    "loadavg": [
+     "19.70",
+     "18.50",
+     "18.45"
+    ]
+   }
+  ],
+  "fn-dnn0": [
+   {
+    "ts": "2026-11-14T11:39:10Z",
+    "memavail_gb": 47.4,
+    "loadavg": [
+     "19.70",
+     "18.50",
+     "18.45"
+    ]
+   },
+   {
+    "ts": "2026-11-14T11:45:09Z",
+    "memavail_gb": 48.4,
+    "loadavg": [
+     "11.17",
+     "16.82",
+     "17.99"
+    ]
+   }
+  ],
+  "fn-dnn0-2": [
+   {
+    "ts": "2026-11-14T11:45:09Z",
+    "memavail_gb": 48.4,
+    "loadavg": [
+     "11.17",
+     "16.82",
+     "17.99"
+    ]
+   },
+   {
+    "ts": "2026-11-14T11:48:58Z",
+    "memavail_gb": 47.3,
+    "loadavg": [
+     "12.82",
+     "14.68",
+     "16.83"
+    ]
+   }
+  ]
+ }
+}
