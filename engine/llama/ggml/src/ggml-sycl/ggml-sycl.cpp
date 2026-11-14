@@ -7565,6 +7565,11 @@ static bool do_ggml_backend_sycl_device_supports_op(ggml_backend_dev_t dev, cons
                     return false;
                 }
 
+                // no SYCL dequant/convert for F8_E4M3 (convert.cpp aborts); let the scheduler keep it on the CPU
+                if (src0_type == GGML_TYPE_F8_E4M3) {
+                    return false;
+                }
+
                 if (op->op == GGML_OP_MUL_MAT &&
                     (ggml_prec_get_src(op, 1) == GGML_PREC_BF16 || ggml_prec_get_src(op, 1) == GGML_PREC_F32)) {
                     return false;
