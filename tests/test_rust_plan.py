@@ -408,6 +408,43 @@ class TestRustPlan(unittest.TestCase):
                              for x in seen["no-lever"]["variants"]))
         self.assertEqual(ssd(seen["no-feature"]), [])
 
+    def test_draft_ubatch_rule_matches_and_lowers_the_draft_card(self):
+        """council r5 item 3: facts.draft_ubatch_by_model (a fixture value; rules.json carries none) puts draft_ubatch on
+        every variant with a separate-file draft and lowers the draft card's compute term; Python and Rust agree, and the
+        plan without the fact (the shipped rules) has no draft_ubatch anywhere."""
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        from ae.store import model_key
+        self.assertNotIn("draft_ubatch_by_model", self.rules.facts)          # the ship gate is not met: no model turned on
+        rules, rf = self._ssd_rules_file("draft-ub", lambda d: d["facts"].update(
+            draft_ubatch_by_model={"value": {model_key(FNIQ3): 256}, "src": "test fixture"},
+            draft_compute_mib_per_ubatch_token={"value": 1.31, "src": "test fixture"}))
+        hname, hwf, hw = self.hws[0]
+        for ctx in (None, 131072):
+            base_py, base_rs = self.plan_pair(FNIQ3, ctx, False, hwf, hw)
+            self.assertEqual(diffs(base_py, base_rs), [], ctx)
+            self.assertFalse(any("draft_ubatch" in v for v in base_py["variants"]), ctx)
+            py, rs = self.plan_pair(FNIQ3, ctx, False, hwf, hw, rules, rf)
+            self.assertEqual(diffs(py, rs), [], ctx)
+            by_label = {v["label"]: v for v in base_py["variants"]}
+            with_head = [v for v in py["variants"] if (v.get("spec") or {}).get("model")]
+            self.assertTrue(with_head, ctx)
+            for v in py["variants"]:
+                has_head = bool((v.get("spec") or {}).get("model"))
+                self.assertEqual(v.get("draft_ubatch"), 256 if has_head else None, v["label"])
+            lowered = 0
+            for v in with_head:
+                b = by_label.get(v["label"])
+                if b is None or (b["tensor_split"], b["n_cpu_moe"]) != (v["tensor_split"], v["n_cpu_moe"]):
+                    continue                   # a tiered layout is solved again with the room freed: other split, other fit
+                g0, g1 = v["predicted"]["per_gpu_gib"], b["predicted"]["per_gpu_gib"]
+                self.assertTrue(all(x <= y for x, y in zip(g0, g1)), (v["label"], g0, g1))      # never above the plain plan
+                lowered += any(x < y for x, y in zip(g0, g1))
+            self.assertGreater(lowered, 0, ctx)
+            for v in py["variants"]:                         # variants without a head are byte-identical to the plain plan
+                if not (v.get("spec") or {}).get("model") and v["label"] in by_label:
+                    self.assertEqual(v, by_label[v["label"]], v["label"])
+
     def test_ssd_tier_head_off_without_attached_head(self):
         """Fake models tree with the IQ3_XXS shards but no MTP head file: the ssd-tier variant runs head-off."""
         import ae.cli, ae.planner
