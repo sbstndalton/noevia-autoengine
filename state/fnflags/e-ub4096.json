@@ -1,18 +1,25 @@
 {
  "name": "e-ub4096",
  "rounds": 2,
- "note": "item 1(e): -ub 4096 -b 4096 vs frozen 1024",
+ "note": "item 1(e) -ub 4096 -b 4096 vs frozen 1024; lead 14:18Z: GGML_SYCL_XMX_GATHER_TYPES=32655 vs unset (R2-AUDITS 4.3, IQ2_* off the spilling joint_matrix GEMM). ae-speed v1 + 16K prefill per launch",
  "arms": [
   {
    "id": "base",
-   "measure": "speed"
+   "measure": "layout"
   },
   {
    "id": "ub4096",
-   "measure": "speed",
+   "measure": "layout",
    "set": {
     "ubatch": 4096,
     "batch": 4096
+   }
+  },
+  {
+   "id": "xmx32655",
+   "measure": "layout",
+   "env": {
+    "GGML_SYCL_XMX_GATHER_TYPES": 32655
    }
   }
  ]
