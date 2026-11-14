@@ -1000,7 +1000,10 @@ static void grouped_dequant_gemm_launch(const char * src0_dd, const size_t exper
                                         float * dst, const int M, const int Npad, const int K, const int64_t n_tiles,
                                         const int64_t groups_m, dpct::queue_ptr stream,
                                         ggml_sycl_grouped_gemm_rows dst_rows = {}) {
-    if constexpr (fg_esimd_combo<S>() && ggml_sycl_grouped_gemm_esimd_has<block_q_t>) {
+    // the ESIMD kernel reads a reordered IQ4_XS as separate d / scales_h / scales_l streams, while reorder_qw_iq4
+    // (#31998 port) writes one interleaved record per block: reordered IQ4_XS stays on the joint_matrix kernel below
+    if constexpr (fg_esimd_combo<S>() && ggml_sycl_grouped_gemm_esimd_has<block_q_t> &&
+                  !(reordered && std::is_same_v<block_q_t, block_iq4_xs>)) {
         // the register-operand ESIMD kernel, either weight layout: no SLM A image (GGML_SYCL_MMID_ESIMD)
         if (ggml_sycl_grouped_gemm_esimd_enabled() &&
             ggml_sycl_grouped_gemm_esimd<block_q_t, typename S::tsb, S::SG>(src0_dd, expert_stride, tiles_ptr, packed,

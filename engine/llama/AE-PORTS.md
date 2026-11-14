@@ -68,6 +68,8 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
 - Interaction: the plain-layout fused GLU (iq4_xs gate + q5_K up, UD-Q4_K_XL 27B) declines reordered weights and falls
   back to two reordered GEMVs. Measure the 27B with the switch on before claiming the ~3-4 ms/pass.
 - Upstream (B70, m=4096 k=14336): iq4_nl n=1 316 -> 70 us, n=8 2633 -> 132 us; iq4_xs 1.2-1.5x.
+- ESIMD grouped GEMM: reordered IQ4_XS is kept off it (its reordered IQ4_XS layout differs from reorder_qw_iq4; only
+  reachable if IQ4 MoE reorder is ever added). Reviewer (Opus, 08:17Z): no correctness defect found otherwise.
 - GPU verify (after 13:05Z): syntax check, image, test-backend-ops MUL_MAT + GET_ROWS iq4_nl/iq4_xs with
   GGML_SYCL_IQ4_REORDER=1 (and =0 as control), then 27B ABAB 0 vs 1 on the frozen config.
 - Status: merged on CPU only; not yet compiled.
