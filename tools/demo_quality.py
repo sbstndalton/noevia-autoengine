@@ -40,7 +40,8 @@ IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"},
           # post-demo candidates (autoengine 2026-11-14): #31998 IQ4 reorder port, and its fused iq4_xs gate+up child
           "iq4ro": {"ref": "autoengine-llama:caa0608-iq4ro", "tool": "/app/llama-server"},
           "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"},
-          "master": {"ref": "autoengine-llama:ad04263-master", "tool": "/app/llama-server"}}
+          "master": {"ref": json.load(open(os.path.join(ROOT, "rules.json")))["images"]["ae-llama-master"]["ref"],
+                     "tool": "/app/llama-server"}}                  # follows rules (repointed per master build)
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FN_GGUF = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 FN_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")
@@ -94,7 +95,15 @@ ARMS.update({
     "27b-ms-link": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1", "GGML_SYCL_B50LINK": "2"},
                     "set": {"image": "master"}},
 })
-JOBS = {"job4": ["27b-ms-best", "27b-ms-link"],
+# job5: the 27B default update (lead 20:33Z): measured_best (iq4ro image) vs the master image + GGML_SYCL_XCHG_CHUNKS=4
+# (r1-prefill-xchg), both with the measured_best env
+MB27_ENV = {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1", "AE_LOAD_HYGIENE": "1"}
+ARMS.update({
+    "27b-xc-best": {"base": "27b", "env": MB27_ENV, "set": {"image": "iq4ro"}},
+    "27b-xc-on": {"base": "27b", "env": {**MB27_ENV, "GGML_SYCL_XCHG_CHUNKS": "4"}, "set": {"image": "master"}},
+})
+JOBS = {"job5": ["27b-xc-best", "27b-xc-on"],
+        "job4": ["27b-ms-best", "27b-ms-link"],
         "job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
         "job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
         "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"]}
@@ -297,6 +306,8 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("6 27B fused iq4_xs (iq4glu, reorder on) vs iq4ro off", "27b-ro-off", "27b-glu-on", "iq4nl"),
     ("7 27B master measured_best + B50LINK=2 vs without", "27b-ms-best", "27b-ms-link", "identity"),
     ("7' same, step-3 criteria", "27b-ms-best", "27b-ms-link", "iq4nl"),
+    ("8 27B master + XCHG_CHUNKS=4 vs measured_best (iq4ro)", "27b-xc-best", "27b-xc-on", "iq4nl"),
+    ("8' same, identity", "27b-xc-best", "27b-xc-on", "identity"),
 ]
 
 

@@ -368,7 +368,7 @@
    }
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:ad04263-master",
+   "ref": "autoengine-llama:1041f0e-master",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -377,7 +377,22 @@
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "master ad04263 (linkstall ad49a5d + iq4reorder caa0608 merged; first compile of the merged tree 0552: tbo MUL_MAT iq4 138/138 + GET_ROWS 17/17 both cards, IQ4_REORDER=1)",
+   "src": "master 1041f0e (18d06fc + r5-timeline 12fcad50 GGML_SCHED_TIMELINE default 0 + harness); host-built 2026-11-14 21:25Z, first SYCL compile of r5-timeline OK",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-bf16det": {
+   "ref": "autoengine-llama:e67dcda-bf16det",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true
+   },
+   "src": "branch bf16det e67dcda = master 7b6fd87 + bf16nc f653d76 (GGML_SYCL_BF16_NCOLS) + b27cb239 (GGML_SYCL_DNN_DETERMINISTIC) + [FA-KERNEL] log; council r4 item 2 job 0904 det055",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
@@ -2438,7 +2453,9 @@
     "threads": 16,
     "no_warmup": true,
     "mem_limit_gb": 50,
-    "env": {}
+    "env": {
+     "AE_LOAD_HYGIENE": "1"
+    }
    },
    "measured": {
     "tg": 18.1,
@@ -2481,7 +2498,8 @@
      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
      "GGML_SYCL_IQ4NL_NCOLS": "1",
-     "GGML_SYCL_IQ4_REORDER": "1"
+     "GGML_SYCL_IQ4_REORDER": "1",
+     "AE_LOAD_HYGIENE": "1"
     },
     "extra_args": []
    },
@@ -2498,5 +2516,115 @@
    "note": "two confirming runs abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B1 + abab-052a-27b-iq4ro-off-vs-052b-27b-iq4ro-on:B2 (@4K 26.49, 25.63): beat 048c @4K 24.3. Quality 0550 (demo_quality job3): top-1 0.9949, KL 1.1e-4, smoke 9 = 9, acceptance 0.73 = 0.73; one near-tie flip at gap 0.153 (> 0.1) accepted by the lead 15:50Z as numeric noise of the reordered summation. iq4glu (fused iq4_xs) was +1.9 % @4K over this in 0551 (< +2.5 % gate): not shipped. B50LINK unset; frozen.json (demo) unchanged."
   }
  },
- "measured_best_pending": {}
+ "measured_best_pending": {},
+ "measured_fit": [
+  {
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "image": "ae-llama",
+   "image_ref": "autoengine-llama:5d5b093-hotx",
+   "ctx": 135168,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama",
+    "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "tensor",
+    "tensor_split": null,
+    "n_cpu_moe": 0,
+    "ctx": 135168,
+    "ubatch": 1024,
+    "batch": 2048,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "n_max": 2
+    },
+    "threads": null,
+    "no_warmup": false,
+    "mem_limit_gb": null,
+    "env": {
+     "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+    }
+   },
+   "ok": true,
+   "src": "0513",
+   "measured": {
+    "prompt_n": 130795,
+    "pp_tps": 342.5,
+    "tg_tps": 13.13,
+    "vram_peak_gib": {
+     "0000:04:00.0": 13.88,
+     "0000:08:00.0": 13.86
+    },
+    "vram_headroom_gib": {
+     "0000:04:00.0": 2.12,
+     "0000:08:00.0": 2.14
+    },
+    "mem_min_gb": 47.0,
+    "load_s": 18.1
+   },
+   "note": "tools/fit128k.py (0042-0513, 2026-11-14 01:57Z): the measured_best config of the time at -c 135168 (argv in state/fit128k/result.json), one 130795-token prefill + 160 decoded tokens, KV on GPU; its oom_or_alloc_fail flag is the fit-skip warning, a false positive (ITERATIONS 2026-11-14T01:40Z)"
+  },
+  {
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "image": "ae-llama",
+   "image_ref": "autoengine-llama:5d5b093-hotx",
+   "ctx": 135168,
+   "config": {
+    "engine": "llamacpp",
+    "image": "ae-llama",
+    "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+    "devices": [
+     0,
+     1
+    ],
+    "split_mode": "layer",
+    "tensor_split": [
+     26,
+     22
+    ],
+    "n_cpu_moe": 42,
+    "ctx": 135168,
+    "ubatch": 1024,
+    "batch": 1024,
+    "fa": true,
+    "kv_type": "f16",
+    "kv_offload": true,
+    "spec": {
+     "type": "draft-mtp",
+     "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+     "n_max": 2,
+     "bytes": 2786204800
+    },
+    "threads": 16,
+    "no_warmup": true,
+    "mem_limit_gb": 50,
+    "env": {}
+   },
+   "ok": true,
+   "src": "0513",
+   "measured": {
+    "prompt_n": 130795,
+    "pp_tps": 171.4,
+    "tg_tps": 10.14,
+    "vram_peak_gib": {
+     "0000:04:00.0": 5.33,
+     "0000:08:00.0": 15.0
+    },
+    "vram_headroom_gib": {
+     "0000:04:00.0": 10.67,
+     "0000:08:00.0": 1.0
+    },
+    "mem_min_gb": 47.5,
+    "load_s": 33.3
+   },
+   "note": "tools/fit128k.py (0042-0513, 2026-11-14 01:57Z): the measured_best config of the time at -c 135168 (argv in state/fit128k/result.json), one 130795-token prefill + 160 decoded tokens, KV on GPU"
+  }
+ ]
 }

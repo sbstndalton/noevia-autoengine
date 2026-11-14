@@ -65,6 +65,10 @@ impl Rules {
     fn levers(&self) -> &[Value] {
         self.data.get("levers").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[])
     }
+    /// [{model, image, ctx, config, ok, src, ..}]: configs measured to load at a ctx (planner measured_fit_row).
+    pub fn measured_fit(&self) -> &[Value] {
+        self.data.get("measured_fit").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[])
+    }
     pub fn buffers(&self) -> &[Value] {
         self.data.get("buffers").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[])
     }

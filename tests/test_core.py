@@ -468,7 +468,6 @@ class TestMeasuredBest(unittest.TestCase):
     def test_ignored_entries(self):
         cases = {"image unavailable": ({}, {"available_images": ["prod", "combo"]}),
                  "unknown image": ({"image": "no-such-image"}, {}),
-                 "ctx below request": ({"ctx": 2048}, {}),
                  "other gguf": ({"gguf": "models/qa/other.gguf"}, {}),
                  "no prefill measured": ({"measured": {"tg": 50.0, "tg_4k": 40.0, "yardstick": "ae-speed-v1"}}, {})}
         for name, (over, kw) in cases.items():
@@ -480,6 +479,13 @@ class TestMeasuredBest(unittest.TestCase):
             got = plan(self.m, hw2(), self.g, r, ctx=4096, **kw)
             self.assertFalse(any(v["label"].endswith("/measured-best") for v in got["variants"]), name)
             self.assertEqual(got, plan(self.m, hw2(), self.g, self.bare(r), ctx=4096, **kw), name)
+        # measured below the requested ctx (council r5 item 1): kept at the requested ctx when the physics fit passes
+        r, e = self.rules(ctx=2048)
+        got = plan(self.m, hw2(), self.g, r, ctx=4096)
+        v = got["variants"][0]
+        self.assertEqual((v["label"], v["ctx"]), ("ae-llama/measured-best@2048", 4096))
+        self.assertEqual((v["predicted"]["fit_basis"], v["predicted"]["measured_ctx"]), ("physics", 2048))
+        self.assertEqual({k: v[k] for k in e["config"] if k != "ctx"}, {k: x for k, x in e["config"].items() if k != "ctx"})
         r, _ = self.rules()
         r.images["ae-llama"]["disabled"] = True
         self.assertFalse(any(v["label"].endswith("/measured-best") for v in plan(self.m, hw2(), self.g, r, ctx=4096)["variants"]))
