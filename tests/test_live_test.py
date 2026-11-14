@@ -91,6 +91,8 @@ class H(BaseHTTPRequestHandler):
         if "codename" in last and "ticket blocks" in last:
             hist = " ".join(m["content"] or "" for m in msgs)       # the server only knows what the client resent
             return ("Harbor Owl, QA-1042" if "Harbor Owl" in hist and "QA-1042" in hist else "no idea")
+        if body.get("ignore_eos"):
+            return "ok " * int(body["max_tokens"])          # a real server keeps generating to max_tokens
         return "ok " * 40
 
     def json_reply(self, body, msgs):
@@ -227,14 +229,19 @@ class TestNeedles(unittest.TestCase):
         srv.shutdown()
 
 
+def DL(tg, tokens=192):
+    return {"tg_server": tg, "completion_tokens": tokens, "valid": tokens >= lt.MIN_DECODE_TOKENS}
+
+
 class TestTableAndRun(unittest.TestCase):
     def res(self, **ov):
         base = {"model": "27b", "checks": {
             "chat": {"ttft_warm_median": 1.2, "history_recall": True},
             "speed": {"tg_4k": 21.6, "tg_short": 23.0},
             "tools": {"call_ok": True, "followup_ok": True},
-            "needles": {"needles": 3, "recall": 1.0, "tg_server": 16.0}},
-            "mem": [{"check": "chat", "min_gb": 30.0}], "crashes": 0}
+            "needles": {"needles": 3, "recall": 1.0, "decode_long": DL(16.0)}},
+            "mem": [{"check": "chat", "min_gb": 30.0}], "crashes": 0,
+            "vram_peak_gib": {"0000:03:00.0": 14.5, "0000:04:00.0": 15.0}, "card_gib": 16.0}
         base.update(ov)
         return base
 
@@ -251,7 +258,7 @@ class TestTableAndRun(unittest.TestCase):
         r = self.res()
         r["checks"]["speed"]["tg_4k"] = 19.9
         r["checks"]["needles"]["recall"] = 2 / 3
-        r["checks"]["needles"]["tg_server"] = 14.0
+        r["checks"]["needles"]["decode_long"] = DL(14.0)
         r["checks"]["chat"]["ttft_warm_median"] = 2.5
         r["mem"] = [{"check": "x", "min_gb": 17.0}]
         r["crashes"] = 1
@@ -262,7 +269,7 @@ class TestTableAndRun(unittest.TestCase):
     def test_flashnext_floor_is_warn(self):
         r = self.res(model="flashnext")
         r["checks"]["speed"]["tg_4k"] = 12.0
-        r["checks"]["needles"] = {"needles": 3, "recall": 1.0, "tg_server": 10.5}
+        r["checks"]["needles"] = {"needles": 3, "recall": 1.0, "decode_long": DL(10.5)}
         rows = lt.threshold_table("flashnext", r, 131072)
         self.assertEqual(self.status(rows, "decode @4K"), "WARN")
         self.assertEqual(self.status(rows, "decode @128K"), "PASS")
@@ -270,9 +277,45 @@ class TestTableAndRun(unittest.TestCase):
 
     def test_32k_check_is_info_not_threshold(self):
         r = self.res()
-        r["checks"]["needles"] = {"needles": 1, "recall": 1.0, "tg_server": 5.0}
+        r["checks"]["needles"] = {"needles": 1, "recall": 1.0, "decode_long": DL(5.0)}
         rows = lt.threshold_table("27b", r, 32768)
         self.assertEqual(self.status(rows, "decode @32K"), "INFO")
+
+    def test_short_decode_is_info_invalid(self):
+        r = self.res()
+        r["checks"]["needles"]["decode_long"] = DL(25.3, tokens=13)          # the 0510 dry-run artefact
+        rows = lt.threshold_table("27b", r, 131072)
+        row = next(x for x in rows if x["name"].startswith("decode @128K"))
+        self.assertEqual(row["status"], "INFO")
+        self.assertIn("INFO-invalid", row["name"])
+
+    def test_vram_headroom_gate(self):
+        rows = lt.threshold_table("27b", self.res(), 131072)
+        self.assertEqual(self.status(rows, "VRAM headroom"), "PASS")          # min 1.0 GiB
+        r = self.res(vram_peak_gib={"a": 15.7, "b": 12.0})
+        self.assertEqual(self.status(lt.threshold_table("27b", r, 131072), "VRAM headroom"), "FAIL")   # 0.3 < 0.4
+        r = self.res(vram_peak_gib={})
+        self.assertEqual(self.status(lt.threshold_table("27b", r, 131072), "VRAM headroom"), "SKIP")
+        self.assertIsNone(lt.vram_headroom(None, 16.0))
+
+    def test_long_decode_uses_128_plus_tokens(self):
+        srv = Fake(n_ctx=100000)
+        r = lt.check_needles(lt.Live(srv.base), 3000, 1, 60, "Fake.gguf", None, None, log=lambda *_: None)
+        self.assertGreaterEqual(r["decode_long"]["completion_tokens"], 128)
+        self.assertTrue(r["decode_long"]["valid"])
+        last = srv.requests[-1]
+        self.assertTrue(last["ignore_eos"])
+        self.assertGreaterEqual(last["max_tokens"], 128)
+        srv.shutdown()
+
+    def test_vram_sampled_per_check(self):
+        srv = Fake(n_ctx=100000)
+        vals = iter([{"d0": 10.0, "d1": 11.0}, {"d0": 15.9, "d1": 11.0}] + [{"d0": 12.0, "d1": 11.0}] * 10)
+        res = lt.run_checks(lt.Live(srv.base), "27b", 3000, 1, 60, None, None, log=lambda *_: None, req_timeout=30,
+                            vram_fn=lambda: next(vals), card_gib=16.0)
+        self.assertEqual(res["vram_peak_gib"], {"d0": 15.9, "d1": 11.0})
+        self.assertEqual(next(r["status"] for r in res["table"] if r["name"].startswith("VRAM")), "FAIL")
+        srv.shutdown()
 
     def test_full_run_writes_records_and_survives_timeout(self):
         srv = Fake(n_ctx=100000)
@@ -300,6 +343,39 @@ class TestTableAndRun(unittest.TestCase):
                           "--out", d, "--health-wait", "10", "--only", "tools"])
         self.assertIn(rc, (0, 2))
         srv.shutdown()
+
+
+class TestVramAndWarmup(unittest.TestCase):
+    def test_fdinfo_parse(self):
+        import subprocess as sp
+        from unittest import mock
+        out = "drm-pdev:\t0000:03:00.0\ndrm-resident-vram0:\t8388608 KiB\ndrm-pdev:\t0000:03:00.0\ndrm-resident-vram0:\t1048576 KiB\n" \
+              "drm-pdev:\t0000:04:00.0\ndrm-resident-vram0:\t4194304 KiB\n"
+        with mock.patch.object(lt.subprocess, "run", return_value=sp.CompletedProcess([], 0, out, "")):
+            self.assertEqual(lt.vram_resident_gib("ae-demo"), {"0000:03:00.0": 8.0, "0000:04:00.0": 4.0})
+        with mock.patch.object(lt.subprocess, "run", side_effect=sp.TimeoutExpired("x", 1)):
+            self.assertIsNone(lt.vram_resident_gib("ae-demo"))
+        self.assertAlmostEqual(lt.vram_headroom({"a": 8.0, "b": 15.5}, 16.0), 0.5)
+
+    def test_warmup_cmds_and_flashnext_cap(self):
+        pre, resi = ll.warmup_cmds()
+        self.assertEqual(pre[1], "prewarm")
+        self.assertEqual(pre[-2:], ["--n-cpu-moe", "42"])
+        self.assertIn("--rank", pre)
+        self.assertEqual(resi[1], "residency")
+        self.assertNotIn("--rank", resi)
+        argv = ll.build_argv("flashnext", "ae-demo", 18300, 135168, None, ll.DEFAULT_MEMORY_GB["flashnext"], None)
+        self.assertIn("--memory=50g", argv)
+        self.assertIn("--memory-swap=50g", argv)
+
+    def test_run_warmup_records_outputs(self):
+        import subprocess as sp
+        from unittest import mock
+        with mock.patch.object(lt.subprocess, "run", return_value=sp.CompletedProcess([], 0, "resident 97%", "")) as m:
+            w = lt.run_warmup()
+        self.assertEqual(m.call_count, 2)
+        self.assertEqual(w["residency"]["out"], "resident 97%")
+        self.assertIn("prewarm", w["prewarm_cmd"])
 
 
 class TestLaunch(unittest.TestCase):

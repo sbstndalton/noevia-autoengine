@@ -37,6 +37,10 @@ THRESHOLDS = {
     "flashnext": {"tg_4k": 15.0, "tg_4k_floor": 10.0, "tg_short": 16.0, "tg_128k": 10.0},
 }
 MEM_AVAILABLE_FLOOR_GB = 18.0
+VRAM_HEADROOM_FLOOR_GIB = 0.4
+CARD_VRAM_GIB = 16.0            # Arc Pro B50 (ae/probe.py GPU_SPECS); override with --card-gib
+MIN_DECODE_TOKENS = 64          # a decode figure from fewer generated tokens is INFO-invalid (lead, 2026-11-14T00:39Z)
+LONG_DECODE_TOKENS = 192        # long-context decode run: >= 128 generated tokens with ignore_eos
 
 CHAT_TURNS = [
     "Hi! I'm QA-Tester. We're running a fictional project called Lantern-QA, codename 'Harbor Owl'. Please just acknowledge in one sentence.",
@@ -111,6 +115,33 @@ def gpu_error_lines() -> int | None:
         return sum(1 for ln in out.stdout.splitlines() if re.search(r"(i915|xe ).*(error|hang|reset|fail)", ln, re.I))
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def vram_resident_gib(container: str) -> dict | None:
+    """Resident VRAM per card of the container's main process from the xe driver's DRM fdinfo (same source as
+    ae.runner.vram_fdinfo_gib); None when unreadable."""
+    try:
+        out = subprocess.run(["docker", "exec", container, "sh", "-c",
+                              "for f in /proc/1/fdinfo/*; do grep -E 'drm-pdev|drm-resident-vram0' $f; done"],
+                             capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    per, dev = {}, None
+    for line in out.splitlines():
+        k, _, v = line.partition(":")
+        if k == "drm-pdev":
+            dev = v.strip()
+        elif k == "drm-resident-vram0" and dev:
+            try:
+                per[dev] = max(per.get(dev, 0), int(v.split()[0]))
+            except (ValueError, IndexError):
+                pass
+    return {d: round(x / 1048576, 2) for d, x in sorted(per.items())} or None
+
+
+def vram_headroom(peaks: dict | None, card_gib: float) -> float | None:
+    """Smallest per-card headroom (card total minus the peak resident VRAM seen)."""
+    return min(card_gib - v for v in peaks.values()) if peaks else None
 
 
 class Live(OpenAIClient):
@@ -350,6 +381,18 @@ def check_needles(c: Live, ctx: int, n_needles: int, timeout: float, slot_tag: s
                prompt_tokens_server=r["prompt_tokens"], wall_s=time.time() - t0,
                cached_tokens=(r.get("timings") or {}).get("cache_n"))
     res["recall"], res["missed"] = needle_recall(r["text"], expected)
+    # decode speed at depth needs >= 128 generated tokens: the answer is ~13 tokens (and a ~100% draft acceptance), so
+    # continue the same conversation (prompt cached) with a long free-form request, ignore_eos
+    try:
+        msgs += [{"role": "assistant", "content": r["text"]},
+                 {"role": "user", "content": "Ignore the archive. Write a long, detailed story about a lighthouse keeper."}]
+        d = c.stream(msgs, LONG_DECODE_TOKENS, max(1.0, timeout - (time.time() - t0)), cache_prompt=True,
+                     ignore_eos=True)
+        res["decode_long"] = {"tg": d.get("tg"), "tg_server": d.get("tg_server"),
+                              "completion_tokens": d["completion_tokens"],
+                              "valid": (d["completion_tokens"] or 0) >= MIN_DECODE_TOKENS}
+    except (TimeoutError, urllib.error.URLError, OSError, ValueError) as e:
+        res["decode_long"] = {"error": f"{type(e).__name__}: {e}", "valid": False}
     if res["mode"] == "prefill":
         try:
             s = c.slot("save", fname, 600)
@@ -391,18 +434,26 @@ def threshold_table(model: str, res: dict, ctx: int) -> list[dict]:
             rows.append({"name": f"needles @{ctx // 1024}K ({nd['needles']} needle)", "value": round(nd["recall"] * nd["needles"]),
                          "op": ">=", "limit": nd["needles"], "unit": "",
                          "status": "PASS" if nd["recall"] == 1 else "FAIL"})
-        tg = nd.get("tg_server") or nd.get("tg")
-        rows.append(row(f"decode @{ctx // 1024}K", tg, ">=", th["tg_128k"], "t/s") if full else
-                    {"name": f"decode @{ctx // 1024}K (info; threshold is for 128K)", "value": tg, "op": "info", "limit": None,
-                     "unit": "t/s", "status": "INFO"})
+        dl = nd.get("decode_long") or {}
+        tg = dl.get("tg_server") or dl.get("tg")
+        if not dl.get("valid"):
+            toks = dl.get("completion_tokens")
+            rows.append({"name": f"decode @{ctx // 1024}K (INFO-invalid: {toks if toks is not None else 'no'} generated "
+                                 f"tokens, need >= {MIN_DECODE_TOKENS})", "value": tg, "op": "info", "limit": None,
+                         "unit": "t/s", "status": "INFO"})
+        elif full:
+            rows.append(row(f"decode @{ctx // 1024}K ({dl['completion_tokens']} tokens)", tg, ">=", th["tg_128k"], "t/s"))
+        else:
+            rows.append({"name": f"decode @{ctx // 1024}K (info; threshold is for 128K)", "value": tg, "op": "info",
+                         "limit": None, "unit": "t/s", "status": "INFO"})
     else:
         rows.append({"name": "needles", "value": None, "op": "", "limit": None, "unit": "", "status": "SKIP"})
     rows.append({"name": "crashes", "value": res["crashes"], "op": "==", "limit": 0, "unit": "",
                  "status": "PASS" if res["crashes"] == 0 else "FAIL"})
     mins = [m["min_gb"] for m in res["mem"] if m.get("min_gb") is not None]
     rows.append(row("MemAvailable minimum", min(mins) if mins else None, ">=", MEM_AVAILABLE_FLOOR_GB, "GB"))
-    rows.append({"name": "VRAM headroom >= 0.4 GiB/card", "value": None, "op": "", "limit": 0.4, "unit": "GiB",
-                 "status": "MANUAL"})
+    hr = vram_headroom(res.get("vram_peak_gib"), res.get("card_gib", CARD_VRAM_GIB))
+    rows.append(row("VRAM headroom per card (min)", None if hr is None else round(hr, 2), ">=", VRAM_HEADROOM_FLOOR_GIB, "GiB"))
     return rows
 
 
@@ -418,6 +469,12 @@ def render_md(res: dict, rows: list[dict]) -> str:
     for m in res["mem"]:
         out.append(f"- {m['check']}: {m['before_gb'] if m['before_gb'] is None else round(m['before_gb'], 1)} -> "
                    f"{m['after_gb'] if m['after_gb'] is None else round(m['after_gb'], 1)}")
+    w = res.get("warmup")
+    if w:
+        out += ["", "## Flash-Next warm-up (host)", "", f"- `{w['prewarm_cmd']}` rc={w['prewarm']['rc']}",
+                f"- `{w['residency_cmd']}` rc={w['residency']['rc']}", "", "```", w["residency"]["out"].strip(), "```"]
+    out += ["", "## Peak resident VRAM per card (GiB, xe fdinfo; card total %.0f)" % res.get("card_gib", CARD_VRAM_GIB), ""]
+    out += [f"- {d}: {g}" for d, g in sorted((res.get("vram_peak_gib") or {}).items())] or ["- unreadable (docker exec fdinfo failed)"]
     if res["errors"]:
         out += ["", "## Errors", ""] + [f"- {k}: {v}" for k, v in res["errors"].items()]
     return "\n".join(out) + "\n"
@@ -425,8 +482,10 @@ def render_md(res: dict, rows: list[dict]) -> str:
 
 # ------------------------------------------------------------------ driver
 def run_checks(c: Live, model: str, needle_ctx: int, needles: int, needle_timeout: float, slot_dir: str | None,
-               only: list[str] | None, log=print, req_timeout: float = 900.0) -> dict:
-    res = {"model": model, "base": c.base, "started": utc(), "needle_ctx": needle_ctx, "needles": needles,
+               only: list[str] | None, log=print, req_timeout: float = 900.0, vram_fn=None,
+               card_gib: float = CARD_VRAM_GIB) -> dict:
+    vram_fn = vram_fn or (lambda: None)
+    res = {"card_gib": card_gib, "vram_peak_gib": {}, "model": model, "base": c.base, "started": utc(), "needle_ctx": needle_ctx, "needles": needles,
            "checks": {}, "mem": [], "errors": {}, "crashes": 0, "thresholds": THRESHOLDS[model]}
     try:
         info = c._req("/props", timeout=30)
@@ -452,6 +511,8 @@ def run_checks(c: Live, model: str, needle_ctx: int, needles: int, needle_timeou
             except Exception:  # noqa: BLE001
                 res["crashes"] += 1
         after = mem_available_gb()
+        for dev, gib in (vram_fn() or {}).items():       # peak resident VRAM per card across the checks
+            res["vram_peak_gib"][dev] = max(res["vram_peak_gib"].get(dev, 0), gib)
         pair = [x for x in (before, after) if x is not None]
         res["mem"].append({"check": name, "before_gb": before, "after_gb": after, "min_gb": min(pair) if pair else None,
                            "seconds": round(time.time() - t0, 1)})
@@ -482,6 +543,20 @@ def write_record(res: dict, out_root: str) -> str:
     return d
 
 
+def run_warmup(timeout: float = 1800.0) -> dict:
+    """Flash-Next page-cache warm-up (cachectl prewarm) then the residency record, both from live_launch.warmup_cmds."""
+    import live_launch
+    pre, resi = live_launch.warmup_cmds()
+    out = {"prewarm_cmd": " ".join(pre), "residency_cmd": " ".join(resi)}
+    for key, cmd, tmo in (("prewarm", pre, timeout), ("residency", resi, 300)):
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=tmo)
+            out[key] = {"rc": p.returncode, "out": (p.stdout + p.stderr)[-2000:]}
+        except (OSError, subprocess.SubprocessError) as e:
+            out[key] = {"rc": None, "out": f"{type(e).__name__}: {e}"}
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "prebuild"])
@@ -495,6 +570,11 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=os.path.join(ROOT, "state", "live"))
     ap.add_argument("--health-wait", type=float, default=900)
     ap.add_argument("--model-name", default="ae-demo")
+    ap.add_argument("--warmup", action="store_true",
+                    help="Flash-Next: run the host cachectl prewarm before the checks and record `cachectl residency` (the engine "
+                         "must already be up; the prewarm touches the page cache only)")
+    ap.add_argument("--container", default="ae-demo", help="container whose DRM fdinfo gives per-card resident VRAM")
+    ap.add_argument("--card-gib", type=float, default=CARD_VRAM_GIB, help="VRAM per card (Arc Pro B50 = 16)")
     a = ap.parse_args(argv)
     c = Live(a.base)
     c.model_name = a.model_name
@@ -508,8 +588,12 @@ def main(argv=None) -> int:
         print(json.dumps({k: r.get(k) for k in ("skipped", "mode", "slot_file", "saved", "save_error", "recall", "wall_s")}))
         print(f"prebuild done in {time.time() - t0:.0f} s")
         return 0 if r.get("saved") or r.get("skipped") else 1
+    warm = run_warmup() if a.warmup else None
     res = run_checks(c, a.model, a.needle_ctx, a.needles, a.needle_timeout, a.slot_dir,
-                     a.only.split(",") if a.only else None)
+                     a.only.split(",") if a.only else None,
+                     vram_fn=lambda: vram_resident_gib(a.container), card_gib=a.card_gib)
+    if warm:
+        res["warmup"] = warm
     d = write_record(res, a.out)
     print(render_md(res, res["table"]))
     print(f"record: {d}")
