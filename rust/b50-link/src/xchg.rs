@@ -24,7 +24,11 @@
 //! after the pass's synchronize sees it: `take_failure` (C++: ggml_backend_take_async_status ->
 //! llama_synchronize_status) reports it exactly once, the server fails the request before it samples a token
 //! from that pass, and the engine uses the legacy exchange from then on. The start of the next graph compute
-//! takes it too (a backstop for passes without a status check, e.g. prompt chunks without outputs).
+//! takes it too (a backstop for passes without a status check, e.g. prompt chunks without outputs). After a
+//! failure, jobs already queued are not given the full hang limit again: one query each, zeros if not ready.
+//! Known limit: a hang inside a prompt chunk without outputs whose request is then cancelled before any later
+//! compute leaves that idle slot's cached KV unflagged (the next compute fails, but the server clears only
+//! processing slots). Needs a > hang-limit stall plus a cancel in that window.
 #![allow(clippy::missing_safety_doc)]
 
 use crate::ze::*;
@@ -63,8 +67,8 @@ impl Limits {
     fn parse(hang_ms: Option<&str>) -> Self {
         let mut l = Limits::default();
         if let Some(ms) = hang_ms.and_then(|v| v.trim().parse::<u64>().ok()) {
-            // never below the stall warning: a hang limit of 3 s would bring the stall defect back
-            l.hang = Duration::from_millis(ms).max(l.warn);
+            // never below the stall warning (a hang limit of 3 s would bring the stall defect back), at most 1 h
+            l.hang = Duration::from_millis(ms.min(3_600_000)).max(l.warn);
         }
         l
     }
@@ -224,11 +228,14 @@ fn relay_loop(sh: Arc<Shared>) {
         let hold = (nth == sh.stall_at.load(Relaxed)).then(|| t0 + Duration::from_millis(sh.stall_ms.load(Relaxed)));
         let mut stalled = false;
         let mut wait = if nth == fault_at { Wait::Failed } else { Wait::Done };
+        // after a relay failure the jobs still queued belong to the failed pass (or to work enqueued with it): do not
+        // give each of them the full hang limit (a dead card would hold the pass for N x hang): one query, real data
+        // if it is there, else zeros at once
+        let lim = if sh.err.load(SeqCst) == ERR_RELAY { Limits { hang: Duration::ZERO, ..sh.limits } } else { sh.limits };
         for card in 0..2 {
             if wait != Wait::Done {
                 break;
             }
-            let lim = sh.limits;
             wait = wait_d2h(&sh.ze, job.d2h[card], t0, lim, hold, &mut || {
                 stalled = true;
                 eprintln!("b50link xchg WARN: relay {} exchange {nth} (slot {}): card {card} D2H not complete after {} ms \
@@ -267,7 +274,8 @@ fn relay_loop(sh: Arc<Shared>) {
                       sh.id, job.slot,
                       if nth == fault_at { "injected by GGML_SYCL_B50LINK_FAULT_AT".to_string() }
                       else if job.d2h[0].is_null() || job.d2h[1].is_null() { "null D2H event".to_string() }
-                      else if wait == Wait::Hung { format!("D2H not complete within the {} ms hang limit", sh.limits.hang.as_millis()) }
+                      else if wait == Wait::Hung && lim.hang.is_zero() { "D2H not complete, queued behind an earlier relay failure".to_string() }
+                      else if wait == Wait::Hung { format!("D2H not complete within the {} ms hang limit", lim.hang.as_millis()) }
                       else { "event query error".to_string() });
         }
         // SAFETY: go events of this slot, created in new().
@@ -794,7 +802,30 @@ pub(crate) mod tests {
         assert_eq!(Limits::parse(Some("1000")).hang, STALL_WARN);
         assert_eq!(Limits::parse(Some("90000")).hang, Duration::from_secs(90));
         assert_eq!(Limits::parse(Some("junk")).hang, HANG_LIMIT);
+        assert_eq!(Limits::parse(Some("18446744073709551615")).hang, Duration::from_secs(3600));
         assert_eq!(Limits::parse(None).hang, HANG_LIMIT);
+    }
+
+    // review finding 1: a dead card (events never complete) must fail the pass in ~one hang limit, not one per
+    // queued exchange (f205937 / ed8ec41 waited the full limit for each of the N queued jobs)
+    #[test]
+    fn dead_card_fails_queued_jobs_fast() {
+        let mut x = Xchg::with_limits(mock(), [0x1 as Handle, 0x2 as Handle], 8, 8, short()).unwrap();
+        let t = Instant::now();
+        let mut gos = Vec::new();
+        for _ in 0..6 {
+            let (s, sl) = x.arm(8).unwrap();
+            unsafe { std::ptr::write_bytes(sl.inp[0] as *mut u8, 0xEE, 8) };
+            x.post(s, 8, [new_cell(1), new_cell(0)]); // card 1 never completes
+            gos.push(sl);
+        }
+        for sl in &gos {
+            assert!(wait_signalled(sl.go[0]) && wait_signalled(sl.go[1]));
+            assert_eq!(unsafe { *(sl.inp[0] as *const u8) }, 0, "zeros, never stale data");
+        }
+        let took = t.elapsed();
+        assert!(took < short().hang + Duration::from_millis(250), "6 queued jobs took {took:?}");
+        assert_eq!((x.timeouts(), x.take_failure(), x.take_failure()), (6, 6, 0));
     }
 
     // each relay failure is taken exactly once, by whichever check comes first

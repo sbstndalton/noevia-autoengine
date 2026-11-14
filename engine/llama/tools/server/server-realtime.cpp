@@ -1034,8 +1034,12 @@ bool server_realtime_slot::decode(const llama_token * tokens, const float * rows
             b.logits[i]    = logits_last && i0 + i == n - 1;
         }
         b.n_tokens = n_cur;
-        const int ret = llama_decode(ctx, b);
+        int ret = llama_decode(ctx, b);
         llama_batch_free(b);
+        // b50-link: a pass that ran on invalid data fails here, before sample_next() reads its logits
+        if (ret == 0 && logits_last && i0 + n_cur == n) {
+            ret = llama_synchronize_status(ctx);
+        }
         if (ret != 0) {
             return fail("failed to decode the conversation");
         }
