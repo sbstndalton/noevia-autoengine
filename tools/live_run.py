@@ -309,8 +309,9 @@ def preload_for(cachectl: str, m: dict) -> list[str]:
         if opt in fl:
             d = fl[fl.index(opt) + 1]
             a += ["--draft", MODELS_DIR + d[2:] if d.startswith("/m/") else d]
-    if "--no-repack" in fl:
-        a.append("--no-repack")
+    # job 0615: with --n-cpu-moe the CPU experts stay CPU_Mapped (no CPU_REPACK context; the loader never reads them),
+    # so reading the repackable ones ahead only delays the GPU bytes. Drop this when a build repacks them again.
+    a.append("--no-repack")
     return a
 
 

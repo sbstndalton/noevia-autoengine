@@ -1088,7 +1088,8 @@ class FableReviewTests(unittest.TestCase):
     def test_preload_for(self):
         m = {"gguf": "a/m.gguf", "flags": ["-ncmoe", "34", "-md", "/m/b/mtp.gguf"]}
         self.assertEqual(lr.preload_for("cc", m), ["cc", "preload", "--gguf", "/srv/noevia-models/a/m.gguf", "--n-cpu-moe",
-                                                   "34", "--threads", "8", "--draft", "/srv/noevia-models/b/mtp.gguf"])
+                                                   "34", "--threads", "8", "--draft", "/srv/noevia-models/b/mtp.gguf",
+                                                   "--no-repack"])
 
     def test_f5_preflight_proves_probes(self):
         for fail, needle in (({"journalctl -k -n 1"}, "journalctl -k is not readable"),
