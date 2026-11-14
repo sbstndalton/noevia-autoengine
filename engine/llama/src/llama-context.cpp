@@ -3005,7 +3005,19 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
             if (n_outputs) {
                 GGML_ASSERT( n_outputs_prev + n_outputs <= n_outputs_all);
                 GGML_ASSERT((n_outputs_prev + n_outputs)*n_vocab <= (int64_t) logits.size);
-                ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));
+                if (t_logits->ne[0] < n_vocab) {
+                    // trimmed MTP draft head under tensor split (LLAMA_MTP_DRAFT_VOCAB): K-wide logits for token ids
+                    // 0..K-1; spread them to the n_vocab stride and fill -inf above K
+                    const int64_t nk = t_logits->ne[0];
+                    ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*nk*sizeof(float));
+                    ggml_backend_synchronize(backend_res);
+                    for (int64_t r = n_outputs - 1; r >= 0; --r) {
+                        memmove(logits_out + r*n_vocab, logits_out + r*nk, nk*sizeof(float));
+                        std::fill(logits_out + r*n_vocab + nk, logits_out + (r + 1)*n_vocab, -INFINITY);
+                    }
+                } else {
+                    ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));
+                }
             }
         }
 
