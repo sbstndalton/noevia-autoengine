@@ -250,7 +250,7 @@
    "tool": "/app/llama-server"
   },
   "ae-llama-r2pre": {
-   "ref": "autoengine-llama:8b26b5e-r2pre",
+   "ref": "autoengine-llama:8e83741-r2pre",
    "tool": "/app/llama-server"
   }
  },
