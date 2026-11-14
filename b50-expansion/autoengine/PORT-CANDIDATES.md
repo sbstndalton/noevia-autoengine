@@ -646,3 +646,10 @@ Read-only. Shallow clones (source only, not run) in `~/noevia-work/research-src/
 - **CPU-GPU overlap in single-user decode.** The usable pattern is ShadowKV's: gather from host memory on a side stream while the GPU runs the previous layer (`shadowkv/models/base.py:158`). Our own measurement says dense CPU layers do not overlap (serial sched, ITERATIONS 042a, and line 225 estimate +2.4-4.3 ms per CPU layer). Fixing that is worth more than any KV trick at our current contexts.
 - **Order of work.** Rank 1 needs no GPU: it is per-rank acceptance statistics from logs we already have, then an offline DP. Ranks 2-3 only pay above about 64K context. Check our real context mix before porting either.
 - **Not measured.** Nothing here was run on the B50s. Every gain above is a guess or a paper claim, and no model was downloaded.
+
+## li77 tooling + dead ends (lead 05:26Z, post-demo)
+| item | what | licence | verdict |
+|---|---|---|---|
+| SYCLomatic (github.com/oneapi-src/SYCLomatic) | CUDA -> SYCL first-draft port tool (dpct); use it for CUDA kernels we port (e.g. MoE/attention kernels), then hand-tune | Apache-2.0 with LLVM exception | tooling: adopt for ports |
+| Intel oneAPI GPU optimization guide (2025-2) | reference for sub-group sizes, SLM, large-GRF, load vectorisation on Xe2 (the BF16 ncols GEMV, branch bf16nc, follows it) | docs | reference |
+| SSD -> GPU direct DMA / GPUDirect Storage | no p2pmem in xe, no mainline NVMe -> dma-buf route, seccomp blocks io_uring in our containers, pread already 4.0-4.3 of 4.45 GB/s | n/a | **DEAD END**; SSD work = fewer expert misses / prefetch, larger sequential reads, a parallel second SSD read |

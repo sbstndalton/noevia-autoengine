@@ -1786,6 +1786,29 @@
     "pp": 154.6
    },
    "src": "state/iterations/048b-live-flashnext"
+  },
+  {
+   "source": "iteration",
+   "candidate_id": "048c-live-27b-iq4nl:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "model": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "geom": "qwen35:64:0:269",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "image": "ae-llama-live",
+   "split": "tensor",
+   "spec": {
+    "type": "draft-mtp",
+    "n_max": 2
+   },
+   "measured": {
+    "tg": 24.62058577632394,
+    "pp": 408.90654242586595
+   },
+   "ceiling": {
+    "tg": 27.001,
+    "pp": 3317.1
+   },
+   "src": "state/iterations/048c-live-27b-iq4nl"
   }
  ],
  "levers": [
@@ -2275,6 +2298,18 @@
    ],
    "source": "iteration",
    "src": "state/iterations/048b-live-flashnext: measured 18.1 / predicted 21.7"
+  },
+  {
+   "lever": "spec:draft-mtp",
+   "engine": "llamacpp",
+   "cls": "dense-2gpu",
+   "ratio_tg": 1.631,
+   "candidate_ids": [
+    "048c-live-27b-iq4nl:Qwen3.8-27B-UD-Q4_K_XL-048b85",
+    "predicted-no-spec"
+   ],
+   "source": "iteration",
+   "src": "state/iterations/048c-live-27b-iq4nl: measured 24.6 / predicted 15.1"
   }
  ],
  "buffers": [
@@ -2311,12 +2346,12 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-14T04:00:35Z",
+ "updated_at": "2026-11-14T05:21:07Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
     "engine": "llamacpp",
-    "image": "ae-llama",
+    "image": "ae-llama-live",
     "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
     "devices": [
      0,
@@ -2342,25 +2377,25 @@
     },
     "threads": 16,
     "no_warmup": true,
-    "mem_limit_gb": 31,
+    "mem_limit_gb": 50,
     "env": {}
    },
    "measured": {
-    "tg": 17.96,
-    "tg_4k": 19.33,
-    "pp": 245.7,
-    "yardstick": "ae-speed-v1"
+    "tg": 18.1,
+    "tg_4k": 18.4,
+    "pp": 240.8,
+    "yardstick": "ae-speed-v1",
+    "src_measure": "0517 B1/B2 (51da580-live, 50g, prewarmed): @4K 18.29/18.55, short 18.2/18.0, smoke 8"
    },
-   "src": "045d-flashnext-hotx-off-2",
+   "src": "0517-B",
    "label": "ae-llama/measured-best",
    "source": "learned",
-   "note": "state/iterations/045d-flashnext-hotx-off-2: beat 045c-flashnext-hotx-on-margin (hot-expert GPU pin, AE_HOT_EXPERTS, margin 4200 MiB) @4K 17.672125809471453 -> 19.33",
-   "unconfirmed": "one warm-cache run (page-cache swing 14.3-19.3 @4K, ITERATIONS 20:40Z); re-baseline under protocol C1 at G0"
+   "note": "live-20261114 freeze: 045d config (ncm 42 -ts 26,22 MTP n=2, pin off) on 51da580-live, --memory 50g, cachectl prewarm first. 0517 old/new image ABAB neutral (-1.8 %, pairs disagree). ncm34 -ts 41,8 (0522) not kept: @4K pairs disagree (+22.8/-8.2), prefill +15 % both pairs."
   },
   "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
    "config": {
     "engine": "llamacpp",
-    "image": "ae-llama",
+    "image": "ae-llama-live",
     "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
     "devices": [
      0,
@@ -2384,19 +2419,19 @@
     "mem_limit_gb": null,
     "env": {
      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
-     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
+     "GGML_SYCL_IQ4NL_NCOLS": "1"
     }
    },
    "measured": {
-    "tg": 22.38,
-    "tg_4k": 21.61,
-    "pp": 413.6,
-    "yardstick": "ae-speed-v1"
+    "tg_4k": 26.45,
+    "yardstick": "ae-speed-v1",
+    "src_measure": "0511 IQ4NL-only arm (b50-link ABAB)"
    },
-   "src": "041a-27b-mtp-n2",
+   "src": "0511-iq4nl",
    "label": "ae-llama/measured-best",
-   "source": "seed",
-   "note": "ITERATIONS 041a: ae-llama tensor split + built-in MTP head n=2 (22.38 short / 21.61 @4K / pp 413.6)"
+   "source": "confirmed",
+   "note": "live-20261114 freeze: 041a + GGML_SYCL_IQ4NL_NCOLS=1, GGML_SYCL_B50LINK unset (lead 04:31Z). IQ4NL alone: 0511 ABAB 23.93 -> 26.45 @4K; bit-identical to flags off (b50-opus-q 0520). 048c re-measures it on 51da580-live. 048a (both flags, same image): 25.4 short / 25.1 @4K, load 5."
   }
  }
 }

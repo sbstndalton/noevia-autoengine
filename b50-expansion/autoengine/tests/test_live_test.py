@@ -407,5 +407,25 @@ class TestLaunch(unittest.TestCase):
                 ll.build_argv("27b", "ae-demo", port, 32768, None, None, None)
 
 
+class TestPrebuildGate(unittest.TestCase):
+    def test_refuses_before_10z(self):
+        self.assertFalse(lt.prebuild_allowed(time.strptime("2026-11-14 09:59", "%Y-%m-%d %H:%M")))
+        self.assertTrue(lt.prebuild_allowed(time.strptime("2026-11-14 10:00", "%Y-%m-%d %H:%M")))
+
+    def test_main_refuses_without_touching_the_server(self):
+        real = lt.prebuild_allowed
+        lt.prebuild_allowed = lambda t: False
+        try:
+            self.assertEqual(lt.main(["prebuild", "--model", "27b", "--base", "http://127.0.0.1:1"]), 3)
+        finally:
+            lt.prebuild_allowed = real
+
+    def test_needle_timeout_default_600(self):
+        import argparse
+        src = open(lt.__file__).read()
+        self.assertIn('"--needle-timeout", type=float, default=600', src)
+        self.assertNotIn("3600", src)
+
+
 if __name__ == "__main__":
     unittest.main()

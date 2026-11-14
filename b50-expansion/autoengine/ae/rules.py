@@ -12,6 +12,8 @@ ingesting a new sealed candidate updates every later plan ("the rules file updat
 """
 from __future__ import annotations
 
+import copy
+import fcntl
 import json
 import os
 import statistics
@@ -28,10 +30,35 @@ def model_class(is_moe: bool, n_gpus: int, tiered: bool) -> str:
     return "dense-1gpu" if n_gpus == 1 else "dense-2gpu"
 
 
+_MISSING = object()
+
+
+def merge3(base, ours, disk):
+    """Three-way merge of JSON values: ours changed vs base -> ours (dicts recurse per key), else disk."""
+    if isinstance(ours, dict) and isinstance(disk, dict) and isinstance(base, dict):
+        out = {}
+        for k in list(disk.keys()) + [k for k in ours.keys() if k not in disk]:
+            b, o, d = base.get(k, _MISSING), ours.get(k, _MISSING), disk.get(k, _MISSING)
+            if o is _MISSING:
+                if b is _MISSING or d != b:
+                    out[k] = d                      # new on disk, or changed there: keep
+                continue                            # we deleted it and disk did not change it
+            if d is _MISSING:
+                if b is _MISSING or o != b:
+                    out[k] = o                      # we added or changed it
+                continue                            # disk deleted it, we did not touch it
+            out[k] = merge3(b if b is not _MISSING else None, o, d)
+        return out
+    if isinstance(ours, list) and isinstance(disk, list) and isinstance(base, list):
+        return disk + [x for x in ours if x not in base and x not in disk]
+    return ours if ours != base else disk
+
+
 class Rules:
     def __init__(self, data: dict, path: str | None = None):
         self.data = data
         self.path = path
+        self._base = copy.deepcopy(data)    # what this process loaded: save() writes only what changed since
 
     # ---------- io ----------
     @staticmethod
@@ -40,13 +67,26 @@ class Rules:
             return Rules(json.load(f), path)
 
     def save(self, path: str | None = None) -> None:
+        """Three-way merge with the file on disk, under a lock: a long job (an ABAB holds its Rules for ~30 min) must
+        not overwrite edits made meanwhile (2026-11-14 04:00Z: 0517 reverted the 27B freeze entry). Keys this process
+        did not change keep the disk value; dicts merge per key; lists keep the disk list plus this process's new items."""
         path = path or self.path
-        self.data["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        tmp = path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self.data, f, indent=1, sort_keys=False)
-            f.write("\n")
-        os.replace(tmp, path)
+        with open(path + ".lock", "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            try:
+                with open(path) as f:
+                    disk = json.load(f)
+            except (OSError, ValueError):
+                disk = None
+            out = merge3(self._base, self.data, disk) if disk is not None else self.data
+            out["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(out, f, indent=1, sort_keys=False)
+                f.write("\n")
+            os.replace(tmp, path)
+        self.data = out
+        self._base = copy.deepcopy(out)
 
     # ---------- facts ----------
     @property
