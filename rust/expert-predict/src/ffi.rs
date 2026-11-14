@@ -79,6 +79,52 @@ pub unsafe extern "C" fn aep_predict(h: *mut Handle, layer: i32, ids: *const i32
     h.out.len().min(m as usize) as i32
 }
 
+/// Gate-1 scorer: two `Score`s, 0 = the graph's router hint, 1 = `aep_predict`. Not thread-safe.
+pub struct ScoreHandle {
+    s: [crate::Score; 2],
+}
+
+#[no_mangle]
+pub extern "C" fn aep_score_open() -> *mut ScoreHandle {
+    Box::into_raw(Box::new(ScoreHandle { s: [crate::Score::default(), crate::Score::default()] }))
+}
+
+/// Add one layer call: `ranked` (`n_ranked` ids, best first) against the `n_actual` ids the layer routed.
+/// Returns 0, or -1 on bad arguments.
+///
+/// # Safety
+/// `h` is a live score handle; `ranked`/`actual` hold `n_ranked`/`n_actual` i32.
+#[no_mangle]
+pub unsafe extern "C" fn aep_score_add(h: *mut ScoreHandle, which: i32, ranked: *const i32, n_ranked: i32,
+                                       actual: *const i32, n_actual: i32) -> i32 {
+    let Some(h) = h.as_mut() else { return -1 };
+    if !(0..=1).contains(&which) || ranked.is_null() || actual.is_null() || n_ranked < 0 || n_actual < 0 {
+        return -1;
+    }
+    h.s[which as usize].add(slice::from_raw_parts(ranked, n_ranked as usize), slice::from_raw_parts(actual, n_actual as usize));
+    0
+}
+
+/// Write a two-line NUL-terminated report into `buf` (`len` bytes, truncated to fit) and free the handle.
+/// Returns the report length without the NUL, or -1 if `h` is null.
+///
+/// # Safety
+/// `h` is a live score handle (freed here); `buf` is null or holds `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn aep_score_close(h: *mut ScoreHandle, buf: *mut c_char, len: i32) -> i32 {
+    if h.is_null() {
+        return -1;
+    }
+    let h = Box::from_raw(h);
+    let text = format!("{}\n{}", h.s[0].report("router-hint"), h.s[1].report("aep-predict"));
+    if !buf.is_null() && len > 0 {
+        let n = text.len().min(len as usize - 1);
+        std::ptr::copy_nonoverlapping(text.as_ptr(), buf as *mut u8, n);
+        *buf.add(n) = 0;
+    }
+    text.len() as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +160,22 @@ mod tests {
             assert!(aep_open(bad.as_ptr()).is_null());
         }
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn score_ffi() {
+        unsafe {
+            let h = aep_score_open();
+            assert_eq!(aep_score_add(h, 0, [1, 2].as_ptr(), 2, [2].as_ptr(), 1), 0);
+            assert_eq!(aep_score_add(h, 1, [3].as_ptr(), 1, [2].as_ptr(), 1), 0);
+            assert_eq!(aep_score_add(h, 2, [3].as_ptr(), 1, [2].as_ptr(), 1), -1);
+            let mut buf = [0 as c_char; 256];
+            let n = aep_score_close(h, buf.as_mut_ptr(), 256);
+            let s = CStr::from_ptr(buf.as_ptr()).to_str().unwrap();
+            assert_eq!(n as usize, s.len());
+            assert!(s.contains("router-hint: calls 1 routes 1 recall@10 1.000"));
+            assert!(s.contains("aep-predict: calls 1 routes 1 recall@10 0.000"));
+            assert_eq!(aep_score_close(std::ptr::null_mut(), buf.as_mut_ptr(), 256), -1);
+        }
     }
 }
