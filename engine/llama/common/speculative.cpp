@@ -1697,9 +1697,9 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 } else {
                     merged = true;
                 }
+                SPC_INF("draft-mtp: merged catch-up (LLAMA_MTP_MERGED_CATCHUP=%s): %s\n", env, merged ? "on" : "off");
             }
         }
-        SPC_TRC("- merged catch-up (LLAMA_MTP_MERGED_CATCHUP): %s\n", merged ? "on" : "off");
     }
 
     ~common_speculative_impl_draft_mtp() override {
@@ -1749,8 +1749,12 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
                 ok = false;
             }
         }
-        SPC_DBG("seq_id %d: deferred catch-up at pos %d: %d of %d rows decoded%s\n",
-                (int) seq_id, (int) d.pos0, n > 0 && fits ? n : 0, n_all, fits ? "" : " (draft memory moved)");
+        if (n > 0 && !fits) {
+            SPC_WRN("seq_id %d: draft memory moved, deferred catch-up at pos %d (%d rows) dropped\n",
+                    (int) seq_id, (int) d.pos0, n);
+        } else {
+            SPC_DBG("seq_id %d: deferred catch-up at pos %d: %d of %d rows decoded\n", (int) seq_id, (int) d.pos0, n, n_all);
+        }
         d.clear();
         return ok;
     }

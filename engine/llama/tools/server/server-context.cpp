@@ -861,6 +861,9 @@ struct server_slot {
 
     // the other slot continues from the tokens processed so far
     void copy_prompt_to(server_slot & other) const {
+        // autoengine (r2-mtpmerge): a deferred MTP catch-up goes into the draft memory before it is copied
+        common_speculative_flush(spec, id);
+
         mem.seq_rm(other.id,     -1, -1);
         mem.seq_cp(id, other.id, -1, -1);
 
@@ -869,6 +872,9 @@ struct server_slot {
 
     void copy_state_to(server_slot & other) const {
         GGML_ASSERT(state == SLOT_STATE_DONE_PROMPT);
+
+        // autoengine (r2-mtpmerge): a deferred MTP catch-up goes into the draft memory before it is copied
+        common_speculative_flush(spec, id);
 
         mem.seq_rm(other.id,     -1, -1);
         mem.seq_cp(id, other.id, -1, -1);
@@ -3837,6 +3843,9 @@ private:
                 n_discard = std::clamp(n_discard, 0, std::max(0, n_left - 1));
 
                 SLT_WRN(slot, "slot context shift, n_keep = %d, n_left = %d, n_discard = %d\n", n_keep, n_left, n_discard);
+
+                // autoengine (r2-mtpmerge): a deferred MTP catch-up goes into the draft memory before it shifts
+                common_speculative_flush(spec.get(), slot.id);
 
                 slot.mem.seq_rm (slot.id, n_keep            , n_keep + n_discard);
                 slot.mem.seq_add(slot.id, n_keep + n_discard, slot.prompt.tokens.pos_next(), -n_discard);
