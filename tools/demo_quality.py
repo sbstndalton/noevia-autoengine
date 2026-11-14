@@ -39,7 +39,8 @@ LIVE_IMAGE = "autoengine-llama:51da580-live"
 IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"},
           # post-demo candidates (autoengine 2026-11-14): #31998 IQ4 reorder port, and its fused iq4_xs gate+up child
           "iq4ro": {"ref": "autoengine-llama:caa0608-iq4ro", "tool": "/app/llama-server"},
-          "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"}}
+          "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"},
+          "master": {"ref": "autoengine-llama:ad04263-master", "tool": "/app/llama-server"}}
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FN_GGUF = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 FN_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")
@@ -87,7 +88,14 @@ ARMS.update({
     "27b-ro-on": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "iq4ro"}},
     "27b-glu-on": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "iq4glu"}},
 })
-JOBS = {"job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
+# job4: the 27B stack check (lead 14:17Z): measured_best env on the merged master image, with vs without B50LINK=2
+ARMS.update({
+    "27b-ms-best": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "master"}},
+    "27b-ms-link": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1", "GGML_SYCL_B50LINK": "2"},
+                    "set": {"image": "master"}},
+})
+JOBS = {"job4": ["27b-ms-best", "27b-ms-link"],
+        "job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
         "job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
         "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"]}
 
@@ -287,6 +295,8 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("3b 27B IQ4NL alone vs off, 3 x 512, MTP off", "27b-ref512-nomtp", "27b-nl512-nomtp", "identity"),
     ("6 27B IQ4_REORDER=1 vs 0 (iq4ro image)", "27b-ro-off", "27b-ro-on", "iq4nl"),
     ("6 27B fused iq4_xs (iq4glu, reorder on) vs iq4ro off", "27b-ro-off", "27b-glu-on", "iq4nl"),
+    ("7 27B master measured_best + B50LINK=2 vs without", "27b-ms-best", "27b-ms-link", "identity"),
+    ("7' same, step-3 criteria", "27b-ms-best", "27b-ms-link", "iq4nl"),
 ]
 
 
@@ -302,15 +312,17 @@ def report(out_dir: str) -> dict:
             continue
         a = arms[cand]
         if a.get("error") or (ref and arms[ref].get("error")):
-            rows.append({"step": step, "pass": False, "error": a.get("error") or arms[ref].get("error")})
+            rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": False,
+                         "error": a.get("error") or arms[ref].get("error")})
             continue
         if mode == "ref":
-            rows.append({"step": step, "pass": a["smoke"]["score"] >= 7, "smoke": a["smoke"]["score"],
+            rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": a["smoke"]["score"] >= 7, "smoke": a["smoke"]["score"],
                          "acc": acceptance(a), "self_repeat_identical": all(r == a["g2_tokens"][:len(r)] for r in a["repeats"])})
             continue
         cmp_ = compare_arms(arms[ref], a, mode)
         g = cmp_["g2"]
-        rows.append({"step": step, "pass": cmp_["pass"], "checks": cmp_["checks"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
+        # ref / cand / mode let ae.qgate match a learned measured_best config to this G2 verdict
+        rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": cmp_["pass"], "checks": cmp_["checks"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
                      "top1": round(g["top1"], 4), "kl_mean": g["kl_mean"], "max_dlogprob": g["max_dlogprob"],
                      "mean_prefix": g["mean_prefix"],
                      "divergences": [(d["prompt"], d["pos"], round(d["ref_gap"], 4), d["cand_rank_in_ref"]) for d in g["divergences"]],

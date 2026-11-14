@@ -9,6 +9,7 @@
 //!      ring-reuse/timeline race needs a device-timeline-reset fix; see git history / STATE notes).
 pub mod ze;
 pub mod zeapi;
+pub mod qgroups;
 pub mod ring;
 pub mod devring;
 pub mod prof;

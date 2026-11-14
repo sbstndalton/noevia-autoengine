@@ -1,0 +1,460 @@
+{
+ "argv": [
+  "docker",
+  "run",
+  "--rm",
+  "--name",
+  "ae-run",
+  "-e",
+  "GGML_SYCL_TOP_K_MASK=1",
+  "--memory-reservation=44g",
+  "--memory-swappiness=0",
+  "--ulimit",
+  "memlock=-1",
+  "--device",
+  "/dev/dri/renderD128",
+  "--device",
+  "/dev/dri/renderD129",
+  "--group-add",
+  "993",
+  "-p",
+  "127.0.0.1:18295:8080",
+  "-v",
+  "/srv/noevia-models:/m:ro",
+  "--memory=50g",
+  "--memory-swap=50g",
+  "--entrypoint",
+  "/app/llama-server",
+  "autoengine-llama:06452ba-topkmask",
+  "-m",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "-ngl",
+  "99",
+  "-ub",
+  "1024",
+  "-b",
+  "1024",
+  "-fa",
+  "on",
+  "-sm",
+  "layer",
+  "-ts",
+  "26,22",
+  "--n-cpu-moe",
+  "42",
+  "-ctk",
+  "f16",
+  "-ctv",
+  "f16",
+  "-t",
+  "16",
+  "--no-warmup",
+  "-c",
+  "65536",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--no-webui",
+  "--host",
+  "0.0.0.0",
+  "--port",
+  "8080",
+  "--spec-type",
+  "draft-mtp",
+  "--model-draft",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-n-max",
+  "2",
+  "--cache-ram",
+  "2048",
+  "--alias",
+  "ae-candidate"
+ ],
+ "load_s": 18.0,
+ "t_start": 1794669208.6080956,
+ "kind": "long",
+ "loadavg_start": [
+  2.3427734375,
+  3.7705078125,
+  5.685546875
+ ],
+ "long": [
+  {
+   "len": 63000,
+   "wall_s": 289.8,
+   "prompt_ms": 285360.958,
+   "prompt_n": 63000,
+   "tg": 14.463337849108816,
+   "draft_n": 51,
+   "draft_n_accepted": 37,
+   "content": ". Slowly slowly paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper",
+   "ids": [
+    13,
+    36885,
+    391,
+    13569,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392
+   ],
+   "logprobs": [
+    -1.0243504047393799,
+    -2.6325936317443848,
+    -4.1962550312746316e-05,
+    -2.7567169666290283,
+    -2.933971643447876,
+    -2.807591676712036,
+    -2.9175682067871094,
+    -2.6911942958831787,
+    -2.534088134765625,
+    -1.6180973052978516,
+    -0.6057692170143127,
+    -0.17011062800884247,
+    -0.11099172383546829,
+    -0.06273312866687775,
+    -0.08966776728630066,
+    -0.06805682927370071,
+    -0.14691483974456787,
+    -0.072134830057621,
+    -0.04899946600198746,
+    -0.045479025691747665,
+    -0.06153444945812225,
+    -0.04458567500114441,
+    -0.03886839747428894,
+    -0.05544928461313248,
+    -0.13192076981067657,
+    -0.039358243346214294,
+    -0.040642037987709045,
+    -0.03844079375267029,
+    -0.06165831536054611,
+    -0.04828103631734848,
+    -0.0574575699865818,
+    -0.028620989993214607,
+    -0.03288138285279274,
+    -0.020292768254876137,
+    -0.027767077088356018,
+    -0.028068695217370987,
+    -0.023456672206521034,
+    -0.012201777659356594,
+    -0.0253936517983675,
+    -0.017927953973412514,
+    -0.008804221637547016,
+    -0.032945506274700165,
+    -0.01868119090795517,
+    -0.0154423201456666,
+    -0.005975720472633839,
+    -0.0028988972771912813,
+    -0.014533236622810364,
+    -0.004561739973723888,
+    -0.022807637229561806,
+    -0.017351754009723663,
+    -0.015139341354370117,
+    -0.021461136639118195,
+    -0.0025950337294489145,
+    -0.019428066909313202,
+    -0.014076133258640766,
+    -0.0028254331555217505,
+    -0.013910273090004921,
+    -0.008849562145769596,
+    -0.013082955963909626,
+    -0.01220944058150053,
+    -0.030640896409749985,
+    -0.041856445372104645,
+    -0.0027623146306723356,
+    -0.019997073337435722
+   ]
+  }
+ ],
+ "t_end": 1794669516.1306021,
+ "wall_s": 326.2,
+ "c1": {
+  "protocol": "C1",
+  "scope_host_ram": true,
+  "previous_job": {
+   "job": "0042-0559-r2-fnalias-ab",
+   "ended": "2026-11-14T14:50:21Z",
+   "model": null,
+   "current": "0042-0560-r2-topkmask-ab"
+  },
+  "before_load": {
+   "t": 1794669189.4,
+   "MemFree_gb": 5.85,
+   "MemAvailable_gb": 44.91,
+   "Cached_gb": 38.01,
+   "SwapFree_gb": 62.99,
+   "loadavg": [
+    2.5,
+    3.89,
+    5.77
+   ],
+   "majflt": null,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 35321016320,
+     "fraction": 0.4657,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 39817216,
+      "fraction": 0.0104
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1191936,
+      "fraction": 0.0
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35271196672,
+      "fraction": 0.9638
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 2285568,
+      "fraction": 0.0004
+     }
+    }
+   }
+  },
+  "window_start": {
+   "t": 1794669208.1,
+   "MemFree_gb": 16.17,
+   "MemAvailable_gb": 44.73,
+   "Cached_gb": 27.81,
+   "SwapFree_gb": 62.69,
+   "loadavg": [
+    2.34,
+    3.77,
+    5.69
+   ],
+   "majflt": 5989,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 26247708672,
+     "fraction": 0.3461,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 3846995968,
+      "fraction": 1.0
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 237371392,
+      "fraction": 0.0082
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 15850356736,
+      "fraction": 0.4331
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 6317735936,
+      "fraction": 1.0
+     }
+    }
+   }
+  },
+  "window_end": {
+   "t": 1794669516.1,
+   "MemFree_gb": 0.6,
+   "MemAvailable_gb": 42.87,
+   "Cached_gb": 41.98,
+   "SwapFree_gb": 62.61,
+   "loadavg": [
+    2.68,
+    2.64,
+    4.62
+   ],
+   "majflt": 89187,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 40958615552,
+     "fraction": 0.5401,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 2580795392,
+      "fraction": 0.6709
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1552314368,
+      "fraction": 0.0534
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 31209566208,
+      "fraction": 0.8528
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 5621501952,
+      "fraction": 0.8898
+     }
+    }
+   }
+  },
+  "load_max_window": 2.68,
+  "noisy": false,
+  "majflt_window": 83198,
+  "majflt_total": 89187,
+  "mem_available_min_gb": 42.87,
+  "cache_unstable": true
+ },
+ "ram_peak_gb": 35.5,
+ "vram_fdinfo_gib": {
+  "0000:04:00.0": 4.22,
+  "0000:08:00.0": 12.7
+ },
+ "host_mem_min_gb": 46.0,
+ "host_swap_in_mb": 906.8,
+ "container_swap": {
+  "in_mb": 0.0,
+  "out_mb": 0.0,
+  "peak_mb": 0.0
+ },
+ "swap_in_mb": 0.0,
+ "log": {
+  "buffers_mib": {},
+  "errors": []
+ },
+ "vram_gib": [
+  4.22,
+  12.7
+ ],
+ "arm": "long-on",
+ "round": 1,
+ "cfg": {
+  "engine": "llamacpp",
+  "image": "ae-llama-topkmask",
+  "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "layer",
+  "tensor_split": [
+   26,
+   22
+  ],
+  "n_cpu_moe": 42,
+  "ctx": 65536,
+  "ubatch": 1024,
+  "batch": 1024,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": {
+   "type": "draft-mtp",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+   "n_max": 2,
+   "bytes": 2786204800
+  },
+  "threads": 16,
+  "no_warmup": true,
+  "mem_limit_gb": 50,
+  "env": {
+   "GGML_SYCL_TOP_K_MASK": "1"
+  },
+  "extra_args": [
+   "--cache-ram",
+   "2048"
+  ],
+  "docker_args": [
+   "--memory-reservation=44g",
+   "--memory-swappiness=0",
+   "--ulimit",
+   "memlock=-1"
+  ]
+ },
+ "pre_state": {
+  "drop": {
+   "rc": 0,
+   "s": 0.9,
+   "tail": "{\"dropped_advised\":75828974080,\"classes\":\"dense,gpu_experts,cpu_experts,cpu_lookup\"}\n"
+  },
+  "prewarm": {
+   "rc": 0,
+   "s": 36.2,
+   "tail": "{\"prewarmed_bytes\":34639616000,\"experts\":20378,\"secs\":36.2}\n"
+  }
+ },
+ "log_counts": {
+  "fused top-k mask not supported": 0,
+  "fused top-k mask enabled": 0,
+  "GGML_SYCL_TOP_K_MASK: 1": 0,
+  "failed to allocate": 0
+ },
+ "log_lines": []
+}

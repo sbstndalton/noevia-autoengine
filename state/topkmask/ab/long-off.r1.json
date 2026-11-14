@@ -1,0 +1,465 @@
+{
+ "argv": [
+  "docker",
+  "run",
+  "--rm",
+  "--name",
+  "ae-run",
+  "-e",
+  "GGML_SYCL_TOP_K_MASK=0",
+  "--memory-reservation=44g",
+  "--memory-swappiness=0",
+  "--ulimit",
+  "memlock=-1",
+  "--device",
+  "/dev/dri/renderD128",
+  "--device",
+  "/dev/dri/renderD129",
+  "--group-add",
+  "993",
+  "-p",
+  "127.0.0.1:18295:8080",
+  "-v",
+  "/srv/noevia-models:/m:ro",
+  "--memory=50g",
+  "--memory-swap=50g",
+  "--entrypoint",
+  "/app/llama-server",
+  "autoengine-llama:06452ba-topkmask",
+  "-m",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "-ngl",
+  "99",
+  "-ub",
+  "1024",
+  "-b",
+  "1024",
+  "-fa",
+  "on",
+  "-sm",
+  "layer",
+  "-ts",
+  "26,22",
+  "--n-cpu-moe",
+  "42",
+  "-ctk",
+  "f16",
+  "-ctv",
+  "f16",
+  "-t",
+  "16",
+  "--no-warmup",
+  "-c",
+  "65536",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--no-webui",
+  "--host",
+  "0.0.0.0",
+  "--port",
+  "8080",
+  "--spec-type",
+  "draft-mtp",
+  "--model-draft",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-n-max",
+  "2",
+  "--cache-ram",
+  "2048",
+  "--alias",
+  "ae-candidate"
+ ],
+ "load_s": 18.0,
+ "t_start": 1794668831.965392,
+ "kind": "long",
+ "loadavg_start": [
+  3.451171875,
+  6.47509765625,
+  7.13623046875
+ ],
+ "long": [
+  {
+   "len": 63000,
+   "wall_s": 296.6,
+   "prompt_ms": 292108.51900000003,
+   "prompt_n": 63000,
+   "tg": 14.407811503745574,
+   "draft_n": 49,
+   "draft_n_accepted": 38,
+   "content": ". Slowly slowly paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper paper",
+   "ids": [
+    13,
+    36885,
+    391,
+    13569,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392,
+    5392
+   ],
+   "logprobs": [
+    -1.0131622552871704,
+    -2.64640736579895,
+    -3.850534267257899e-05,
+    -2.6998603343963623,
+    -2.920261859893799,
+    -2.8854458332061768,
+    -2.927339792251587,
+    -2.67935848236084,
+    -2.602574110031128,
+    -1.6161103248596191,
+    -0.6157901287078857,
+    -0.14366425573825836,
+    -0.09467102587223053,
+    -0.059550993144512177,
+    -0.08491460233926773,
+    -0.06671526283025742,
+    -0.1520169973373413,
+    -0.07445070147514343,
+    -0.04612584412097931,
+    -0.04497065022587776,
+    -0.06450247019529343,
+    -0.04133828729391098,
+    -0.04136114940047264,
+    -0.06344328820705414,
+    -0.11826138198375702,
+    -0.054961949586868286,
+    -0.07287413626909256,
+    -0.05331110954284668,
+    -0.102376289665699,
+    -0.06442447006702423,
+    -0.07033640891313553,
+    -0.041094060987234116,
+    -0.04069294407963753,
+    -0.018773138523101807,
+    -0.06498252600431442,
+    -0.040811337530612946,
+    -0.034823883324861526,
+    -0.01378257293254137,
+    -0.039794985204935074,
+    -0.021940698847174644,
+    -0.011053873226046562,
+    -0.03617726266384125,
+    -0.024824684485793114,
+    -0.01882731355726719,
+    -0.010171107947826385,
+    -0.007100218441337347,
+    -0.019528713077306747,
+    -0.005988732445985079,
+    -0.03849641606211662,
+    -0.021205825731158257,
+    -0.015475189313292503,
+    -0.02802547998726368,
+    -0.012034901417791843,
+    -0.028041724115610123,
+    -0.020123867318034172,
+    -0.0033644945360720158,
+    -0.018538670614361763,
+    -0.007078427821397781,
+    -0.020396726205945015,
+    -0.014760475605726242,
+    -0.018621496856212616,
+    -0.025634318590164185,
+    -0.002199742943048477,
+    -0.019607853144407272
+   ]
+  }
+ ],
+ "t_end": 1794669145.1338036,
+ "wall_s": 331.8,
+ "c1": {
+  "protocol": "C1",
+  "scope_host_ram": true,
+  "previous_job": {
+   "job": "0042-0559-r2-fnalias-ab",
+   "ended": "2026-11-14T14:50:21Z",
+   "model": null,
+   "current": "0042-0560-r2-topkmask-ab"
+  },
+  "before_load": {
+   "t": 1794668812.9,
+   "MemFree_gb": 8.77,
+   "MemAvailable_gb": 45.92,
+   "Cached_gb": 36.62,
+   "SwapFree_gb": 62.54,
+   "loadavg": [
+    3.19,
+    6.59,
+    7.18
+   ],
+   "majflt": null,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 35359010816,
+     "fraction": 0.4662,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 79351808,
+      "fraction": 0.0206
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1286144,
+      "fraction": 0.0
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35271548928,
+      "fraction": 0.9638
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 86016,
+      "fraction": 0.0
+     }
+    }
+   }
+  },
+  "window_start": {
+   "t": 1794668831.5,
+   "MemFree_gb": 11.73,
+   "MemAvailable_gb": 45.68,
+   "Cached_gb": 33.63,
+   "SwapFree_gb": 62.4,
+   "loadavg": [
+    3.45,
+    6.47,
+    7.14
+   ],
+   "majflt": 6044,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 32817356800,
+     "fraction": 0.4327,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 3846995968,
+      "fraction": 1.0
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 274333696,
+      "fraction": 0.0094
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 22373281792,
+      "fraction": 0.6114
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 6317735936,
+      "fraction": 1.0
+     }
+    }
+   }
+  },
+  "window_end": {
+   "t": 1794669145.1,
+   "MemFree_gb": 0.53,
+   "MemAvailable_gb": 42.6,
+   "Cached_gb": 41.14,
+   "SwapFree_gb": 62.96,
+   "loadavg": [
+    3.58,
+    4.28,
+    5.98
+   ],
+   "majflt": 82791,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 38759702528,
+     "fraction": 0.5111,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 3403460608,
+      "fraction": 0.8847
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 980480000,
+      "fraction": 0.0337
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 30311444480,
+      "fraction": 0.8283
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 4069974016,
+      "fraction": 0.6442
+     }
+    }
+   }
+  },
+  "load_max_window": 5.49,
+  "noisy": false,
+  "majflt_window": 76747,
+  "majflt_total": 82791,
+  "mem_available_min_gb": 42.6,
+  "cache_unstable": true
+ },
+ "ram_peak_gb": 29.59,
+ "vram_fdinfo_gib": {
+  "0000:04:00.0": 4.22,
+  "0000:08:00.0": 13.01
+ },
+ "host_mem_min_gb": 45.3,
+ "host_swap_in_mb": 1284.3,
+ "container_swap": {
+  "in_mb": 0.0,
+  "out_mb": 0.0,
+  "peak_mb": 0.0
+ },
+ "swap_in_mb": 0.0,
+ "log": {
+  "buffers_mib": {},
+  "errors": []
+ },
+ "vram_gib": [
+  4.22,
+  13.01
+ ],
+ "arm": "long-off",
+ "round": 1,
+ "cfg": {
+  "engine": "llamacpp",
+  "image": "ae-llama-topkmask",
+  "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "layer",
+  "tensor_split": [
+   26,
+   22
+  ],
+  "n_cpu_moe": 42,
+  "ctx": 65536,
+  "ubatch": 1024,
+  "batch": 1024,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": {
+   "type": "draft-mtp",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+   "n_max": 2,
+   "bytes": 2786204800
+  },
+  "threads": 16,
+  "no_warmup": true,
+  "mem_limit_gb": 50,
+  "env": {
+   "GGML_SYCL_TOP_K_MASK": "0"
+  },
+  "extra_args": [
+   "--cache-ram",
+   "2048"
+  ],
+  "docker_args": [
+   "--memory-reservation=44g",
+   "--memory-swappiness=0",
+   "--ulimit",
+   "memlock=-1"
+  ]
+ },
+ "pre_state": {
+  "drop": {
+   "rc": 0,
+   "s": 1.0,
+   "tail": "{\"dropped_advised\":75828974080,\"classes\":\"dense,gpu_experts,cpu_experts,cpu_lookup\"}\n"
+  },
+  "prewarm": {
+   "rc": 0,
+   "s": 36.3,
+   "tail": "{\"prewarmed_bytes\":34639616000,\"experts\":20378,\"secs\":36.3}\n"
+  }
+ },
+ "log_counts": {
+  "fused top-k mask not supported": 2,
+  "fused top-k mask enabled": 0,
+  "GGML_SYCL_TOP_K_MASK: 1": 0,
+  "failed to allocate": 0
+ },
+ "log_lines": [
+  "0.13.891.660 W resolve_fused_ops: layer 3 is assigned to device SYCL0 but fused top-k mask is assigned to device CPU (usually due to missing support)",
+  "0.13.891.664 W resolve_fused_ops: fused top-k mask not supported, set to disabled",
+  "0.15.849.976 W resolve_fused_ops: layer 48 is assigned to device SYCL1 but fused top-k mask is assigned to device CPU (usually due to missing support)",
+  "0.15.849.979 W resolve_fused_ops: fused top-k mask not supported, set to disabled"
+ ]
+}
