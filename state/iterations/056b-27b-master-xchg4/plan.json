@@ -2,8 +2,8 @@
  "step": "056b-27b-master-xchg4",
  "engine": "ae-llama-master",
  "feature": "xchg-chunks",
- "note": "27B measured_best env on master 18d06fc + GGML_SYCL_XCHG_CHUNKS=4 (r1-prefill-xchg), B arm (lead 20:33Z)",
- "created": 1794689235.6389034,
+ "note": "27B measured_best env on master 1041f0e + GGML_SYCL_XCHG_CHUNKS=4 (r1-prefill-xchg), B arm (lead 20:33Z / 21:01Z)",
+ "created": 1794691659.9398785,
  "engines": {
   "combo": {
    "ref": "llama-sycl:459ab1cd-combo-b50",
@@ -262,7 +262,7 @@
    "tool": "/app/llama-server"
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:18d06fc-master",
+   "ref": "autoengine-llama:1041f0e-master",
    "tool": "/app/llama-server"
   },
   "ae-llama-bf16det": {
