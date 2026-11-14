@@ -368,7 +368,7 @@
    }
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:ad04263-master",
+   "ref": "autoengine-llama:ffd1ebc-master",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
