@@ -10529,6 +10529,23 @@ static const ggml_type other_types[] = {
 #endif
 
 // Test cases for evaluation: should try to cover edge cases while using small input sizes to keep the runtime low
+// Opt-in Q6_K mat-vec cases at Qwen3.8-27B shapes (full tensors plus the per-card halves under
+// -sm tensor), for the multi-column GGML_SYCL_Q6K_NCOLS path. Set TEST_MUL_MAT_Q6K_SHAPES=1.
+static void add_test_cases_mul_mat_q6k_shapes(std::vector<std::unique_ptr<test_case>> & test_cases) {
+    if (!getenv("TEST_MUL_MAT_Q6K_SHAPES")) {
+        return;
+    }
+    const std::pair<int64_t, int64_t> mk[] = {
+        { 5120, 5120 }, { 5120, 17408 }, { 17408, 5120 }, { 17408, 17408 }, { 248320, 5120 }, { 248320, 17408 },
+        { 5120, 3072 }, { 124160, 5120 },
+    };
+    for (auto [m, k] : mk) {
+        for (int64_t n : { 1, 2, 3, 4, 8 }) {
+            test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32, m, n, k, { 1, 1 }, { 1, 1 }));
+        }
+    }
+}
+
 static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     std::vector<std::unique_ptr<test_case>> test_cases;
     std::default_random_engine rng(0);
@@ -13352,6 +13369,8 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    add_test_cases_mul_mat_q6k_shapes(test_cases);
+
     return test_cases;
 }
 #ifdef _MSC_VER
@@ -13943,6 +13962,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_perf() {
         test_cases.emplace_back(new test_l2_norm_batch(GGML_TYPE_F32, { n, 16, 16, 1 }, 4, 1e-12f, true));
     }
 
+    add_test_cases_mul_mat_q6k_shapes(test_cases);
 
     return test_cases;
 }
