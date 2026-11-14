@@ -66,6 +66,10 @@ static constexpr uint32_t ggml_sycl_fattn_tile_get_config_fp16(const int DKQ, co
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256,  8, 256, 2,  64,  64)
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 16, 256, 2,  64,  64)
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 32, 256, 2,  64,  64)
+    // GGML_SYCL_FA_GQA_PAD=2: exact GQA-6 tiles (ncols2 = 6, 6 warps), one block per KV head
+    GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256,  6, 192, 2,  64,  64)
+    GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 12, 192, 2,  64,  64)
+    GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 24, 192, 2,  64,  64)
 
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(512, 512,  2,  64, 2,  64,  64)
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(512, 512,  4, 128, 2,  64,  64)
@@ -129,6 +133,9 @@ static constexpr uint32_t ggml_sycl_fattn_tile_get_config_fp32(const int DKQ, co
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256,  8, 256, 2,  32, 256)
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 16, 256, 2,  32, 128)
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 32, 256, 2,  32,  64)
+    GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256,  6, 192, 2,  32,  64)
+    GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 12, 192, 2,  32,  64)
+    GGML_SYCL_FATTN_TILE_CONFIG_CASE(256, 256, 24, 192, 2,  32,  64)
 
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(512, 512,  2, 128, 2,  64,  64)
     GGML_SYCL_FATTN_TILE_CONFIG_CASE(512, 512,  4, 128, 2,  64,  64)
@@ -1173,6 +1180,36 @@ static void launch_fattn_tile_switch_ncols1(ggml_backend_sycl_context & ctx, ggm
     GGML_ABORT("fatal error");
 }
 
+// GGML_SYCL_FA_GQA_PAD=2: ncols2 = 6 (a GQA ratio that 6 divides), ncols1 = 1, 2 or 4 Q rows per block.
+template <int DKQ, int DV, bool use_logit_softcap>
+static void launch_fattn_tile_gqa6(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+    const ggml_tensor * Q = dst->src[0];
+
+    const int id        = ggml_sycl_get_device();
+    const int cc        = ggml_sycl_info().devices[id].cc;
+    const int warp_size = WARP_32_SIZE;
+
+    constexpr size_t nbytes_shared = 0;
+    constexpr int    ncols2        = 6;
+
+    auto launch = [&](auto ncols1_c) {
+        constexpr int ncols1         = decltype(ncols1_c)::value;
+        constexpr int cols_per_block = ncols1*ncols2;
+        const int nwarps    = ggml_sycl_fattn_tile_get_nthreads (DKQ, DV, cols_per_block, cc) / warp_size;
+        const int nbatch_fa = ggml_sycl_fattn_tile_get_nbatch_fa(DKQ, DV, cols_per_block, cc);
+        launch_fattn<DV, ncols1, ncols2,
+            flash_attn_tile<DKQ, DV, ncols1, ncols2, use_logit_softcap, WARP_32_SIZE>, WARP_32_SIZE>
+            (ctx, dst, nwarps, nbytes_shared, nbatch_fa, true, true, false);
+    };
+    if (Q->ne[1] > 2) {
+        launch(std::integral_constant<int, 4>{});
+    } else if (Q->ne[1] > 1) {
+        launch(std::integral_constant<int, 2>{});
+    } else {
+        launch(std::integral_constant<int, 1>{});
+    }
+}
+
 template <int DKQ, int DV, bool use_logit_softcap>
 static void launch_fattn_tile_switch_ncols2(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
     const ggml_tensor * KQV  = dst;
@@ -1220,8 +1257,15 @@ static void launch_fattn_tile_switch_ncols2(ggml_backend_sycl_context & ctx, ggm
     if constexpr (DV <= 256) {
         // GGML_SYCL_FA_GQA_PAD=1: pad a GQA ratio that 8 does not divide (e.g. 6) up to an 8-wide tile, so one
         // block covers a whole KV head group and each K/V head is streamed once instead of gqa_ratio/ncols2 times.
-        static const bool gqa_pad = ggml_sycl_get_env("GGML_SYCL_FA_GQA_PAD", 0) != 0;
-        if (gqa_pad && use_gqa_opt && gqa_ratio > 4 && gqa_ratio % 8 != 0) {
+        // GGML_SYCL_FA_GQA_PAD=2 (hs 256): an exact 6-wide GQA tile instead, no padded heads.
+        static const int gqa_pad = ggml_sycl_get_env("GGML_SYCL_FA_GQA_PAD", 0);
+        if constexpr (DKQ == 256 && DV == 256) {
+            if (gqa_pad == 2 && use_gqa_opt && gqa_ratio % 6 == 0 && gqa_ratio % 8 != 0) {
+                launch_fattn_tile_gqa6<DKQ, DV, use_logit_softcap>(ctx, dst);
+                return;
+            }
+        }
+        if (gqa_pad == 1 && use_gqa_opt && gqa_ratio > 4 && gqa_ratio % 8 != 0) {
             launch_fattn_tile_switch_ncols1<DKQ, DV, 8, use_logit_softcap>(ctx, dst);
             return;
         }
