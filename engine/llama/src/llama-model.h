@@ -888,6 +888,9 @@ struct llama_model {
     // MTP draft head restricted to the first mtp_head_trim->ne[1] token ids (optional, see LLAMA_MTP_DRAFT_VOCAB)
     struct ggml_tensor * mtp_head_trim      = nullptr;
     struct ggml_tensor * mtp_head_trim_mask = nullptr;  // [n_vocab], 0 for kept ids and -inf otherwise
+    // tensor split: the trimmed head's rows are split over the devices; the draft graph returns K-wide logits and
+    // llama_context fills -inf above K on the host (no pad + mask on a split axis)
+    bool                 mtp_head_trim_split = false;
 
     // dspark
     struct ggml_tensor * dspark_markov_w1   = nullptr;
