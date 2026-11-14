@@ -10,6 +10,7 @@ pub type ze_bool_t = u8;
 
 pub const ZE_RESULT_SUCCESS: ze_result_t = 0;
 pub const ZE_RESULT_NOT_READY: ze_result_t = 1;
+pub const ZE_RESULT_ERROR_DEVICE_LOST: ze_result_t = 0x7000_0001;
 
 pub const ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES: u32 = 0x3;
 pub const ZE_STRUCTURE_TYPE_COMMAND_QUEUE_GROUP_PROPERTIES: u32 = 0x6;

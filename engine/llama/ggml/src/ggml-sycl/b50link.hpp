@@ -86,5 +86,8 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
 // true: both H2D copies enqueued, completion events in out[0], out[1]; false: use the legacy exchange
 bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
                                      const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]);
+// true once per new relay failure (an exchange whose uploads carried zeros instead of data): the caller fails its
+// graph compute so the request fails rather than continuing on invalid numbers; x is legacy-only afterwards
+bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x);
 // caller has drained both queues
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);

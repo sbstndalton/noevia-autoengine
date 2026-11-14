@@ -7213,6 +7213,12 @@ static bool check_graph_compatibility(ggml_backend_sycl_context * ctx, ggml_cgra
 static ggml_status ggml_backend_sycl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     auto * sycl_ctx = static_cast<ggml_backend_sycl_context *>(backend->context);
 
+    // b50-link: an earlier exchange of this context delivered no data, so its results (and the KV cache written
+    // from them) are invalid: fail this compute, the server then fails the request and clears the slot
+    if (sycl_ctx->b50l_xrelay && ggml_sycl_b50link_xchg_take_failure(sycl_ctx->b50l_xrelay)) {
+        return GGML_STATUS_FAILED;
+    }
+
     // set the device on every call: a graph replay does not go through
     // ggml_backend_sycl_graph_compute_impl()
     ggml_sycl_set_main_device(sycl_ctx->device);
@@ -8281,6 +8287,7 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
         ctx->xrelay = ggml_sycl_b50link_xchg_init(sctx0->stream(), sctx1->stream());
         if (ctx->xrelay) {
             ctx->comm_exchange = ggml_sycl_comm_exchange_b50l;
+            sctx0->b50l_xrelay = sctx1->b50l_xrelay = ctx->xrelay;
         }
     }
     if (const char * e = std::getenv("GGML_SYCL_B50LINK_NULL"); e && std::strcmp(e, "1") == 0) {
@@ -8308,6 +8315,7 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
             sctx1->stream()->wait();
             ggml_sycl_b50link_devring_free(comm_ctx->devring);
             comm_ctx->devring = nullptr;
+            sctx0->b50l_xrelay = sctx1->b50l_xrelay = nullptr;
             ggml_sycl_b50link_xchg_free(comm_ctx->xrelay);
             comm_ctx->xrelay = nullptr;
             comm_ctx->free_host();
