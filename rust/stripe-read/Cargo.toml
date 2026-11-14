@@ -20,7 +20,13 @@ path = "src/bin/stripe-copy.rs"
 name = "stripe-verify"
 path = "src/bin/stripe-verify.rs"
 
+[[bin]]
+name = "trace-replay"
+path = "src/bin/trace-replay.rs"
+
 [dependencies]
+# the AECT0001 routing trace reader, for trace-replay
+verify-batch = { path = "../verify-batch" }
 io-uring = "0.7"
 libc = "0.2"
 

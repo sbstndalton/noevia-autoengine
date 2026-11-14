@@ -13,6 +13,10 @@ path = "src/lib.rs"
 name = "hot-experts"
 path = "src/bin/hot-experts.rs"
 
+[[bin]]
+name = "route-stats"
+path = "src/bin/route-stats.rs"
+
 [dependencies]
 # the AECT0001 trace reader (rust/verify-batch/src/trace.rs)
 verify-batch = { path = "../verify-batch" }

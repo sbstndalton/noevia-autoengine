@@ -11,6 +11,8 @@
 //! Decode only: prefill records (`0x03`) are ignored, and so are route records after a `begin` with decode = 0
 //! (a trace writer that marks prompt tokens). Routes before any `begin` count as decode (a bare route trace).
 
+pub mod route_stats;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 

@@ -37,4 +37,9 @@ version = "0.1.0"
 dependencies = [
  "io-uring",
  "libc",
+ "verify-batch",
 ]
+
+[[package]]
+name = "verify-batch"
+version = "0.1.0"
