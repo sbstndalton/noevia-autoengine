@@ -81,3 +81,12 @@ What the numbers say:
   their extra kernels cost what nextmix cost.
 - Two-layers-ahead prediction (MoMoE `MOMOE_PREDICT2`): measure l+2 recall with the same tool first. Lead time beyond
   one layer only matters if one layer's compute is shorter than one NVMe read.
+
+## Stage A crate (branch expredict, 2026-11-14 08:18Z)
+`rust/expert-predict`: table builder and held-out eval (`expert-predict build|eval <trace>`), predictor
+`Predictor::observe_and_predict`, and the C ABI `aep_open/aep_predict/aep_reset/aep_close`. 4 tests pass (devrun).
+Parity with tools/route_predict.py on the 0300 trace, through the serialised u16 table: mix 0.378 / 0.484 / 0.632 /
+0.782 at M = 10/16/32/64 (Python 0.378 / 0.482 / 0.629 / 0.779). Python adds the prior only for the top 128 experts;
+the crate adds it for all. ~887k predictions run in ~3.6 s wall in the eval, about 3-4 µs per layer call. The table is
+12.4 MB (`build --all`). The engine hook (the cpu-runtime.h prefetch_hint call sites, `AE_EXPERT_PREDICT`) is not
+written yet. It needs a compile and the gate-1 hint-accuracy job first.
