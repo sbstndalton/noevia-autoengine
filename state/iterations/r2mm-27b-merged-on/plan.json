@@ -2,7 +2,7 @@
  "step": "r2mm-27b-merged-on",
  "engine": "ae-llama-mtpmerge",
  "feature": "mtp-merged-catchup",
- "note": "r2-mtpmerge ABAB: 27B frozen config, LLAMA_MTP_MERGED_CATCHUP=1, image 1ad49a2-mtpmerge",
+ "note": "r2-mtpmerge ABAB: 27B frozen config, LLAMA_MTP_MERGED_CATCHUP=1, image 028c3ed-mtpmerge",
  "created": 1794656034.4921744,
  "engines": {
   "combo": {
@@ -258,7 +258,7 @@
    "tool": "/app/llama-server"
   },
   "ae-llama-mtpmerge": {
-   "ref": "autoengine-llama:1ad49a2-mtpmerge",
+   "ref": "autoengine-llama:028c3ed-mtpmerge",
    "tool": "/app/llama-server"
   }
  },
