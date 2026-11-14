@@ -2221,7 +2221,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
 
                 mtp_head_trim       = trim;
                 mtp_head_trim_mask  = mask;
-                mtp_head_trim_split = split_mode() == LLAMA_SPLIT_MODE_TENSOR;
+                mtp_head_trim_split = params.split_mode == LLAMA_SPLIT_MODE_TENSOR;
 
                 std::vector<ggml_backend_buffer_ptr> bufs;
                 bufs.emplace_back(buf);
@@ -2310,7 +2310,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         // under tensor split the head's rows are split over the devices and the meta buffer reads whole tensors only
         // (017a: GGML_ASSERT(size % chunk_size_full == 0)), so read all of it once and cut the rows on the host
         std::vector<uint8_t> head_all;
-        if (split_mode() == LLAMA_SPLIT_MODE_TENSOR) {
+        if (params.split_mode == LLAMA_SPLIT_MODE_TENSOR) {
             head_all.resize(ggml_nbytes(head));
             ggml_backend_tensor_get(head, head_all.data(), 0, head_all.size());
         }
