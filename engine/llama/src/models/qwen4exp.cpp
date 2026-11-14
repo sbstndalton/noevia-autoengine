@@ -217,6 +217,12 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
                                            { hparams.ple_head_dim, ple_rows }, TENSOR_READ_LAZY);
     }
 
+    // autoengine (r2-fnalias): LLAMA_ALIAS_MERGE=1 reads two weights that lie back to back in the file as one merged
+    // weight (no copy), so the existing one-matmul paths run; not with -sm tensor, which splits each weight by its rows
+    const char * alias_env = getenv("LLAMA_ALIAS_MERGE");
+    const bool alias_merge = alias_env && atoi(alias_env) != 0 && split_mode() != LLAMA_SPLIT_MODE_TENSOR;
+    std::map<llm_tensor, int> n_aliased;
+
     auto load_block = [&](int il, int flags) {
         auto & layer = layers[il];
 
@@ -242,6 +248,11 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
                 return;
             }
             merged = create_tensor(tn(t_merged, "weight", il), { n_in, n_a + n_b }, flags | TENSOR_NOT_REQUIRED | TENSOR_SKIP_IF_VIRTUAL);
+            if (!merged && alias_merge && ml.alias_concat(tn(t_a, "weight", il).str(), tn(t_b, "weight", il).str(),
+                        tn(t_merged, "weight", il).str())) {
+                merged = create_tensor(tn(t_merged, "weight", il), { n_in, n_a + n_b }, flags);
+                ++n_aliased[t_merged];
+            }
             if (!merged) {
                 a = create_tensor(tn(t_a, "weight", il), { n_in, n_a }, flags);
                 b = create_tensor(tn(t_b, "weight", il), { n_in, n_b }, flags);
@@ -277,8 +288,23 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
             layer.ssm_conv1d = create_tensor(tn(LLM_TENSOR_SSM_CONV1D, "weight", il), { hparams.ssm_d_conv, conv_dim }, flags);
             layer.ssm_dt     = create_tensor(tn(LLM_TENSOR_SSM_DT,     "bias",   il), { hparams.ssm_dt_rank }, flags);
             layer.ssm_a      = create_tensor(tn(LLM_TENSOR_SSM_A_NOSCAN,         il), { hparams.ssm_dt_rank }, flags);
-            create_merged(LLM_TENSOR_SSM_BETA_ALPHA_CAT, LLM_TENSOR_SSM_BETA, LLM_TENSOR_SSM_ALPHA, n_embd, n_v_heads, n_v_heads,
-                    layer.ssm_beta_alpha_cat, layer.ssm_beta, layer.ssm_alpha);
+            // the file stores alpha before beta, so the alias is [alpha | beta]; per-tensor scales would need the two
+            // weights apart
+            bool ab_scaled = false;
+            for (const char * sfx : { "scale", "input_scale" }) {
+                ab_scaled = ab_scaled || ml.get_weight(tn(LLM_TENSOR_SSM_ALPHA, sfx, il).str().c_str()) ||
+                                         ml.get_weight(tn(LLM_TENSOR_SSM_BETA,  sfx, il).str().c_str());
+            }
+            if (alias_merge && !(flags & TENSOR_SKIP) && !ab_scaled &&
+                    ml.alias_concat(tn(LLM_TENSOR_SSM_ALPHA, "weight", il).str(), tn(LLM_TENSOR_SSM_BETA, "weight", il).str(),
+                        tn(LLM_TENSOR_SSM_ALPHA_BETA_ALIAS, "weight", il).str())) {
+                layer.ssm_beta_alpha_cat = create_tensor(tn(LLM_TENSOR_SSM_ALPHA_BETA_ALIAS, "weight", il), { n_embd, 2 * n_v_heads }, flags);
+                layer.ssm_ba_alpha_first = true;
+                ++n_aliased[LLM_TENSOR_SSM_ALPHA_BETA_ALIAS];
+            } else {
+                create_merged(LLM_TENSOR_SSM_BETA_ALPHA_CAT, LLM_TENSOR_SSM_BETA, LLM_TENSOR_SSM_ALPHA, n_embd, n_v_heads, n_v_heads,
+                        layer.ssm_beta_alpha_cat, layer.ssm_beta, layer.ssm_alpha);
+            }
             layer.ssm_norm   = create_tensor(tn(LLM_TENSOR_SSM_NORM,   "weight", il), { head_v_dim }, flags);
             layer.ssm_out    = create_tensor(tn(LLM_TENSOR_SSM_OUT,    "weight", il), { value_dim, n_embd }, flags);
         }
@@ -318,6 +344,12 @@ void llama_model_qwen4exp::load_arch_tensors(llama_model_loader & ml) {
         nextn.hc_head_norm = create_tensor(tn(LLM_TENSOR_NEXTN_HC_HEAD_NORM, "weight", il), { n_embd, hc }, mtp_flags | TENSOR_ALLOW_RESHAPE);
         nextn.hc_head_down = create_tensor(tn(LLM_TENSOR_NEXTN_HC_HEAD_DOWN, "weight", il), { hc_dim, hc_lr }, mtp_flags);
         nextn.hc_head_up   = create_tensor(tn(LLM_TENSOR_NEXTN_HC_HEAD_UP,   "weight", il), { hc_lr, hc_dim }, mtp_flags);
+    }
+
+    if (alias_merge) {
+        LLAMA_LOG_INFO("%s: LLAMA_ALIAS_MERGE: aliased %d hc down+inject, %d alpha+beta\n", __func__,
+                n_aliased[LLM_TENSOR_HC_ATTN_DOWN_INJECT] + n_aliased[LLM_TENSOR_HC_FFN_DOWN_INJECT],
+                n_aliased[LLM_TENSOR_SSM_ALPHA_BETA_ALIAS]);
     }
 }
 
@@ -1110,10 +1142,13 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
         ggml_tensor * ba = build_lora_mm(model.layers[il].ssm_beta_alpha_cat, cur);
         cb(ba, "beta_alpha", il);
 
+        // the load-time alias (LLAMA_ALIAS_MERGE) keeps the file order, alpha rows first
+        const size_t half      = ggml_row_size(ba->type, num_v_heads);
+        const bool alpha_first = model.layers[il].ssm_ba_alpha_first;
         beta  = ggml_view_4d(ctx0, ba, 1, num_v_heads, n_seq_tokens, n_seqs,
-                ggml_element_size(ba), ba->nb[1], ba->nb[1] * n_seq_tokens, 0);
+                ggml_element_size(ba), ba->nb[1], ba->nb[1] * n_seq_tokens, alpha_first ? half : 0);
         alpha = ggml_view_3d(ctx0, ba, num_v_heads, n_seq_tokens, n_seqs,
-                ba->nb[1], ba->nb[1] * n_seq_tokens, ggml_row_size(ba->type, num_v_heads));
+                ba->nb[1], ba->nb[1] * n_seq_tokens, alpha_first ? 0 : half);
     } else {
         beta = build_lora_mm(model.layers[il].ssm_beta, cur, model.layers[il].ssm_beta_s);
         beta = ggml_reshape_4d(ctx0, beta, 1, num_v_heads, n_seq_tokens, n_seqs);

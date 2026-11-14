@@ -972,6 +972,53 @@ struct ggml_tensor * llama_model_loader::require_tensor_meta(const std::string &
     return tensor;
 }
 
+bool llama_model_loader::alias_concat(const std::string & a, const std::string & b, const std::string & merged) {
+    if (files.empty() || weights_map.count(merged)) {
+        return false;
+    }
+    const auto it_a = weights_map.find(a);
+    const auto it_b = weights_map.find(b);
+    if (it_a == weights_map.end() || it_b == weights_map.end()) {
+        return false;
+    }
+    const llama_tensor_weight & wa = it_a->second;
+    const llama_tensor_weight & wb = it_b->second;
+    const ggml_tensor * ta = wa.tensor;
+    const ggml_tensor * tb = wb.tensor;
+    if (wa.idx != wb.idx || ta->type != tb->type || ta->ne[0] != tb->ne[0] ||
+            ggml_n_dims(ta) > 2 || ggml_n_dims(tb) > 2 ||
+            !ggml_is_contiguous(ta) || !ggml_is_contiguous(tb) ||
+            wb.offs != wa.offs + ggml_nbytes(ta)) {
+        return false;
+    }
+
+    if (!alias_ctx) {
+        ggml_init_params params = {
+            /*.mem_size   =*/ ggml_tensor_overhead() * weights_map.size(),
+            /*.mem_buffer =*/ NULL,
+            /*.no_alloc   =*/ true,
+        };
+        alias_ctx.reset(ggml_init(params));
+        if (!alias_ctx) {
+            throw std::runtime_error("failed to create the alias_concat context");
+        }
+    }
+
+    ggml_tensor * t = ggml_new_tensor_2d(alias_ctx.get(), ta->type, ta->ne[0], ta->ne[1] + tb->ne[1]);
+    ggml_set_name(t, merged.c_str());
+    GGML_ASSERT(ggml_nbytes(t) == ggml_nbytes(ta) + ggml_nbytes(tb));
+
+    llama_tensor_weight w = wa; // same file and offset, one tensor over both ranges
+    w.tensor = t;
+    weights_map.erase(it_a);
+    weights_map.erase(it_b);
+    weights_map.emplace(merged, w);
+
+    // two file tensors become one created tensor; the element and byte totals are unchanged
+    n_tensors -= 1;
+    return true;
+}
+
 const struct ggml_tensor * llama_model_loader::check_tensor_dims(
         const std::string & name,
         const std::vector<int64_t> & ne,

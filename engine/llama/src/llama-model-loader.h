@@ -159,6 +159,7 @@ struct llama_model_loader {
     llama_model_set_tensor_data_t set_tensor_data;
     void * set_tensor_data_ud;
     std::vector<ggml_context_ptr> contexts;
+    ggml_context_ptr alias_ctx; // metadata of the alias_concat tensors
 
     std::string arch_name;
     LLM_KV      llm_kv    = LLM_KV(LLM_ARCH_UNKNOWN);
@@ -257,6 +258,11 @@ struct llama_model_loader {
     struct ggml_tensor * get_tensor_meta(const char * name) const;
 
     struct ggml_tensor * require_tensor_meta(const std::string & name) const;
+
+    // autoengine (r2-fnalias): register `merged` as one [ne0, rows(a) + rows(b)] weight over the bytes of a and b when
+    // b starts right where a ends in the same file and both have the same type and row size; a and b leave the map.
+    // No copy: the merged tensor reads the same file range. Returns false (map unchanged) otherwise.
+    bool alias_concat(const std::string & a, const std::string & b, const std::string & merged);
 
     const struct ggml_tensor * check_tensor_dims(
             const std::string & name,
