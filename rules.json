@@ -2424,11 +2424,13 @@
     }
    },
    "measured": {
-    "tg_4k": 26.45,
+    "tg": 24.6,
+    "tg_4k": 24.3,
+    "pp": 409.0,
     "yardstick": "ae-speed-v1",
-    "src_measure": "0511 IQ4NL-only arm (b50-link ABAB)"
+    "src_measure": "048c (51da580-live, 041a + IQ4NL_NCOLS=1, B50LINK unset, load 5): 24.6 short / 24.3 @4K / pp 409, smoke 9; earlier entry {tg_4k 26.45, 0511 IQ4NL-only arm} had no tg/pp, so the planner ignored it"
    },
-   "src": "0511-iq4nl",
+   "src": "048c",
    "label": "ae-llama/measured-best",
    "source": "confirmed",
    "note": "live-20261114 freeze: 041a + GGML_SYCL_IQ4NL_NCOLS=1, GGML_SYCL_B50LINK unset (lead 04:31Z). IQ4NL alone: 0511 ABAB 23.93 -> 26.45 @4K; bit-identical to flags off (b50-opus-q 0520). 048c re-measures it on 51da580-live. 048a (both flags, same image): 25.4 short / 25.1 @4K, load 5."
