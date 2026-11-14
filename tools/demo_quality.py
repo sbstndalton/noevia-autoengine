@@ -68,7 +68,17 @@ ARMS = {
     "fn-ncm34": {"base": "fn", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1"}, "set": {"n_cpu_moe": 34, "tensor_split": [41, 8],
                                                                             "mem_limit_gb": 56}, "needle": 32768},
 }
-JOBS = {"job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"], "job2": ["fn-ncm34"]}
+# li72 MUST bar for the likely demo config (IQ4NL on, B50LINK unset): greedy 3 x 512 tokens, MTP on and off
+ARMS.update({
+    "27b-ref512": {"base": "27b", "env": OFF, "n_tok": 512, "n_prompts": 3},
+    "27b-nl512": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1"}, "n_tok": 512, "n_prompts": 3},
+    "27b-ref512-nomtp": {"base": "27b", "env": OFF, "n_tok": 512, "n_prompts": 3, "set": {"spec": None}},
+    "27b-nl512-nomtp": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1"}, "n_tok": 512, "n_prompts": 3,
+                        "set": {"spec": None}},
+    "fn-flags2": {"base": "fn", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1"}},      # A/A floor for fn-flags
+})
+JOBS = {"job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
+        "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"]}
 
 
 # ------------------------------------------------------------------ pure comparison (unit-tested)
@@ -139,7 +149,7 @@ def compare_arms(ref: dict, cand: dict, mode: str) -> dict:
         ch["logprob_within_1e-3"] = g2["max_dlogprob"] <= 1e-3
         ch["smoke_answers_identical"] = smoke_same_answers
         ch["repeats_identical"] = reps_ok
-        ch["acceptance_same"] = acc_rel is not None and abs(acc_rel) < 1e-9
+        ch["acceptance_same"] = (ra is None and ca is None) or (acc_rel is not None and abs(acc_rel) < 1e-9)
     else:
         top1_min, kl_max, acc_tol = (0.99, 0.005, 0.03) if mode == "iq4nl" else (0.97, 0.02, 0.05)
         ch["top1"] = g2["top1"] >= top1_min
@@ -212,16 +222,16 @@ def run_arm(name: str, out_dir: str) -> dict:
         res["load_s"] = round(c.wait_healthy(900, alive), 1)
         print(name, "healthy", res["load_s"], flush=True)
         c.completion("Write one sentence about rivers.", 16)
-        prompts = bench.g2_prompts(24)[:N_PROMPTS]
+        prompts = bench.g2_prompts(24)[:spec.get("n_prompts", N_PROMPTS)]
         res["g2_steps"], res["g2_tokens"], res["g2_timings"] = [], [], []
         for p in prompts:
-            d = c.completion(p, N_TOK, n_probs=N_PROBS, ignore_eos=True)
+            d = c.completion(p, spec.get("n_tok", N_TOK), n_probs=N_PROBS, ignore_eos=True)
             st = steps_from_completion(d)
             res["g2_steps"].append(st)
             res["g2_tokens"].append([s["tok"] for s in st])
             t = d.get("timings") or {}
             res["g2_timings"].append({k: t.get(k) for k in ("predicted_n", "predicted_per_second", "draft_n", "draft_n_accepted")})
-        if acceptance(res) is None:               # n_probs may disable drafting: measure acceptance without probs
+        if acceptance(res) is None and cfg.get("spec"):             # n_probs may disable drafting: measure acceptance without probs
             res["acc_note"] = "no draft counts with n_probs; acceptance from a second pass without probs"
             res["g2_timings"] = []
             for p in prompts:
@@ -260,7 +270,10 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("3 27B IQ4NL+B50LINK vs B50LINK only", "27b-link", "27b-both", "iq4nl"),
     ("4 Flash-Next 50g image flags vs flags off", "fn-ref", "fn-flags", "identity"),
     ("4' Flash-Next same, step-3 criteria", "fn-ref", "fn-flags", "iq4nl"),
+    ("4 Flash-Next A/A floor: image flags run 1 vs run 2", "fn-flags", "fn-flags2", "iq4nl"),
     ("5 Flash-Next ncm34 -ts 41,8 vs ncm42", "fn-flags", "fn-ncm34", "ncm34"),
+    ("3b 27B IQ4NL alone vs off, 3 x 512, MTP on", "27b-ref512", "27b-nl512", "identity"),
+    ("3b 27B IQ4NL alone vs off, 3 x 512, MTP off", "27b-ref512-nomtp", "27b-nl512-nomtp", "identity"),
 ]
 
 

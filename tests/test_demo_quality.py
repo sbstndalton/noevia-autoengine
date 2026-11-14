@@ -8,6 +8,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, ROOT)
 import demo_quality as dq  # noqa: E402
+import json
+
+
+def json_copy(x):
+    return json.loads(json.dumps(x))
 
 
 def step(tok, top):
@@ -71,6 +76,19 @@ class TestCompare(unittest.TestCase):
         r = dq.compare_arms(arm(SAME), arm(SAME, acc=(52, 100), smoke=8), "ncm34")
         self.assertTrue(r["checks"]["acceptance"])        # +4 % within 5 %
         self.assertFalse(r["checks"]["smoke"])            # smoke loss fails step 5
+
+    def test_identity_without_draft_head(self):
+        no = arm(SAME)
+        no["g2_timings"] = [{"draft_n": 0, "draft_n_accepted": 0}]
+        r = dq.compare_arms(no, json_copy(no), "identity")
+        self.assertTrue(r["pass"], r["checks"])
+
+    def test_job2_arms_build(self):
+        cfg = dq.arm_cfg(dq.ARMS["27b-nl512-nomtp"])
+        self.assertIsNone(cfg["spec"])
+        self.assertEqual(cfg["env"]["GGML_SYCL_IQ4NL_NCOLS"], "1")
+        self.assertNotIn("GGML_SYCL_B50LINK", cfg["env"])
+        self.assertEqual(dq.arm_cfg(dq.ARMS["fn-ncm34"])["tensor_split"], [41, 8])
 
     def test_repeats_checked(self):
         bad = arm(SAME, repeats=[[["1", "4"]]])
