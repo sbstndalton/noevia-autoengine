@@ -2,6 +2,9 @@
  "rows": [
   {
    "step": "1 27B flags-off reference (smoke >= 7)",
+   "ref": null,
+   "cand": "27b-ref",
+   "mode": "ref",
    "pass": true,
    "smoke": 9,
    "acc": 0.7293051359516616,
@@ -9,6 +12,9 @@
   },
   {
    "step": "2 27B B50LINK=2 vs off",
+   "ref": "27b-ref",
+   "cand": "27b-link",
+   "mode": "identity",
    "pass": true,
    "checks": {
     "tokens_identical": true,
@@ -34,6 +40,9 @@
   },
   {
    "step": "3 27B IQ4NL alone vs off",
+   "ref": "27b-ref",
+   "cand": "27b-nl",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,
@@ -59,6 +68,9 @@
   },
   {
    "step": "3 27B IQ4NL+B50LINK (frozen) vs off",
+   "ref": "27b-ref",
+   "cand": "27b-both",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,
@@ -84,6 +96,9 @@
   },
   {
    "step": "3 27B IQ4NL+B50LINK vs B50LINK only",
+   "ref": "27b-link",
+   "cand": "27b-both",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,
@@ -109,6 +124,9 @@
   },
   {
    "step": "4 Flash-Next 50g image flags vs flags off",
+   "ref": "fn-ref",
+   "cand": "fn-flags",
+   "mode": "identity",
    "pass": false,
    "checks": {
     "tokens_identical": false,
@@ -165,6 +183,9 @@
   },
   {
    "step": "4' Flash-Next same, step-3 criteria",
+   "ref": "fn-ref",
+   "cand": "fn-flags",
+   "mode": "iq4nl",
    "pass": false,
    "checks": {
     "top1": true,
@@ -221,6 +242,9 @@
   },
   {
    "step": "4 Flash-Next A/A floor: image flags run 1 vs run 2",
+   "ref": "fn-flags",
+   "cand": "fn-flags2",
+   "mode": "iq4nl",
    "pass": false,
    "checks": {
     "top1": true,
@@ -271,6 +295,9 @@
   },
   {
    "step": "5 Flash-Next ncm34 -ts 41,8 vs ncm42",
+   "ref": "fn-flags",
+   "cand": "fn-ncm34",
+   "mode": "ncm34",
    "pass": true,
    "checks": {
     "top1": true,
@@ -326,6 +353,9 @@
   },
   {
    "step": "3b 27B IQ4NL alone vs off, 3 x 512, MTP on",
+   "ref": "27b-ref512",
+   "cand": "27b-nl512",
+   "mode": "identity",
    "pass": true,
    "checks": {
     "tokens_identical": true,
@@ -351,6 +381,9 @@
   },
   {
    "step": "3b 27B IQ4NL alone vs off, 3 x 512, MTP off",
+   "ref": "27b-ref512-nomtp",
+   "cand": "27b-nl512-nomtp",
+   "mode": "identity",
    "pass": true,
    "checks": {
     "tokens_identical": true,
@@ -376,6 +409,9 @@
   },
   {
    "step": "6 27B IQ4_REORDER=1 vs 0 (iq4ro image)",
+   "ref": "27b-ro-off",
+   "cand": "27b-ro-on",
+   "mode": "iq4nl",
    "pass": false,
    "checks": {
     "top1": true,
@@ -432,6 +468,9 @@
   },
   {
    "step": "6 27B fused iq4_xs (iq4glu, reorder on) vs iq4ro off",
+   "ref": "27b-ro-off",
+   "cand": "27b-glu-on",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,

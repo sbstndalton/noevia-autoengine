@@ -312,15 +312,17 @@ def report(out_dir: str) -> dict:
             continue
         a = arms[cand]
         if a.get("error") or (ref and arms[ref].get("error")):
-            rows.append({"step": step, "pass": False, "error": a.get("error") or arms[ref].get("error")})
+            rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": False,
+                         "error": a.get("error") or arms[ref].get("error")})
             continue
         if mode == "ref":
-            rows.append({"step": step, "pass": a["smoke"]["score"] >= 7, "smoke": a["smoke"]["score"],
+            rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": a["smoke"]["score"] >= 7, "smoke": a["smoke"]["score"],
                          "acc": acceptance(a), "self_repeat_identical": all(r == a["g2_tokens"][:len(r)] for r in a["repeats"])})
             continue
         cmp_ = compare_arms(arms[ref], a, mode)
         g = cmp_["g2"]
-        rows.append({"step": step, "pass": cmp_["pass"], "checks": cmp_["checks"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
+        # ref / cand / mode let ae.qgate match a learned measured_best config to this G2 verdict
+        rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": cmp_["pass"], "checks": cmp_["checks"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
                      "top1": round(g["top1"], 4), "kl_mean": g["kl_mean"], "max_dlogprob": g["max_dlogprob"],
                      "mean_prefix": g["mean_prefix"],
                      "divergences": [(d["prompt"], d["pos"], round(d["ref_gap"], 4), d["cand_rank_in_ref"]) for d in g["divergences"]],
