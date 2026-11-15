@@ -7,7 +7,8 @@ is an all-models change by construction (measured: state/e4bprod, state/e4bprod2
   python3 tools/prod_kvflip.py check       # read-only: idle check + compose hash == running label + the planned diff
   python3 tools/prod_kvflip.py apply       # check, backup, edit, `compose up -d --no-deps llama`, health <= 180 s else auto-rollback
   python3 tools/prod_kvflip.py rollback    # ONE COMMAND: restore the backup compose.models.yaml + up -d --no-deps llama
-  python3 tools/prod_kvflip.py verify      # synthetic QA requests to production (E4B): spawn args + TTFT/decode/prefill
+  python3 tools/prod_kvflip.py verify before|after   # synthetic QA requests to production (E4B): spawn args + TTFT/decode/prefill
+                                           # (a fresh `verify before` lets the idle check ignore our own QA requests)
 
 Only the compose `llama` service is (re)created. Never prints .env values (hashes and the llama command only).
 """
@@ -32,6 +33,7 @@ OLD = "--no-kv-offload,"
 NEW = "--kv-offload, --cache-type-k, f16, --cache-type-v, f16,"
 SERVICES = ["llama", "model-loader", "embed", "laya", "kev", "rerank", "docling", "ocr"]
 LOG = os.path.expanduser("~/noevia-work/agents/b50-cutover-files/kvflip.log")
+VERIFY = os.path.expanduser("~/noevia-work/agents/b50-cutover-files/verify-{}.json")
 E4B = "gemma-4-E4B-it-qat-UD-Q4_K_XL"
 
 
@@ -80,21 +82,34 @@ def get(path: str, timeout=10) -> dict:
         return json.loads(r.read())
 
 
-def idle_check(minutes: int = 10) -> list[str]:
-    """Problems that block a swap: a model loaded or loading, or any proxied request in the last `minutes`."""
+def idle_check(minutes: int = 10, own_since: int | None = None) -> list[str]:
+    """Problems that block a swap: a model loaded or loading, or any proxied request in the last `minutes`.
+    own_since (epoch s, from `verify before`): requests after it are ours (QA), so look at the `minutes` before it and
+    allow E4B (our measurement) to be loaded."""
     bad = []
     try:
         for m in get("/models").get("data", []):
             st = (m.get("status") or {}).get("value")
-            if st not in ("unloaded", "sleeping", None):
+            if st not in ("unloaded", "sleeping", None) and not (own_since and m.get("id") == E4B):
                 bad.append(f"model {m.get('id')} is {st}")
     except Exception as e:  # noqa: BLE001
         bad.append(f"/models failed: {e}")
-    lg = sh(["docker", "logs", "--since", f"{minutes}m", CONTAINER], timeout=60)
+    if own_since:
+        lg = sh(["docker", "logs", "--since", str(own_since - 60 * minutes), "--until", str(own_since), CONTAINER], timeout=60)
+    else:
+        lg = sh(["docker", "logs", "--since", f"{minutes}m", CONTAINER], timeout=60)
     n = sum(1 for l in (lg.stdout + lg.stderr).splitlines() if "proxying request" in l)
     if n:
         bad.append(f"{n} proxied requests in the last {minutes} min")
     return bad
+
+
+def own_since() -> int | None:
+    try:
+        d = json.load(open(VERIFY.format("before")))
+        return int(d["t_start"]) if time.time() - d["t_end"] < 900 else None    # only a fresh before-measure counts
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def check() -> int:
@@ -113,7 +128,10 @@ def check() -> int:
         log(f"planned: '{OLD}' -> '{NEW}' in {TARGET}")
     elif NEW in text:
         log("compose already flipped")
-    probs += [f"busy: {b}" for b in idle_check()]
+    own = own_since()
+    if own:
+        log(f"idle check looks at the 10 min before our QA measurement ({time.strftime('%H:%M:%SZ', time.gmtime(own))})")
+    probs += [f"busy: {b}" for b in idle_check(own_since=own)]
     log(f"running Cmd: {running_cmd()}")
     for p in probs:
         log(f"CHECK FAIL: {p}")
@@ -209,32 +227,41 @@ def stream(content: str, max_tokens: int, timeout=900, ignore_eos=False) -> dict
             "pp": tim.get("prompt_per_second"), "tg": tim.get("predicted_per_second")}
 
 
-def verify() -> int:
+def verify(label: str = "after") -> int:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from ae import bench
     txt = lambda n, s: bench.synth_text(int(n / 1.3), s) + "\nIn one sentence, what is this text about?"  # noqa: E731
     t0 = time.time()
+    res = {"label": label, "t_start": t0, "cmd": running_cmd()}
     cold = stream(txt(32, 11), 16)
+    res["cold"] = dict(cold, total_s=round(time.time() - t0, 2))
     log(f"verify cold first request (QA synthetic): {round(time.time() - t0, 2)} s {cold}")
     lg = sh(["docker", "logs", "--since", "5m", CONTAINER], timeout=60)
     spawn = [l.split("load:", 1)[1].strip() for l in (lg.stdout + lg.stderr).splitlines() if re.search(r"srv +load: +-", l)]
     kv = [x for x in spawn if "kv-offload" in x or "cache-type" in x]
     log(f"verify spawn args (kv): {kv}")
-    res = {"ttft": {}, "kv_args": kv}
+    res.update({"ttft": {}, "kv_args": kv})
     for n in (32, 128, 1024):
         res["ttft"][n] = [stream(txt(n, 100 + 10 * n + i), 16)["ttft_s"] for i in range(3)]
     res["short"] = [stream(f"Write a long, detailed story about {t}.", 256, ignore_eos=True)["tg"] for t in ("a lighthouse keeper", "a desert caravan")]
     res["at4k"] = stream(txt(4000, 7000), 256, ignore_eos=True)
     res["at16k"] = stream(txt(16000, 7100), 128, ignore_eos=True)
-    log(f"verify numbers: {json.dumps(res)}")
-    ok = "--kv-offload" in kv and "--no-kv-offload" not in kv
-    log("VERIFY " + ("PASS" if ok else "FAIL (spawn args)"))
+    res["t_end"] = time.time()
+    with open(VERIFY.format(label), "w") as f:
+        json.dump(res, f)
+    log(f"verify {label} numbers: {json.dumps({k: v for k, v in res.items() if k not in ('cmd',)})}")
+    if label == "before":
+        return 0
+    ok = bool(spawn) and "--no-kv-offload" not in kv           # the renderer may omit a default-valued --kv-offload
+    log("VERIFY " + ("PASS" if ok else "FAIL (spawn args still carry --no-kv-offload, or none logged)"))
     return 0 if ok else 1
 
 
 def main(argv=None) -> int:
-    cmd = (argv or sys.argv[1:] or ["check"])[0]
-    return {"check": check, "apply": apply, "rollback": rollback, "verify": verify}[cmd]()
+    a = argv or sys.argv[1:] or ["check"]
+    if a[0] == "verify":
+        return verify(a[1] if len(a) > 1 else "after")
+    return {"check": check, "apply": apply, "rollback": rollback}[a[0]]()
 
 
 if __name__ == "__main__":
