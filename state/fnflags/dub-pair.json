@@ -1,0 +1,19 @@
+{
+ "name": "dub-pair",
+ "rounds": 2,
+ "note": "council r5 item 3 C1 pair: --spec-draft-n-ubatch 256 vs frozen (draft ubatch 1024); ae-speed v1 (decode short/@4K, pp 3.6K, acceptance, G2, smoke) + VRAM per card",
+ "arms": [
+  {
+   "id": "frozen",
+   "measure": "speed"
+  },
+  {
+   "id": "dub256",
+   "measure": "speed",
+   "extra": [
+    "--spec-draft-n-ubatch",
+    "256"
+   ]
+  }
+ ]
+}

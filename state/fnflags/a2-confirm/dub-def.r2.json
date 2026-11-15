@@ -1,0 +1,488 @@
+{
+ "argv": [
+  "docker",
+  "run",
+  "--rm",
+  "--name",
+  "ae-run",
+  "--memory-reservation=44g",
+  "--memory-swappiness=0",
+  "--ulimit",
+  "memlock=-1",
+  "--device",
+  "/dev/dri/renderD128",
+  "--device",
+  "/dev/dri/renderD129",
+  "--group-add",
+  "993",
+  "-p",
+  "127.0.0.1:18295:8080",
+  "-v",
+  "/srv/noevia-models:/m:ro",
+  "--memory=50g",
+  "--memory-swap=50g",
+  "--entrypoint",
+  "/app/llama-server",
+  "autoengine-llama:51da580-live",
+  "-m",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "-ngl",
+  "99",
+  "-ub",
+  "1024",
+  "-b",
+  "1024",
+  "-fa",
+  "on",
+  "-sm",
+  "layer",
+  "-ts",
+  "26,22",
+  "--n-cpu-moe",
+  "42",
+  "-ctk",
+  "f16",
+  "-ctv",
+  "f16",
+  "-t",
+  "16",
+  "--no-warmup",
+  "-c",
+  "135168",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--no-webui",
+  "--host",
+  "0.0.0.0",
+  "--port",
+  "8080",
+  "--spec-type",
+  "draft-mtp",
+  "--model-draft",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-n-max",
+  "2",
+  "--cache-ram",
+  "2048",
+  "-lv",
+  "4",
+  "--alias",
+  "ae-candidate"
+ ],
+ "load_s": 25.7,
+ "t_start": 1794695748.441684,
+ "kind": "load",
+ "loadavg_start": [
+  13.4013671875,
+  14.76025390625,
+  10.52978515625
+ ],
+ "probe_tokens": 16,
+ "wall_s": 55.4,
+ "c1": {
+  "protocol": "C1",
+  "scope_host_ram": true,
+  "previous_job": {
+   "job": "0042-0612-r2-preload-27b",
+   "ended": "2026-11-14T22:18:46Z",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "current": "0042-0613-r1-flagsweep-fn-a2-confirm"
+  },
+  "before_load": {
+   "t": 1794695692.5,
+   "MemFree_gb": 5.23,
+   "MemAvailable_gb": 44.26,
+   "Cached_gb": 38.01,
+   "SwapFree_gb": 59.48,
+   "loadavg": [
+    12.39,
+    15.12,
+    10.37
+   ],
+   "majflt": null,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 35341787136,
+     "fraction": 0.466,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 60862464,
+      "fraction": 0.0158
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1183744,
+      "fraction": 0.0
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35271700480,
+      "fraction": 0.9638
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 8192,
+      "fraction": 0.0
+     }
+    }
+   }
+  },
+  "window_start": {
+   "t": 1794695718.9,
+   "MemFree_gb": 26.99,
+   "MemAvailable_gb": 45.09,
+   "Cached_gb": 17.46,
+   "SwapFree_gb": 59.18,
+   "loadavg": [
+    11.36,
+    14.55,
+    10.32
+   ],
+   "majflt": 5920,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 14109253632,
+     "fraction": 0.186,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 3846979584,
+      "fraction": 1.0
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1736704,
+      "fraction": 0.0001
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 3948355584,
+      "fraction": 0.1079
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 6317735936,
+      "fraction": 1.0
+     }
+    }
+   }
+  },
+  "window_end": {
+   "t": 1794695748.4,
+   "MemFree_gb": 10.55,
+   "MemAvailable_gb": 43.69,
+   "Cached_gb": 32.31,
+   "SwapFree_gb": 59.23,
+   "loadavg": [
+    13.4,
+    14.76,
+    10.53
+   ],
+   "majflt": 50412,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 29804490752,
+     "fraction": 0.393,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 3846979584,
+      "fraction": 1.0
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 14712832,
+      "fraction": 0.0005
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 19619352576,
+      "fraction": 0.5361
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 6317735936,
+      "fraction": 1.0
+     }
+    }
+   }
+  },
+  "load_max_window": 13.4,
+  "noise_cores": 0.41,
+  "noise_cpus": "0-15",
+  "own_cpu_measured": true,
+  "noisy": false,
+  "majflt_window": 44492,
+  "majflt_total": 50412,
+  "mem_available_min_gb": 43.69,
+  "cache_unstable": true
+ },
+ "ram_peak_gb": 31.64,
+ "vram_fdinfo_gib": {
+  "0000:04:00.0": 5.29,
+  "0000:08:00.0": 14.91
+ },
+ "host_mem_min_gb": 46.9,
+ "host_swap_in_mb": 2031.8,
+ "container_swap": {
+  "in_mb": 0.1,
+  "out_mb": 0.0,
+  "peak_mb": 0.0
+ },
+ "swap_in_mb": 0.1,
+ "log": {
+  "buffers_mib": {
+   "CPU_Mapped.model": 62967.6,
+   "SYCL0.model": 1797.6,
+   "SYCL1.model": 10197.7,
+   "SYCL0.KV": 1980.0,
+   "SYCL1.KV": 2310.0,
+   "SYCL0.compute": 2395.6,
+   "SYCL1.compute": 4562.0,
+   "SYCL_Host.compute": 1121.4
+  },
+  "errors": []
+ },
+ "vram_gib": [
+  5.29,
+  14.91
+ ],
+ "arm": "dub-def",
+ "round": 2,
+ "cfg": {
+  "engine": "llamacpp",
+  "image": "ae-llama-live",
+  "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "layer",
+  "tensor_split": [
+   26,
+   22
+  ],
+  "n_cpu_moe": 42,
+  "ctx": 135168,
+  "ubatch": 1024,
+  "batch": 1024,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": {
+   "type": "draft-mtp",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+   "n_max": 2,
+   "bytes": 2786204800
+  },
+  "threads": 16,
+  "no_warmup": true,
+  "mem_limit_gb": 50,
+  "env": {},
+  "extra_args": [
+   "--cache-ram",
+   "2048",
+   "-lv",
+   "4"
+  ],
+  "docker_args": [
+   "--memory-reservation=44g",
+   "--memory-swappiness=0",
+   "--ulimit",
+   "memlock=-1"
+  ]
+ },
+ "pre_state": {
+  "drop": {
+   "rc": 0,
+   "s": 1.4,
+   "tail": "{\"dropped_advised\":75828974080,\"classes\":\"dense,gpu_experts,cpu_experts,cpu_lookup\"}\n"
+  },
+  "prewarm": {
+   "rc": 0,
+   "s": 36.9,
+   "tail": "{\"prewarmed_bytes\":34639616000,\"experts\":20378,\"secs\":36.9}\n"
+  }
+ },
+ "log_counts": {
+  "MTP draft head trimmed to": 0,
+  "[FA-SPARSE]": 0,
+  "OVERFLOW": 0,
+  "failed to allocate": 0,
+  "GGML_ASSERT": 0
+ },
+ "log_lines": [
+  "0.00.933.584 I cmn  common_param: system_info: n_threads = 16 (n_threads_batch = 16) / 24 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | ",
+  "0.14.455.932 I load_tensors:   CPU_Mapped model buffer size =   260.50 MiB",
+  "0.14.455.934 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.935 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.935 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.936 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.936 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.936 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.937 I load_tensors:   CPU_Mapped model buffer size =     0.08 MiB",
+  "0.14.455.937 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.937 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.937 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.938 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.938 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.938 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.938 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.939 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.939 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.939 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.939 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.939 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.940 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.940 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.940 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.940 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.940 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.941 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.941 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.941 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.941 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.942 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.942 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.942 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.942 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.942 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.943 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.943 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.943 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.943 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.943 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.944 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.944 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.944 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.944 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.945 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.945 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.945 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.945 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.945 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.946 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.946 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.946 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.946 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.946 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.947 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.947 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.947 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.947 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.947 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.948 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.948 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.948 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.948 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.948 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.949 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.949 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.949 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.949 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.949 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.949 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.950 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.950 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.950 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.950 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.950 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.951 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.951 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.951 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.951 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.952 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.952 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.952 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.952 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.953 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.953 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.953 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.953 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.953 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.954 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.954 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.954 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.954 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.954 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.954 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.955 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.955 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.955 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.955 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.955 I load_tensors:   CPU_Mapped model buffer size =   206.25 MiB",
+  "0.14.455.956 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.956 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.956 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.956 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.956 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.956 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.957 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.957 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.957 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.957 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.957 I load_tensors:   CPU_Mapped model buffer size =   306.25 MiB",
+  "0.14.455.958 I load_tensors:   CPU_Mapped model buffer size =   306.25 MiB",
+  "0.14.455.958 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.958 I load_tensors:   CPU_Mapped model buffer size =   306.25 MiB",
+  "0.14.455.958 I load_tensors:   CPU_Mapped model buffer size =   306.25 MiB",
+  "0.14.455.958 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.959 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.959 I load_tensors:   CPU_Mapped model buffer size =   343.75 MiB",
+  "0.14.455.959 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.959 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.959 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.960 I load_tensors:   CPU_Mapped model buffer size =   450.00 MiB",
+  "0.14.455.960 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.960 I load_tensors:   CPU_Mapped model buffer size =   231.25 MiB",
+  "0.14.455.960 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.961 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.961 I load_tensors:   CPU_Mapped model buffer size =   256.25 MiB",
+  "0.14.455.961 I load_tensors:   CPU_Mapped model buffer size =   225.00 MiB",
+  "0.14.455.961 I load_tensors:   CPU_Mapped model buffer size =   306.25 MiB",
+  "0.14.455.961 I load_tensors:   CPU_Mapped model buffer size =   306.25 MiB",
+  "0.14.455.963 I load_tensors:        SYCL0 model buffer size =  1797.62 MiB",
+  "0.14.455.963 I load_tensors:        SYCL1 model buffer size =  7892.01 MiB",
+  "0.14.455.964 I load_tensors:   CPU_Mapped model buffer size = 27465.95 MiB",
+  "0.17.103.417 I sched_reserve: reserving ...",
+  "0.17.184.567 I sched_reserve:      SYCL0 compute buffer size =  1197.83 MiB",
+  "0.17.184.570 I sched_reserve:      SYCL1 compute buffer size =   940.31 MiB",
+  "0.17.184.571 I sched_reserve:  SYCL_Host compute buffer size =   118.19 MiB",
+  "0.17.184.574 I sched_reserve: graph (pp bs=1024, tg bs=1): nodes = 6995 / 6995, splits = 144 / 87, input objects = 6 / 6, input tensors = 18 / 18",
+  "0.17.184.575 I sched_reserve: reserve took 81.16 ms, sched copies = 1",
+  "0.17.185.420 I cmn          init: llama threadpool init, n_threads = 16",
+  "0.18.952.691 I load_tensors:   CPU_Mapped model buffer size =   341.02 MiB",
+  "0.18.952.692 I load_tensors:        SYCL1 model buffer size =  2305.68 MiB",
+  "0.19.337.397 I sched_reserve: reserving ...",
+  "0.19.401.977 I sched_reserve:      SYCL1 compute buffer size =  1340.73 MiB",
+  "0.19.401.980 I sched_reserve:  SYCL_Host compute buffer size =   442.46 MiB",
+  "0.19.401.982 I sched_reserve: graph: nodes = 196, splits = 2, input objects = 5, input tensors = 14",
+  "0.19.401.982 I sched_reserve: reserve took 64.59 ms, sched copies = 4",
+  "0.19.413.460 I h_nextn_dev_alloc:      SYCL1 h_nextn buffer size =    40.04 MiB",
+  "0.19.422.638 I sched_reserve: reserving ...",
+  "0.19.492.121 I sched_reserve:      SYCL1 compute buffer size =  1340.73 MiB",
+  "0.19.492.125 I sched_reserve:  SYCL_Host compute buffer size =   442.46 MiB",
+  "0.19.492.126 I sched_reserve: graph: nodes = 202, splits = 2, input objects = 6, input tensors = 14",
+  "0.19.492.127 I sched_reserve: reserve took 69.48 ms, sched copies = 4",
+  "0.25.806.922 I sched_reserve: reserving ...",
+  "0.25.831.176 I sched_reserve:      SYCL0 compute buffer size =  1197.83 MiB",
+  "0.25.831.181 I sched_reserve:      SYCL1 compute buffer size =   940.31 MiB",
+  "0.25.831.182 I sched_reserve:  SYCL_Host compute buffer size =   118.20 MiB",
+  "0.25.831.184 I sched_reserve: graph (pp bs=1024, tg bs=1): nodes = 6995 / 6995, splits = 144 / 87, input objects = 7 / 7, input tensors = 19 / 19",
+  "0.25.831.185 I sched_reserve: reserve took 24.24 ms, sched copies = 1"
+ ]
+}

@@ -1,0 +1,7 @@
+{"name": "a-offload", "rounds": 2, "note": "item 1(a): GGML_OP_OFFLOAD_MIN_BATCH 32 (default) / 64 / 96 / 128; TTFT at 8 prompt lengths x 3 reps, G2 24 + smoke per launch",
+ "arms": [
+  {"id": "ob32", "measure": "ttft"},
+  {"id": "ob64", "measure": "ttft", "env": {"GGML_OP_OFFLOAD_MIN_BATCH": 64}},
+  {"id": "ob96", "measure": "ttft", "env": {"GGML_OP_OFFLOAD_MIN_BATCH": 96}},
+  {"id": "ob128", "measure": "ttft", "env": {"GGML_OP_OFFLOAD_MIN_BATCH": 128}}
+ ]}

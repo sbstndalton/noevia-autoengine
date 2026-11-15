@@ -1,0 +1,44 @@
+{
+ "name": "d-trim",
+ "rounds": 2,
+ "baseline": "trim-base",
+ "images": {
+  "ae-llama-trim": {
+   "ref": "autoengine-llama:5f7a396-trim",
+   "tool": "/app/llama-server"
+  }
+ },
+ "note": "item 1(d): LLAMA_MTP_DRAFT_VOCAB on image 5f7a396-trim vs unset",
+ "arms": [
+  {
+   "id": "trim-base",
+   "measure": "speed",
+   "set": {
+    "image": "ae-llama-trim"
+   }
+  },
+  {
+   "id": "trim98k",
+   "measure": "speed",
+   "vs": "trim-base",
+   "set": {
+    "image": "ae-llama-trim"
+   },
+   "env": {
+    "LLAMA_MTP_DRAFT_VOCAB": 98304
+   }
+  },
+  {
+   "id": "trim98k-q4",
+   "measure": "speed",
+   "vs": "trim-base",
+   "set": {
+    "image": "ae-llama-trim"
+   },
+   "env": {
+    "LLAMA_MTP_DRAFT_VOCAB": 98304,
+    "LLAMA_MTP_DRAFT_TYPE": "q4_0"
+   }
+  }
+ ]
+}

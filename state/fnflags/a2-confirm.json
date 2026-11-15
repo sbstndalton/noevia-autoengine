@@ -1,0 +1,67 @@
+{
+ "name": "a2-confirm",
+ "rounds": 2,
+ "note": "item 1(a) confirm: GGML_OP_OFFLOAD_MIN_BATCH 32 vs 128 ABAB on a quiet host (0602 round 1 was disturbed: the 24-token control ran +30-40 %); then council r5 item 3 load-only launches at -c 135168 -lv 4: draft ubatch default / 512 / 256 (buffer lines)",
+ "arms": [
+  {
+   "id": "ob32",
+   "measure": "ttft"
+  },
+  {
+   "id": "ob128",
+   "measure": "ttft",
+   "env": {
+    "GGML_OP_OFFLOAD_MIN_BATCH": 128
+   }
+  },
+  {
+   "id": "dub-def",
+   "measure": "load",
+   "rounds": [
+    2
+   ],
+   "vs": "dub-def",
+   "set": {
+    "ctx": 135168
+   },
+   "extra": [
+    "-lv",
+    "4"
+   ]
+  },
+  {
+   "id": "dub512",
+   "measure": "load",
+   "rounds": [
+    2
+   ],
+   "vs": "dub512",
+   "set": {
+    "ctx": 135168
+   },
+   "extra": [
+    "-lv",
+    "4",
+    "--spec-draft-n-ubatch",
+    "512"
+   ]
+  },
+  {
+   "id": "dub256",
+   "measure": "load",
+   "rounds": [
+    2
+   ],
+   "vs": "dub256",
+   "set": {
+    "ctx": 135168
+   },
+   "extra": [
+    "-lv",
+    "4",
+    "--spec-draft-n-ubatch",
+    "256"
+   ]
+  }
+ ]
+}

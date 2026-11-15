@@ -1,0 +1,44 @@
+{
+ "name": "b1-pmask",
+ "rounds": 2,
+ "note": "item 1(b) part 1: -t 8/12/16 with --cpu-mask 0xFF vs -t 16 no mask",
+ "arms": [
+  {
+   "id": "t16",
+   "measure": "speed"
+  },
+  {
+   "id": "t8P",
+   "measure": "speed",
+   "set": {
+    "threads": 8
+   },
+   "extra": [
+    "--cpu-mask",
+    "0xFF"
+   ]
+  },
+  {
+   "id": "t12P",
+   "measure": "speed",
+   "set": {
+    "threads": 12
+   },
+   "extra": [
+    "--cpu-mask",
+    "0xFF"
+   ]
+  },
+  {
+   "id": "t16P",
+   "measure": "speed",
+   "set": {
+    "threads": 16
+   },
+   "extra": [
+    "--cpu-mask",
+    "0xFF"
+   ]
+  }
+ ]
+}
