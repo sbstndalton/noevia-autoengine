@@ -19,6 +19,14 @@ class T(unittest.TestCase):
         self.assertIn("no-kv-offload = true", out.split("[m]")[1])   # per-model entries stay as production has them
         self.assertEqual(len(out.splitlines()), len(INI.splitlines()) - 1)
 
+    def test_set_model_keys(self):
+        out = e.set_model_keys(INI, "m", {"ctx-size": "16", "cache-type-k": "f16"})
+        sec = out.split("[m]")[1]
+        self.assertIn("ctx-size = 16", sec)
+        self.assertIn("cache-type-k = f16", sec)
+        self.assertNotIn("ctx-size = 8", out)
+        self.assertEqual(out.split("[m]")[0], INI.split("[m]")[0])         # other sections untouched
+
     def test_argv_never_production(self):
         a = e.docker_argv("img:x", ["--port", "8080"], "/c", "/k")
         self.assertEqual(a[a.index("--name") + 1], "ae-live")

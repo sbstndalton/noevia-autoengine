@@ -9,6 +9,8 @@ Every arm runs the ROUTER exactly like noevia-inference-llama-1: its Config.Cmd 
 production's models.ini (sha256 recorded; the kvo arms drop `no-kv-offload` from [*] and the command line only), the
 /models mount read-only, 32g/32g, 16 CPUs, the same env/tmpfs. Requests name the model like Noevia does, so the
 cold request includes the router's model load (production's after-idle latency).
+Arms (li99): A = production as is; Akv = KV on the GPU; Akv16 / Akvub = + f16 KV / ubatch 2048; B / Bkv = our SYCL
+master on the same GGUF and config; A2 = A/A floor.
 Per arm: cold TTFT, TTFT 32/128/1K (uncached, median of 3) + a cached 1K repeat, decode short (3 x 256), @4K (2 x, prefill
 from the same requests), one @16K, G2 (8 prompts x 128 tokens, top-10 logprobs, greedy), the 10-item smoke.
 Quality: each arm vs arm A with demo_quality's iq4nl criteria (top-1 >= 0.99, KL <= 0.005, no clear-winner divergence,
@@ -44,9 +46,12 @@ PROD_INI = "/srv/noevia-models/config/llamacpp/models.ini"
 GPU1 = "/dev/dri/by-path/pci-0000:08:00.0-render"
 _RULES = json.load(open(os.path.join(ROOT, "rules.json")))
 IMAGES = {"vk": "noevia-embed:b11610-n5", "sycl": _RULES["images"]["ae-llama-master"]["ref"]}
-ARMS = {"A": ("vk", False), "B": ("sycl", False), "Akv": ("vk", True), "Bkv": ("sycl", True),
-        "A2": ("vk", False), "B2": ("sycl", False)}
-ORDER = ["A", "B", "Akv", "Bkv", "A2", "B2"]
+# arm: (image, KV on the GPU, E4B section overrides). li99: (A) flags on production's own image first, (B) SYCL vs Vulkan
+ARMS = {"A": ("vk", False, {}), "Akv": ("vk", True, {}), "B": ("sycl", False, {}), "Bkv": ("sycl", True, {}),
+        "Akv16": ("vk", True, {"cache-type-k": "f16", "cache-type-v": "f16"}),
+        "Akvub": ("vk", True, {"ubatch-size": "2048", "batch-size": "2048"}),
+        "A2": ("vk", False, {}), "B2": ("sycl", False, {})}
+ORDER = ["A", "Akv", "B", "Bkv", "Akv16", "Akvub", "A2"]
 JOB_BUDGET_S = 40 * 60          # no new arm after 40 min (evalq timeout 45 min)
 G2_N, G2_TOK, SMOKE_TOK = 8, 128, 512
 
@@ -65,6 +70,28 @@ def drop_kv_offload_off(ini: str) -> str:
         if sec == "*" and re.match(r"\s*no-kv-offload\s*=", line):
             continue
         out.append(line)
+    return "".join(out)
+
+
+def set_model_keys(ini: str, section: str, kv: dict) -> str:
+    """Set (replace or append) keys in one [section]; everything else stays byte-identical."""
+    out, sec, done = [], None, set()
+    lines = ini.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        m = re.match(r"\s*\[(.+?)\]", line)
+        if m:
+            if sec == section:
+                out += [f"{k} = {v}\n" for k, v in kv.items() if k not in done]
+                done |= set(kv)
+            sec = m.group(1)
+        km = re.match(r"\s*([A-Za-z0-9_-]+)\s*=", line)
+        if sec == section and km and km.group(1) in kv:
+            out.append(f"{km.group(1)} = {kv[km.group(1)]}\n")
+            done.add(km.group(1))
+            continue
+        out.append(line)
+    if sec == section:
+        out += [f"{k} = {v}\n" for k, v in kv.items() if k not in done]
     return "".join(out)
 
 
@@ -186,9 +213,11 @@ def smoke(log) -> dict:
 
 
 def run_arm(arm: str, out: str, log) -> dict:
-    img_key, kvo = ARMS[arm]
+    img_key, kvo, over = ARMS[arm]
     ini = open(PROD_INI).read()
     cmd = prod_cmd()
+    if over:
+        ini = set_model_keys(ini, MODEL, over)
     if kvo:
         ini = drop_kv_offload_off(ini)
         cmd = [x for x in cmd if x != "--no-kv-offload"]
@@ -198,7 +227,7 @@ def run_arm(arm: str, out: str, log) -> dict:
     os.makedirs(cache_dir, exist_ok=True)
     with open(os.path.join(cfg_dir, "models.ini"), "w") as f:
         f.write(ini)
-    res = {"arm": arm, "image": IMAGES[img_key], "kv_offload": kvo, "cmd": cmd, "host_before": host_state(),
+    res = {"arm": arm, "image": IMAGES[img_key], "kv_offload": kvo, "overrides": over, "cmd": cmd, "host_before": host_state(),
            "prod_ini_sha256": hashlib.sha256(open(PROD_INI, "rb").read()).hexdigest(),
            "arm_ini_sha256": hashlib.sha256(ini.encode()).hexdigest()}
     argv = docker_argv(IMAGES[img_key], cmd, cfg_dir, cache_dir)
@@ -240,20 +269,21 @@ def verdict(ref: dict, cand: dict) -> dict:
 
 def report(out: str) -> str:
     arms = {a: json.load(open(os.path.join(out, f"{a}.json"))) for a in ORDER if os.path.exists(os.path.join(out, f"{a}.json"))}
-    rows = ["| arm | image | KV | cold 1st req s | TTFT 32 / 128 / 1K s | cached 1K s | decode short | @4K decode | @4K prefill | @4K TTFT s | @16K prefill / decode | smoke |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    rows = ["| arm | image | KV | overrides | cold 1st req s | TTFT 32 / 128 / 1K s | cached 1K s | decode short | @4K decode | @4K prefill | @4K TTFT s | @16K prefill / decode | smoke |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for a, r in arms.items():
         s = r.get("speed")
         if not s:
-            rows.append(f"| {a} | {r['image']} | {'GPU' if r['kv_offload'] else 'CPU'} | ERROR {r.get('error', '')[:80]} |||||||||")
+            rows.append(f"| {a} | {r['image']} | {'GPU' if r['kv_offload'] else 'CPU'} | {r.get('overrides')} | ERROR {r.get('error', '')[:80]} |||||||||")
             continue
         t = s["ttft"]
-        rows.append(f"| {a} | {r['image'].split(':')[-1]} | {'GPU' if r['kv_offload'] else 'CPU'} | {s['cold']['total_s']} | "
+        rows.append(f"| {a} | {r['image'].split(':')[-1]} | {'GPU' if r['kv_offload'] else 'CPU'} | {r.get('overrides') or ''} | {s['cold']['total_s']} | "
                     f"{t['32']['median_s']} / {t['128']['median_s']} / {t['1024']['median_s']} | {s['ttft_cached_1k']['ttft_s']} | "
                     f"{s['decode_short']['tg']} | {s['at4k']['tg']} | {s['at4k']['pp']} | {s['at4k']['ttft_s']} | "
                     f"{s['at16k'].get('pp')} / {s['at16k'].get('tg')} | {r.get('smoke', {}).get('score')} |")
     rows += ["", "| quality | top-1 | KL mean | identical | clear-winner div | smoke | pass |", "|---|---|---|---|---|---|---|"]
-    pairs = [("A", "A2"), ("B", "B2"), ("A", "B"), ("A", "Akv"), ("A", "Bkv"), ("B", "Bkv")]
+    pairs = [("A", "A2"), ("B", "B2"), ("A", "Akv"), ("A", "Akv16"), ("A", "Akvub"), ("Akv", "Akvub"),
+             ("A", "B"), ("A", "Bkv"), ("Akv", "Bkv"), ("B", "Bkv")]
     for ra, ca in pairs:
         if ra in arms and ca in arms and arms[ra].get("g2_steps") and arms[ca].get("g2_steps"):
             v = verdict(arms[ra], arms[ca])
