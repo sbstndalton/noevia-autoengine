@@ -41,6 +41,21 @@ class T(unittest.TestCase):
         self.assertNotIn("--device", a)
         self.assertEqual(e.ARMS["C"][2]["device"], "none")
 
+    def test_out_is_absolute(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                seen = {}
+                orig = e.report2
+                e.report2 = lambda out: seen.setdefault("out", out) or ""
+                e.main(["report2", "--out", "rel/x"])
+            finally:
+                e.report2 = orig
+                os.chdir(cwd)
+            self.assertTrue(os.path.isabs(seen["out"]))
+
     def test_verdict_identity(self):
         st = [[{"tok": "a", "top": {"a": -0.1, "b": -2.5}}, {"tok": "b", "top": {"b": -0.2, "c": -2.0}}]]
         arm = {"g2_steps": st, "smoke": {"score": 9}}

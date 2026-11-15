@@ -421,6 +421,7 @@ def main(argv=None) -> int:
     ap.add_argument("--arms", default=",".join(ORDER))
     ap.add_argument("--out", default=os.path.join(ROOT, "state", "e4bprod"))
     a = ap.parse_args(argv)
+    a.out = os.path.abspath(a.out)                 # docker -v needs absolute paths (a relative one is a named volume)
     os.makedirs(a.out, exist_ok=True)
     if a.cmd == "report":
         print(report(a.out))
