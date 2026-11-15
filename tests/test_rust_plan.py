@@ -313,14 +313,17 @@ class TestRustPlan(unittest.TestCase):
                         self.assertFalse(any(v["label"].endswith("/measured-best") for v in py["variants"]))
                         if hname == "host":
                             self.assertEqual(best["label"], "ae-llama-live/measured-best@32768")
-                            self.assertEqual(best["predicted"]["fit_basis"], "measured_fit 0513")
+                            # 0621 layout (-ts 42,7, draft on SYCL0) frees ~5 GiB on GPU1: the physics fit passes at 128K
+                            self.assertEqual(best["predicted"]["fit_basis"], "physics")
                     else:
                         self.assertEqual(best["label"], "ae-llama-live/measured-best", (hname, ctx))
                         self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best")
         hname, hwf, hw = self.hws[0]
         py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        want = {"image": "ae-llama-live", "devices": [0, 1], "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42,
+        # r3 item 4 (b), job 0621: all 42 CPU-expert layers on SYCL0 and the MTP draft there too
+        want = {"image": "ae-llama-live", "devices": [0, 1], "split_mode": "layer", "tensor_split": [42, 7], "n_cpu_moe": 42,
+                "extra_args": ["--spec-draft-device", "SYCL0"],
                 "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 50,
                 "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800}}
         self.assertEqual({k: best[k] for k in want}, want)
@@ -602,7 +605,7 @@ class TestRustPlan(unittest.TestCase):
             if not os.path.exists(os.path.join(MODELS_ROOT, g)):
                 self.skipTest(f"{g} not on disk")
         cases = [(Q27V31, c, "physics") for c in (32769, 65536, 131072, 135168)] + \
-                [(FNIQ3, 65536, "physics"), (FNIQ3, 131072, "measured_fit 0513"), (FNIQ3, 135168, "measured_fit 0513")]
+                [(FNIQ3, c, "physics") for c in (65536, 131072, 135168)]   # 0621 layout fits by physics at 128K (GPU1 +5 GiB)
         for g, ctx, basis in cases:
             e = self.rules.data["measured_best"][model_key(g)]
             py = self._plan_both(g, ctx)
@@ -642,6 +645,9 @@ class TestRustPlan(unittest.TestCase):
 
         def edited(edit):
             data = copy.deepcopy(self.rules.data)
+            # the 0513 row's layout (26,22, draft on SYCL1), which physics rejects at 128K; the 0621 layout fits by physics
+            data["measured_best"][key]["config"].update(tensor_split=[26, 22])
+            data["measured_best"][key]["config"].pop("extra_args", None)
             data["measured_fit"] = [r for r in data["measured_fit"] if r["model"] == key]
             self.assertEqual(len(data["measured_fit"]), 1)
             edit(data["measured_fit"][0], data)
