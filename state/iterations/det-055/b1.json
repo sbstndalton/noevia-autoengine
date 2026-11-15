@@ -1,0 +1,252 @@
+{
+ "argv": [
+  "docker",
+  "run",
+  "--rm",
+  "--name",
+  "ae-run",
+  "-e",
+  "AE_LOAD_HYGIENE=1",
+  "-e",
+  "GGML_OP_OFFLOAD_MIN_BATCH=128",
+  "-e",
+  "GGML_SYCL_BF16_NCOLS=1",
+  "-e",
+  "GGML_SYCL_ENABLE_DNN=0",
+  "-e",
+  "GGML_SYCL_SPARSE_FA=1",
+  "-e",
+  "GGML_SYCL_SPARSE_FA_MAX_ROWS=4",
+  "--device",
+  "/dev/dri/renderD128",
+  "--device",
+  "/dev/dri/renderD129",
+  "--group-add",
+  "993",
+  "-p",
+  "127.0.0.1:18295:8080",
+  "-v",
+  "/srv/noevia-models:/m:ro",
+  "--memory=50g",
+  "--memory-swap=50g",
+  "--entrypoint",
+  "/app/llama-server",
+  "autoengine-llama:e67dcda-bf16det",
+  "-m",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "-ngl",
+  "99",
+  "-ub",
+  "1024",
+  "-b",
+  "1024",
+  "-fa",
+  "on",
+  "-sm",
+  "layer",
+  "-ts",
+  "42,7",
+  "--n-cpu-moe",
+  "42",
+  "-ctk",
+  "f16",
+  "-ctv",
+  "f16",
+  "-t",
+  "16",
+  "--no-warmup",
+  "-c",
+  "32768",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--no-webui",
+  "--host",
+  "0.0.0.0",
+  "--port",
+  "8080",
+  "--spec-type",
+  "draft-mtp",
+  "--model-draft",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-n-max",
+  "2",
+  "--spec-draft-device",
+  "SYCL0",
+  "--alias",
+  "ae-candidate"
+ ],
+ "load_s": 9.3,
+ "t_ready_log": 9.104,
+ "error": "RemoteDisconnected: Remote end closed connection without response",
+ "c1": {
+  "protocol": "C1",
+  "scope_host_ram": true,
+  "previous_job": {
+   "job": "0042-0705-b50cutover-prodwindow",
+   "ended": "2026-11-15T06:34:20Z",
+   "model": null,
+   "current": "0042-0904-autoengine-det055"
+  },
+  "before_load": {
+   "t": 1794725419.6,
+   "MemFree_gb": 10.54,
+   "MemAvailable_gb": 48.09,
+   "Cached_gb": 34.52,
+   "SwapFree_gb": 68.48,
+   "loadavg": [
+    7.43,
+    9.71,
+    6.86
+   ],
+   "majflt": null,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 35354099712,
+     "fraction": 0.4662,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 73183232,
+      "fraction": 0.019
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1183744,
+      "fraction": 0.0
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35271331840,
+      "fraction": 0.9638
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 0,
+      "fraction": 0.0
+     }
+    }
+   }
+  },
+  "window_start": {
+   "t": 1794725429.4,
+   "MemFree_gb": 9.2,
+   "MemAvailable_gb": 47.13,
+   "Cached_gb": 34.91,
+   "SwapFree_gb": 68.48,
+   "loadavg": [
+    6.59,
+    9.45,
+    6.81
+   ],
+   "majflt": 2237,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 35426021376,
+     "fraction": 0.4671,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 136085504,
+      "fraction": 0.0354
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1740800,
+      "fraction": 0.0001
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35276746752,
+      "fraction": 0.964
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 5263360,
+      "fraction": 0.0008
+     }
+    }
+   }
+  },
+  "window_end": {
+   "t": 1794725553.5,
+   "MemFree_gb": 7.39,
+   "MemAvailable_gb": 47.68,
+   "Cached_gb": 37.2,
+   "SwapFree_gb": 68.68,
+   "loadavg": [
+    10.08,
+    10.64,
+    7.61
+   ],
+   "majflt": null,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 36473794560,
+     "fraction": 0.4809,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 136085504,
+      "fraction": 0.0354
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 546123776,
+      "fraction": 0.0188
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35780136960,
+      "fraction": 0.9777
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 5263360,
+      "fraction": 0.0008
+     }
+    }
+   }
+  },
+  "load_max_window": 15.61,
+  "noise_cores": 10.63,
+  "noise_cpus": "0-15",
+  "own_cpu_measured": false,
+  "noisy": true,
+  "majflt_window": null,
+  "majflt_total": null,
+  "mem_available_min_gb": 47.13,
+  "cache_unstable": false
+ },
+ "ram_peak_gb": null,
+ "vram_fdinfo_gib": null,
+ "host_mem_min_gb": 47.3,
+ "host_swap_in_mb": 140.7,
+ "container_swap": null,
+ "swap_in_mb": 140.7,
+ "log": {
+  "buffers_mib": {},
+  "errors": []
+ },
+ "vram_gib": [],
+ "arm": "b",
+ "tag": "b1",
+ "pre_state": {
+  "cmd": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf >/dev/null && timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42 >/dev/null",
+  "rc": 0,
+  "out": ""
+ },
+ "fa_kernels": []
+}
