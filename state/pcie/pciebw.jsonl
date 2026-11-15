@@ -1,0 +1,23 @@
+{"card":0,"name":"Intel(R) Arc(TM) Pro B50 Graphics"}
+{"card":1,"name":"Intel(R) Arc(TM) Pro B50 Graphics"}
+{"test":"per-card","card":0,"mib":1,"h2d_gbs":22.61,"d2h_gbs":24.00}
+{"test":"per-card","card":0,"mib":4,"h2d_gbs":25.50,"d2h_gbs":27.32}
+{"test":"per-card","card":0,"mib":16,"h2d_gbs":26.06,"d2h_gbs":28.26}
+{"test":"per-card","card":0,"mib":256,"h2d_gbs":26.50,"d2h_gbs":28.53}
+{"test":"per-card","card":1,"mib":1,"h2d_gbs":6.57,"d2h_gbs":6.76}
+{"test":"per-card","card":1,"mib":4,"h2d_gbs":6.74,"d2h_gbs":7.05}
+{"test":"per-card","card":1,"mib":16,"h2d_gbs":6.84,"d2h_gbs":7.11}
+{"test":"per-card","card":1,"mib":256,"h2d_gbs":6.86,"d2h_gbs":7.13}
+{"test":"both-cards","dir":"h2d","mib":256,"card0_gbs":26.42,"card1_gbs":6.83}
+{"test":"both-cards","dir":"d2h","mib":256,"card0_gbs":28.47,"card1_gbs":7.13}
+{"test":"card-to-card-staged","from":0,"to":1,"mib":1,"gbs":3.35,"d2h_ms":0.042,"host_copy_ms":0.114,"h2d_ms":0.156}
+{"test":"card-to-card-staged","from":0,"to":1,"mib":4,"gbs":3.36,"d2h_ms":0.153,"host_copy_ms":0.477,"h2d_ms":0.624}
+{"test":"card-to-card-staged","from":0,"to":1,"mib":16,"gbs":3.32,"d2h_ms":0.597,"host_copy_ms":1.991,"h2d_ms":2.463}
+{"test":"card-to-card-staged","from":0,"to":1,"mib":256,"gbs":4.21,"d2h_ms":9.953,"host_copy_ms":14.535,"h2d_ms":39.732}
+{"test":"card-to-card-pipelined","from":0,"to":1,"mib":256,"chunk_mib":4,"gbs":6.64}
+{"test":"card-to-card-staged","from":1,"to":0,"mib":1,"gbs":3.41,"d2h_ms":0.153,"host_copy_ms":0.109,"h2d_ms":0.046}
+{"test":"card-to-card-staged","from":1,"to":0,"mib":4,"gbs":3.41,"d2h_ms":0.595,"host_copy_ms":0.473,"h2d_ms":0.163}
+{"test":"card-to-card-staged","from":1,"to":0,"mib":16,"gbs":3.36,"d2h_ms":2.362,"host_copy_ms":1.994,"h2d_ms":0.644}
+{"test":"card-to-card-staged","from":1,"to":0,"mib":256,"gbs":4.14,"d2h_ms":38.235,"host_copy_ms":16.654,"h2d_ms":10.571}
+{"test":"card-to-card-pipelined","from":1,"to":0,"mib":256,"chunk_mib":4,"gbs":6.94}
+{"test":"card-to-card-direct","error":"level_zero backend failed with error: 39 (UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY)"}
