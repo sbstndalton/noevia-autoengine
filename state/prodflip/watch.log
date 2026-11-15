@@ -1,0 +1,7 @@
+06:02:59Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=14 gpu0_kmsg=0 memavail=48.8G
+06:08:09Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=0 gpu0_kmsg=0 memavail=49.5G
+06:13:09Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=0 gpu0_kmsg=0 memavail=49.4G
+06:18:17Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=0 gpu0_kmsg=0 memavail=50.0G
+06:23:22Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=0 gpu0_kmsg=0 memavail=50.4G
+06:28:29Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=0 gpu0_kmsg=0 memavail=50.3G
+06:33:09Z running healthy restarts=0 started=2026-11-15T05:57:55.222005245Z err=0 proxied=1 gpu0_kmsg=0 memavail=49.2G

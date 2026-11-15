@@ -1,0 +1,24 @@
+2026-11-15T05:03:37Z planned: '--no-kv-offload,' -> '--kv-offload, --cache-type-k, f16, --cache-type-v, f16,' in /srv/noevia-inference/compose.models.yaml
+2026-11-15T05:03:37Z running Cmd: ['--models-preset', '/config/models.ini', '--models-max', '1', '--metrics', '--no-kv-offload', '--n-gpu-layers', 'auto', '--fit', 'on', '--fit-target', '1024', '--threads', '8', '--threads-batch', '16', '--host', '0.0.0.0', '--port', '8080']
+2026-11-15T05:03:37Z CHECK PASS
+2026-11-15T05:35:39Z planned: '--no-kv-offload,' -> '--kv-offload, --cache-type-k, f16, --cache-type-v, f16,' in /srv/noevia-inference/compose.models.yaml
+2026-11-15T05:35:39Z running Cmd: ['--models-preset', '/config/models.ini', '--models-max', '1', '--metrics', '--no-kv-offload', '--n-gpu-layers', 'auto', '--fit', 'on', '--fit-target', '1024', '--threads', '8', '--threads-batch', '16', '--host', '0.0.0.0', '--port', '8080']
+2026-11-15T05:35:39Z CHECK PASS
+2026-11-15T05:53:37Z verify cold first request (QA synthetic): 5.67 s {'ttft_s': 5.219, 'prompt_tokens': 46, 'pp': 227.8445901769263, 'tg': 34.284773903344366}
+2026-11-15T05:53:37Z verify spawn args (kv): ['--cache-type-k', '--cache-type-v', '--no-kv-offload']
+2026-11-15T05:57:45Z verify before numbers: {"label": "before", "t_start": 1794722011.354647, "cold": {"ttft_s": 5.219, "prompt_tokens": 46, "pp": 227.8445901769263, "tg": 34.284773903344366, "total_s": 5.67}, "ttft": {"32": [0.195, 0.194, 0.197], "128": [0.253, 0.26, 0.261], "1024": [1.553, 1.496, 1.505]}, "kv_args": ["--cache-type-k", "--cache-type-v", "--no-kv-offload"], "short": [33.798152924315595, 33.947178190735215], "at4k": {"ttft_s": 13.565, "prompt_tokens": 3528, "pp": 260.46507781984826, "tg": 22.899459518874274}, "at16k": {"ttft_s": 188.58, "prompt_tokens": 14103, "pp": 74.81631290154452, "tg": 13.278396321026873}, "t_end": 1794722265.4877133}
+2026-11-15T05:57:53Z planned: '--no-kv-offload,' -> '--kv-offload, --cache-type-k, f16, --cache-type-v, f16,' in /srv/noevia-inference/compose.models.yaml
+2026-11-15T05:57:53Z idle check looks at the 10 min before our QA measurement (05:53:31Z)
+2026-11-15T05:57:53Z running Cmd: ['--models-preset', '/config/models.ini', '--models-max', '1', '--metrics', '--no-kv-offload', '--n-gpu-layers', 'auto', '--fit', 'on', '--fit-target', '1024', '--threads', '8', '--threads-batch', '16', '--host', '0.0.0.0', '--port', '8080']
+2026-11-15T05:57:53Z CHECK PASS
+2026-11-15T05:57:54Z edited compose.models.yaml; llama hash 56e9d8b06578 -> e91b19b07b90
+2026-11-15T05:57:55Z compose up rc=0 Container noevia-inference-llama-1 Recreate 
+ Container noevia-inference-llama-1 Recreated 
+ Container noevia-inference-llama-1 Starting 
+ Container noevia-inference-llama-1 Started
+2026-11-15T05:57:58Z healthy after 3 s (running starting)
+2026-11-15T05:57:58Z APPLY OK: Cmd ['--models-preset', '/config/models.ini', '--models-max', '1', '--metrics', '--kv-offload', '--cache-type-k', 'f16', '--cache-type-v', 'f16', '--n-gpu-layers', 'auto', '--fit', 'on', '--fit-target', '1024', '--threads', '8', '--threads-batch', '16', '--host', '0.0.0.0', '--port', '8080']
+2026-11-15T05:58:14Z verify cold first request (QA synthetic): 9.0 s {'ttft_s': 8.676, 'prompt_tokens': 46, 'pp': 13.733040441415746, 'tg': 48.43099712965624}
+2026-11-15T05:58:14Z verify spawn args (kv): ['--cache-type-k', '--cache-type-v', '--kv-offload']
+2026-11-15T06:02:08Z verify after numbers: {"label": "after", "t_start": 1794722285.50495, "cold": {"ttft_s": 8.676, "prompt_tokens": 46, "pp": 13.733040441415746, "tg": 48.43099712965624, "total_s": 9.0}, "ttft": {"32": [0.171, 0.174, 0.179], "128": [0.321, 0.24, 0.246], "1024": [4.108, 1.477, 1.479]}, "kv_args": ["--cache-type-k", "--cache-type-v", "--kv-offload"], "short": [48.24212324367928, 48.057343152610706], "at4k": {"ttft_s": 13.511, "prompt_tokens": 3528, "pp": 261.5722747623978, "tg": 43.37857520262898}, "at16k": {"ttft_s": 189.01, "prompt_tokens": 14103, "pp": 74.65749425352219, "tg": 36.976918541595396}, "t_end": 1794722528.7761145}
+2026-11-15T06:02:08Z VERIFY PASS
