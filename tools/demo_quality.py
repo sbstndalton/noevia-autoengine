@@ -102,7 +102,14 @@ ARMS.update({
     "27b-xc-best": {"base": "27b", "env": MB27_ENV, "set": {"image": "iq4ro"}},
     "27b-xc-on": {"base": "27b", "env": {**MB27_ENV, "GGML_SYCL_XCHG_CHUNKS": "4"}, "set": {"image": "master"}},
 })
-JOBS = {"job5": ["27b-xc-best", "27b-xc-on"],
+# job6: the 27B draft-head trim under tensor split (lead 23:49Z, trimts): measured_best env vs the same +
+# LLAMA_MTP_DRAFT_VOCAB=98304, both on the master image (the target head is untouched, so greedy output should match)
+ARMS.update({
+    "27b-tr-off": {"base": "27b", "env": MB27_ENV, "set": {"image": "master"}},
+    "27b-tr-on": {"base": "27b", "env": {**MB27_ENV, "LLAMA_MTP_DRAFT_VOCAB": "98304"}, "set": {"image": "master"}},
+})
+JOBS = {"job6": ["27b-tr-off", "27b-tr-on"],
+        "job5": ["27b-xc-best", "27b-xc-on"],
         "job4": ["27b-ms-best", "27b-ms-link"],
         "job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
         "job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
@@ -308,6 +315,8 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("7' same, step-3 criteria", "27b-ms-best", "27b-ms-link", "iq4nl"),
     ("8 27B master + XCHG_CHUNKS=4 vs measured_best (iq4ro)", "27b-xc-best", "27b-xc-on", "iq4nl"),
     ("8' same, identity", "27b-xc-best", "27b-xc-on", "identity"),
+    ("9 27B draft-head trim (LLAMA_MTP_DRAFT_VOCAB=98304) vs off, master image", "27b-tr-off", "27b-tr-on", "iq4nl"),
+    ("9' same, identity", "27b-tr-off", "27b-tr-on", "identity"),
 ]
 
 
