@@ -36,6 +36,11 @@ class T(unittest.TestCase):
         self.assertEqual(dev.split(":")[0], os.path.realpath(e.GPU1))        # GPU1 only
         self.assertNotEqual(dev.split(":")[0], os.path.realpath("/dev/dri/by-path/pci-0000:04:00.0-render"))
 
+    def test_cpu_ref_maps_no_gpu(self):
+        a = e.docker_argv("img:x", [], "/c", "/k", gpu=False)
+        self.assertNotIn("--device", a)
+        self.assertEqual(e.ARMS["C"][2]["device"], "none")
+
     def test_verdict_identity(self):
         st = [[{"tok": "a", "top": {"a": -0.1, "b": -2.5}}, {"tok": "b", "top": {"b": -0.2, "c": -2.0}}]]
         arm = {"g2_steps": st, "smoke": {"score": 9}}

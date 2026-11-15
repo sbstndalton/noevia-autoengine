@@ -52,6 +52,17 @@ ARMS = {"A": ("vk", False, {}), "Akv": ("vk", True, {}), "B": ("sycl", False, {}
         "Akvub": ("vk", True, {"ubatch-size": "2048", "batch-size": "2048"}),
         "A2": ("vk", False, {}), "B2": ("sycl", False, {})}
 ORDER = ["A", "Akv", "B", "Bkv", "Akv16", "Akvub", "A2"]
+# job 0702 (proposed 04:25Z): quality vs a backend-neutral CPU reference, 24 G2 prompts; 4th element = options
+F16 = {"cache-type-k": "f16", "cache-type-v": "f16"}
+CPU_REF = {**F16, "device": "none", "mmproj-device": "none", "n-gpu-layers": "0", "threads": "16"}
+ARMS.update({"C": ("vk", True, CPU_REF, {"gpu": False, "g2n": 24, "speed": "none"}),
+             "A24": ("vk", False, {}, {"g2n": 24, "speed": "none"}),
+             "Akv16q": ("vk", True, F16, {"g2n": 24, "speed": "none"}),
+             "Bkv24": ("sycl", True, {}, {"g2n": 24, "speed": "none"}),
+             "Bkv16": ("sycl", True, F16, {"g2n": 24, "speed": "quick"}),
+             # P1 scoping check: production CLI and [*] unchanged, only the E4B section turns KV offload back on
+             "Asec": ("vk", False, {**F16, "no-kv-offload": "false"}, {"g2n": 0, "speed": "quick"})})
+ORDER2 = ["C", "A24", "Akv16q", "Bkv24", "Bkv16", "Asec"]
 JOB_BUDGET_S = 40 * 60          # no new arm after 40 min (evalq timeout 45 min)
 G2_N, G2_TOK, SMOKE_TOK = 8, 128, 512
 
@@ -99,10 +110,10 @@ def prod_cmd() -> list[str]:
     return json.loads(sh(["docker", "inspect", "-f", "{{json .Config.Cmd}}", PROD]).stdout)
 
 
-def docker_argv(image: str, cmd: list[str], cfg_dir: str, cache_dir: str) -> list[str]:
+def docker_argv(image: str, cmd: list[str], cfg_dir: str, cache_dir: str, gpu: bool = True) -> list[str]:
     gpu1 = os.path.realpath(GPU1)          # /dev/dri/renderD129; the by-path name has ':' which --device would split
-    return ["docker", "run", "-d", "--name", NAME, "--device", f"{gpu1}:/dev/dri/renderD128:rwm",
-            "--group-add", render_gid(), "-p", f"127.0.0.1:{PORT}:8080",
+    dev = ["--device", f"{gpu1}:/dev/dri/renderD128:rwm", "--group-add", render_gid()] if gpu else []
+    return ["docker", "run", "-d", "--name", NAME] + dev + ["-p", f"127.0.0.1:{PORT}:8080",
             "-v", "/srv/noevia-models/models:/models:ro", "-v", f"{cfg_dir}:/config:ro", "-v", f"{cache_dir}:/cache",
             "-e", "LLAMA_CACHE=/cache", "-e", "XDG_CACHE_HOME=/tmp/cache", "--tmpfs", "/tmp:size=256m,mode=1777",
             "--memory=32g", "--memory-swap=32g", "--cpus=16", "--shm-size=64m",
@@ -160,6 +171,17 @@ def med(xs):
     return round(statistics.median(xs), 3) if xs else None
 
 
+def measure_quick(log) -> dict:
+    m = {"cold": stream(text_of(32, 11), 16, timeout=900)}
+    rs = [stream(f"Write a long, detailed story about {t}.", 256, ignore_eos=True)
+          for t in ("a lighthouse keeper", "a desert caravan", "a mountain observatory")]
+    m["decode_short"] = {"tg": med([r["tg"] for r in rs]), "runs": rs}
+    r = stream(text_of(4000, 7000), 256, ignore_eos=True)
+    m["at4k"] = {"tg": r["tg"], "pp": r["pp"], "ttft_s": r["ttft_s"], "prompt_tokens": r["prompt_tokens"], "runs": [r]}
+    log(f"quick: decode short {m['decode_short']['tg']}, @4K decode {r['tg']} prefill {r['pp']}")
+    return m
+
+
 def measure(log) -> dict:
     m: dict = {}
     t0 = time.time()
@@ -192,9 +214,9 @@ def measure(log) -> dict:
     return m
 
 
-def g2(log) -> dict:
+def g2(log, n: int = G2_N) -> dict:
     steps, toks = [], []
-    for pr in bench.g2_prompts(24)[:G2_N]:
+    for pr in bench.g2_prompts(24)[:n]:
         resp = post("/v1/chat/completions", chat_body(pr, G2_TOK, logprobs=True, top_logprobs=10, ignore_eos=True))
         st = steps_from_completion(resp)
         steps.append(st)
@@ -214,7 +236,8 @@ def smoke(log) -> dict:
 
 
 def run_arm(arm: str, out: str, log) -> dict:
-    img_key, kvo, over = ARMS[arm]
+    img_key, kvo, over = ARMS[arm][:3]
+    opt = ARMS[arm][3] if len(ARMS[arm]) > 3 else {}
     ini = open(PROD_INI).read()
     cmd = prod_cmd()
     if over:
@@ -231,7 +254,7 @@ def run_arm(arm: str, out: str, log) -> dict:
     res = {"arm": arm, "image": IMAGES[img_key], "kv_offload": kvo, "overrides": over, "cmd": cmd, "host_before": host_state(),
            "prod_ini_sha256": hashlib.sha256(open(PROD_INI, "rb").read()).hexdigest(),
            "arm_ini_sha256": hashlib.sha256(ini.encode()).hexdigest()}
-    argv = docker_argv(IMAGES[img_key], cmd, cfg_dir, cache_dir)
+    argv = docker_argv(IMAGES[img_key], cmd, cfg_dir, cache_dir, gpu=opt.get("gpu", True))
     res["argv"] = argv
     sh(["docker", "rm", "-f", NAME])
     try:
@@ -240,8 +263,13 @@ def run_arm(arm: str, out: str, log) -> dict:
             raise RuntimeError("docker run failed: " + r.stderr[-500:])
         alive = lambda: sh(["docker", "inspect", "-f", "{{.State.Running}}", NAME]).stdout.strip() == "true"  # noqa: E731
         res["router_up_s"] = round(bench.Client(BASE).wait_healthy(300, alive), 1)
-        res["speed"] = measure(log)
-        res.update(g2(log))
+        sp = opt.get("speed", "full")
+        if sp == "full":
+            res["speed"] = measure(log)
+        elif sp == "quick":
+            res["speed_quick"] = measure_quick(log)
+        if opt.get("g2n", G2_N):
+            res.update(g2(log, opt.get("g2n", G2_N)))
         res["smoke"] = smoke(log)
     except Exception as e:  # noqa: BLE001
         res["error"] = f"{type(e).__name__}: {e}"
@@ -252,6 +280,7 @@ def run_arm(arm: str, out: str, log) -> dict:
         with open(os.path.join(out, f"server-{arm}.log"), "w") as f:
             f.write(text[-400000:])
         res["kv_lines"] = [l.strip()[:200] for l in text.splitlines() if re.search(r"KV buffer size|offloaded \d+/\d+ layers", l)][:12]
+        res["spawn_args"] = [l.split("load:", 1)[1].strip() for l in text.splitlines() if re.search(r"srv +load: +-", l)][:80]
         sh(["docker", "rm", "-f", NAME])
         res["host_after"] = host_state()
     with open(os.path.join(out, f"{arm}.json"), "w") as f:
@@ -297,15 +326,43 @@ def report(out: str) -> str:
     return txt
 
 
+def report2(out: str) -> str:
+    """Job 0702: every GPU arm vs the CPU reference C (and A24), plus the quick speed rows and the P1 spawn-args check."""
+    arms = {a: json.load(open(os.path.join(out, f"{a}.json"))) for a in ORDER2 if os.path.exists(os.path.join(out, f"{a}.json"))}
+    rows = ["| arm vs ref | top-1 | KL mean | identical | clear-winner div | max dlogprob | smoke cand vs ref |", "|---|---|---|---|---|---|---|"]
+    for ref in ("C", "A24"):
+        for a in ("A24", "Akv16q", "Bkv24", "Bkv16"):
+            if a != ref and ref in arms and a in arms and arms[ref].get("g2_steps") and arms[a].get("g2_steps"):
+                g = compare_steps(arms[ref]["g2_steps"], arms[a]["g2_steps"])
+                rows.append(f"| {a} vs {ref} | {g['top1']:.4f} | {g['kl_mean']:.5f} | {g['identical_prompts']}/{g['prompts']} | "
+                            f"{len(g['clear_winner_divergences'])} | {g['max_dlogprob']:.3f} | "
+                            f"{arms[a].get('smoke', {}).get('score')} vs {arms[ref].get('smoke', {}).get('score')} |")
+    for a, r in arms.items():
+        q = r.get("speed_quick")
+        if q:
+            rows.append(f"\n{a} quick speed: decode short {q['decode_short']['tg']}, @4K decode {q['at4k']['tg']} prefill {q['at4k']['pp']}")
+        if r.get("error"):
+            rows.append(f"\n{a} ERROR {r['error'][:200]}")
+    sa = arms.get("Asec", {}).get("spawn_args", [])
+    rows.append(f"\nAsec spawn args (P1 scoping): no-kv-offload flags = {[x for x in sa if 'kv-offload' in x]}")
+    txt = "\n".join(rows)
+    with open(os.path.join(out, "report2.md"), "w") as f:
+        f.write(txt + "\n")
+    return txt
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["run", "report"])
+    ap.add_argument("cmd", choices=["run", "report", "report2"])
     ap.add_argument("--arms", default=",".join(ORDER))
     ap.add_argument("--out", default=os.path.join(ROOT, "state", "e4bprod"))
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     if a.cmd == "report":
         print(report(a.out))
+        return 0
+    if a.cmd == "report2":
+        print(report2(a.out))
         return 0
     t0 = time.time()
     results = []
@@ -319,7 +376,7 @@ def main(argv=None) -> int:
             continue
         log(f"=== arm {arm} {ARMS[arm]}")
         results.append(run_arm(arm, a.out, log))
-    print(report(a.out))
+    print(report2(a.out) if set(a.arms.split(",")) <= set(ORDER2) else report(a.out))
     ok = [r["arm"] for r in results if "error" not in r]
     log(f"arms measured: {ok or 'NONE'}")
     return 0 if ok else 1                    # every arm errored = nothing measured: fail the evalq job
