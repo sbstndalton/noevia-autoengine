@@ -663,8 +663,9 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
             return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_PARTIAL, "ffn_down_exps.weight");
         }
 
-        // output
-        if (std::regex_match(tensor_name, pattern_output_weight)) {
+        // output (and the trimmed MTP draft head cut from it, LLAMA_MTP_DRAFT_VOCAB: its rows split the same way, so
+        // each device multiplies its share of the kept rows instead of all of them)
+        if (std::regex_match(tensor_name, pattern_output_weight) || tensor_name == "mtp_head_trim") {
             if (is_dsv4) {
                 return get_tensor_config_impl(GGML_BACKEND_SPLIT_AXIS_MIRRORED);
             }
@@ -2221,14 +2222,16 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             if (buf) {
                 ggml_backend_buffer_set_usage(buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
 
-                mtp_head_trim      = trim;
-                mtp_head_trim_mask = mask;
+                mtp_head_trim       = trim;
+                mtp_head_trim_mask  = mask;
+                mtp_head_trim_split = params.split_mode == LLAMA_SPLIT_MODE_TENSOR;
 
                 std::vector<ggml_backend_buffer_ptr> bufs;
                 bufs.emplace_back(buf);
                 pimpl->ctxs_bufs.emplace_back(std::move(ctx_trim), std::move(bufs));
-                LLAMA_LOG_INFO("%s: MTP draft head trimmed to %lld of %lld tokens\n", __func__, (long long) n_keep,
-                               (long long) n_vocab_head);
+                LLAMA_LOG_INFO("%s: MTP draft head trimmed to %lld of %lld tokens%s\n", __func__, (long long) n_keep,
+                               (long long) n_vocab_head,
+                               mtp_head_trim_split ? " (rows split over the devices, K-wide draft logits)" : "");
             }
         }
     }
@@ -2307,9 +2310,24 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         const auto &  nextn = layers[hparams.n_layer()].nextn;
         ggml_tensor * head  = nextn.shared_head_head ? nextn.shared_head_head : output;
 
+        // under tensor split the head's rows are split over the devices and the meta buffer reads whole tensors only
+        // (017a: GGML_ASSERT(size % chunk_size_full == 0)), so read all of it once and cut the rows on the host
+        std::vector<uint8_t> head_all;
+        if (params.split_mode == LLAMA_SPLIT_MODE_TENSOR) {
+            head_all.resize(ggml_nbytes(head));
+            ggml_backend_tensor_get(head, head_all.data(), 0, head_all.size());
+        }
+        auto get_head = [&](void * dst, size_t offset, size_t size) {
+            if (head_all.empty()) {
+                ggml_backend_tensor_get(head, dst, offset, size);
+            } else {
+                memcpy(dst, head_all.data() + offset, size);
+            }
+        };
+
         if (mtp_head_trim->type == head->type) {
             std::vector<uint8_t> rows(ggml_nbytes(mtp_head_trim));
-            ggml_backend_tensor_get(head, rows.data(), 0, rows.size());
+            get_head(rows.data(), 0, rows.size());
             ggml_backend_tensor_set(mtp_head_trim, rows.data(), 0, rows.size());
         } else {
             // dequantize the kept rows and quantize them to the requested type
@@ -2323,7 +2341,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             std::vector<uint8_t> dst_rows(ggml_nbytes(mtp_head_trim));
             std::vector<float>   f32(n_embd_head);
             for (int64_t r = 0; r < mtp_head_trim->ne[1]; ++r) {
-                ggml_backend_tensor_get(head, src_row.data(), r * src_row_size, src_row_size);
+                get_head(src_row.data(), r * src_row_size, src_row_size);
                 src_traits->to_float(src_row.data(), f32.data(), n_embd_head);
                 dst_traits->from_float_ref(f32.data(), dst_rows.data() + r * dst_row_size, n_embd_head);
             }

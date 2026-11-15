@@ -639,8 +639,10 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     if (model.mtp_head_trim) {
         // logits for the kept token ids only; the rest of the vocabulary is -inf
         cur = build_lora_mm(model.mtp_head_trim, cur, nullptr);
-        cur = ggml_pad(ctx0, cur, (int) (model.mtp_head_trim_mask->ne[0] - cur->ne[0]), 0, 0, 0);
-        cur = ggml_add(ctx0, cur, model.mtp_head_trim_mask);
+        if (!model.mtp_head_trim_split) {
+            cur = ggml_pad(ctx0, cur, (int) (model.mtp_head_trim_mask->ne[0] - cur->ne[0]), 0, 0, 0);
+            cur = ggml_add(ctx0, cur, model.mtp_head_trim_mask);
+        } // else: K-wide logits (rows split over the devices), -inf above K is filled on the host
     } else {
         cur = build_lora_mm(head_w, cur, head_s);
     }

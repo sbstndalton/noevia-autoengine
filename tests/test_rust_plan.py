@@ -201,6 +201,27 @@ class TestRustPlan(unittest.TestCase):
         self.assertEqual(stale_sources(), [])
 
     # ---- rule flags the shipped rules.json leaves off (written to temp files, handed over with --rules)
+    def test_trim_under_tensor_split_needs_the_image_feature(self):
+        """0616 / lead 23:49Z: the trimmed MTP head under tensor split only on images with mtp_trim_tensor (trimts),
+        never on older images (017a chunk assert); Python and Rust agree."""
+        g = next((m for m in disk_models() if "Qwen3.8-27B-UD-Q4_K_XL" in m), None)
+        if g is None:
+            self.skipTest("27B GGUF not on disk")
+        hname, hwf, hw = self.hws[0]
+        py, rs = self.plan_pair(g, None, False, hwf, hw)
+        self.assertEqual(diffs(py, rs), [])
+        feats = {k: (v.get("features") or {}) for k, v in self.rules.images.items()}
+        seen = {True: 0, False: 0}
+        for v in py["variants"]:
+            sp = v.get("spec") or {}
+            if v.get("split_mode") != "tensor" or sp.get("type") != "draft-mtp" or sp.get("model") or \
+                    not feats.get(v.get("image"), {}).get("mtp_trim"):                  # built-in head only
+                continue
+            has = bool(feats[v["image"]].get("mtp_trim_tensor"))
+            self.assertEqual("LLAMA_MTP_DRAFT_VOCAB" in (v.get("env") or {}), has, (v["label"], v.get("env")))
+            seen[has] += 1
+        self.assertGreater(seen[True], 0, "no tensor-split MTP variant on a trimts image")
+
     def test_plans_match_with_rule_overrides(self):
         models = disk_models()
         self.assertGreater(len(models), 3)
@@ -297,7 +318,8 @@ class TestRustPlan(unittest.TestCase):
 
     def test_measured_best_first_for_flash_next_iq3(self):
         """043a (ae-speed v1) beats every physics prediction for the IQ3_XXS: rules.measured_best is ranked first at
-        ctx <= its 32K; above it the override is ignored. The ssd-tier variant keeps its 025d shape."""
+        ctx <= its 32K; above it (r5 item 1) it is planned at the requested ctx as measured-best@32768 (131072: through
+        the 0513 measured_fit row on the host). The ssd-tier variant keeps its 025d shape."""
         if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
             self.skipTest("Flash-Next IQ3_XXS not on disk")
         n = 0
@@ -310,13 +332,19 @@ class TestRustPlan(unittest.TestCase):
                     best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
                     if ctx == 131072:
                         self.assertFalse(any(v["label"].endswith("/measured-best") for v in py["variants"]))
+                        if hname == "host":
+                            self.assertEqual(best["label"], "ae-llama-live/measured-best@32768")
+                            # 0621 layout (-ts 42,7, draft on SYCL0) frees ~5 GiB on GPU1: the physics fit passes at 128K
+                            self.assertEqual(best["predicted"]["fit_basis"], "physics")
                     else:
                         self.assertEqual(best["label"], "ae-llama-live/measured-best", (hname, ctx))
                         self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best")
         hname, hwf, hw = self.hws[0]
         py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        want = {"image": "ae-llama-live", "devices": [0, 1], "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 42,
+        # r3 item 4 (b), job 0621: all 42 CPU-expert layers on SYCL0 and the MTP draft there too
+        want = {"image": "ae-llama-live", "devices": [0, 1], "split_mode": "layer", "tensor_split": [42, 7], "n_cpu_moe": 42,
+                "extra_args": ["--spec-draft-device", "SYCL0"],
                 "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 50,
                 "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800}}
         self.assertEqual({k: best[k] for k in want}, want)
@@ -399,8 +427,47 @@ class TestRustPlan(unittest.TestCase):
                                                     str((f["dev1"] - 1536) << 20)])
         self.assertEqual(v["extra_args"][-2:], ["--spec-draft-device", "SYCL0"])
         self.assertEqual(ssd(seen["ts-by-model"])[0]["tensor_split"], [80, 18])
-        self.assertFalse(any("ranked_below" in x["predicted"] for x in seen["no-lever"]["variants"]))
+        # (at 131072, above the measured ctx, the r5 item 1 sanity rank marks the far-too-fast physics variants instead)
+        self.assertFalse(any((x["predicted"].get("ranked_below") or {}).get("lever") == "layout:ssd-tier"
+                             for x in seen["no-lever"]["variants"]))
         self.assertEqual(ssd(seen["no-feature"]), [])
+
+    def test_draft_ubatch_rule_matches_and_lowers_the_draft_card(self):
+        """council r5 item 3: facts.draft_ubatch_by_model (a fixture value; rules.json carries none) puts draft_ubatch on
+        every variant with a separate-file draft and lowers the draft card's compute term; Python and Rust agree, and the
+        plan without the fact (the shipped rules) has no draft_ubatch anywhere."""
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        from ae.store import model_key
+        self.assertNotIn("draft_ubatch_by_model", self.rules.facts)          # the ship gate is not met: no model turned on
+        rules, rf = self._ssd_rules_file("draft-ub", lambda d: d["facts"].update(
+            draft_ubatch_by_model={"value": {model_key(FNIQ3): 256}, "src": "test fixture"},
+            draft_compute_mib_per_ubatch_token={"value": 1.31, "src": "test fixture"}))
+        hname, hwf, hw = self.hws[0]
+        for ctx in (None, 131072):
+            base_py, base_rs = self.plan_pair(FNIQ3, ctx, False, hwf, hw)
+            self.assertEqual(diffs(base_py, base_rs), [], ctx)
+            self.assertFalse(any("draft_ubatch" in v for v in base_py["variants"]), ctx)
+            py, rs = self.plan_pair(FNIQ3, ctx, False, hwf, hw, rules, rf)
+            self.assertEqual(diffs(py, rs), [], ctx)
+            by_label = {v["label"]: v for v in base_py["variants"]}
+            with_head = [v for v in py["variants"] if (v.get("spec") or {}).get("model")]
+            self.assertTrue(with_head, ctx)
+            for v in py["variants"]:
+                has_head = bool((v.get("spec") or {}).get("model"))
+                self.assertEqual(v.get("draft_ubatch"), 256 if has_head else None, v["label"])
+            lowered = 0
+            for v in with_head:
+                b = by_label.get(v["label"])
+                if b is None or (b["tensor_split"], b["n_cpu_moe"]) != (v["tensor_split"], v["n_cpu_moe"]):
+                    continue                   # a tiered layout is solved again with the room freed: other split, other fit
+                g0, g1 = v["predicted"]["per_gpu_gib"], b["predicted"]["per_gpu_gib"]
+                self.assertTrue(all(x <= y for x, y in zip(g0, g1)), (v["label"], g0, g1))      # never above the plain plan
+                lowered += any(x < y for x, y in zip(g0, g1))
+            self.assertGreater(lowered, 0, ctx)
+            for v in py["variants"]:                         # variants without a head are byte-identical to the plain plan
+                if not (v.get("spec") or {}).get("model") and v["label"] in by_label:
+                    self.assertEqual(v, by_label[v["label"]], v["label"])
 
     def test_ssd_tier_head_off_without_attached_head(self):
         """Fake models tree with the IQ3_XXS shards but no MTP head file: the ssd-tier variant runs head-off."""
@@ -435,10 +502,11 @@ class TestRustPlan(unittest.TestCase):
         py, rs = self.plan_pair(Q27V31, None, True, hwf, hw)
         self.assertEqual(diffs(py, rs), [])
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
-        self.assertEqual(best["label"], "ae-llama-live/measured-best")
+        from ae.store import model_key
+        mb_img = self.rules.data["measured_best"][model_key(Q27V31)]["config"]["image"]   # live: learn() moves it
+        self.assertEqual(best["label"], f"{mb_img}/measured-best")
         self.assertEqual((best["split_mode"], best["spec"]), ("tensor", {"type": "draft-mtp", "n_max": 2}))
         self.assertEqual(best["env"].get("SYCL_ENABLE_DEFAULT_CONTEXTS"), "0")
-        from ae.store import model_key
         mb = self.rules.data["measured_best"][model_key(Q27V31)]["measured"]     # live-20261114 freeze: 048c
         self.assertEqual((best["predicted"]["tg"], best["predicted"]["pp"]), (round(mb["tg"], 2), round(mb["pp"], 1)))
         self.assertEqual(best["env"].get("GGML_SYCL_IQ4NL_NCOLS"), "1")
@@ -448,17 +516,24 @@ class TestRustPlan(unittest.TestCase):
         py0, rs0 = self.plan_pair(Q27V31, None, True, hwf, hw, bare[0], bare[1])
         self.assertEqual(diffs(py0, rs0), [])
         best0 = next(c for c in py0["candidates"] if c["role"] == "best-predicted")
-        self.assertEqual(best0["label"], "ae-llama/tensor+mtp")
+        # physics best: tensor + built-in MTP; since trimts (0616) an image that can trim the head under tensor split
+        # predicts the trim gain and wins, with the trim env set
+        phys = best0["image"]
+        self.assertEqual(best0["label"], f"{phys}/tensor+mtp")
+        if phys != "ae-llama":
+            self.assertTrue(self.rules.images[phys]["features"].get("mtp_trim_tensor"), phys)
+            self.assertEqual(best0["env"].get("LLAMA_MTP_DRAFT_VOCAB"), "98304")
         strip = lambda c: {k: v for k, v in c.items() if k not in ("label", "predicted", "role")}   # noqa: E731
-        # the live-20261114 freeze moved the measured best to the live image + GGML_SYCL_IQ4NL_NCOLS=1: the same shape
+        # the freeze (and later learned bests) moved the measured best to another image + env flags: the same shape
         # as the physics best, only image and env differ, so it is a distinct config and no enumerated variant is dropped
-        shape = lambda c: {k: v for k, v in strip(c).items() if k not in ("image", "env")}   # noqa: E731
+        shape = lambda c: {k: v for k, v in strip(c).items()                                  # noqa: E731
+                           if k not in ("image", "env") and not (k == "extra_args" and not v)}
         self.assertEqual(shape(best0), shape(best))
-        self.assertEqual((best0["image"], best["image"]), ("ae-llama", "ae-llama-live"))
+        self.assertEqual(best["image"], mb_img)
         self.assertEqual(len(py["variants"]), len(py0["variants"]) + 1)
         # reference unchanged; the spec ablation follows the measured best onto its image
         self.assertEqual(py["candidates"][0]["label"], py0["candidates"][0]["label"])
-        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace("ae-llama/", "ae-llama-live/")
+        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace(f"{phys}/", f"{mb_img}/")
                                                                        for c in py0["candidates"]][2:])
 
     # ---- rules.measured_best (measured beats predicted)
@@ -520,7 +595,8 @@ class TestRustPlan(unittest.TestCase):
 
         cases = [("as-is", self.rules, {}, True), ("images", self.rules, {"available_images": ["prod", "upstream"]}, False),
                  ("images-by-ref", self.rules, {"available_images": [self.rules.images["ae-llama-live"]["ref"]]}, True),
-                 ("ctx-above", self.rules, {"ctx": 65536}, False), ("ctx-below", self.rules, {"ctx": 16384}, True),
+                 ("ctx-above", self.rules, {"ctx": 65536}, True), ("ctx-below", self.rules, {"ctx": 16384}, True),
+                 ("ctx-above-unavailable", self.rules, {"ctx": 65536, "available_images": ["prod", "upstream"]}, False),
                  ("disabled", edited(disabled), {}, False), ("foreign-gguf", edited(foreign), {}, False),
                  ("malformed", edited(malformed), {}, False), ("as-reference", edited(as_reference), {}, True),
                  ("budget-2", self.rules, {"budget": 2}, True)]
@@ -528,12 +604,150 @@ class TestRustPlan(unittest.TestCase):
             py = json.loads(json.dumps(planner.plan(m, hw, FNIQ3, rules, **kw), default=str))
             rs = rust_plan.plan(m, hw, FNIQ3, rules, **kw)
             self.assertEqual(diffs(py, rs), [], name)
-            self.assertEqual(py["variants"][0]["label"].endswith("/measured-best"), present, name)
+            self.assertEqual("/measured-best" in py["variants"][0]["label"], present, name)
             if present:
                 best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
                 self.assertEqual(best["label"], py["variants"][0]["label"], name)
                 self.assertFalse(py["candidates"][0]["label"].endswith("/measured-best"), name)
-                self.assertEqual(sum(v["label"].endswith("/measured-best") for v in py["variants"]), 1, name)
+                self.assertEqual(sum("/measured-best" in v["label"] for v in py["variants"]), 1, name)
+
+    # ---- measured-best above its measured ctx (council r5 item 1)
+    def _plan_both(self, g, ctx, rules=None, **kw):
+        from ae import planner, rust_plan
+        hname, hwf, hw = self.hws[0]
+        m = load_profile(os.path.join(MODELS_ROOT, g))
+        rules = rules or self.rules
+        py = json.loads(json.dumps(planner.plan(m, hw, g, rules, ctx=ctx, **kw), default=str))
+        rs = rust_plan.plan(m, hw, g, rules, ctx=ctx, **kw)
+        self.assertEqual(diffs(py, rs), [], (g, ctx, kw))
+        return py
+
+    def test_measured_best_kept_above_measured_ctx(self):
+        """Golden, on the real headers: above the measured 32,768 the measured config is kept at the requested ctx
+        (27B at 32,769 / 65,536 / 131,072 / 135,168 through the physics fit, with the iq4ro env; Flash-Next at 65,536
+        through the fit, at 131,072 / 135,168 through the 0513 measured_fit row), labelled measured-best@32768 with the
+        measured numbers; Flash-Next never names upstream/tiered as best at 65,536, also when the measured image is gone."""
+        from ae.store import model_key
+        for g in (Q27V31, FNIQ3):
+            if not os.path.exists(os.path.join(MODELS_ROOT, g)):
+                self.skipTest(f"{g} not on disk")
+        cases = [(Q27V31, c, "physics") for c in (32769, 65536, 131072, 135168)] + \
+                [(FNIQ3, c, "physics") for c in (65536, 131072, 135168)]   # 0621 layout fits by physics at 128K (GPU1 +5 GiB)
+        for g, ctx, basis in cases:
+            e = self.rules.data["measured_best"][model_key(g)]
+            py = self._plan_both(g, ctx)
+            best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+            img = e["config"]["image"]
+            self.assertEqual((py["variants"][0]["label"], best["label"]), (f"{img}/measured-best@32768",) * 2, (g, ctx))
+            want = {k: v for k, v in e["config"].items() if k != "ctx"}
+            self.assertEqual({k: best[k] for k in want}, want, (g, ctx))
+            p = best["predicted"]
+            self.assertEqual((best["ctx"], p["fit_basis"], p["measured_ctx"], p["fit"], p["tg"], p["pp"], p["basis"]),
+                             (ctx, basis, 32768, True, round(e["measured"]["tg"], 2), round(e["measured"]["pp"], 1),
+                              "measured-best"), (g, ctx))
+            self.assertEqual(p["physics"]["fit"], basis == "physics", (g, ctx))
+            if g == Q27V31:
+                self.assertEqual(best["env"].get("GGML_SYCL_IQ4_REORDER"), "1")
+            # physics predictions far above the measured tg rank below the rest
+            for v in py["variants"][1:]:
+                self.assertEqual(bool(v["predicted"].get("ranked_below")),
+                                 v["predicted"]["tg"] > 1.5 * e["measured"]["tg"] or v["predicted"].get("ranked_below", {}).get("lever") == "layout:ssd-tier",
+                                 (g, ctx, v["label"]))
+        for kw in ({}, {"available_images": ["prod", "upstream", "combo", "ae-llama", "ae-llama-ssd"]}):
+            py = self._plan_both(FNIQ3, 65536, **kw)
+            best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+            self.assertNotEqual(best["label"], "upstream/tiered", kw)
+            # the fallback is a physics pick the measurement makes plausible (tg <= 1.5x the measured 18.1)
+            self.assertLessEqual(best["predicted"]["tg"], 1.5 * self.rules.data["measured_best"][IQ3_KEY]["measured"]["tg"], kw)
+        print(f"\nmeasured-best above 32K: {len(cases)} golden plans; Flash-Next @65536 without the image: {best['label']}")
+
+    def test_measured_best_dropped_without_fit(self):
+        """A config the physics fit rejects at the requested ctx is planned only on a matching measured_fit row: no rows,
+        a row of another layout, a row measured below the requested ctx, a failed row or another model's row all give
+        no measured-best (Flash-Next fits at 32K but not at 128K); a row of the same layout on another image matches."""
+        from ae.store import model_key
+        if not os.path.exists(os.path.join(MODELS_ROOT, FNIQ3)):
+            self.skipTest("Flash-Next IQ3_XXS not on disk")
+        key = model_key(FNIQ3)
+
+        def edited(edit):
+            data = copy.deepcopy(self.rules.data)
+            # the 0513 row's layout (26,22, draft on SYCL1), which physics rejects at 128K; the 0621 layout fits by physics
+            data["measured_best"][key]["config"].update(tensor_split=[26, 22])
+            data["measured_best"][key]["config"].pop("extra_args", None)
+            data["measured_fit"] = [r for r in data["measured_fit"] if r["model"] == key]
+            self.assertEqual(len(data["measured_fit"]), 1)
+            edit(data["measured_fit"][0], data)
+            return Rules(data)
+
+        def none(r, d):
+            d.pop("measured_fit")
+
+        cases = [("no-rows", none, False), ("other-ubatch", lambda r, d: r["config"].update(ubatch=2048), False),
+                 ("other-ncm", lambda r, d: r["config"].update(n_cpu_moe=40), False),
+                 ("row-ctx-below", lambda r, d: r["config"].update(ctx=131071), False),
+                 ("not-ok", lambda r, d: r.update(ok=False), False), ("other-model", lambda r, d: r.update(model="x"), False),
+                 ("other-gguf", lambda r, d: r["config"].update(gguf=Q27V31), False),
+                 ("other-image-env", lambda r, d: r["config"].update(image="ae-llama-master", env={"GGML_SYCL_TOP_K_MASK": "1"}), True),
+                 ("as-is", lambda r, d: None, True)]
+        for name, edit, present in cases:
+            rules = edited(edit)
+            py = self._plan_both(FNIQ3, 131072, rules)
+            self.assertEqual(any("/measured-best" in v["label"] for v in py["variants"]), present, name)
+            best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+            self.assertNotEqual(best["label"], "upstream/tiered", name)
+            self.assertLessEqual(best["predicted"]["tg"], 1.5 * self.rules.data["measured_best"][IQ3_KEY]["measured"]["tg"], name)
+            # at 65536 the physics fit passes: rows do not matter; at <= 32768 nothing changes
+            py = self._plan_both(FNIQ3, 65536, rules)
+            self.assertEqual(py["variants"][0]["predicted"].get("fit_basis"), "physics", name)
+            py = self._plan_both(FNIQ3, 32768, rules)
+            self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best", name)
+            self.assertNotIn("fit_basis", py["variants"][0]["predicted"], name)
+
+    @unittest.skip("expected lag (manager li97, 2026-11-15): state/live/frozen.json is the production-owned launch config "
+                   "and stays as it is until the owner orders a cutover; rules.json/master carry the newer measured defaults. "
+                   "Re-enable this test when frozen.json is updated.")
+    def test_plan_argv_at_live_ctx_matches_frozen(self):
+        """At the live contexts (frozen.json -c) the planned best's server flags equal frozen.json's, except the
+        image, the ctx and the harness's own --host/--port; --cache-ram / --ctx-checkpoints (r4 item 4: plan-owned)
+        and env differences are printed, not failed."""
+        from ae.launch import server_args
+        fz = jload(os.path.join(ROOT, "state", "live", "frozen.json"))
+        gaps = []
+
+        def drop(a, names):
+            out, i = [], 0
+            while i < len(a):
+                if a[i] in names:
+                    i += 2
+                    continue
+                out.append(a[i])
+                i += 1
+            return out
+        for name, e in sorted(fz["models"].items()):
+            if not os.path.exists(os.path.join(MODELS_ROOT, e["gguf"])):
+                self.skipTest(f"{e['gguf']} not on disk")
+            fl = [str(x) for x in e["flags"]]
+            ctx = int(fl[fl.index("-c") + 1])
+            self.assertGreater(ctx, 32768, name)
+            py = self._plan_both(e["gguf"], ctx)
+            best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
+            self.assertIn("/measured-best@", best["label"], name)
+            a = server_args(best)
+            a = a[a.index("-m") + 2:]                    # frozen flags start after the model path
+            host = ("--cache-ram", "-cram", "--ctx-checkpoints", "-ctxcp")
+            self.assertEqual(drop(a, ("--host", "--port") + host), drop(fl, host), name)
+            hp, hf = [x for x in a if x in host], [x for x in fl if x in host]
+            if hp != hf or [a[a.index(x) + 1] for x in hp] != [fl[fl.index(x) + 1] for x in hf]:
+                gaps.append(f"{name}: host cache plan {[(x, a[a.index(x) + 1]) for x in hp]} frozen {[(x, fl[fl.index(x) + 1]) for x in hf]}")
+            env_p, env_f = best.get("env") or {}, e.get("env") or {}
+            for k in sorted(set(env_p) | set(env_f)):
+                if env_p.get(k) != env_f.get(k):
+                    gaps.append(f"{name}: env {k} plan {env_p.get(k)!r} frozen {env_f.get(k)!r}")
+            if (best.get("mem_limit_gb") or None) != (e.get("memory_gb") or None):
+                gaps.append(f"{name}: memory plan {best.get('mem_limit_gb')} frozen {e.get('memory_gb')}")
+            gaps.append(f"{name}: image plan {best['image']} frozen {fz.get('image')} (ctx {ctx})")
+        print("\nplan vs frozen.json gaps:\n  " + "\n  ".join(gaps))
 
     def test_iter_model_config_from_planned_ssd_tier(self):
         """ae iter-plan --layout ssd-tier: the planned 025d config with the step's image, learned budgets, alias TSV."""

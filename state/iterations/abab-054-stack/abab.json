@@ -1,0 +1,90 @@
+{
+ "step": "abab-054-stack",
+ "a": "054a-27b-master-best",
+ "b": "054b-27b-master-best-link",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    25.941843965794504,
+    26.291784407255903
+   ],
+   "b": [
+    26.29446682595389,
+    26.471500122651577
+   ],
+   "pair_diffs": [
+    0.0136,
+    0.0068
+   ],
+   "mean_diff": 0.0102,
+   "pairs_agree": true,
+   "secondary_mean_diff": {
+    "tg": 0.0261,
+    "pp": -0.0066
+   },
+   "regressions": [],
+   "load_max": [
+    1.97,
+    2.47,
+    2.27,
+    1.87
+   ],
+   "noise_cores": [
+    0.3,
+    0.44,
+    0.4,
+    0.34
+   ],
+   "verdict": "neutral",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 26.303675189350994,
+     "tg_4k": 25.941843965794504,
+     "pp": 419.1129277444769,
+     "smoke": 9,
+     "load": 1.65966796875,
+     "c1": "majflt 20 | MemAvail 43.65->35.4 GB | load 1.66->1.68 | resident 1.0 | noise 0.3 cores | load max 1.97"
+    },
+    {
+     "tag": "B1",
+     "tg": 26.818818607175448,
+     "tg_4k": 26.29446682595389,
+     "pp": 414.23076902541607,
+     "smoke": 9,
+     "load": 1.5966796875,
+     "c1": "majflt 0 | MemAvail 43.64->35.73 GB | load 1.6->2.08 | resident 1.0 | noise 0.44 cores | load max 2.47"
+    },
+    {
+     "tag": "A2",
+     "tg": 25.916783850395632,
+     "tg_4k": 26.291784407255903,
+     "pp": 411.64822341433376,
+     "smoke": 9,
+     "load": 1.9736328125,
+     "c1": "majflt 0 | MemAvail 44.4->35.77 GB | load 1.97->1.79 | resident 1.0 | noise 0.4 cores | load max 2.27"
+    },
+    {
+     "tag": "B2",
+     "tg": 26.760081347032884,
+     "tg_4k": 26.471500122651577,
+     "pp": 411.0160050007503,
+     "smoke": 9,
+     "load": 1.47802734375,
+     "c1": "majflt 0 | MemAvail 44.06->35.03 GB | load 1.48->1.72 | resident 1.0 | noise 0.34 cores | load max 1.87"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": null,
+  "B": null
+ },
+ "at": "2026-11-14T17:08Z"
+}

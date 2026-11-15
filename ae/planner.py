@@ -81,12 +81,21 @@ def config_id(cfg: dict) -> str:
 
 
 def base_config(m: ModelProfile, gguf_rel: str, ctx: int, rules: Rules) -> dict:
-    return {
+    """env starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
+    after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts)."""
+    cfg = {
         "engine": "llamacpp", "image": rules.fact("baseline_image", "prod"), "gguf": gguf_rel,
         "devices": [0], "split_mode": "none", "tensor_split": None, "n_cpu_moe": 0,
         "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": True, "kv_type": "f16", "kv_offload": True,
-        "spec": None, "threads": None, "no_warmup": False, "mem_limit_gb": None, "env": {},
+        "spec": None, "threads": None, "no_warmup": False, "mem_limit_gb": None,
+        "env": {"AE_LOAD_HYGIENE": "1"},
     }
+    # council r5 item 3: --spec-draft-n-ubatch for the draft context, per model (rules facts.draft_ubatch_by_model);
+    # absent = today's argv and plans. Only meaningful with a separate-file draft: enumerate_variants drops it otherwise.
+    dub = (rules.fact("draft_ubatch_by_model", {}) or {}).get(model_key(gguf_rel))
+    if dub:
+        cfg["draft_ubatch"] = int(dub)
+    return cfg
 
 
 # ------------------------------------------------------------------ placement / fit
@@ -99,6 +108,26 @@ class Fit:
     ram_budget: int = 0
     nvme_bytes: int = 0
     reasons: list = field(default_factory=list)
+
+
+def draft_ubatch_of(cfg: dict) -> int:
+    """The draft context's ubatch when it is set and a separate-file draft (a head GGUF) runs, else 0."""
+    sp = cfg.get("spec") or {}
+    return int(cfg["draft_ubatch"]) if cfg.get("draft_ubatch") and sp.get("model") else 0
+
+
+def draft_compute_bytes(rules: Rules, cfg: dict, cb: int) -> int:
+    """Compute term of the draft card with `draft_ubatch` set (council r5 item 3). The learned compute_mib_max is the max
+    over every SYCL*.compute line of a run (ae/loop.py), so at the main ubatch it already carries the draft context's
+    buffer (job 0613: 1340.7 MiB at 1024, 674.4 at 512, 345.7 at 256: linear, `draft_compute_mib_per_ubatch_token`
+    1.31). Setting the draft ubatch moves that share by per x (draft_ub - ub); the term never goes below the draft
+    buffer itself. Without `draft_ubatch` the term is `cb` unchanged."""
+    dub = draft_ubatch_of(cfg)
+    if not dub:
+        return cb
+    per = rules.fact("draft_compute_mib_per_ubatch_token", 1.31)
+    mib = float(1 << 20)
+    return max(cb + int(per * (dub - cfg["ubatch"]) * mib), int(per * dub * mib))
 
 
 def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | None = None) -> int:
@@ -213,11 +242,13 @@ def placement(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> tuple[P
                    kv_bytes=sum(kv), parallel=(mode == "tensor"), gpu_unread_bytes=unread)
     fit = Fit(ok=True, cpu_expert_bytes=cpu_exp, ram_budget=ram_budget(rules, hw))
     cb = compute_buffer_bytes(rules, cfg["ubatch"], m.is_moe, m.geometry)
+    cbd = draft_compute_bytes(rules, cfg, cb)
     for d in range(n):
         gi = devs[d]
-        tot = w[d] + kv[d] + (cb if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
+        cbg = cbd if d == dd else cb
+        tot = w[d] + kv[d] + (cbg if not (cfg.get("gpu0w_gpu1kv") and d == 0) else 0)
         u = usable_vram(rules, hw, gi, tiered=bool(cfg.get("n_cpu_moe")) or ssd)
-        fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cb,
+        fit.per_gpu.append({"gpu": gi, "weights": w[d], "experts": ew[d], "kv": kv[d], "compute": cbg,
                             "total": tot, "usable": u})
         if tot > u:
             fit.ok = False
@@ -546,9 +577,10 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     if not fit.ok:
                         continue
                 feats = rules.images.get(img, {}).get("features", {})
-                # 017a: the trimmed head cannot be cut from a tensor-split output tensor (meta-backend chunk assert)
+                # 017a: the trimmed head could not be cut from a tensor-split output tensor (meta-backend chunk assert);
+                # images with trimts (feature mtp_trim_tensor, master 6dad3f6+) can (0616 G2 pass, lead 23:49Z)
                 if sp and sp["type"] == "draft-mtp" and not sp.get("model") and feats.get("mtp_trim") \
-                        and v.get("split_mode") != "tensor":
+                        and (v.get("split_mode") != "tensor" or feats.get("mtp_trim_tensor")):
                     # ITERATIONS 005b: trimmed MTP draft head +16 % on qwen35 (output unchanged: target head intact)
                     v["env"] = dict(v.get("env") or {}, LLAMA_MTP_DRAFT_VOCAB=str(rules.fact("mtp_trim_vocab", 98304)))
                 if feats.get("moe_q4_0_reorder") and m.is_moe:
@@ -570,6 +602,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     break
     out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
+        if "draft_ubatch" in v and not (v.get("spec") or {}).get("model"):
+            del v["draft_ubatch"]                       # no separate draft file runs: nothing for the flag to size
         v["predicted"] = predict(m, hw, v, rules)
     _rank_after_ssd(m, out, rules)
     return out
@@ -633,8 +667,10 @@ def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int
                           available_images: list[str] | None = None) -> dict | None:
     """rules.measured_best[model_key]: the best config measured on the ae-speed yardstick (ITERATIONS 041a/043a). It
     beats every physics prediction for this model: planned as `<image>/measured-best` with the measured tg/pp (the
-    physics prediction kept beside it). Ignored when its image is not available, its gguf is another model, its ctx is
-    below the requested ctx, or the measurement is incomplete."""
+    physics prediction kept beside it). Ignored when its image is not available, its gguf is another model, or the
+    measurement is incomplete. Above its measured ctx (council r5 item 1) it is planned at the requested ctx as
+    `<image>/measured-best@<measured ctx>` when the physics fit passes or a rules.measured_fit row shows the same config
+    loaded at >= that ctx; else ignored."""
     tbl = rules.data.get("measured_best")
     e = tbl.get(model_key(gguf_rel)) if isinstance(tbl, dict) else None
     if not isinstance(e, dict) or not isinstance(e.get("config"), dict):
@@ -646,7 +682,7 @@ def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int
     if not (num(tg) and num(pp) and tg > 0 and pp > 0):
         return None
     c = src.get("ctx")
-    if src.get("gguf") != gguf_rel or not (isinstance(c, int) and not isinstance(c, bool)) or c < ctx:
+    if src.get("gguf") != gguf_rel or not (isinstance(c, int) and not isinstance(c, bool)):
         return None
     img = src.get("image")
     if not isinstance(img, str) or not image_available(rules, img, available_images):
@@ -654,6 +690,17 @@ def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int
     cfg = base_config(m, gguf_rel, src["ctx"], rules)
     cfg.update({k: copy.deepcopy(v) for k, v in src.items() if k not in MEASURED_BEST_VOLATILE})
     cfg["label"] = f"{img}/measured-best"
+    fit_basis = None
+    if c < ctx:
+        cfg["ctx"] = ctx
+        if placement(m, hw, cfg, rules)[1].ok:
+            fit_basis = "physics"
+        else:
+            row = measured_fit_row(m, gguf_rel, cfg, rules)
+            if row is None:
+                return None
+            fit_basis = f"measured_fit {row.get('src')}"
+        cfg["label"] = f"{img}/measured-best@{c}"
     phys = predict(m, hw, cfg, rules)
     wl = rules.fact("workload", {"prompt": 4096, "gen": 512})
     pred = dict(phys)
@@ -661,8 +708,62 @@ def measured_best_variant(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int
                  "latency_s": round(wl["prompt"] / max(pp, 1e-9) + wl["gen"] / max(tg, 1e-9), 2),
                  "basis": "measured-best", "measured": copy.deepcopy(meas), "measured_src": e.get("src"),
                  "physics": {"tg": phys["tg"], "pp": phys["pp"], "latency_s": phys["latency_s"]}})
+    if fit_basis:
+        # the measurement was at ctx c; the fit at the requested ctx is the physics one or a measured load
+        pred.update({"measured_ctx": c, "fit_basis": fit_basis, "fit": True})
+        pred["physics"]["fit"] = phys["fit"]
     cfg["predicted"] = pred
     return cfg
+
+
+# keys that do not decide whether a config loads at a ctx: the image (same engine), its env switches, the ctx itself
+MEASURED_FIT_IGNORE = MEASURED_BEST_VOLATILE + ("image", "env", "ctx")
+
+
+def measured_fit_row(m: ModelProfile, gguf_rel: str, cfg: dict, rules: Rules) -> dict | None:
+    """rules.measured_fit: configs measured to load and run at a ctx (0513 tools/fit128k.py, -c 135168, ~128K-token
+    prompt). The first ok row of this model whose config (on base_config) equals cfg on every key but
+    MEASURED_FIT_IGNORE (an empty or null value counts as absent: `extra_args: []`), with the same engine and a ctx >=
+    cfg's; else None."""
+    def key(d: dict) -> dict:
+        return {k: v for k, v in d.items() if k not in MEASURED_FIT_IGNORE and v not in (None, [], {})}
+    want = key(cfg)
+    for row in rules.measured_fit:
+        rc = row.get("config") if isinstance(row, dict) else None
+        if not isinstance(rc, dict) or row.get("model") != model_key(gguf_rel) or row.get("ok") is not True:
+            continue
+        c = rc.get("ctx")
+        if not (isinstance(c, int) and not isinstance(c, bool)) or c < cfg["ctx"] or rc.get("gguf") != gguf_rel:
+            continue
+        full = base_config(m, gguf_rel, c, rules)
+        full.update(rc)
+        if key(full) == want:
+            return row
+    return None
+
+
+# an unmeasured variant whose physics tg is above this multiple of the model's measured tg ranks below the others
+MEASURED_TG_RATIO_MAX = 1.5
+
+
+def _rank_below_measured(gguf_rel: str, ctx: int, variants: list[dict], rules: Rules) -> None:
+    """Above the measured ctx (council r5 item 1): physics predictions far above what the model measured (Flash-Next
+    tiered ~103 t/s physics vs 18.1 measured) rank below the others, so a dropped measured-best does not hand the plan
+    to an unmeasured layout (upstream/tiered)."""
+    e = rules.measured_best.get(model_key(gguf_rel))
+    if not isinstance(e, dict) or not isinstance(e.get("config"), dict):
+        return
+    tg, c = (e.get("measured") or {}).get("tg"), e["config"].get("ctx")
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)      # noqa: E731
+    if not (num(tg) and tg > 0 and isinstance(c, int) and not isinstance(c, bool) and ctx > c):
+        return
+    for v in variants:
+        p = v["predicted"]
+        if p.get("ranked_below") or p.get("basis") == "measured-best":
+            continue
+        if p["tg"] > MEASURED_TG_RATIO_MAX * tg:
+            p["ranked_below"] = {"lever": "measured-best", "tg": p["tg"], "measured_tg": tg,
+                                 "max_ratio": MEASURED_TG_RATIO_MAX}
 
 
 # ------------------------------------------------------------------ candidate choice
@@ -679,6 +780,7 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
     ctx = ctx or rules.fact("ctx_default", 32768)
     variants = [v for v in enumerate_variants(m, hw, gguf_rel, ctx, rules, available_images)
                 if v["predicted"]["fit"] or v["predicted"]["nvme_gb"] > 0]
+    _rank_below_measured(gguf_rel, ctx, variants, rules)
     variants.sort(key=lambda v: (bool(v["predicted"].get("ranked_below")), v["predicted"]["latency_s"]))
     mb = measured_best_variant(m, hw, gguf_rel, ctx, rules, available_images)
     if mb:

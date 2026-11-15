@@ -2,6 +2,9 @@
  "rows": [
   {
    "step": "1 27B flags-off reference (smoke >= 7)",
+   "ref": null,
+   "cand": "27b-ref",
+   "mode": "ref",
    "pass": true,
    "smoke": 9,
    "acc": 0.7293051359516616,
@@ -9,6 +12,9 @@
   },
   {
    "step": "2 27B B50LINK=2 vs off",
+   "ref": "27b-ref",
+   "cand": "27b-link",
+   "mode": "identity",
    "pass": true,
    "checks": {
     "tokens_identical": true,
@@ -34,6 +40,9 @@
   },
   {
    "step": "3 27B IQ4NL alone vs off",
+   "ref": "27b-ref",
+   "cand": "27b-nl",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,
@@ -59,6 +68,9 @@
   },
   {
    "step": "3 27B IQ4NL+B50LINK (frozen) vs off",
+   "ref": "27b-ref",
+   "cand": "27b-both",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,
@@ -84,6 +96,9 @@
   },
   {
    "step": "3 27B IQ4NL+B50LINK vs B50LINK only",
+   "ref": "27b-link",
+   "cand": "27b-both",
+   "mode": "iq4nl",
    "pass": true,
    "checks": {
     "top1": true,
@@ -109,6 +124,9 @@
   },
   {
    "step": "4 Flash-Next 50g image flags vs flags off",
+   "ref": "fn-ref",
+   "cand": "fn-flags",
+   "mode": "identity",
    "pass": false,
    "checks": {
     "tokens_identical": false,
@@ -165,6 +183,9 @@
   },
   {
    "step": "4' Flash-Next same, step-3 criteria",
+   "ref": "fn-ref",
+   "cand": "fn-flags",
+   "mode": "iq4nl",
    "pass": false,
    "checks": {
     "top1": true,
@@ -221,6 +242,9 @@
   },
   {
    "step": "4 Flash-Next A/A floor: image flags run 1 vs run 2",
+   "ref": "fn-flags",
+   "cand": "fn-flags2",
+   "mode": "iq4nl",
    "pass": false,
    "checks": {
     "top1": true,
@@ -271,6 +295,9 @@
   },
   {
    "step": "5 Flash-Next ncm34 -ts 41,8 vs ncm42",
+   "ref": "fn-flags",
+   "cand": "fn-ncm34",
+   "mode": "ncm34",
    "pass": true,
    "checks": {
     "top1": true,
@@ -326,6 +353,9 @@
   },
   {
    "step": "3b 27B IQ4NL alone vs off, 3 x 512, MTP on",
+   "ref": "27b-ref512",
+   "cand": "27b-nl512",
+   "mode": "identity",
    "pass": true,
    "checks": {
     "tokens_identical": true,
@@ -351,6 +381,9 @@
   },
   {
    "step": "3b 27B IQ4NL alone vs off, 3 x 512, MTP off",
+   "ref": "27b-ref512-nomtp",
+   "cand": "27b-nl512-nomtp",
+   "mode": "identity",
    "pass": true,
    "checks": {
     "tokens_identical": true,
@@ -368,6 +401,292 @@
    "acc": [
     null,
     null
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "6 27B IQ4_REORDER=1 vs 0 (iq4ro image)",
+   "ref": "27b-ro-off",
+   "cand": "27b-ro-on",
+   "mode": "iq4nl",
+   "pass": false,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": false
+   },
+   "identical": "3/8",
+   "top1": 0.9949,
+   "kl_mean": 0.00010925894206652085,
+   "max_dlogprob": 2.525796890258789,
+   "mean_prefix": 120.875,
+   "divergences": [
+    [
+     0,
+     4,
+     0.0138,
+     1
+    ],
+    [
+     3,
+     76,
+     0.0485,
+     1
+    ],
+    [
+     4,
+     1,
+     0.0277,
+     1
+    ],
+    [
+     5,
+     117,
+     0.0405,
+     1
+    ],
+    [
+     7,
+     1,
+     0.1528,
+     1
+    ]
+   ],
+   "acc": [
+    0.7293051359516616,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "6 27B fused iq4_xs (iq4glu, reorder on) vs iq4ro off",
+   "ref": "27b-ro-off",
+   "cand": "27b-glu-on",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "3/8",
+   "top1": 0.9955,
+   "kl_mean": 0.00011868137536381406,
+   "max_dlogprob": 2.1586475372314453,
+   "mean_prefix": 137.875,
+   "divergences": [
+    [
+     0,
+     4,
+     0.0138,
+     1
+    ],
+    [
+     1,
+     80,
+     0.0846,
+     1
+    ],
+    [
+     3,
+     138,
+     0.0753,
+     1
+    ],
+    [
+     4,
+     1,
+     0.0277,
+     1
+    ],
+    [
+     5,
+     113,
+     0.0249,
+     1
+    ]
+   ],
+   "acc": [
+    0.7293051359516616,
+    0.7123287671232876
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "7 27B master measured_best + B50LINK=2 vs without",
+   "ref": "27b-ms-best",
+   "cand": "27b-ms-link",
+   "mode": "identity",
+   "pass": true,
+   "checks": {
+    "tokens_identical": true,
+    "logprob_within_1e-3": true,
+    "smoke_answers_identical": true,
+    "repeats_identical": true,
+    "acceptance_same": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "7' same, step-3 criteria",
+   "ref": "27b-ms-best",
+   "cand": "27b-ms-link",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "8 27B master + XCHG_CHUNKS=4 vs measured_best (iq4ro)",
+   "ref": "27b-xc-best",
+   "cand": "27b-xc-on",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "8' same, identity",
+   "ref": "27b-xc-best",
+   "cand": "27b-xc-on",
+   "mode": "identity",
+   "pass": true,
+   "checks": {
+    "tokens_identical": true,
+    "logprob_within_1e-3": true,
+    "smoke_answers_identical": true,
+    "repeats_identical": true,
+    "acceptance_same": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "9 27B draft-head trim (LLAMA_MTP_DRAFT_VOCAB=98304) vs off, master image",
+   "ref": "27b-tr-off",
+   "cand": "27b-tr-on",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 4.9114211370254805e-06,
+   "max_dlogprob": 0.11714935302734375,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7393422655298416
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "9' same, identity",
+   "ref": "27b-tr-off",
+   "cand": "27b-tr-on",
+   "mode": "identity",
+   "pass": false,
+   "checks": {
+    "tokens_identical": true,
+    "logprob_within_1e-3": false,
+    "smoke_answers_identical": true,
+    "repeats_identical": true,
+    "acceptance_same": false
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 4.9114211370254805e-06,
+   "max_dlogprob": 0.11714935302734375,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7393422655298416
    ],
    "smoke": [
     9,
@@ -627,6 +946,186 @@
      "14.15",
      "8.04",
      "7.89"
+    ]
+   }
+  ],
+  "27b-ro-off": [
+   {
+    "ts": "2026-11-14T15:42:58Z",
+    "memavail_gb": 47.6,
+    "loadavg": [
+     "8.17",
+     "8.70",
+     "7.70"
+    ]
+   },
+   {
+    "ts": "2026-11-14T15:44:48Z",
+    "memavail_gb": 47.9,
+    "loadavg": [
+     "4.47",
+     "7.10",
+     "7.22"
+    ]
+   }
+  ],
+  "27b-ro-on": [
+   {
+    "ts": "2026-11-14T15:44:48Z",
+    "memavail_gb": 47.9,
+    "loadavg": [
+     "4.47",
+     "7.10",
+     "7.22"
+    ]
+   },
+   {
+    "ts": "2026-11-14T15:46:21Z",
+    "memavail_gb": 47.8,
+    "loadavg": [
+     "2.81",
+     "5.87",
+     "6.77"
+    ]
+   }
+  ],
+  "27b-glu-on": [
+   {
+    "ts": "2026-11-14T15:46:21Z",
+    "memavail_gb": 47.8,
+    "loadavg": [
+     "2.81",
+     "5.87",
+     "6.77"
+    ]
+   },
+   {
+    "ts": "2026-11-14T15:47:48Z",
+    "memavail_gb": 47.5,
+    "loadavg": [
+     "2.50",
+     "5.03",
+     "6.39"
+    ]
+   }
+  ],
+  "27b-ms-best": [
+   {
+    "ts": "2026-11-14T17:08:24Z",
+    "memavail_gb": 46.6,
+    "loadavg": [
+     "1.68",
+     "1.89",
+     "3.86"
+    ]
+   },
+   {
+    "ts": "2026-11-14T17:09:55Z",
+    "memavail_gb": 44.6,
+    "loadavg": [
+     "2.72",
+     "2.14",
+     "3.76"
+    ]
+   }
+  ],
+  "27b-ms-link": [
+   {
+    "ts": "2026-11-14T17:09:55Z",
+    "memavail_gb": 44.6,
+    "loadavg": [
+     "2.72",
+     "2.14",
+     "3.76"
+    ]
+   },
+   {
+    "ts": "2026-11-14T17:11:30Z",
+    "memavail_gb": 45.9,
+    "loadavg": [
+     "2.49",
+     "2.23",
+     "3.63"
+    ]
+   }
+  ],
+  "27b-xc-best": [
+   {
+    "ts": "2026-11-15T01:58:09Z",
+    "memavail_gb": 49.1,
+    "loadavg": [
+     "1.39",
+     "2.35",
+     "3.17"
+    ]
+   },
+   {
+    "ts": "2026-11-15T01:59:46Z",
+    "memavail_gb": 49.2,
+    "loadavg": [
+     "1.98",
+     "2.34",
+     "3.09"
+    ]
+   }
+  ],
+  "27b-xc-on": [
+   {
+    "ts": "2026-11-15T01:59:46Z",
+    "memavail_gb": 49.2,
+    "loadavg": [
+     "1.98",
+     "2.34",
+     "3.09"
+    ]
+   },
+   {
+    "ts": "2026-11-15T02:01:22Z",
+    "memavail_gb": 49.3,
+    "loadavg": [
+     "1.81",
+     "2.16",
+     "2.95"
+    ]
+   }
+  ],
+  "27b-tr-off": [
+   {
+    "ts": "2026-11-15T02:01:52Z",
+    "memavail_gb": 48.9,
+    "loadavg": [
+     "1.24",
+     "1.99",
+     "2.86"
+    ]
+   },
+   {
+    "ts": "2026-11-15T02:03:30Z",
+    "memavail_gb": 48.0,
+    "loadavg": [
+     "5.37",
+     "2.85",
+     "3.06"
+    ]
+   }
+  ],
+  "27b-tr-on": [
+   {
+    "ts": "2026-11-15T02:03:30Z",
+    "memavail_gb": 48.0,
+    "loadavg": [
+     "5.37",
+     "2.85",
+     "3.06"
+    ]
+   },
+   {
+    "ts": "2026-11-15T02:05:07Z",
+    "memavail_gb": 45.9,
+    "loadavg": [
+     "9.53",
+     "5.09",
+     "3.86"
     ]
    }
   ]

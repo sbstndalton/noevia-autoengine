@@ -39,7 +39,13 @@ LIVE_IMAGE = "autoengine-llama:51da580-live"
 IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"},
           # post-demo candidates (autoengine 2026-11-14): #31998 IQ4 reorder port, and its fused iq4_xs gate+up child
           "iq4ro": {"ref": "autoengine-llama:caa0608-iq4ro", "tool": "/app/llama-server"},
-          "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"}}
+          "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"},
+          "master": {"ref": json.load(open(os.path.join(ROOT, "rules.json")))["images"]["ae-llama-master"]["ref"],
+                     "tool": "/app/llama-server"},                  # follows rules (repointed per master build)
+          "m1041": {"ref": "autoengine-llama:1041f0e-master", "tool": "/app/llama-server"}}   # job5 = 0905's ABAB image
+_RULES = json.load(open(os.path.join(ROOT, "rules.json")))
+for _k, _v in _RULES["images"].items():                       # every rules image is usable by name (ae-llama-live, ...)
+    IMAGES.setdefault(_k, {"ref": _v["ref"], "tool": _v.get("tool", "/app/llama-server")})
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FN_GGUF = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 FN_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")
@@ -87,7 +93,38 @@ ARMS.update({
     "27b-ro-on": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "iq4ro"}},
     "27b-glu-on": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "iq4glu"}},
 })
-JOBS = {"job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
+# job4: the 27B stack check (lead 14:17Z): measured_best env on the merged master image, with vs without B50LINK=2
+ARMS.update({
+    "27b-ms-best": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1"}, "set": {"image": "master"}},
+    "27b-ms-link": {"base": "27b", "env": {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1", "GGML_SYCL_B50LINK": "2"},
+                    "set": {"image": "master"}},
+})
+# job5: the 27B default update (lead 20:33Z): measured_best (iq4ro image) vs the master image + GGML_SYCL_XCHG_CHUNKS=4
+# (r1-prefill-xchg), both with the measured_best env
+MB27_ENV = {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1", "AE_LOAD_HYGIENE": "1"}
+ARMS.update({
+    "27b-xc-best": {"base": "27b", "env": MB27_ENV, "set": {"image": "iq4ro"}},
+    "27b-xc-on": {"base": "27b", "env": {**MB27_ENV, "GGML_SYCL_XCHG_CHUNKS": "4"}, "set": {"image": "m1041"}},
+})
+# job6: the 27B draft-head trim under tensor split (lead 23:49Z, trimts): measured_best env vs the same +
+# LLAMA_MTP_DRAFT_VOCAB=98304, both on the master image (the target head is untouched, so greedy output should match)
+ARMS.update({
+    "27b-tr-off": {"base": "27b", "env": MB27_ENV, "set": {"image": "master"}},
+    "27b-tr-on": {"base": "27b", "env": {**MB27_ENV, "LLAMA_MTP_DRAFT_VOCAB": "98304"}, "set": {"image": "master"}},
+})
+# job7: Flash-Next sparse FA for MTP verify rows (lead 01:49Z, r1-sparsefa): measured_best on its image vs the master
+# image + GGML_SYCL_SPARSE_FA=1 + GGML_SYCL_SPARSE_FA_MAX_ROWS=4
+FN_KEY = "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599"
+SPARSE_ENV = {"GGML_SYCL_SPARSE_FA": "1", "GGML_SYCL_SPARSE_FA_MAX_ROWS": "4"}
+ARMS.update({
+    "fn-sp-off": {"base": "fn", "from_best": FN_KEY, "env": {}},
+    "fn-sp-on": {"base": "fn", "from_best": FN_KEY, "env": SPARSE_ENV, "set": {"image": "ae-llama-master"}},
+})
+JOBS = {"job7": ["fn-sp-off", "fn-sp-on"],
+        "job6": ["27b-tr-off", "27b-tr-on"],
+        "job5": ["27b-xc-best", "27b-xc-on"],
+        "job4": ["27b-ms-best", "27b-ms-link"],
+        "job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
         "job1": ["27b-ref", "27b-link", "27b-nl", "27b-both", "fn-ref", "fn-flags"],
         "job2": ["27b-ref512", "27b-nl512", "27b-ref512-nomtp", "27b-nl512-nomtp", "fn-flags2", "fn-ncm34"]}
 
@@ -186,6 +223,12 @@ def host_state() -> dict:
 
 
 def arm_cfg(spec: dict) -> dict:
+    if spec.get("from_best"):                                 # the model's rules measured_best config, as planned
+        cfg = json.loads(json.dumps(_RULES["measured_best"][spec["from_best"]]["config"]))
+        cfg.setdefault("env", {})
+        cfg["env"].update(spec["env"])
+        cfg.update(spec.get("set", {}))
+        return cfg
     cfg = json.loads(json.dumps(CFG_27B if spec["base"] == "27b" else CFG_FN))
     cfg["env"].update(spec["env"])
     cfg.update(spec.get("set", {}))
@@ -287,6 +330,14 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("3b 27B IQ4NL alone vs off, 3 x 512, MTP off", "27b-ref512-nomtp", "27b-nl512-nomtp", "identity"),
     ("6 27B IQ4_REORDER=1 vs 0 (iq4ro image)", "27b-ro-off", "27b-ro-on", "iq4nl"),
     ("6 27B fused iq4_xs (iq4glu, reorder on) vs iq4ro off", "27b-ro-off", "27b-glu-on", "iq4nl"),
+    ("7 27B master measured_best + B50LINK=2 vs without", "27b-ms-best", "27b-ms-link", "identity"),
+    ("7' same, step-3 criteria", "27b-ms-best", "27b-ms-link", "iq4nl"),
+    ("8 27B master + XCHG_CHUNKS=4 vs measured_best (iq4ro)", "27b-xc-best", "27b-xc-on", "iq4nl"),
+    ("8' same, identity", "27b-xc-best", "27b-xc-on", "identity"),
+    ("9 27B draft-head trim (LLAMA_MTP_DRAFT_VOCAB=98304) vs off, master image", "27b-tr-off", "27b-tr-on", "iq4nl"),
+    ("9' same, identity", "27b-tr-off", "27b-tr-on", "identity"),
+    ("10 Flash-Next sparse FA (master + SPARSE_FA=1, MAX_ROWS=4) vs measured_best", "fn-sp-off", "fn-sp-on", "iq4nl"),
+    ("10' same, loose criteria (Flash-Next A/A floor top-1 0.989, KL 0.0009)", "fn-sp-off", "fn-sp-on", "ncm34"),
 ]
 
 
@@ -302,15 +353,17 @@ def report(out_dir: str) -> dict:
             continue
         a = arms[cand]
         if a.get("error") or (ref and arms[ref].get("error")):
-            rows.append({"step": step, "pass": False, "error": a.get("error") or arms[ref].get("error")})
+            rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": False,
+                         "error": a.get("error") or arms[ref].get("error")})
             continue
         if mode == "ref":
-            rows.append({"step": step, "pass": a["smoke"]["score"] >= 7, "smoke": a["smoke"]["score"],
+            rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": a["smoke"]["score"] >= 7, "smoke": a["smoke"]["score"],
                          "acc": acceptance(a), "self_repeat_identical": all(r == a["g2_tokens"][:len(r)] for r in a["repeats"])})
             continue
         cmp_ = compare_arms(arms[ref], a, mode)
         g = cmp_["g2"]
-        rows.append({"step": step, "pass": cmp_["pass"], "checks": cmp_["checks"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
+        # ref / cand / mode let ae.qgate match a learned measured_best config to this G2 verdict
+        rows.append({"step": step, "ref": ref, "cand": cand, "mode": mode, "pass": cmp_["pass"], "checks": cmp_["checks"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
                      "top1": round(g["top1"], 4), "kl_mean": g["kl_mean"], "max_dlogprob": g["max_dlogprob"],
                      "mean_prefix": g["mean_prefix"],
                      "divergences": [(d["prompt"], d["pos"], round(d["ref_gap"], 4), d["cand_rank_in_ref"]) for d in g["divergences"]],

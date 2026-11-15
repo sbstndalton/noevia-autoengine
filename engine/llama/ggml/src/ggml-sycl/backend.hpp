@@ -45,6 +45,7 @@
 #include "softmax.hpp"
 #include "topk-moe.hpp"
 #include "topk-radix.hpp"
+#include "top-k-mask.hpp"
 #include "tsembd.hpp"
 #include "upscale.hpp"
 #include "wkv.hpp"

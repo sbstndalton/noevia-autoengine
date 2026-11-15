@@ -1,0 +1,87 @@
+{
+ "step": "abab-056-xchg",
+ "a": "056a-27b-best-iq4ro",
+ "b": "056b-27b-master-xchg4",
+ "metric": "pp",
+ "models": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "metric": "pp",
+   "gate": 0.03,
+   "a": [
+    418.5100502074116,
+    415.6156198336324
+   ],
+   "b": [
+    454.993020455701,
+    452.87243099918453
+   ],
+   "pair_diffs": [
+    0.0872,
+    0.0896
+   ],
+   "mean_diff": 0.0884,
+   "pairs_agree": true,
+   "secondary_mean_diff": {
+    "tg": -0.0024,
+    "tg_4k": 0.0233
+   },
+   "regressions": [],
+   "load_max": [
+    9.78,
+    4.32,
+    2.52,
+    2.04
+   ],
+   "noise_cores": [
+    0.74,
+    0.44,
+    0.39,
+    0.38
+   ],
+   "verdict": "better",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 26.346849097496083,
+     "tg_4k": 25.75007812766784,
+     "pp": 418.5100502074116,
+     "smoke": 9,
+     "load": 3.9326171875,
+     "c1": "majflt 2782 | MemAvail 47.38->37.42 GB | load 3.93->4.89 | resident 0.0124 | noise 0.74 cores | load max 9.78"
+    },
+    {
+     "tag": "B1",
+     "tg": 26.261191263728136,
+     "tg_4k": 26.580922259459932,
+     "pp": 454.993020455701,
+     "smoke": 9,
+     "load": 4.32177734375,
+     "c1": "majflt 49 | MemAvail 46.07->37.35 GB | load 4.32->2.41 | resident 0.0144 | noise 0.44 cores | load max 4.32"
+    },
+    {
+     "tag": "A2",
+     "tg": 26.15185859933201,
+     "tg_4k": 25.61427073863097,
+     "pp": 415.6156198336324,
+     "smoke": 9,
+     "load": 2.1005859375,
+     "c1": "majflt 1 | MemAvail 45.78->37.36 GB | load 2.1->2.17 | resident 0.014 | noise 0.39 cores | load max 2.52"
+    },
+    {
+     "tag": "B2",
+     "tg": 26.11043375645167,
+     "tg_4k": 25.980999133869908,
+     "pp": 452.87243099918453,
+     "smoke": 9,
+     "load": 1.9599609375,
+     "c1": "majflt 1 | MemAvail 45.78->37.61 GB | load 1.96->1.51 | resident 0.0138 | noise 0.38 cores | load max 2.04"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {},
+ "at": "2026-11-15T01:58Z"
+}

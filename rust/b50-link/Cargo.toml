@@ -9,6 +9,12 @@ license = "MIT"
 name = "b50link"
 crate-type = ["cdylib", "rlib"]
 
+# the bin links this panic=abort lib, so it has no test target; its tests live in src/qgroups.rs
+[[bin]]
+name = "b50-qgroups"
+path = "src/bin/b50-qgroups.rs"
+test = false
+
 [features]
 default = []          # ring only
 trace = []            # step-0 LD_PRELOAD trace layer + hook

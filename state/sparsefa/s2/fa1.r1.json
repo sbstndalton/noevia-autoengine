@@ -1,0 +1,340 @@
+{
+ "argv": [
+  "docker",
+  "run",
+  "--rm",
+  "--name",
+  "ae-run",
+  "-e",
+  "GGML_SYCL_SPARSE_FA=1",
+  "--memory-reservation=44g",
+  "--memory-swappiness=0",
+  "--ulimit",
+  "memlock=-1",
+  "--device",
+  "/dev/dri/renderD128",
+  "--device",
+  "/dev/dri/renderD129",
+  "--group-add",
+  "993",
+  "-p",
+  "127.0.0.1:18295:8080",
+  "-v",
+  "/srv/noevia-models:/m:ro",
+  "--memory=50g",
+  "--memory-swap=50g",
+  "--entrypoint",
+  "/app/llama-server",
+  "autoengine-llama:ec8246a-sparsefa",
+  "-m",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "-ngl",
+  "99",
+  "-ub",
+  "1024",
+  "-b",
+  "1024",
+  "-fa",
+  "on",
+  "-sm",
+  "layer",
+  "-ts",
+  "26,22",
+  "--n-cpu-moe",
+  "42",
+  "-ctk",
+  "f16",
+  "-ctv",
+  "f16",
+  "-t",
+  "16",
+  "--no-warmup",
+  "-c",
+  "65536",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--no-webui",
+  "--host",
+  "0.0.0.0",
+  "--port",
+  "8080",
+  "--spec-type",
+  "draft-mtp",
+  "--model-draft",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+  "--spec-draft-ngl",
+  "99",
+  "--spec-draft-n-max",
+  "2",
+  "--cache-ram",
+  "2048",
+  "--alias",
+  "ae-candidate"
+ ],
+ "load_s": 18.0,
+ "t_start": 1794704695.7795506,
+ "loadavg_start": [
+  3.9755859375,
+  4.568359375,
+  7.06201171875
+ ],
+ "kind": "needle",
+ "needle": [
+  {
+   "len": 63000,
+   "prompt_tokens": 63012,
+   "recall": 1.0,
+   "missed": [],
+   "answer": "Vault 11: SRL-5945\nVault 23: UHA-6745\nVault 58: NFL-5915",
+   "prompt_ms": 421315.368,
+   "prompt_n": 63024,
+   "tg_answer": 16.873998106362436,
+   "tg": 12.43933117878924,
+   "predicted_n": 512,
+   "draft_n": 464,
+   "draft_n_accepted": 279,
+   "story": "The wind did not merely blow at the edge of the world; it hunted. It scoured the granite cliffs of Blackwood Point, stripping the paint from the lighthouse\u2019s iron ribs and screaming through the gaps in the doorframe like a banshee denied entry. For Elias Thorne, this was not a nuisance but a companion. He had lived in the tower for thirty-two years, long enough to know that the sea was not a body of water, but a living, breathing entity with a temper that shifted with the moon.\n\nElias was a man composed of salt and silence. His skin was leathered by decades of exposure to the Atlantic gale, his hands roughened by the rope and the wrench, his eyes the color of the storm clouds he watched daily. He did not speak much, not because he had nothing to say, but because the lighthouse demanded a certain reverence. The light was a promise, and promises required solemnity.\n\nEvery morning, Elias climbed the one hundred and twelve steps to the lantern room. The spiral staircase was worn smooth in the center, a testament to the thousands of ascents he had made. At the top, the Fresnel lens sat in its brass cradle, a massive, intricate eye of glass and prisms. It was the heart of the tower. Elias would polish it with a chamois cloth, removing the fingerprints of the night, ensuring that when the sun dipped below the horizon, the beam would cut through the darkness with absolute clarity.\n\nHe kept a logbook, a thick, leather-bound volume that smelled of mildew and kerosene. In it, he recorded the wind speed, the visibility, the temperature, and the state of the sea. He noted the ships that passed, their names, their destinations, and the time they vanished into the fog. He wrote in a cramped, precise script, using a fountain pen that he refilled with ink he mixed himself from oak galls and iron sulfate. The log was not just a record; it was a prayer. It was his way of saying, *I am here. I am watching. You are safe.*\n\nOne autumn evening, the barometer dropped so sharply that Elias felt it in his teeth. The sky turned a bruised purple, and the sea rose in jagged, white-capped peaks. A storm was coming, not just a squall, but a tempest that would test the foundations of the tower. Elias secured the shutters, checked the oil reserves, and lit",
+   "wall_s": 465.8
+  }
+ ],
+ "t_end": 1794705161.775447,
+ "wall_s": 484.7,
+ "c1": {
+  "protocol": "C1",
+  "scope_host_ram": true,
+  "previous_job": {
+   "job": "0042-0621-r1-flagsweep-fn-r3-layout",
+   "ended": "2026-11-15T00:54:58Z",
+   "model": null,
+   "current": "0042-0621-r1-sparsefa-s2"
+  },
+  "before_load": {
+   "t": 1794704676.5,
+   "MemFree_gb": 9.28,
+   "MemAvailable_gb": 46.58,
+   "Cached_gb": 36.45,
+   "SwapFree_gb": 64.02,
+   "loadavg": [
+    4.98,
+    4.78,
+    7.18
+   ],
+   "majflt": null,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 35346841600,
+     "fraction": 0.4661,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 64299008,
+      "fraction": 0.0167
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 1286144,
+      "fraction": 0.0
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35271176192,
+      "fraction": 0.9638
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 1777664,
+      "fraction": 0.0003
+     }
+    }
+   }
+  },
+  "window_start": {
+   "t": 1794704695.2,
+   "MemFree_gb": 12.95,
+   "MemAvailable_gb": 45.84,
+   "Cached_gb": 32.01,
+   "SwapFree_gb": 63.99,
+   "loadavg": [
+    3.98,
+    4.57,
+    7.06
+   ],
+   "majflt": 5959,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 30994743296,
+     "fraction": 0.4087,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 3846995968,
+      "fraction": 1.0
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 274333696,
+      "fraction": 0.0094
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 20550668288,
+      "fraction": 0.5616
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 6317735936,
+      "fraction": 1.0
+     }
+    }
+   }
+  },
+  "window_end": {
+   "t": 1794705161.8,
+   "MemFree_gb": 1.2,
+   "MemAvailable_gb": 42.91,
+   "Cached_gb": 40.47,
+   "SwapFree_gb": 64.2,
+   "loadavg": [
+    11.85,
+    6.59,
+    6.72
+   ],
+   "majflt": 77887,
+   "residency": {
+    "file": {
+     "bytes": 75839998528,
+     "resident_bytes": 39388164096,
+     "fraction": 0.5194,
+     "via": "fincore"
+    },
+    "classes": {
+     "dense": {
+      "bytes": 3846995968,
+      "resident_bytes": 2178387968,
+      "fraction": 0.5663
+     },
+     "cpu_lookup": {
+      "bytes": 29073293312,
+      "resident_bytes": 109817856,
+      "fraction": 0.0038
+     },
+     "cpu_experts": {
+      "bytes": 36595789824,
+      "resident_bytes": 35480494080,
+      "fraction": 0.9695
+     },
+     "gpu_experts": {
+      "bytes": 6317735936,
+      "resident_bytes": 1614249984,
+      "fraction": 0.2555
+     }
+    }
+   }
+  },
+  "load_max_window": 11.85,
+  "noise_cores": 1.07,
+  "noise_cpus": "0-15",
+  "own_cpu_measured": true,
+  "noisy": false,
+  "majflt_window": 71928,
+  "majflt_total": 77887,
+  "mem_available_min_gb": 42.91,
+  "cache_unstable": true
+ },
+ "ram_peak_gb": 31.12,
+ "vram_fdinfo_gib": {
+  "0000:04:00.0": 4.22,
+  "0000:08:00.0": 13.0
+ },
+ "host_mem_min_gb": 46.1,
+ "host_swap_in_mb": 772.6,
+ "container_swap": {
+  "in_mb": 0.0,
+  "out_mb": 0.0,
+  "peak_mb": 0.0
+ },
+ "swap_in_mb": 0.0,
+ "log": {
+  "buffers_mib": {},
+  "errors": []
+ },
+ "vram_gib": [
+  4.22,
+  13.0
+ ],
+ "arm": "fa1",
+ "round": 1,
+ "cfg": {
+  "engine": "llamacpp",
+  "image": "ae-llama-sparsefa",
+  "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "devices": [
+   0,
+   1
+  ],
+  "split_mode": "layer",
+  "tensor_split": [
+   26,
+   22
+  ],
+  "n_cpu_moe": 42,
+  "ctx": 65536,
+  "ubatch": 1024,
+  "batch": 1024,
+  "fa": true,
+  "kv_type": "f16",
+  "kv_offload": true,
+  "spec": {
+   "type": "draft-mtp",
+   "model": "candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+   "n_max": 2,
+   "bytes": 2786204800
+  },
+  "threads": 16,
+  "no_warmup": true,
+  "mem_limit_gb": 50,
+  "env": {
+   "GGML_SYCL_SPARSE_FA": "1"
+  },
+  "extra_args": [
+   "--cache-ram",
+   "2048"
+  ],
+  "docker_args": [
+   "--memory-reservation=44g",
+   "--memory-swappiness=0",
+   "--ulimit",
+   "memlock=-1"
+  ]
+ },
+ "pre_state": {
+  "drop": {
+   "rc": 0,
+   "s": 1.0,
+   "tail": "{\"dropped_advised\":75828974080,\"classes\":\"dense,gpu_experts,cpu_experts,cpu_lookup\"}\n"
+  },
+  "prewarm": {
+   "rc": 0,
+   "s": 36.4,
+   "tail": "{\"prewarmed_bytes\":34639616000,\"experts\":20378,\"secs\":36.4}\n"
+  }
+ },
+ "log_counts": {
+  "MTP draft head trimmed to": 0,
+  "[FA-SPARSE]": 0,
+  "OVERFLOW": 0,
+  "failed to allocate": 0,
+  "GGML_ASSERT": 0
+ },
+ "log_lines": [
+  "0.13.630.736 I cmn          init: llama threadpool init, n_threads = 16"
+ ]
+}

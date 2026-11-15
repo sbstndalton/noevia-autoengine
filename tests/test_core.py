@@ -145,6 +145,55 @@ class TestPlacement(unittest.TestCase):
         self.assertAlmostEqual(fit.per_gpu[1]["weights"] / MiB, 14294, delta=2)
         self.assertTrue(fit.ok)
 
+    def test_draft_ubatch_lowers_the_draft_card_only(self):
+        """council r5 item 3: the draft card's compute term follows the draft ubatch (1.31 MiB per token over the main
+        ubatch's share); the other card and every config without draft_ubatch keep today's numbers."""
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "qa.gguf")
+        tiny_moe(p)
+        m = profile_from_gguf(read_gguf(p))
+        r = Rules(json.loads(json.dumps(RULES.data)))
+        r.data["buffers"] = [{"geom": m.geometry, "ubatch": 1024, "compute_mib_max": 1500.0}]
+        cfg = base_config(m, "qa.gguf", 4096, r)
+        self.assertNotIn("draft_ubatch", cfg)                            # no rules value: the key is absent
+        cfg.update(devices=[0, 1], split_mode="layer", tensor_split=[1, 1], ubatch=1024,
+                   spec={"type": "draft-mtp", "n_max": 2, "model": "m/mtp.gguf", "bytes": 1 << 20})
+        _, f0 = placement(m, hw2(), cfg, r)
+        MiB = 1 << 20
+        cb = f0.per_gpu[0]["compute"]
+        self.assertEqual(f0.per_gpu[1]["compute"], cb)                   # absent: both cards carry the same term
+        _, f1 = placement(m, hw2(), dict(cfg, draft_ubatch=1024), r)     # equal to the main ubatch: no change
+        self.assertEqual([g["compute"] for g in f1.per_gpu], [cb, cb])
+        for dub in (512, 256):
+            _, f = placement(m, hw2(), dict(cfg, draft_ubatch=dub), r)
+            self.assertEqual(f.per_gpu[0], f0.per_gpu[0])                # the main-only card is untouched
+            want = cb + int(1.31 * (dub - 1024) * MiB)
+            self.assertEqual(f.per_gpu[1]["compute"], want)
+            self.assertEqual(f.per_gpu[1]["total"], f0.per_gpu[1]["total"] - cb + want)
+            self.assertLess(f.per_gpu[1]["total"], f0.per_gpu[1]["total"])
+        small = Rules(json.loads(json.dumps(r.data)))
+        small.data["buffers"] = [{"geom": m.geometry, "ubatch": 1024, "compute_mib_max": 100.0}]
+        _, ff = placement(m, hw2(), dict(cfg, draft_ubatch=256), small)   # never below the draft buffer itself
+        self.assertEqual(ff.per_gpu[1]["compute"], int(1.31 * 256 * MiB))
+        _, fa = placement(m, hw2(), dict(cfg, draft_ubatch=256, spec={"type": "draft-mtp", "n_max": 2}), r)
+        self.assertEqual(fa.per_gpu[1]["compute"], cb)                   # attached MTP head: no separate draft context
+        r.data["facts"]["draft_compute_mib_per_ubatch_token"] = {"value": 1.0}
+        _, fv = placement(m, hw2(), dict(cfg, draft_ubatch=512), r)
+        self.assertEqual(fv.per_gpu[1]["compute"], cb + int(1.0 * (512 - 1024) * MiB))
+
+    def test_draft_ubatch_from_rules_per_model(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "qa.gguf")
+        tiny_moe(p)
+        m = profile_from_gguf(read_gguf(p))
+        r = Rules(json.loads(json.dumps(RULES.data)))
+        self.assertNotIn("draft_ubatch_by_model", RULES.facts)           # ship gate not met: no model has a value
+        self.assertNotIn("draft_ubatch", base_config(m, "qa.gguf", 4096, r))
+        from ae.store import model_key
+        r.data["facts"]["draft_ubatch_by_model"] = {"value": {model_key("qa.gguf"): 256}}
+        self.assertEqual(base_config(m, "qa.gguf", 4096, r)["draft_ubatch"], 256)
+        self.assertNotIn("draft_ubatch", base_config(m, "other.gguf", 4096, r))
+
     def test_tiered_plan_tiny(self):
         d = tempfile.mkdtemp()
         p = os.path.join(d, "qa.gguf")
@@ -450,7 +499,6 @@ class TestMeasuredBest(unittest.TestCase):
     def test_ignored_entries(self):
         cases = {"image unavailable": ({}, {"available_images": ["prod", "combo"]}),
                  "unknown image": ({"image": "no-such-image"}, {}),
-                 "ctx below request": ({"ctx": 2048}, {}),
                  "other gguf": ({"gguf": "models/qa/other.gguf"}, {}),
                  "no prefill measured": ({"measured": {"tg": 50.0, "tg_4k": 40.0, "yardstick": "ae-speed-v1"}}, {})}
         for name, (over, kw) in cases.items():
@@ -462,6 +510,13 @@ class TestMeasuredBest(unittest.TestCase):
             got = plan(self.m, hw2(), self.g, r, ctx=4096, **kw)
             self.assertFalse(any(v["label"].endswith("/measured-best") for v in got["variants"]), name)
             self.assertEqual(got, plan(self.m, hw2(), self.g, self.bare(r), ctx=4096, **kw), name)
+        # measured below the requested ctx (council r5 item 1): kept at the requested ctx when the physics fit passes
+        r, e = self.rules(ctx=2048)
+        got = plan(self.m, hw2(), self.g, r, ctx=4096)
+        v = got["variants"][0]
+        self.assertEqual((v["label"], v["ctx"]), ("ae-llama/measured-best@2048", 4096))
+        self.assertEqual((v["predicted"]["fit_basis"], v["predicted"]["measured_ctx"]), ("physics", 2048))
+        self.assertEqual({k: v[k] for k in e["config"] if k != "ctx"}, {k: x for k, x in e["config"].items() if k != "ctx"})
         r, _ = self.rules()
         r.images["ae-llama"]["disabled"] = True
         self.assertFalse(any(v["label"].endswith("/measured-best") for v in plan(self.m, hw2(), self.g, r, ctx=4096)["variants"]))
@@ -507,6 +562,12 @@ class TestLearnMeasuredBest(unittest.TestCase):
         self.addCleanup(lambda: setattr(iterate, "AE", old[0]) or setattr(iterate, "probe", old[1])
                         or setattr(iterate, "MODELS_ROOT", old[2]))
         self.n = 0
+        # speed-path tests: the G2 gate is taken as passed here (tests/test_qgate.py covers it)
+        from unittest import mock
+        from ae import qgate
+        g = mock.patch.object(qgate, "g2_pass", return_value={"step": "qa", "cand": "qa"})
+        g.start()
+        self.addCleanup(g.stop)
 
     def rules(self):
         return Rules.load(os.path.join(self.ae, "rules.json"))
@@ -685,6 +746,21 @@ class TestLaunch(unittest.TestCase):
         self.assertIn("/app/llama", pa)
         self.assertIn("--kl-divergence", pa)
         self.assertNotIn("--spec-type", pa)
+
+    def test_draft_ubatch_flag(self):
+        """council r5 item 3: draft_ubatch adds --spec-draft-n-ubatch after the draft model; absent = today's argv."""
+        cfg = {"engine": "llamacpp", "image": "prod", "gguf": "models/x.gguf", "devices": [0, 1],
+               "split_mode": "layer", "tensor_split": [26, 22], "n_cpu_moe": 0, "ctx": 135168, "ubatch": 1024,
+               "batch": 2048, "fa": True, "kv_type": "f16", "kv_offload": True,
+               "spec": {"type": "draft-mtp", "n_max": 2, "model": "m/mtp.gguf"}, "env": {}}
+        plain = server_argv(cfg, RULES.images, "ae-run", 18295, "qa")
+        self.assertNotIn("--spec-draft-n-ubatch", plain)
+        a = server_argv(dict(cfg, draft_ubatch=256), RULES.images, "ae-run", 18295, "qa")
+        i = a.index("--spec-draft-n-ubatch")
+        self.assertEqual(a[i - 2:i + 2], ["--spec-draft-ngl", "99", "--spec-draft-n-ubatch", "256"])
+        self.assertEqual(a[:i] + a[i + 2:], plain)                      # nothing else moved
+        head_less = dict(cfg, draft_ubatch=256, spec={"type": "draft-mtp", "n_max": 2})   # attached MTP: no draft context
+        self.assertNotIn("--spec-draft-n-ubatch", server_argv(head_less, RULES.images, "ae-run", 18295, "qa"))
 
     def test_config_id_ignores_annotations(self):
         a = {"engine": "llamacpp", "x": 1}

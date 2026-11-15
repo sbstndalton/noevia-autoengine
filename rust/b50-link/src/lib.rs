@@ -9,12 +9,16 @@
 //!      ring-reuse/timeline race needs a device-timeline-reset fix; see git history / STATE notes).
 pub mod ze;
 pub mod zeapi;
+pub mod qgroups;
 pub mod ring;
 pub mod devring;
 pub mod prof;
 pub mod xchg;
+pub mod xpipe; // council r1 item 5: chunked large-message exchange (GGML_SYCL_XCHG_CHUNKS)
 #[cfg(test)]
 mod xchg_sim; // no-GPU fault-injection harness of the exchange (b50-linkstall)
+#[cfg(test)]
+mod xpipe_sim; // no-GPU harness of the chunked exchange (two queues per simulated card)
 
 #[cfg(feature = "trace")]
 pub mod trace;

@@ -43,13 +43,23 @@ pub fn config_id(cfg: &Value) -> String {
     hex[..12].to_string()
 }
 
+/// `env` starts with AE_LOAD_HYGIENE=1 (council r2 item 2): no MAP_POPULATE of the whole file, and file pages dropped
+/// after each tensor is copied out of the mapping (GPU uploads, CPU_REPACK experts).
 pub fn base_config(_m: &ModelProfile, gguf_rel: &str, ctx: i64, rules: &Rules) -> Value {
-    json!({
+    let mut cfg = json!({
         "engine": "llamacpp", "image": rules.fact_s("baseline_image", "prod"), "gguf": gguf_rel,
         "devices": [0], "split_mode": "none", "tensor_split": null, "n_cpu_moe": 0,
         "ctx": ctx, "ubatch": 1024, "batch": 2048, "fa": true, "kv_type": "f16", "kv_offload": true,
-        "spec": null, "threads": null, "no_warmup": false, "mem_limit_gb": null, "env": {}
-    })
+        "spec": null, "threads": null, "no_warmup": false, "mem_limit_gb": null, "env": {"AE_LOAD_HYGIENE": "1"}
+    });
+    // council r5 item 3: --spec-draft-n-ubatch for the draft context, per model (rules facts.draft_ubatch_by_model);
+    // absent = today's argv and plans. Only meaningful with a separate-file draft: enumerate_variants drops it otherwise.
+    let by_model = rules.fact("draft_ubatch_by_model", json!({}));
+    let dub = get(&by_model, &model_key(gguf_rel));
+    if truthy(dub) {
+        set(&mut cfg, "draft_ubatch", json!(as_int(dub).unwrap_or(0)));
+    }
+    cfg
 }
 
 fn set(c: &mut Value, k: &str, v: Value) {
@@ -177,6 +187,23 @@ pub struct Fit {
     pub ram_budget: i64,
     pub nvme_bytes: i64,
     pub reasons: Vec<String>,
+}
+
+/// The draft context's ubatch when it is set and a separate-file draft (a head GGUF) runs, else 0.
+fn draft_ubatch_of(cfg: &Value) -> i64 {
+    if truthy(get(get(cfg, "spec"), "model")) { as_int(get(cfg, "draft_ubatch")).unwrap_or(0) } else { 0 }
+}
+
+/// Compute term of the draft card with `draft_ubatch` set (council r5 item 3; see ae/planner.py draft_compute_bytes).
+/// Without `draft_ubatch` the term is `cb` unchanged.
+fn draft_compute_bytes(rules: &Rules, cfg: &Value, ubatch: i64, cb: i64) -> i64 {
+    let dub = draft_ubatch_of(cfg);
+    if dub == 0 {
+        return cb;
+    }
+    let per = rules.fact_f("draft_compute_mib_per_ubatch_token", 1.31);
+    let mib = (1u64 << 20) as f64;
+    (cb + (per * (dub - ubatch) as f64 * mib) as i64).max((per * dub as f64 * mib) as i64)
 }
 
 pub fn compute_buffer_bytes(rules: &Rules, ubatch: i64, geom: Option<&str>) -> i64 {
@@ -333,11 +360,13 @@ pub fn placement(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) ->
     let mut fit = Fit { ok: true, cpu_expert_bytes: cpu_exp, ram_budget: ram_budget(rules, hw), ..Default::default() };
     let ubatch = as_int(get(cfg, "ubatch")).unwrap_or(0);
     let cb = compute_buffer_bytes(rules, ubatch, Some(&m.geometry()));
+    let cbd = draft_compute_bytes(rules, cfg, ubatch, cb);
     for d in 0..n {
         let gi = devs[d];
-        let tot = w[d] + kv[d] + if !(gpu0w && d == 0) { cb } else { 0 };
+        let cbg = if d == dd { cbd } else { cb };
+        let tot = w[d] + kv[d] + if !(gpu0w && d == 0) { cbg } else { 0 };
         let u = usable_vram(rules, hw, gi, ncm != 0 || ssd);
-        fit.per_gpu.push(PerGpu { gpu: gi, weights: w[d], experts: ew[d], kv: kv[d], compute: cb, total: tot, usable: u });
+        fit.per_gpu.push(PerGpu { gpu: gi, weights: w[d], experts: ew[d], kv: kv[d], compute: cbg, total: tot, usable: u });
         if tot > u {
             fit.ok = false;
             fit.reasons.push(format!("gpu{} needs {:.2} GiB > usable {:.2} GiB", gi, tot as f64 / GIB, u as f64 / GIB));
@@ -822,9 +851,10 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                     continue;
                 }
                 let feats = get(info, "features");
-                // 017a: the trimmed head cannot be cut from a tensor-split output tensor (meta-backend chunk assert)
+                // 017a: the trimmed head could not be cut from a tensor-split output tensor (meta-backend chunk assert);
+                // images with trimts (feature mtp_trim_tensor, master 6dad3f6+) can (0616 G2 pass, lead 23:49Z)
                 if has_sp && get(sp, "type").as_str() == Some("draft-mtp") && !truthy(get(sp, "model")) && truthy(get(feats, "mtp_trim"))
-                    && get(&v, "split_mode").as_str() != Some("tensor")
+                    && (get(&v, "split_mode").as_str() != Some("tensor") || truthy(get(feats, "mtp_trim_tensor")))
                 {
                     let vocab = crate::pyutil::py_str(&rules.fact("mtp_trim_vocab", json!(98304)));
                     let env = merge_env(&v, "LLAMA_MTP_DRAFT_VOCAB", json!(vocab));
@@ -861,6 +891,9 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
     }
     out.extend(strata_variants(m, hw, gguf_rel, ctx, rules));
     for v in out.iter_mut() {
+        if get(v, "draft_ubatch") != &Value::Null && !truthy(get(get(v, "spec"), "model")) {
+            v.as_object_mut().unwrap().remove("draft_ubatch");     // no separate draft file runs: nothing for the flag to size
+        }
         let p = predict(m, hw, v, rules);
         set(v, "predicted", p.value);
     }
@@ -944,8 +977,10 @@ fn pos_num(v: &Value) -> Option<f64> {
 
 /// rules.measured_best[model_key]: the best config measured on the ae-speed yardstick (ITERATIONS 041a/043a). It beats
 /// every physics prediction for this model: planned as `<image>/measured-best` with the measured tg/pp (the physics
-/// prediction kept beside it). Ignored when its image is not available, its gguf is another model, its ctx is below
-/// the requested ctx, or the measurement is incomplete.
+/// prediction kept beside it). Ignored when its image is not available, its gguf is another model, or the measurement is
+/// incomplete. Above its measured ctx (council r5 item 1) it is planned at the requested ctx as
+/// `<image>/measured-best@<measured ctx>` when the physics fit passes or a rules.measured_fit row shows the same config
+/// loaded at >= that ctx; else ignored.
 pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: i64, rules: &Rules, available_images: Option<&[String]>) -> Option<Value> {
     let e = rules.data.get("measured_best")?.as_object()?.get(&model_key(gguf_rel))?;
     let src = e.as_object()?.get("config")?.as_object()?;
@@ -959,9 +994,6 @@ pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ct
         Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64()?,
         _ => return None,
     };
-    if c < ctx {
-        return None;
-    }
     let img = src.get("image")?.as_str()?;
     if !image_available(rules, img, available_images) {
         return None;
@@ -973,6 +1005,17 @@ pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ct
         }
     }
     set(&mut cfg, "label", json!(format!("{}/measured-best", img)));
+    let mut fit_basis: Option<String> = None;
+    if c < ctx {
+        set(&mut cfg, "ctx", json!(ctx));
+        if placement(m, hw, &cfg, rules).1.ok {
+            fit_basis = Some("physics".into());
+        } else {
+            let row = measured_fit_row(m, gguf_rel, &cfg, rules)?;
+            fit_basis = Some(format!("measured_fit {}", crate::pyutil::py_str(get(&row, "src"))));
+        }
+        set(&mut cfg, "label", json!(format!("{}/measured-best@{}", img, c)));
+    }
     let phys = predict(m, hw, &cfg, rules).value;
     let wl = rules.fact("workload", json!({"prompt": 4096, "gen": 512}));
     let latency = as_f64(get(&wl, "prompt")).unwrap() / pp.max(1e-9) + as_f64(get(&wl, "gen")).unwrap() / tg.max(1e-9);
@@ -985,8 +1028,94 @@ pub fn measured_best_variant(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ct
     set(&mut pred, "measured", meas.clone());
     set(&mut pred, "measured_src", get(e, "src").clone());
     set(&mut pred, "physics", physics);
+    if let Some(fb) = fit_basis {
+        // the measurement was at ctx c; the fit at the requested ctx is the physics one or a measured load
+        set(&mut pred, "measured_ctx", json!(c));
+        set(&mut pred, "fit_basis", json!(fb));
+        set(&mut pred, "fit", json!(true));
+        set(pred.get_mut("physics").unwrap(), "fit", phys["fit"].clone());
+    }
     set(&mut cfg, "predicted", pred);
     Some(cfg)
+}
+
+/// Keys that do not decide whether a config loads at a ctx: the image (same engine), its env switches, the ctx itself.
+pub const MEASURED_FIT_IGNORE: [&str; 8] = ["label", "why", "predicted", "role", "step", "image", "env", "ctx"];
+
+fn int_val(v: Option<&Value>) -> Option<i64> {
+    match v {
+        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64(),
+        _ => None,
+    }
+}
+
+/// The config's keys that decide a load at a ctx; an empty or null value counts as absent (`extra_args: []`).
+fn fit_key(cfg: &Value) -> Value {
+    let mut o = Map::new();
+    for (k, v) in cfg.as_object().unwrap() {
+        let empty = match v {
+            Value::Null => true,
+            Value::Array(a) => a.is_empty(),
+            Value::Object(x) => x.is_empty(),
+            _ => false,
+        };
+        if !empty && !MEASURED_FIT_IGNORE.contains(&k.as_str()) {
+            o.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(o)
+}
+
+/// rules.measured_fit: configs measured to load and run at a ctx (0513 tools/fit128k.py, -c 135168, ~128K-token
+/// prompt). The first ok row of this model whose config (on base_config) equals cfg on every key but
+/// MEASURED_FIT_IGNORE, with the same engine and a ctx >= cfg's; else None.
+pub fn measured_fit_row(m: &ModelProfile, gguf_rel: &str, cfg: &Value, rules: &Rules) -> Option<Value> {
+    let want = fit_key(cfg);
+    let ctx = int_val(cfg.get("ctx")).unwrap_or(0);
+    let key = model_key(gguf_rel);
+    for row in rules.measured_fit() {
+        let Some(rc) = row.get("config").and_then(|c| c.as_object()) else { continue };
+        if row.get("model").and_then(|x| x.as_str()) != Some(key.as_str()) || row.get("ok") != Some(&Value::Bool(true)) {
+            continue;
+        }
+        let Some(c) = int_val(rc.get("ctx")) else { continue };
+        if c < ctx || rc.get("gguf").and_then(|g| g.as_str()) != Some(gguf_rel) {
+            continue;
+        }
+        let mut full = base_config(m, gguf_rel, c, rules);
+        for (k, v) in rc {
+            set(&mut full, k, v.clone());
+        }
+        if py_eq(&fit_key(&full), &want) {
+            return Some(row.clone());
+        }
+    }
+    None
+}
+
+/// An unmeasured variant whose physics tg is above this multiple of the model's measured tg ranks below the others.
+pub const MEASURED_TG_RATIO_MAX: f64 = 1.5;
+
+/// Above the measured ctx (council r5 item 1): physics predictions far above what the model measured (Flash-Next tiered
+/// ~103 t/s physics vs 18.1 measured) rank below the others, so a dropped measured-best does not hand the plan to an
+/// unmeasured layout (upstream/tiered).
+fn rank_below_measured(gguf_rel: &str, ctx: i64, variants: &mut [Value], rules: &Rules) {
+    let Some(e) = rules.data.get("measured_best").and_then(|t| t.as_object()).and_then(|t| t.get(&model_key(gguf_rel))) else { return };
+    let Some(src) = e.get("config").and_then(|c| c.as_object()) else { return };
+    let (Some(tg), Some(c)) = (pos_num(get(get(e, "measured"), "tg")), int_val(src.get("ctx"))) else { return };
+    if ctx <= c {
+        return;
+    }
+    for v in variants.iter_mut() {
+        let p = v.as_object_mut().unwrap().get_mut("predicted").unwrap().as_object_mut().unwrap();
+        if p.get("ranked_below").map_or(false, truthy) || p.get("basis").and_then(|b| b.as_str()) == Some("measured-best") {
+            continue;
+        }
+        let ptg = p.get("tg").and_then(as_f64).unwrap_or(0.0);
+        if ptg > MEASURED_TG_RATIO_MAX * tg {
+            p.insert("ranked_below".into(), json!({"lever": "measured-best", "tg": p["tg"].clone(), "measured_tg": num(tg), "max_ratio": num(MEASURED_TG_RATIO_MAX)}));
+        }
+    }
 }
 
 // ------------------------------------------------------------------ candidate choice
@@ -1017,6 +1146,7 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
             truthy(get(p, "fit")) || as_f64(get(p, "nvme_gb")).unwrap_or(0.0) > 0.0
         })
         .collect();
+    rank_below_measured(gguf_rel, ctx, &mut variants, rules);
     let ranked_below = |v: &Value| truthy(get(get(v, "predicted"), "ranked_below"));
     variants.sort_by(|x, y| ranked_below(x).cmp(&ranked_below(y)).then(pred_latency(x).partial_cmp(&pred_latency(y)).unwrap()));
     let mb = measured_best_variant(m, hw, gguf_rel, ctx, rules, a.available_images);

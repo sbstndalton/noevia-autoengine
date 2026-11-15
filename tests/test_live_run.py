@@ -251,6 +251,23 @@ class FrozenTests(unittest.TestCase):
         self.assertIn("--n-cpu-moe 42", fn)
         self.assertNotIn(" --rm", fn)
 
+    def test_draft_ubatch_flag(self):
+        """council r5 item 3: models.<k>.draft_ubatch adds --spec-draft-n-ubatch where a draft head runs; absent = unchanged."""
+        fz = lr.load_frozen(EXAMPLE)
+        base = lr.build_run_argv(fz, "flashnext", "993")
+        self.assertNotIn("--spec-draft-n-ubatch", base)
+        fz["models"]["flashnext"]["draft_ubatch"] = 256
+        a = lr.build_run_argv(fz, "flashnext", "993")
+        self.assertEqual(a[a.index("--spec-draft-n-ubatch") + 1], "256")
+        self.assertEqual(a.count("--spec-draft-n-ubatch"), 1)
+        self.assertEqual([x for x in a if x != "--spec-draft-n-ubatch" and x != "256"], [x for x in base if x != "256"])
+        fz["models"]["27b"]["draft_ubatch"] = 256       # no --model-draft in this entry: nothing to size
+        self.assertNotIn("--spec-draft-n-ubatch", lr.build_run_argv(fz, "27b", "993"))
+
+    def test_draft_ubatch_rejected_when_not_positive_int(self):
+        for bad in (0, -1, "256", True):
+            self.assertIn("draft_ubatch", self._bad(lambda d, b=bad: d["models"]["flashnext"].update(draft_ubatch=b)))
+
     def test_cache_ram_added_when_missing(self):
         fz = lr.load_frozen(EXAMPLE)
         i = fz["models"]["27b"]["flags"].index("--cache-ram")
@@ -909,6 +926,25 @@ class ReviewFixTests(unittest.TestCase):
         self.assertEqual(pre[pre.index("--n-cpu-moe") + 1], "34")
         self.assertEqual(pre[pre.index("--gguf") + 1], f"{lr.MODELS_DIR}/{m['gguf']}")
         self.assertEqual(pre[pre.index("--rank") + 1], "r.tsv")
+
+    def test_gpu_pages_dropped_after_each_model_exits(self):
+        h = FakeHost()
+        r = make_runner(h)
+        self.assertEqual(r.all(), 0, open(r.log_path).read())
+        fz = lr.load_frozen(EXAMPLE, h)
+        drops = [c for c in h.cmds if len(c) > 1 and c[1] == "drop"]
+        self.assertEqual(len(drops), 2)
+        for c, model in zip(drops, ("27b", "flashnext")):
+            m = fz["models"][model]
+            self.assertEqual(c[c.index("--gguf") + 1], f"{lr.MODELS_DIR}/{m['gguf']}")
+            self.assertEqual(c[c.index("--class") + 1], "dense,gpu_experts")    # never the CPU experts
+            fl = m["flags"]
+            ncm = fl[fl.index("--n-cpu-moe") + 1] if "--n-cpu-moe" in fl else "0"
+            self.assertEqual(c[c.index("--n-cpu-moe") + 1], ncm)
+        # each drop comes after that model's container was removed
+        rms = [i for i, c in enumerate(h.cmds) if c[:3] == ["docker", "rm", "-f"]]
+        for c in drops:
+            self.assertTrue(any(i < h.cmds.index(c) for i in rms))
 
     def test_preflight_fails_on_leftover_gpu_container(self):
         h = FakeHost()

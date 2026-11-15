@@ -132,6 +132,7 @@ int g_ggml_sycl_xmx_glu_max_cols = GGML_SYCL_XMX_GLU_MAX_COLS;
 int g_ggml_sycl_prioritize_dmmv = 0;
 int g_ggml_sycl_xmx_gather_types = GGML_SYCL_XMX_GATHER_TYPES_DEFAULT;
 int g_ggml_sycl_iq4nl_ncols = 1;
+int g_ggml_sycl_iq4_reorder = 0;      // GGML_SYCL_IQ4_REORDER: SoA reorder + reordered MMVQ for 2D IQ4_NL / IQ4_XS weights (llama.cpp #31998 port, default off)
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_dynamic_precision = GGML_SYCL_DYNAMIC_PRECISION_DEFAULT;
@@ -168,8 +169,10 @@ int g_ggml_sycl_host_pinned_mem_2g = 0;
 int g_ggml_sycl_upload_staging_slots = 4;
 int g_ggml_sycl_get_mem_api = MEMORY_API_TYPE_LEVEL_ZERO;
 int g_ggml_sycl_enable_sparse_fa = 0;
+int g_ggml_sycl_top_k_mask = 0;        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
+int g_ggml_sycl_sparse_fa_max_rows = 0;
 int g_ggml_sycl_graph_eviction_timeout = 10;
 
 #if GGML_SYCL_DNNL
@@ -486,6 +489,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_graph_eviction_timeout = ggml_sycl_get_env("GGML_SYCL_GRAPH_EVICTION_TIMEOUT", 10);
         g_ggml_sycl_xmx_gather_types = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_TYPES", GGML_SYCL_XMX_GATHER_TYPES_DEFAULT);
         g_ggml_sycl_iq4nl_ncols = ggml_sycl_get_env("GGML_SYCL_IQ4NL_NCOLS", 1);
+        g_ggml_sycl_iq4_reorder = ggml_sycl_get_env("GGML_SYCL_IQ4_REORDER", 0);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_xmx_gather_shapes = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_SHAPES", GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT);
         g_ggml_sycl_dynamic_precision =
@@ -521,8 +525,10 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_upload_staging_slots = std::max(0, ggml_sycl_get_env("GGML_SYCL_UPLOAD_STAGING_SLOTS", 4));
 
         g_ggml_sycl_enable_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA", 0);
+        g_ggml_sycl_top_k_mask = ggml_sycl_get_env("GGML_SYCL_TOP_K_MASK", 0);
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
+        g_ggml_sycl_sparse_fa_max_rows = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MAX_ROWS", 0);
 
         GGML_SYCL_DEBUG("[SYCL] call ggml_check_sycl\n");
 
@@ -612,6 +618,7 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_OPT: %d\n", g_ggml_sycl_enable_optimize);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_TYPES: %d\n", g_ggml_sycl_xmx_gather_types);
         GGML_LOG_INFO("  GGML_SYCL_IQ4NL_NCOLS: %d\n", g_ggml_sycl_iq4nl_ncols);
+        GGML_LOG_INFO("  GGML_SYCL_IQ4_REORDER: %d\n", g_ggml_sycl_iq4_reorder);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_SHAPES: %d\n", g_ggml_sycl_xmx_gather_shapes);
         GGML_LOG_INFO("  GGML_SYCL_DYNAMIC_PRECISION: %s\n",
@@ -657,8 +664,10 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_HOST_PINNED_MEM_2G: %d\n", g_ggml_sycl_host_pinned_mem_2g);
 
         GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA: %d\n", g_ggml_sycl_enable_sparse_fa);
+        GGML_LOG_INFO("  GGML_SYCL_TOP_K_MASK: %d\n", g_ggml_sycl_top_k_mask);
         GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA_DEBUG: %d\n", g_ggml_sycl_debug_sparse_fa);
         GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA_MARGIN: %d\n", g_ggml_sycl_sparse_fa_margin);
+        GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA_MAX_ROWS: %d\n", g_ggml_sycl_sparse_fa_max_rows);
 
 /* NOT REMOVE, keep it for next optimize for XMX.
 #if defined(GGML_SYCL_SUPPORT_XMX) && !defined(GGML_SYCL_FORCE_MMQ)
@@ -864,6 +873,8 @@ ggml_backend_sycl_buffer_init_tensor(ggml_backend_buffer_t buffer,
             case GGML_TYPE_Q6_K:
             case GGML_TYPE_IQ3_XXS:
             case GGML_TYPE_IQ3_S:
+            case GGML_TYPE_IQ4_NL:
+            case GGML_TYPE_IQ4_XS:
             case GGML_TYPE_MXFP4:{
                 ggml_tensor_extra_gpu * extra = new ggml_tensor_extra_gpu{};
                 tensor->extra                 = extra;
@@ -4474,6 +4485,10 @@ inline bool ggml_sycl_supports_reorder_mmvq(enum ggml_type type) {
         case GGML_TYPE_IQ3_XXS:
         case GGML_TYPE_IQ3_S:
             return true;
+        case GGML_TYPE_IQ4_NL:
+        case GGML_TYPE_IQ4_XS:
+            // off by default: the 27B's iq4_xs gate + q5_K up plain-layout fused GLU declines reordered weights
+            return g_ggml_sycl_iq4_reorder != 0;
         default:
             return false;
     }
@@ -5129,6 +5144,20 @@ static bool reorder_qw_iq3_xxs_moe(uint8_t * data_device, size_t expert_bytes, i
     return true;
 }
 
+// IQ4_NL / IQ4_XS: the qs go to the front, everything before them (d, plus the IQ4_XS scales) is the block's
+// record in the tail
+template <typename block_t>
+static bool reorder_qw_iq4(uint8_t * data_device, size_t size, dpct::queue_ptr stream) {
+    constexpr size_t record_size = offsetof(block_t, qs);
+    return reorder_qw_planar<block_t>(__func__, data_device, size, record_size, sizeof(block_t) - record_size,
+        [](const block_t & x, int64_t ib, uint8_t * tail, int64_t) {
+            const uint8_t * record = reinterpret_cast<const uint8_t *>(&x);
+            for (size_t j = 0; j < record_size; ++j) {
+                tail[ib * record_size + j] = record[j];
+            }
+        }, stream);
+}
+
 static bool reorder_qw(const ggml_tensor * src0, dpct::queue_ptr stream) {
     uint8_t * data_device = (uint8_t *) src0->data;
     size_t ncols = src0->ne[0];
@@ -5185,6 +5214,10 @@ static bool reorder_qw(const ggml_tensor * src0, dpct::queue_ptr stream) {
             return reorder_qw_iq3_xxs(data_device, size, stream);
         case GGML_TYPE_IQ3_S:
             return reorder_qw_iq3_s(data_device, size, stream);
+        case GGML_TYPE_IQ4_NL:
+            return reorder_qw_iq4<block_iq4_nl>(data_device, size, stream);
+        case GGML_TYPE_IQ4_XS:
+            return reorder_qw_iq4<block_iq4_xs>(data_device, size, stream);
         default:
             return false;
     }
@@ -5549,8 +5582,8 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
     }
 
     // gate and up of one type the XMX kernel handles, it needs the reorder layout like the unfused mmvq path
-    if (wg->type == wu->type && gate->src[1] == act && act->ne[1] >= ggml_sycl_xmx_min_cols(wu->type) &&
-        act->ne[1] <= g_ggml_sycl_xmx_glu_max_cols) {
+    if (wg->type == wu->type && ggml_sycl_xmx_supports_type(wu->type) && gate->src[1] == act &&
+        act->ne[1] >= ggml_sycl_xmx_min_cols(wu->type) && act->ne[1] <= g_ggml_sycl_xmx_glu_max_cols) {
         opt_for_reorder(&ctx, wu, act, up, mul_mat_algo::MMVQ);
         opt_for_reorder(&ctx, wg, act, gate, mul_mat_algo::MMVQ);
         if (can_use_xmx_batch(ctx.device, wu, act) && can_use_xmx_batch(ctx.device, wg, act) &&
@@ -6306,6 +6339,9 @@ static bool ggml_sycl_compute_forward(ggml_backend_sycl_context & ctx, struct gg
             break;
         case GGML_OP_LIGHTNING_INDEXER:
             ggml_sycl_op_lightning_indexer(ctx, dst);
+            break;
+        case GGML_OP_TOP_K_MASK:
+            ggml_sycl_op_top_k_mask(ctx, dst);
             break;
         case GGML_OP_DUP:
             ggml_sycl_dup(ctx, dst);
@@ -7644,6 +7680,8 @@ static bool do_ggml_backend_sycl_device_supports_op(ggml_backend_dev_t dev, cons
                 op->src[2]->type == GGML_TYPE_F32 &&
                 (op->src[3] == nullptr || op->src[3]->type == GGML_TYPE_F32) &&
                 op->type == GGML_TYPE_F32;
+        case GGML_OP_TOP_K_MASK:
+            return ggml_sycl_top_k_mask_supported(op);
         case GGML_OP_LIGHTNING_INDEXER:
             return op->src[0]->type == GGML_TYPE_F32 &&
                 (op->src[1]->type == GGML_TYPE_F16 || op->src[1]->type == GGML_TYPE_F32 ||
@@ -8117,6 +8155,7 @@ struct ggml_backend_sycl_comm_context {
     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
     ggml_sycl_b50link_devring * devring = nullptr; // b50-link device ring (GGML_SYCL_B50LINK=1), else null
     ggml_sycl_b50link_xchg *    xrelay  = nullptr; // b50-link S2.1 event-ordered exchange (GGML_SYCL_B50LINK=2), else null
+    ggml_sycl_b50link_xpipe *   xpipe   = nullptr; // council r1 item 5 chunked large exchange (GGML_SYCL_XCHG_CHUNKS), else null
     bool null_xchg = false; // GGML_SYCL_B50LINK_NULL=1: skip every allreduce (timing ceiling only, OUTPUT INVALID)
 
     void free_host() {
@@ -8218,6 +8257,7 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
     if (comm->host_bytes < nbytes) {
         q0->wait();
         q1->wait();
+        ggml_sycl_b50link_xpipe_drain(comm->xpipe); // its H2D chunks read host_in from a second queue
         comm->free_host();
         // single pair only: this path's host waits below already serialize reuse, so the fast-path
         // ring is not needed here (and would waste 4x pinned memory on Windows)
@@ -8227,6 +8267,16 @@ static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_contex
         comm->host_in[1]     = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
         GGML_ASSERT(comm->host_out[0][0] && comm->host_in[0] && comm->host_out[1][0] && comm->host_in[1]);
         comm->host_bytes = nbytes;
+    }
+
+    // council r1 item 5 (GGML_SYCL_XCHG_CHUNKS, default off): a large message goes in chunks through the same
+    // staging, its H2D on a second queue per card; the add kernels depend on the returned events (fast = 1)
+    if (comm->xpipe) {
+        sycl::event ev[2];
+        if (ggml_sycl_b50link_xpipe_exchange(comm->xpipe, q0, q1, dst0, src1, dst1, src0, nbytes, comm->host_out[0][0],
+                                             comm->host_out[1][0], comm->host_in[0], comm->host_in[1], ev)) {
+            return { { ev[0], ev[1] }, 1 };
+        }
     }
 
     sycl::event e0 = q0->memcpy(comm->host_out[0][0], src0, nbytes); // q0 ctx -> q0-ctx buffer
@@ -8285,6 +8335,7 @@ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends)
 #endif
     ctx->devring = ggml_sycl_b50link_devring_init(sctx0->stream(), sctx1->stream());
     if (ctx->comm_exchange == ggml_sycl_comm_exchange) {
+        ctx->xpipe = ggml_sycl_b50link_xpipe_init(sctx0->stream(), sctx1->stream()); // also behind B50LINK=2 (large messages)
         ctx->xrelay = ggml_sycl_b50link_xchg_init(sctx0->stream(), sctx1->stream());
         if (ctx->xrelay) {
             ctx->comm_exchange = ggml_sycl_comm_exchange_b50l;
@@ -8319,6 +8370,8 @@ void ggml_backend_sycl_comm_free(void * comm_ctx_v) {
             sctx0->b50l_xrelay = sctx1->b50l_xrelay = nullptr;
             ggml_sycl_b50link_xchg_free(comm_ctx->xrelay);
             comm_ctx->xrelay = nullptr;
+            ggml_sycl_b50link_xpipe_free(comm_ctx->xpipe); // drains its second queues before the staging goes
+            comm_ctx->xpipe = nullptr;
             comm_ctx->free_host();
         } catch (...) { /* best effort during shutdown */ }
     }
@@ -8484,8 +8537,10 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 
     return true;
 }
-catch (const sycl::exception &) { return false; }
-catch (...)                     { return false; }
+// a throw after a chunked exchange may have skipped the add kernels that order its second-queue uploads: drain them
+// (no-op unless GGML_SYCL_XCHG_CHUNKS is on)
+catch (const sycl::exception &) { if (comm_ctx_v) ggml_sycl_b50link_xpipe_drain(static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v)->xpipe); return false; }
+catch (...)                     { if (comm_ctx_v) ggml_sycl_b50link_xpipe_drain(static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v)->xpipe); return false; }
 
 #ifdef GGML_SYCL_SSD_TIER
 namespace ssd { namespace gpu { struct provider_v1; } }

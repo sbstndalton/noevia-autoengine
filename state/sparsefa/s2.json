@@ -1,0 +1,12 @@
+{
+ "name": "s2",
+ "rounds": 2,
+ "baseline": "off",
+ "images": {"ae-llama-sparsefa": {"ref": "autoengine-llama:ec8246a-sparsefa", "tool": "/app/llama-server"}},
+ "note": "r1-sparsefa item 7 ship check: image ec8246a-sparsefa, off vs SPARSE_FA=1 (1-row, step 0) vs SPARSE_FA=1+MAX_ROWS=4; C1 interleaved (off fa1 mr4) x 2; 3-needle @64K + 512-token decode at depth",
+ "arms": [
+  {"id": "off", "measure": "needle", "needle_lengths": [63000], "story_tokens": 512, "set": {"image": "ae-llama-sparsefa"}},
+  {"id": "fa1", "measure": "needle", "needle_lengths": [63000], "story_tokens": 512, "vs": "off", "set": {"image": "ae-llama-sparsefa"}, "env": {"GGML_SYCL_SPARSE_FA": 1}},
+  {"id": "mr4", "measure": "needle", "needle_lengths": [63000], "story_tokens": 512, "vs": "fa1", "set": {"image": "ae-llama-sparsefa"}, "env": {"GGML_SYCL_SPARSE_FA": 1, "GGML_SYCL_SPARSE_FA_MAX_ROWS": 4}}
+ ]
+}
