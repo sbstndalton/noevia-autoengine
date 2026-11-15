@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=4200 est=35 idle=1800 lock=yes containers=r3fuse-tbo,r3fuse-run,ae-run
+# r3-27bfuse (council r3 item 5 + r1 item 12 + r2 item 6): image autoengine-llama:915cf22-27bfuse, 27B frozen config: tbo SYCL0/1 switches 0/1 with output hashes, greedy 3x512 off vs all-on (bisect if different), op profile off/on, then 4K ABAB (ae iter-abab) only if identity passes
+# enqueued 2026-11-14T19:37:01Z by r3-27bfuse
+bash /home/sebastian/noevia-work/autoengine-r3-27bfuse/state/27bfuse/job.sh 915cf22
