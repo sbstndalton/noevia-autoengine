@@ -1,0 +1,10 @@
+{
+ "name": "s0",
+ "rounds": 2,
+ "baseline": "off",
+ "note": "r1-sparsefa step 0: frozen Flash-Next, GGML_SYCL_SPARSE_FA=1 (no DEBUG, existing 1-row path) vs off; C1 ABAB, 3-needle recall + decode at depth 32K/63K both rounds, ae-speed v1 (@4K, G2, smoke) in round 1",
+ "arms": [
+  {"id": "off", "measure": "needle", "speed_rounds": [1]},
+  {"id": "on", "measure": "needle", "speed_rounds": [1], "vs": "off", "env": {"GGML_SYCL_SPARSE_FA": 1}}
+ ]
+}
