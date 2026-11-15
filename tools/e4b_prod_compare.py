@@ -41,7 +41,8 @@ from demo_quality import compare_steps, host_state        # noqa: E402
 NAME, PORT = "ae-live", 18300
 BASE = f"http://127.0.0.1:{PORT}"
 PROD = "noevia-inference-llama-1"
-MODEL = "gemma-4-E4B-it-qat-UD-Q4_K_XL"
+E4B = "gemma-4-E4B-it-qat-UD-Q4_K_XL"
+MODEL = E4B                                         # the arm's model (run_arm sets it)
 PROD_INI = "/srv/noevia-models/config/llamacpp/models.ini"
 GPU1 = "/dev/dri/by-path/pci-0000:08:00.0-render"
 _RULES = json.load(open(os.path.join(ROOT, "rules.json")))
@@ -63,6 +64,15 @@ ARMS.update({"C": ("vk", True, CPU_REF, {"gpu": False, "g2n": 24, "speed": "none
              # P1 scoping check: production CLI and [*] unchanged, only the E4B section turns KV offload back on
              "Asec": ("vk", False, {**F16, "no-kv-offload": "false"}, {"g2n": 0, "speed": "quick"})})
 ORDER2 = ["C", "A24", "Akv16q", "Bkv24", "Bkv16", "Asec"]
+# jobs 0703/0704 (manager li103 item 1): the other GPU-served models.ini entries on production's image, as-is vs KV on the
+# GPU + f16 KV (CLI and [*] dropped AND the section set to false, so a model with its own `no-kv-offload = true` is covered too).
+# The CPU-only entries (device = none) cannot put KV on a GPU and are not tested.
+OTHER = {"q4b": "Qwen3.5-4B-UD-Q8_K_XL", "q9b": "Qwen3.5-9B-UD-Q4_K_XL", "g12": "gemma-4-12b-it-qat-q4_0",
+         "g26v": "gemma-4-26B_q4_0-it-Vulkan", "q35v": "Qwen3.6-35B-A3B-UD-Q4_K_XL-Vulkan"}
+for _k, _m in OTHER.items():
+    ARMS[f"{_k}-A"] = ("vk", False, {}, {"model": _m, "g2n": 8, "speed": "quick"})
+    ARMS[f"{_k}-kv16"] = ("vk", True, {**F16, "no-kv-offload": "false"}, {"model": _m, "g2n": 8, "speed": "quick"})
+ORDER3 = [f"{k}-{v}" for k in OTHER for v in ("A", "kv16")]
 JOB_BUDGET_S = 40 * 60          # no new arm after 40 min (evalq timeout 45 min)
 G2_N, G2_TOK, SMOKE_TOK = 8, 128, 512
 
@@ -254,8 +264,10 @@ def smoke(log) -> dict:
 
 
 def run_arm(arm: str, out: str, log) -> dict:
+    global MODEL
     img_key, kvo, over = ARMS[arm][:3]
     opt = ARMS[arm][3] if len(ARMS[arm]) > 3 else {}
+    MODEL = opt.get("model", E4B)                  # request/section name for this arm
     ini = open(PROD_INI).read()
     cmd = prod_cmd()
     if over:
@@ -269,7 +281,7 @@ def run_arm(arm: str, out: str, log) -> dict:
     os.makedirs(cache_dir, exist_ok=True)
     with open(os.path.join(cfg_dir, "models.ini"), "w") as f:
         f.write(ini)
-    res = {"arm": arm, "image": IMAGES[img_key], "kv_offload": kvo, "overrides": over, "cmd": cmd, "host_before": host_state(),
+    res = {"arm": arm, "model": MODEL, "image": IMAGES[img_key], "kv_offload": kvo, "overrides": over, "cmd": cmd, "host_before": host_state(),
            "prod_ini_sha256": hashlib.sha256(open(PROD_INI, "rb").read()).hexdigest(),
            "arm_ini_sha256": hashlib.sha256(ini.encode()).hexdigest()}
     argv = docker_argv(IMAGES[img_key], cmd, cfg_dir, cache_dir, gpu=opt.get("gpu", True))
@@ -380,9 +392,32 @@ def report2(out: str) -> str:
     return txt
 
 
+def report3(out: str) -> str:
+    """Jobs 0703/0704: per model, production as-is vs KV on the GPU + f16 KV (speed + quality vs as-is)."""
+    rows = ["| model | arm | cold 1st req s | decode short | @4K decode | @4K prefill | @4K TTFT s | smoke | kv16 vs A: top-1 / KL / identical / clear-div |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    for k, m in OTHER.items():
+        got = {v: json.load(open(os.path.join(out, f"{k}-{v}.json"))) for v in ("A", "kv16") if os.path.exists(os.path.join(out, f"{k}-{v}.json"))}
+        for v, r in got.items():
+            q = r.get("speed_quick")
+            qual = ""
+            if v == "kv16" and "A" in got and got["A"].get("g2_steps") and r.get("g2_steps"):
+                g = compare_steps(got["A"]["g2_steps"], r["g2_steps"])
+                qual = f"{g['top1']:.4f} / {g['kl_mean']:.5f} / {g['identical_prompts']}/{g['prompts']} / {len(g['clear_winner_divergences'])}"
+            if not q:
+                rows.append(f"| {m} | {v} | ERROR {r.get('error', '')[:120]} |||||||")
+                continue
+            rows.append(f"| {m} | {v} | {q['cold'].get('wall_s')} | {q['decode_short']['tg']} | {q['at4k']['tg']} | {q['at4k']['pp']} | "
+                        f"{q['at4k']['ttft_s']} | {r.get('smoke', {}).get('score')} | {qual} |")
+    txt = "\n".join(rows)
+    with open(os.path.join(out, "report3.md"), "w") as f:
+        f.write(txt + "\n")
+    return txt
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["run", "report", "report2"])
+    ap.add_argument("cmd", choices=["run", "report", "report2", "report3"])
     ap.add_argument("--arms", default=",".join(ORDER))
     ap.add_argument("--out", default=os.path.join(ROOT, "state", "e4bprod"))
     a = ap.parse_args(argv)
@@ -392,6 +427,9 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "report2":
         print(report2(a.out))
+        return 0
+    if a.cmd == "report3":
+        print(report3(a.out))
         return 0
     t0 = time.time()
     results = []
@@ -405,7 +443,8 @@ def main(argv=None) -> int:
             continue
         log(f"=== arm {arm} {ARMS[arm]}")
         results.append(run_arm(arm, a.out, log))
-    print(report2(a.out) if set(a.arms.split(",")) <= set(ORDER2) else report(a.out))
+    sel = set(a.arms.split(","))
+    print(report2(a.out) if sel <= set(ORDER2) else report3(a.out) if sel <= set(ORDER3) else report(a.out))
     ok = [r["arm"] for r in results if "error" not in r]
     log(f"arms measured: {ok or 'NONE'}")
     return 0 if ok else 1                    # every arm errored = nothing measured: fail the evalq job
