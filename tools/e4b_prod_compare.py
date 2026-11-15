@@ -100,7 +100,8 @@ def prod_cmd() -> list[str]:
 
 
 def docker_argv(image: str, cmd: list[str], cfg_dir: str, cache_dir: str) -> list[str]:
-    return ["docker", "run", "-d", "--name", NAME, "--device", f"{GPU1}:/dev/dri/renderD128:rwm",
+    gpu1 = os.path.realpath(GPU1)          # /dev/dri/renderD129; the by-path name has ':' which --device would split
+    return ["docker", "run", "-d", "--name", NAME, "--device", f"{gpu1}:/dev/dri/renderD128:rwm",
             "--group-add", render_gid(), "-p", f"127.0.0.1:{PORT}:8080",
             "-v", "/srv/noevia-models/models:/models:ro", "-v", f"{cfg_dir}:/config:ro", "-v", f"{cache_dir}:/cache",
             "-e", "LLAMA_CACHE=/cache", "-e", "XDG_CACHE_HOME=/tmp/cache", "--tmpfs", "/tmp:size=256m,mode=1777",

@@ -31,8 +31,10 @@ class T(unittest.TestCase):
         a = e.docker_argv("img:x", ["--port", "8080"], "/c", "/k")
         self.assertEqual(a[a.index("--name") + 1], "ae-live")
         self.assertIn("127.0.0.1:18300:8080", a)
-        self.assertTrue(any(x.startswith("/dev/dri/by-path/pci-0000:08:00.0-render:") for x in a))   # GPU1 only
-        self.assertFalse(any("04:00.0" in x for x in a))
+        dev = a[a.index("--device") + 1]
+        self.assertEqual(dev.count(":"), 2)                                  # src:dst:perm, nothing else
+        self.assertEqual(dev.split(":")[0], os.path.realpath(e.GPU1))        # GPU1 only
+        self.assertNotEqual(dev.split(":")[0], os.path.realpath("/dev/dri/by-path/pci-0000:04:00.0-render"))
 
     def test_verdict_identity(self):
         st = [[{"tok": "a", "top": {"a": -0.1, "b": -2.5}}, {"tok": "b", "top": {"b": -0.2, "c": -2.0}}]]
