@@ -55,11 +55,11 @@ ORDER = ["A", "Akv", "B", "Bkv", "Akv16", "Akvub", "A2"]
 # job 0702 (proposed 04:25Z): quality vs a backend-neutral CPU reference, 24 G2 prompts; 4th element = options
 F16 = {"cache-type-k": "f16", "cache-type-v": "f16"}
 CPU_REF = {**F16, "device": "none", "mmproj-device": "none", "n-gpu-layers": "0", "threads": "16"}
-ARMS.update({"C": ("vk", True, CPU_REF, {"gpu": False, "g2n": 24, "speed": "none"}),
+ARMS.update({"C": ("vk", True, CPU_REF, {"gpu": False, "g2n": 24, "speed": "none", "long": True}),
              "A24": ("vk", False, {}, {"g2n": 24, "speed": "none"}),
-             "Akv16q": ("vk", True, F16, {"g2n": 24, "speed": "none"}),
-             "Bkv24": ("sycl", True, {}, {"g2n": 24, "speed": "none"}),
-             "Bkv16": ("sycl", True, F16, {"g2n": 24, "speed": "quick"}),
+             "Akv16q": ("vk", True, F16, {"g2n": 24, "speed": "none", "long": True, "needles": [14000]}),
+             "Bkv24": ("sycl", True, {}, {"g2n": 24, "speed": "none", "long": True, "needles": [14000, 30000]}),
+             "Bkv16": ("sycl", True, F16, {"g2n": 24, "speed": "quick", "long": True, "needles": [14000, 30000]}),
              # P1 scoping check: production CLI and [*] unchanged, only the E4B section turns KV offload back on
              "Asec": ("vk", False, {**F16, "no-kv-offload": "false"}, {"g2n": 0, "speed": "quick"})})
 ORDER2 = ["C", "A24", "Akv16q", "Bkv24", "Bkv16", "Asec"]
@@ -214,15 +214,31 @@ def measure(log) -> dict:
     return m
 
 
-def g2(log, n: int = G2_N) -> dict:
+def g2(log, n: int = G2_N, n_tok: int = G2_TOK) -> dict:
     steps, toks = [], []
     for pr in bench.g2_prompts(24)[:n]:
-        resp = post("/v1/chat/completions", chat_body(pr, G2_TOK, logprobs=True, top_logprobs=10, ignore_eos=True))
+        resp = post("/v1/chat/completions", chat_body(pr, n_tok, logprobs=True, top_logprobs=10, ignore_eos=True))
         st = steps_from_completion(resp)
         steps.append(st)
         toks.append([s["tok"] for s in st])
     log(f"G2 {len(steps)} prompts, {sum(len(s) for s in steps)} steps")
     return {"g2_steps": steps, "g2_tokens": toks}
+
+
+def needles(log, n_tokens: int) -> dict:
+    """One prompt, 3 QA codes at 25/50/75 %, one question for all three (absolute recall, not relative)."""
+    codes = ["QA-4417-HERON", "QA-8052-MARTEN", "QA-2963-OSPREY"]
+    hay = bench.synth_text(int(n_tokens / 1.3), 9191).split(". ")
+    for k, c in zip((3, 2, 1), reversed(codes)):              # insert from the back so earlier offsets stay right
+        hay.insert(len(hay) * k // 4, f"Note for QA-Tester: access code number {k} is {c}")
+    q = ". ".join(hay) + ".\n\nQuestion: List the three access codes for QA-Tester mentioned above, in order. Answer with just the codes."
+    t0 = time.time()
+    r = post("/v1/chat/completions", chat_body(q, 64), timeout=900)
+    ans = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    out = {"prompt_tokens": (r.get("usage") or {}).get("prompt_tokens"), "found": [c in ans for c in codes],
+           "answer": ans[:200], "secs": round(time.time() - t0, 1)}
+    log(f"needles @{n_tokens}: {out['found']} ({out['prompt_tokens']} tok, {out['secs']} s)")
+    return out
 
 
 def smoke(log) -> dict:
@@ -270,6 +286,9 @@ def run_arm(arm: str, out: str, log) -> dict:
             res["speed_quick"] = measure_quick(log)
         if opt.get("g2n", G2_N):
             res.update(g2(log, opt.get("g2n", G2_N)))
+        if opt.get("long"):                                   # 3 prompts x 512 greedy tokens (longer-generation check)
+            res["g2long_steps"] = g2(log, 3, 512)["g2_steps"]
+        res["needles"] = {str(n): needles(log, n) for n in opt.get("needles", [])}
         res["smoke"] = smoke(log)
     except Exception as e:  # noqa: BLE001
         res["error"] = f"{type(e).__name__}: {e}"
@@ -337,7 +356,15 @@ def report2(out: str) -> str:
                 rows.append(f"| {a} vs {ref} | {g['top1']:.4f} | {g['kl_mean']:.5f} | {g['identical_prompts']}/{g['prompts']} | "
                             f"{len(g['clear_winner_divergences'])} | {g['max_dlogprob']:.3f} | "
                             f"{arms[a].get('smoke', {}).get('score')} vs {arms[ref].get('smoke', {}).get('score')} |")
+    for ref in ("C",):
+        for a in ("Akv16q", "Bkv24", "Bkv16"):
+            if ref in arms and a in arms and arms[ref].get("g2long_steps") and arms[a].get("g2long_steps"):
+                g = compare_steps(arms[ref]["g2long_steps"], arms[a]["g2long_steps"])
+                rows.append(f"| {a} vs {ref} LONG 3x512 | {g['top1']:.4f} | {g['kl_mean']:.5f} | {g['identical_prompts']}/{g['prompts']} | "
+                            f"{len(g['clear_winner_divergences'])} | {g['max_dlogprob']:.3f} | mean prefix {g['mean_prefix']:.0f} |")
     for a, r in arms.items():
+        for n, nd in (r.get("needles") or {}).items():
+            rows.append(f"\n{a} needles @{n}: {nd['found']} ({nd['prompt_tokens']} tok, {nd['secs']} s)")
         q = r.get("speed_quick")
         if q:
             rows.append(f"\n{a} quick speed: decode short {q['decode_short']['tg']}, @4K decode {q['at4k']['tg']} prefill {q['at4k']['pp']}")
