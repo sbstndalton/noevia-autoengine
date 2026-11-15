@@ -368,7 +368,7 @@
    }
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:615b831-master",
+   "ref": "autoengine-llama:2dd4f55-master",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -378,7 +378,7 @@
     "moe_q4_0_reorder": true,
     "mtp_trim_tensor": true
    },
-   "src": "master 615b831 (5f60181 + r3-fnlayout + r1-sparsefa GGML_SYCL_SPARSE_FA_MAX_ROWS default off); host-built 2026-11-15 02:11Z, compile check OK",
+   "src": "master 2dd4f55: everything shipped for both models (iq4 reorder, xchg chunks, trimts, sparse FA, hygiene) + r3-statepath (default off); host-built 2026-11-15 04:00Z, compile check OK; the cutover candidate image",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
@@ -410,6 +410,22 @@
     "mtp_trim_tensor": true
    },
    "src": "master 5f60181 pinned for the 27B measured_best (trimts + timeline + draftub + xchg; 0615 XCHG_CHUNKS=4 ABAB + 0616 trim G2)",
+   "tensor_env": {
+    "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
+   }
+  },
+  "ae-llama-m615": {
+   "ref": "autoengine-llama:615b831-master",
+   "engine": "llamacpp",
+   "tensor_split_ok": true,
+   "has_perplexity": false,
+   "tool": "/app/llama-server",
+   "features": {
+    "mtp_trim": true,
+    "moe_q4_0_reorder": true,
+    "mtp_trim_tensor": true
+   },
+   "src": "master 615b831 pinned for the Flash-Next measured_best (r1-sparsefa + r3-fnlayout + trimts + xchg; job 0618)",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
@@ -2438,12 +2454,12 @@
    "src": "alloc failure"
   }
  ],
- "updated_at": "2026-11-15T02:59:50Z",
+ "updated_at": "2026-11-15T03:36:46Z",
  "measured_best": {
   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599": {
    "config": {
     "engine": "llamacpp",
-    "image": "ae-llama-live",
+    "image": "ae-llama-m615",
     "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
     "devices": [
      0,
@@ -2472,7 +2488,9 @@
     "mem_limit_gb": 50,
     "env": {
      "AE_LOAD_HYGIENE": "1",
-     "GGML_OP_OFFLOAD_MIN_BATCH": "128"
+     "GGML_OP_OFFLOAD_MIN_BATCH": "128",
+     "GGML_SYCL_SPARSE_FA": "1",
+     "GGML_SYCL_SPARSE_FA_MAX_ROWS": "4"
     },
     "extra_args": [
      "--spec-draft-device",
@@ -2480,16 +2498,23 @@
     ]
    },
    "measured": {
-    "tg": 17.18,
-    "tg_4k": 15.75,
-    "pp": 225.7,
+    "tg": 17.34,
+    "tg_4k": 18.61,
+    "pp": 259.8,
     "yardstick": "ae-speed-v1",
-    "src_measure": "0621 ts42-d0 r1/r2 (51da580-live, 50g, -c 65536, prewarmed): @4K 16.26/15.23, short 17.12/17.23, pp 234.2/217.2, smoke 8; same-job frozen 26,22: @4K 14.13/15.04, pp 190.5/194.1"
+    "confirming_runs": 2,
+    "long_64k": {
+     "story_tg": 15.24,
+     "summary_tg": 18.01,
+     "needle_tg": 17.16,
+     "pp": 161.3,
+     "needle": true
+    }
    },
-   "src": "0621-ts42-d0",
-   "label": "ae-llama/measured-best",
-   "source": "learned",
-   "note": "council r3 item 4 (b), lead 01:08Z: -ts 42,7 puts layers 0-41 (all ncm layers) on SYCL0 and the MTP draft on SYCL0; vs frozen 26,22 in job 0621: pp +22.9/+11.9 %, @4K +15.0/+1.3 %, GPU1 13.01 -> 7.85 GiB used at 64K. Previous 045d entry: 26,22, 0517 18.1 / 18.4 / 240.8. 128K fit not measured for this layout (measured_fit 0513 is 26,22)."
+   "src": "abab-058-fnsparse B1+B2 + fnsparse-058 B (0618)",
+   "label": "ae-llama-m615/measured-best",
+   "source": "confirmed",
+   "note": "0618 (lead 01:49Z): master 615b831 + GGML_SYCL_SPARSE_FA=1 + MAX_ROWS=4 vs measured_best on 51da580-live. @4K ABAB: all 4 runs C1 CACHE-UNSTABLE (majflt 10-19k, host load ~14, migration I/O), pairs +11.5 / -7.2 % (mean +2.2 %): no regression signal, no clean claim; short decode -0.3 %, pp -2.8 %. 64K natural-text long_probe (1 run/arm, also unstable): story decode 11.69 -> 15.24 (+30 %), summary 14.85 -> 18.01 (+21 %), needle 14.11 -> 17.16 (+22 %), needle correct both, 64K prefill 168.5 -> 161.3 (-4.3 %). G2 job7: top-1 0.9962, KL 6.6e-4 (inside the A/A floor 0.989 / 9e-4), 5 near-tie flips (gaps <= 0.067), smoke 8 = 8, acceptance 0.811 = 0.813. r1-sparsefa 0621: @64K +21-28 %, @4K +0.1 %. Previous: ae-llama/measured-best tg 17.18 / @4K 15.75 / pp 225.7 (0621)."
   },
   "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
    "config": {

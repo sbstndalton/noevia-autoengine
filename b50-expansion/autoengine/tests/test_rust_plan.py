@@ -187,6 +187,8 @@ class TestRustPlan(unittest.TestCase):
         cls._cli_plan, cli.plan = cli.plan, planner.plan
         cls.addClassCleanup(setattr, cli, "plan", cls._cli_plan)
         cls.rules, cls.hw = ctx_objects()
+        # the Flash-Next measured_best image moves with learn()/ship commits (0618: ae-llama-m615)
+        cls.fn_mb_img = cls.rules.data["measured_best"]["Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599"]["config"]["image"]
         cls.tmp = tempfile.mkdtemp(prefix="ae-rs-plan-")
         cls.hws = hardware_variants(cls.hw, cls.tmp)
 
@@ -333,17 +335,17 @@ class TestRustPlan(unittest.TestCase):
                     if ctx == 131072:
                         self.assertFalse(any(v["label"].endswith("/measured-best") for v in py["variants"]))
                         if hname == "host":
-                            self.assertEqual(best["label"], "ae-llama-live/measured-best@32768")
+                            self.assertEqual(best["label"], f"{self.fn_mb_img}/measured-best@32768")
                             # 0621 layout (-ts 42,7, draft on SYCL0) frees ~5 GiB on GPU1: the physics fit passes at 128K
                             self.assertEqual(best["predicted"]["fit_basis"], "physics")
                     else:
-                        self.assertEqual(best["label"], "ae-llama-live/measured-best", (hname, ctx))
-                        self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best")
+                        self.assertEqual(best["label"], f"{self.fn_mb_img}/measured-best", (hname, ctx))
+                        self.assertEqual(py["variants"][0]["label"], f"{self.fn_mb_img}/measured-best")
         hname, hwf, hw = self.hws[0]
         py, _ = self.plan_pair(FNIQ3, None, True, hwf, hw)
         best = next(c for c in py["candidates"] if c["role"] == "best-predicted")
         # r3 item 4 (b), job 0621: all 42 CPU-expert layers on SYCL0 and the MTP draft there too
-        want = {"image": "ae-llama-live", "devices": [0, 1], "split_mode": "layer", "tensor_split": [42, 7], "n_cpu_moe": 42,
+        want = {"image": self.fn_mb_img, "devices": [0, 1], "split_mode": "layer", "tensor_split": [42, 7], "n_cpu_moe": 42,
                 "extra_args": ["--spec-draft-device", "SYCL0"],
                 "ctx": 32768, "ubatch": 1024, "batch": 1024, "threads": 16, "no_warmup": True, "mem_limit_gb": 50,
                 "spec": {"type": "draft-mtp", "model": FN_MTP, "n_max": 2, "bytes": 2786204800}}
@@ -353,7 +355,7 @@ class TestRustPlan(unittest.TestCase):
                          (round(mb["tg"], 2), round(mb["pp"], 1), "measured-best"))
         self.assertEqual(best["predicted"]["measured"]["tg_4k"], mb["tg_4k"])
         # reference and ablation are the ones planned without the override (prod/tiered; the physics best's spec ablation)
-        self.assertEqual([c["label"] for c in py["candidates"]], ["prod/tiered", "ae-llama-live/measured-best", "upstream/tiered+mtp"])
+        self.assertEqual([c["label"] for c in py["candidates"]], ["prod/tiered", f"{self.fn_mb_img}/measured-best", "upstream/tiered+mtp"])
         self.assertEqual(py["candidates"][2]["role"], "ablation:spec")
         print(f"\nflash-next measured-best parity: {n} plan comparisons; best {best['label']} "
               f"tg {best['predicted']['tg']} pp {best['predicted']['pp']}")
@@ -594,7 +596,7 @@ class TestRustPlan(unittest.TestCase):
             e["config"] = {k: v for k, v in ref.items() if k not in ("label", "predicted", "role")}
 
         cases = [("as-is", self.rules, {}, True), ("images", self.rules, {"available_images": ["prod", "upstream"]}, False),
-                 ("images-by-ref", self.rules, {"available_images": [self.rules.images["ae-llama-live"]["ref"]]}, True),
+                 ("images-by-ref", self.rules, {"available_images": [self.rules.images[self.fn_mb_img]["ref"]]}, True),
                  ("ctx-above", self.rules, {"ctx": 65536}, True), ("ctx-below", self.rules, {"ctx": 16384}, True),
                  ("ctx-above-unavailable", self.rules, {"ctx": 65536, "available_images": ["prod", "upstream"]}, False),
                  ("disabled", edited(disabled), {}, False), ("foreign-gguf", edited(foreign), {}, False),
@@ -701,7 +703,7 @@ class TestRustPlan(unittest.TestCase):
             py = self._plan_both(FNIQ3, 65536, rules)
             self.assertEqual(py["variants"][0]["predicted"].get("fit_basis"), "physics", name)
             py = self._plan_both(FNIQ3, 32768, rules)
-            self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best", name)
+            self.assertEqual(py["variants"][0]["label"], f"{self.fn_mb_img}/measured-best", name)
             self.assertNotIn("fit_basis", py["variants"][0]["predicted"], name)
 
     @unittest.skip("expected lag (manager li97, 2026-11-15): state/live/frozen.json is the production-owned launch config "
