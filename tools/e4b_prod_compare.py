@@ -308,6 +308,7 @@ def main(argv=None) -> int:
         print(report(a.out))
         return 0
     t0 = time.time()
+    results = []
     log = lambda s: print(time.strftime("%H:%M:%SZ", time.gmtime()), s, flush=True)  # noqa: E731
     for arm in a.arms.split(","):
         if time.time() - t0 > JOB_BUDGET_S:
@@ -317,9 +318,11 @@ def main(argv=None) -> int:
             log(f"MemAvailable < 20 GB, skipping {arm}")
             continue
         log(f"=== arm {arm} {ARMS[arm]}")
-        run_arm(arm, a.out, log)
+        results.append(run_arm(arm, a.out, log))
     print(report(a.out))
-    return 0
+    ok = [r["arm"] for r in results if "error" not in r]
+    log(f"arms measured: {ok or 'NONE'}")
+    return 0 if ok else 1                    # every arm errored = nothing measured: fail the evalq job
 
 
 if __name__ == "__main__":
