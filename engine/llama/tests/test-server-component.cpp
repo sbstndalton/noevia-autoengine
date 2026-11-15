@@ -156,6 +156,54 @@ static void test_server_tokens_clone(testing & t) {
     t.assert_true("get_text_tokens", cl.get_text_tokens() == llama_tokens({1, 2, 3, 4}));
 }
 
+// --ctx-checkpoint-tail: synthetic Qwen-style template, 100 = <|im_end|> (the only EOG), 10 = newline,
+// 101 = <|im_start|>, 102 = assistant, 103 = <think>
+static void test_server_checkpoint_tail_offset(testing & t) {
+    const auto is_eog = [](llama_token tok) { return tok == 100; };
+    const llama_tokens head = {101, 7, 10, 20, 21, 22, 100, 10, 101, 8, 10, 30, 31, 32, 33};  // system, then user text
+
+    const auto offset_of = [&](const llama_tokens & tail) {
+        llama_tokens all = head;
+        all.insert(all.end(), tail.begin(), tail.end());
+        return server_checkpoint_tail_offset(server_tokens(all, false), is_eog);
+    };
+
+    // 5-, 6- and 7-token tails: the checkpoint is one token before <|im_end|>, so it excludes the last user token
+    t.assert_equal("tail 5", 6, offset_of({100, 10, 101, 102, 10}));
+    t.assert_equal("tail 6", 7, offset_of({100, 10, 101, 102, 10, 103}));
+    t.assert_equal("tail 7", 8, offset_of({100, 10, 101, 102, 10, 103, 10}));
+    {
+        llama_tokens all = head;
+        for (llama_token tok : {100, 10, 101, 102, 10, 103, 10}) {
+            all.push_back(tok);
+        }
+        const int off = server_checkpoint_tail_offset(server_tokens(all, false), is_eog);
+        t.assert_equal("tail 7 checkpoint ends before the last user token", 33, all[all.size() - off]);
+    }
+
+    // assistant prefill longer than the window: keep the upstream 4
+    llama_tokens prefill = {100, 10, 101, 102, 10};
+    for (int i = 0; i < 70; ++i) {
+        prefill.push_back(40 + i % 5);
+    }
+    t.assert_equal("long assistant prefill", 4, offset_of(prefill));
+
+    // short assistant prefill: still inside the window, the checkpoint goes before the user's <|im_end|>
+    t.assert_equal("short assistant prefill", 16, offset_of({100, 10, 101, 102, 10, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49}));
+
+    // edges: tail + 1 < 4, tail + 1 == 64 and 65, no EOG at all
+    t.assert_equal("tail 2", 4, offset_of({100, 10}));
+    t.assert_equal("tail 3", 4, offset_of({100, 10, 101}));
+    llama_tokens tail63 = {100};
+    tail63.resize(63, 40);
+    t.assert_equal("tail 63", 64, offset_of(tail63));
+    llama_tokens tail64 = {100};
+    tail64.resize(64, 40);
+    t.assert_equal("tail 64", 4, offset_of(tail64));
+    t.assert_equal("no eog", 4, server_checkpoint_tail_offset(server_tokens(llama_tokens{1, 2, 3, 4, 5}, false), is_eog));
+    t.assert_equal("empty", 4, server_checkpoint_tail_offset(server_tokens(llama_tokens{}, false), is_eog));
+}
+
 static void test_server_tokens(testing & t) {
     t.test("basic",         test_server_tokens_basic);
     t.test("pos",           test_server_tokens_pos);
@@ -163,6 +211,7 @@ static void test_server_tokens(testing & t) {
     t.test("common_prefix", test_server_tokens_common_prefix);
     t.test("serialize",     test_server_tokens_serialize);
     t.test("clone",         test_server_tokens_clone);
+    t.test("checkpoint_tail_offset", test_server_checkpoint_tail_offset);
 }
 
 //
