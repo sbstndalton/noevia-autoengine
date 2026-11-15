@@ -2174,10 +2174,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     // MTP draft with a trimmed output head: keep the first K rows (lowest token ids, roughly the most frequent).
     // Created before the no_alloc return so that memory fitting accounts for it.
     const char * trim_env = getenv("LLAMA_MTP_DRAFT_VOCAB");
-    // qwen4exp: its MTP head is the trunk's `output`, so only an MTP-only draft file (no trunk head) is trimmed, never a target
-    const bool trim_arch = arch == LLM_ARCH_QWEN35 || arch == LLM_ARCH_QWEN35MOE ||
-                           (arch == LLM_ARCH_QWEN4EXP && hc_head_norm == nullptr);
-    if (trim_env && trim_arch && hparams.n_layer_nextn > 0 && layers.size() > hparams.n_layer()) {
+    if (trim_env && (arch == LLM_ARCH_QWEN35 || arch == LLM_ARCH_QWEN35MOE) && hparams.n_layer_nextn > 0 && layers.size() > hparams.n_layer()) {
         const auto &  nextn  = layers[hparams.n_layer()].nextn;
         ggml_tensor * head   = nextn.shared_head_head ? nextn.shared_head_head : output;
         const int64_t n_keep = atoll(trim_env);
