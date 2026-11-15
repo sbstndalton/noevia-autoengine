@@ -43,6 +43,9 @@ IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"},
           "master": {"ref": json.load(open(os.path.join(ROOT, "rules.json")))["images"]["ae-llama-master"]["ref"],
                      "tool": "/app/llama-server"},                  # follows rules (repointed per master build)
           "m1041": {"ref": "autoengine-llama:1041f0e-master", "tool": "/app/llama-server"}}   # job5 = 0905's ABAB image
+_RULES = json.load(open(os.path.join(ROOT, "rules.json")))
+for _k, _v in _RULES["images"].items():                       # every rules image is usable by name (ae-llama-live, ...)
+    IMAGES.setdefault(_k, {"ref": _v["ref"], "tool": _v.get("tool", "/app/llama-server")})
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FN_GGUF = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 FN_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")
@@ -109,7 +112,16 @@ ARMS.update({
     "27b-tr-off": {"base": "27b", "env": MB27_ENV, "set": {"image": "master"}},
     "27b-tr-on": {"base": "27b", "env": {**MB27_ENV, "LLAMA_MTP_DRAFT_VOCAB": "98304"}, "set": {"image": "master"}},
 })
-JOBS = {"job6": ["27b-tr-off", "27b-tr-on"],
+# job7: Flash-Next sparse FA for MTP verify rows (lead 01:49Z, r1-sparsefa): measured_best on its image vs the master
+# image + GGML_SYCL_SPARSE_FA=1 + GGML_SYCL_SPARSE_FA_MAX_ROWS=4
+FN_KEY = "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599"
+SPARSE_ENV = {"GGML_SYCL_SPARSE_FA": "1", "GGML_SYCL_SPARSE_FA_MAX_ROWS": "4"}
+ARMS.update({
+    "fn-sp-off": {"base": "fn", "from_best": FN_KEY, "env": {}},
+    "fn-sp-on": {"base": "fn", "from_best": FN_KEY, "env": SPARSE_ENV, "set": {"image": "ae-llama-master"}},
+})
+JOBS = {"job7": ["fn-sp-off", "fn-sp-on"],
+        "job6": ["27b-tr-off", "27b-tr-on"],
         "job5": ["27b-xc-best", "27b-xc-on"],
         "job4": ["27b-ms-best", "27b-ms-link"],
         "job3": ["27b-ro-off", "27b-ro-on", "27b-glu-on"],
@@ -211,6 +223,12 @@ def host_state() -> dict:
 
 
 def arm_cfg(spec: dict) -> dict:
+    if spec.get("from_best"):                                 # the model's rules measured_best config, as planned
+        cfg = json.loads(json.dumps(_RULES["measured_best"][spec["from_best"]]["config"]))
+        cfg.setdefault("env", {})
+        cfg["env"].update(spec["env"])
+        cfg.update(spec.get("set", {}))
+        return cfg
     cfg = json.loads(json.dumps(CFG_27B if spec["base"] == "27b" else CFG_FN))
     cfg["env"].update(spec["env"])
     cfg.update(spec.get("set", {}))
@@ -318,6 +336,8 @@ PAIRS = [  # (step, ref arm, cand arm, mode)
     ("8' same, identity", "27b-xc-best", "27b-xc-on", "identity"),
     ("9 27B draft-head trim (LLAMA_MTP_DRAFT_VOCAB=98304) vs off, master image", "27b-tr-off", "27b-tr-on", "iq4nl"),
     ("9' same, identity", "27b-tr-off", "27b-tr-on", "identity"),
+    ("10 Flash-Next sparse FA (master + SPARSE_FA=1, MAX_ROWS=4) vs measured_best", "fn-sp-off", "fn-sp-on", "iq4nl"),
+    ("10' same, loose criteria (Flash-Next A/A floor top-1 0.989, KL 0.0009)", "fn-sp-off", "fn-sp-on", "ncm34"),
 ]
 
 
