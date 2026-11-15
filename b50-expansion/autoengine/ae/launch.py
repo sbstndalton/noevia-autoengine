@@ -53,6 +53,8 @@ def server_args(cfg: dict, alias: str | None = None) -> list[str]:
         a += ["--spec-type", sp["type"]]
         if sp.get("model"):
             a += ["--model-draft", "/m/" + sp["model"], "--spec-draft-ngl", "99"]
+            if cfg.get("draft_ubatch"):                  # council r5 item 3: smaller ubatch for the draft context
+                a += ["--spec-draft-n-ubatch", str(cfg["draft_ubatch"])]
         if sp["type"].startswith("draft-"):
             a += ["--spec-draft-n-max", str(sp.get("n_max", 3))]
         if sp["type"] == "ngram-simple" and sp.get("size_m"):

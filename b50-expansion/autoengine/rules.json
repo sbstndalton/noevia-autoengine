@@ -368,7 +368,7 @@
    }
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:1041f0e-master",
+   "ref": "autoengine-llama:5f60181-master",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -377,7 +377,7 @@
     "mtp_trim": true,
     "moe_q4_0_reorder": true
    },
-   "src": "master 1041f0e (18d06fc + r5-timeline 12fcad50 GGML_SCHED_TIMELINE default 0 + harness); host-built 2026-11-14 21:25Z, first SYCL compile of r5-timeline OK",
+   "src": "master 5f60181 (trimts LLAMA_MTP_DRAFT_VOCAB + r5-timeline + r5-draftub + r1-prefill-xchg, all default off); host-built 2026-11-15 00:17Z, compile check OK",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
@@ -2454,7 +2454,8 @@
     "no_warmup": true,
     "mem_limit_gb": 50,
     "env": {
-     "AE_LOAD_HYGIENE": "1"
+     "AE_LOAD_HYGIENE": "1",
+     "GGML_OP_OFFLOAD_MIN_BATCH": "128"
     }
    },
    "measured": {

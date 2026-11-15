@@ -11,3 +11,4 @@ engine/llama-unsloth/
 rules.json.lock
 rules.json.tmp
 state/profile/vt-*/
+tools/pciebw/pciebw
