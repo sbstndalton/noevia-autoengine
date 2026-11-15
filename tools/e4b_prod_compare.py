@@ -221,6 +221,8 @@ def g2(log, n: int = G2_N, n_tok: int = G2_TOK) -> dict:
         st = steps_from_completion(resp)
         steps.append(st)
         toks.append([s["tok"] for s in st])
+        if len(steps) % 8 == 0:
+            log(f"  G2 {len(steps)}/{n}")                    # evalq idle watchdog (CPU reference arm is slow)
     log(f"G2 {len(steps)} prompts, {sum(len(s) for s in steps)} steps")
     return {"g2_steps": steps, "g2_tokens": toks}
 
