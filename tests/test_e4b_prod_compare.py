@@ -1,0 +1,38 @@
+"""e4b_prod_compare tests: pure helpers only, no docker, no GPU.
+Run: ~/bin/devrun python3 -m unittest tests.test_e4b_prod_compare"""
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, ROOT)
+import e4b_prod_compare as e  # noqa: E402
+
+INI = "version = 1\n\n[*]\nsleep-idle-seconds = 1800\nno-kv-offload = true\nfit = on\n\n[m]\nno-kv-offload = true\nctx-size = 8\n"
+
+
+class T(unittest.TestCase):
+    def test_kvo_drops_only_global(self):
+        out = e.drop_kv_offload_off(INI)
+        self.assertNotIn("no-kv-offload", out.split("[m]")[0])
+        self.assertIn("no-kv-offload = true", out.split("[m]")[1])   # per-model entries stay as production has them
+        self.assertEqual(len(out.splitlines()), len(INI.splitlines()) - 1)
+
+    def test_argv_never_production(self):
+        a = e.docker_argv("img:x", ["--port", "8080"], "/c", "/k")
+        self.assertEqual(a[a.index("--name") + 1], "ae-live")
+        self.assertIn("127.0.0.1:18300:8080", a)
+        self.assertTrue(any(x.startswith("/dev/dri/by-path/pci-0000:08:00.0-render:") for x in a))   # GPU1 only
+        self.assertFalse(any("04:00.0" in x for x in a))
+
+    def test_verdict_identity(self):
+        st = [[{"tok": "a", "top": {"a": -0.1, "b": -2.5}}, {"tok": "b", "top": {"b": -0.2, "c": -2.0}}]]
+        arm = {"g2_steps": st, "smoke": {"score": 9}}
+        v = e.verdict(arm, arm)
+        self.assertTrue(v["pass"])
+        self.assertEqual(v["top1"], 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

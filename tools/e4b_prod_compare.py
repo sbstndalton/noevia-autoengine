@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""gemma-4-E4B as production serves it: production's image (upstream b11610 Vulkan) vs our SYCL master image (b50-cutover,
+lead 02:37Z). evalq job only (b50 lock); test container ae-live on 127.0.0.1:18300, GPU1 only (production keeps GPU0).
+
+  python3 tools/e4b_prod_compare.py run [--arms A,B,...] [--out state/e4bprod]
+  python3 tools/e4b_prod_compare.py report [--out state/e4bprod]
+
+Every arm runs the ROUTER exactly like noevia-inference-llama-1: its Config.Cmd (read live from docker inspect), a copy of
+production's models.ini (sha256 recorded; the kvo arms drop `no-kv-offload` from [*] and the command line only), the
+/models mount read-only, 32g/32g, 16 CPUs, the same env/tmpfs. Requests name the model like Noevia does, so the
+cold request includes the router's model load (production's after-idle latency).
+Per arm: cold TTFT, TTFT 32/128/1K (uncached, median of 3) + a cached 1K repeat, decode short (3 x 256), @4K (2 x, prefill
+from the same requests), one @16K, G2 (8 prompts x 128 tokens, top-10 logprobs, greedy), the 10-item smoke.
+Quality: each arm vs arm A with demo_quality's iq4nl criteria (top-1 >= 0.99, KL <= 0.005, no clear-winner divergence,
+smoke >= A); A vs A2 and B vs B2 are the run-to-run floors. Synthetic/QA data only. stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from ae import bench                                       # noqa: E402
+from ae.launch import render_gid                          # noqa: E402
+from ae.quality import SMOKE, check_smoke, steps_from_completion  # noqa: E402
+from demo_quality import compare_steps, host_state        # noqa: E402
+
+NAME, PORT = "ae-live", 18300
+BASE = f"http://127.0.0.1:{PORT}"
+PROD = "noevia-inference-llama-1"
+MODEL = "gemma-4-E4B-it-qat-UD-Q4_K_XL"
+PROD_INI = "/srv/noevia-models/config/llamacpp/models.ini"
+GPU1 = "/dev/dri/by-path/pci-0000:08:00.0-render"
+_RULES = json.load(open(os.path.join(ROOT, "rules.json")))
+IMAGES = {"vk": "noevia-embed:b11610-n5", "sycl": _RULES["images"]["ae-llama-master"]["ref"]}
+ARMS = {"A": ("vk", False), "B": ("sycl", False), "Akv": ("vk", True), "Bkv": ("sycl", True),
+        "A2": ("vk", False), "B2": ("sycl", False)}
+ORDER = ["A", "B", "Akv", "Bkv", "A2", "B2"]
+JOB_BUDGET_S = 40 * 60          # no new arm after 40 min (evalq timeout 45 min)
+G2_N, G2_TOK, SMOKE_TOK = 8, 128, 512
+
+
+def sh(argv, timeout=120):
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+
+
+def drop_kv_offload_off(ini: str) -> str:
+    """Remove `no-kv-offload = true` from the [*] section only (KV then goes to the GPU, llama.cpp's default)."""
+    out, sec = [], None
+    for line in ini.splitlines(keepends=True):
+        m = re.match(r"\s*\[(.+?)\]", line)
+        if m:
+            sec = m.group(1)
+        if sec == "*" and re.match(r"\s*no-kv-offload\s*=", line):
+            continue
+        out.append(line)
+    return "".join(out)
+
+
+def prod_cmd() -> list[str]:
+    return json.loads(sh(["docker", "inspect", "-f", "{{json .Config.Cmd}}", PROD]).stdout)
+
+
+def docker_argv(image: str, cmd: list[str], cfg_dir: str, cache_dir: str) -> list[str]:
+    return ["docker", "run", "-d", "--name", NAME, "--device", f"{GPU1}:/dev/dri/renderD128:rwm",
+            "--group-add", render_gid(), "-p", f"127.0.0.1:{PORT}:8080",
+            "-v", "/srv/noevia-models/models:/models:ro", "-v", f"{cfg_dir}:/config:ro", "-v", f"{cache_dir}:/cache",
+            "-e", "LLAMA_CACHE=/cache", "-e", "XDG_CACHE_HOME=/tmp/cache", "--tmpfs", "/tmp:size=256m,mode=1777",
+            "--memory=32g", "--memory-swap=32g", "--cpus=16", "--shm-size=64m",
+            "--entrypoint", "/app/llama-server", image] + cmd
+
+
+def post(path: str, body: dict, timeout: float = 900) -> dict:
+    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def chat_body(content: str, max_tokens: int, **kw) -> dict:
+    b = {"model": MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": max_tokens,
+         "temperature": 0.0, "top_k": 1, "top_p": 1.0, "min_p": 0.0, "seed": 42, "cache_prompt": False,
+         "chat_template_kwargs": {"enable_thinking": False}}
+    b.update(kw)
+    return b
+
+
+def stream(content: str, max_tokens: int, timeout: float = 900, **kw) -> dict:
+    """Wall-clock TTFT (first content or reasoning token) + server timings."""
+    body = chat_body(content, max_tokens, stream=True, stream_options={"include_usage": True}, **kw)
+    req = urllib.request.Request(BASE + "/v1/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    t0 = time.time()
+    t_first, usage, timings = None, {}, {}
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        for raw in r:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+                continue
+            try:
+                ev = json.loads(line[5:].strip())
+            except ValueError:
+                continue
+            usage = ev.get("usage") or usage
+            timings = ev.get("timings") or timings
+            for ch in ev.get("choices") or []:
+                d = ch.get("delta") or {}
+                if (d.get("content") or d.get("reasoning_content")) and t_first is None:
+                    t_first = time.time()
+    return {"ttft_s": round(t_first - t0, 3) if t_first else None, "wall_s": round(time.time() - t0, 3),
+            "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+            "pp": timings.get("prompt_per_second"), "tg": timings.get("predicted_per_second"),
+            "prompt_ms": timings.get("prompt_ms")}
+
+
+def text_of(n_tokens: int, seed: int) -> str:
+    return bench.synth_text(max(4, int(n_tokens / 1.3)), seed) + "\nIn one sentence, what is this text about?"
+
+
+def med(xs):
+    xs = [x for x in xs if x is not None]
+    return round(statistics.median(xs), 3) if xs else None
+
+
+def measure(log) -> dict:
+    m: dict = {}
+    t0 = time.time()
+    m["cold"] = stream(text_of(32, 11), 16, timeout=900)             # router loads the model on this request
+    m["cold"]["total_s"] = round(time.time() - t0, 2)
+    log(f"cold first request {m['cold']}")
+    for i in range(2):
+        stream(text_of(40, 900 + i), 32)
+    m["ttft"] = {}
+    for n in (32, 128, 1024):
+        rs = [stream(text_of(n, 100 + 10 * n + i), 16) for i in range(3)]
+        m["ttft"][str(n)] = {"median_s": med([r["ttft_s"] for r in rs]), "prompt_tokens": rs[0]["prompt_tokens"],
+                             "runs": rs}
+        log(f"ttft {n}: {m['ttft'][str(n)]['median_s']} s ({rs[0]['prompt_tokens']} tok)")
+    p = text_of(1024, 4242)
+    stream(p, 8, cache_prompt=True)
+    m["ttft_cached_1k"] = stream(p, 16, cache_prompt=True)
+    log(f"ttft cached 1K: {m['ttft_cached_1k']['ttft_s']} s")
+    rs = [stream(f"Write a long, detailed story about {t}.", 256, ignore_eos=True)
+          for t in ("a lighthouse keeper", "a desert caravan", "a mountain observatory")]
+    m["decode_short"] = {"tg": med([r["tg"] for r in rs]), "runs": rs}
+    log(f"decode short: {m['decode_short']['tg']} t/s")
+    rs = [stream(text_of(4000, 7000 + i), 256, ignore_eos=True) for i in range(2)]
+    m["at4k"] = {"tg": med([r["tg"] for r in rs]), "pp": med([r["pp"] for r in rs]), "ttft_s": med([r["ttft_s"] for r in rs]),
+                 "prompt_tokens": rs[0]["prompt_tokens"], "runs": rs}
+    log(f"@4K: decode {m['at4k']['tg']} prefill {m['at4k']['pp']} ttft {m['at4k']['ttft_s']}")
+    r = stream(text_of(16000, 7100), 128, ignore_eos=True, timeout=900)
+    m["at16k"] = r
+    log(f"@16K: {r}")
+    return m
+
+
+def g2(log) -> dict:
+    steps, toks = [], []
+    for pr in bench.g2_prompts(24)[:G2_N]:
+        resp = post("/v1/chat/completions", chat_body(pr, G2_TOK, logprobs=True, top_logprobs=10, ignore_eos=True))
+        st = steps_from_completion(resp)
+        steps.append(st)
+        toks.append([s["tok"] for s in st])
+    log(f"G2 {len(steps)} prompts, {sum(len(s) for s in steps)} steps")
+    return {"g2_steps": steps, "g2_tokens": toks}
+
+
+def smoke(log) -> dict:
+    answers = []
+    for q, _ in SMOKE:
+        r = post("/v1/chat/completions", chat_body(q, SMOKE_TOK))
+        answers.append(((r.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+    score = sum(check_smoke(i, a) for i, a in enumerate(answers))
+    log(f"smoke {score}/{len(SMOKE)}")
+    return {"score": score, "answers": answers}
+
+
+def run_arm(arm: str, out: str, log) -> dict:
+    img_key, kvo = ARMS[arm]
+    ini = open(PROD_INI).read()
+    cmd = prod_cmd()
+    if kvo:
+        ini = drop_kv_offload_off(ini)
+        cmd = [x for x in cmd if x != "--no-kv-offload"]
+    cfg_dir = os.path.join(out, f"cfg-{arm}")
+    cache_dir = os.path.join(out, "cache")
+    os.makedirs(cfg_dir, exist_ok=True)
+    os.makedirs(cache_dir, exist_ok=True)
+    with open(os.path.join(cfg_dir, "models.ini"), "w") as f:
+        f.write(ini)
+    res = {"arm": arm, "image": IMAGES[img_key], "kv_offload": kvo, "cmd": cmd, "host_before": host_state(),
+           "prod_ini_sha256": hashlib.sha256(open(PROD_INI, "rb").read()).hexdigest(),
+           "arm_ini_sha256": hashlib.sha256(ini.encode()).hexdigest()}
+    argv = docker_argv(IMAGES[img_key], cmd, cfg_dir, cache_dir)
+    res["argv"] = argv
+    sh(["docker", "rm", "-f", NAME])
+    try:
+        r = sh(argv)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr[-500:])
+        alive = lambda: sh(["docker", "inspect", "-f", "{{.State.Running}}", NAME]).stdout.strip() == "true"  # noqa: E731
+        res["router_up_s"] = round(bench.Client(BASE).wait_healthy(300, alive), 1)
+        res["speed"] = measure(log)
+        res.update(g2(log))
+        res["smoke"] = smoke(log)
+    except Exception as e:  # noqa: BLE001
+        res["error"] = f"{type(e).__name__}: {e}"
+        log(f"{arm} ERROR {res['error']}")
+    finally:
+        lg = sh(["docker", "logs", NAME], timeout=60)
+        text = lg.stdout + lg.stderr
+        with open(os.path.join(out, f"server-{arm}.log"), "w") as f:
+            f.write(text[-400000:])
+        res["kv_lines"] = [l.strip()[:200] for l in text.splitlines() if re.search(r"KV buffer size|offloaded \d+/\d+ layers", l)][:12]
+        sh(["docker", "rm", "-f", NAME])
+        res["host_after"] = host_state()
+    with open(os.path.join(out, f"{arm}.json"), "w") as f:
+        json.dump(res, f)
+    return res
+
+
+def verdict(ref: dict, cand: dict) -> dict:
+    g = compare_steps(ref["g2_steps"], cand["g2_steps"])
+    rs, cs = ref.get("smoke", {}).get("score"), cand.get("smoke", {}).get("score")
+    ch = {"top1": g["top1"] >= 0.99, "kl_mean": not math.isnan(g["kl_mean"]) and g["kl_mean"] <= 0.005,
+          "divergences_near_tie": not g["clear_winner_divergences"], "smoke": rs is not None and cs is not None and cs >= rs}
+    return {"top1": round(g["top1"], 4), "kl_mean": g["kl_mean"], "identical": f"{g['identical_prompts']}/{g['prompts']}",
+            "clear_div": len(g["clear_winner_divergences"]), "smoke": f"{cs} vs {rs}", "checks": ch, "pass": all(ch.values())}
+
+
+def report(out: str) -> str:
+    arms = {a: json.load(open(os.path.join(out, f"{a}.json"))) for a in ORDER if os.path.exists(os.path.join(out, f"{a}.json"))}
+    rows = ["| arm | image | KV | cold 1st req s | TTFT 32 / 128 / 1K s | cached 1K s | decode short | @4K decode | @4K prefill | @4K TTFT s | @16K prefill / decode | smoke |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for a, r in arms.items():
+        s = r.get("speed")
+        if not s:
+            rows.append(f"| {a} | {r['image']} | {'GPU' if r['kv_offload'] else 'CPU'} | ERROR {r.get('error', '')[:80]} |||||||||")
+            continue
+        t = s["ttft"]
+        rows.append(f"| {a} | {r['image'].split(':')[-1]} | {'GPU' if r['kv_offload'] else 'CPU'} | {s['cold']['total_s']} | "
+                    f"{t['32']['median_s']} / {t['128']['median_s']} / {t['1024']['median_s']} | {s['ttft_cached_1k']['ttft_s']} | "
+                    f"{s['decode_short']['tg']} | {s['at4k']['tg']} | {s['at4k']['pp']} | {s['at4k']['ttft_s']} | "
+                    f"{s['at16k'].get('pp')} / {s['at16k'].get('tg')} | {r.get('smoke', {}).get('score')} |")
+    rows += ["", "| quality | top-1 | KL mean | identical | clear-winner div | smoke | pass |", "|---|---|---|---|---|---|---|"]
+    pairs = [("A", "A2"), ("B", "B2"), ("A", "B"), ("A", "Akv"), ("A", "Bkv"), ("B", "Bkv")]
+    for ra, ca in pairs:
+        if ra in arms and ca in arms and arms[ra].get("g2_steps") and arms[ca].get("g2_steps"):
+            v = verdict(arms[ra], arms[ca])
+            rows.append(f"| {ca} vs {ra} | {v['top1']} | {v['kl_mean']:.5f} | {v['identical']} | {v['clear_div']} | {v['smoke']} | {v['pass']} |")
+    for a, r in arms.items():
+        rows.append(f"\n{a} KV/offload log lines: " + "; ".join(r.get("kv_lines", [])[:4]))
+    txt = "\n".join(rows)
+    with open(os.path.join(out, "report.md"), "w") as f:
+        f.write(txt + "\n")
+    return txt
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["run", "report"])
+    ap.add_argument("--arms", default=",".join(ORDER))
+    ap.add_argument("--out", default=os.path.join(ROOT, "state", "e4bprod"))
+    a = ap.parse_args(argv)
+    os.makedirs(a.out, exist_ok=True)
+    if a.cmd == "report":
+        print(report(a.out))
+        return 0
+    t0 = time.time()
+    log = lambda s: print(time.strftime("%H:%M:%SZ", time.gmtime()), s, flush=True)  # noqa: E731
+    for arm in a.arms.split(","):
+        if time.time() - t0 > JOB_BUDGET_S:
+            log(f"budget reached, skipping {arm}")
+            continue
+        if host_state()["memavail_gb"] < 20:
+            log(f"MemAvailable < 20 GB, skipping {arm}")
+            continue
+        log(f"=== arm {arm} {ARMS[arm]}")
+        run_arm(arm, a.out, log)
+    print(report(a.out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
