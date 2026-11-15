@@ -677,6 +677,9 @@ class TestRustPlan(unittest.TestCase):
             self.assertEqual(py["variants"][0]["label"], "ae-llama-live/measured-best", name)
             self.assertNotIn("fit_basis", py["variants"][0]["predicted"], name)
 
+    @unittest.skip("expected lag (manager li97, 2026-11-15): state/live/frozen.json is the production-owned launch config "
+                   "and stays as it is until the owner orders a cutover; rules.json/master carry the newer measured defaults. "
+                   "Re-enable this test when frozen.json is updated.")
     def test_plan_argv_at_live_ctx_matches_frozen(self):
         """At the live contexts (frozen.json -c) the planned best's server flags equal frozen.json's, except the
         image, the ctx and the harness's own --host/--port; --cache-ram / --ctx-checkpoints (r4 item 4: plan-owned)
