@@ -742,16 +742,16 @@ template <int KT> static void fattn_dpas_dispatch(ggml_backend_sycl_context & ct
     }
 
     const bool rows16 = ne01 * G <= 16;
-    // f16 K/V (rows 16-byte aligned): 16-byte loads straight from the cache. Tuning variants (GGML_SYCL_FA_DPAS_F16=2):
-    // head size 256 single row tile staged in SLM (64-key tiles, 33 KB), two row tiles in one job (each K row read once)
+    // f16 K/V at head size 256 (rows 16-byte aligned): one row tile staged in SLM by 16-byte loads (64-key tiles,
+    // 33 KB); two row tiles in one Q.K job, so each K row is read once (job 0732 @131072: 1 row 0.46x, 3 rows 0.52x of
+    // TILE; the direct-load 256-key tile and the two-job split reached 0.78x / 0.59x)
     if constexpr (KT == FA_DPAS_KV_F16) {
-        const bool alt = g_ggml_sycl_fa_dpas_f16 == 2;
-        if (D == 256 && rows16 && alt) {
-            fattn_dpas_case<256, 1, 4, 1, 1, KT>(ctx, dst);
-            return;
-        }
-        if (D == 256 && !rows16 && alt) {
-            fattn_dpas_case<256, 2, 8, 4, 0, KT>(ctx, dst);
+        if (D == 256) {
+            if (rows16) {
+                fattn_dpas_case<256, 1, 4, 1, 1, KT>(ctx, dst);
+            } else {
+                fattn_dpas_case<256, 2, 8, 4, 0, KT>(ctx, dst);
+            }
             return;
         }
     }
