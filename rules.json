@@ -2434,8 +2434,8 @@
     ],
     "split_mode": "layer",
     "tensor_split": [
-     26,
-     22
+     42,
+     7
     ],
     "n_cpu_moe": 42,
     "ctx": 32768,
@@ -2456,19 +2456,23 @@
     "env": {
      "AE_LOAD_HYGIENE": "1",
      "GGML_OP_OFFLOAD_MIN_BATCH": "128"
-    }
+    },
+    "extra_args": [
+     "--spec-draft-device",
+     "SYCL0"
+    ]
    },
    "measured": {
-    "tg": 18.1,
-    "tg_4k": 18.4,
-    "pp": 240.8,
+    "tg": 17.18,
+    "tg_4k": 15.75,
+    "pp": 225.7,
     "yardstick": "ae-speed-v1",
-    "src_measure": "0517 B1/B2 (51da580-live, 50g, prewarmed): @4K 18.29/18.55, short 18.2/18.0, smoke 8"
+    "src_measure": "0621 ts42-d0 r1/r2 (51da580-live, 50g, -c 65536, prewarmed): @4K 16.26/15.23, short 17.12/17.23, pp 234.2/217.2, smoke 8; same-job frozen 26,22: @4K 14.13/15.04, pp 190.5/194.1"
    },
-   "src": "0517-B",
+   "src": "0621-ts42-d0",
    "label": "ae-llama/measured-best",
    "source": "learned",
-   "note": "live-20261114 freeze: 045d config (ncm 42 -ts 26,22 MTP n=2, pin off) on 51da580-live, --memory 50g, cachectl prewarm first. 0517 old/new image ABAB neutral (-1.8 %, pairs disagree). ncm34 -ts 41,8 (0522) not kept: @4K pairs disagree (+22.8/-8.2), prefill +15 % both pairs."
+   "note": "council r3 item 4 (b), lead 01:08Z: -ts 42,7 puts layers 0-41 (all ncm layers) on SYCL0 and the MTP draft on SYCL0; vs frozen 26,22 in job 0621: pp +22.9/+11.9 %, @4K +15.0/+1.3 %, GPU1 13.01 -> 7.85 GiB used at 64K. Previous 045d entry: 26,22, 0517 18.1 / 18.4 / 240.8. 128K fit not measured for this layout (measured_fit 0513 is 26,22)."
   },
   "Qwen3.8-27B-UD-Q4_K_XL-048b85": {
    "config": {
