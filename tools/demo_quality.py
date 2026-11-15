@@ -41,7 +41,8 @@ IMAGES = {"live": {"ref": LIVE_IMAGE, "tool": "/app/llama-server"},
           "iq4ro": {"ref": "autoengine-llama:caa0608-iq4ro", "tool": "/app/llama-server"},
           "iq4glu": {"ref": "autoengine-llama:b609a41-iq4glu", "tool": "/app/llama-server"},
           "master": {"ref": json.load(open(os.path.join(ROOT, "rules.json")))["images"]["ae-llama-master"]["ref"],
-                     "tool": "/app/llama-server"}}                  # follows rules (repointed per master build)
+                     "tool": "/app/llama-server"},                  # follows rules (repointed per master build)
+          "m1041": {"ref": "autoengine-llama:1041f0e-master", "tool": "/app/llama-server"}}   # job5 = 0905's ABAB image
 CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
 FN_GGUF = "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
 FN_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")
@@ -100,7 +101,7 @@ ARMS.update({
 MB27_ENV = {"GGML_SYCL_IQ4NL_NCOLS": "1", "GGML_SYCL_IQ4_REORDER": "1", "AE_LOAD_HYGIENE": "1"}
 ARMS.update({
     "27b-xc-best": {"base": "27b", "env": MB27_ENV, "set": {"image": "iq4ro"}},
-    "27b-xc-on": {"base": "27b", "env": {**MB27_ENV, "GGML_SYCL_XCHG_CHUNKS": "4"}, "set": {"image": "master"}},
+    "27b-xc-on": {"base": "27b", "env": {**MB27_ENV, "GGML_SYCL_XCHG_CHUNKS": "4"}, "set": {"image": "m1041"}},
 })
 # job6: the 27B draft-head trim under tensor split (lead 23:49Z, trimts): measured_best env vs the same +
 # LLAMA_MTP_DRAFT_VOCAB=98304, both on the master image (the target head is untouched, so greedy output should match)
