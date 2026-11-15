@@ -577,9 +577,10 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     if not fit.ok:
                         continue
                 feats = rules.images.get(img, {}).get("features", {})
-                # 017a: the trimmed head cannot be cut from a tensor-split output tensor (meta-backend chunk assert)
+                # 017a: the trimmed head could not be cut from a tensor-split output tensor (meta-backend chunk assert);
+                # images with trimts (feature mtp_trim_tensor, master 6dad3f6+) can (0616 G2 pass, lead 23:49Z)
                 if sp and sp["type"] == "draft-mtp" and not sp.get("model") and feats.get("mtp_trim") \
-                        and v.get("split_mode") != "tensor":
+                        and (v.get("split_mode") != "tensor" or feats.get("mtp_trim_tensor")):
                     # ITERATIONS 005b: trimmed MTP draft head +16 % on qwen35 (output unchanged: target head intact)
                     v["env"] = dict(v.get("env") or {}, LLAMA_MTP_DRAFT_VOCAB=str(rules.fact("mtp_trim_vocab", 98304)))
                 if feats.get("moe_q4_0_reorder") and m.is_moe:

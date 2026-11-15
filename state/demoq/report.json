@@ -580,6 +580,118 @@
     9,
     9
    ]
+  },
+  {
+   "step": "8 27B master + XCHG_CHUNKS=4 vs measured_best (iq4ro)",
+   "ref": "27b-xc-best",
+   "cand": "27b-xc-on",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "8' same, identity",
+   "ref": "27b-xc-best",
+   "cand": "27b-xc-on",
+   "mode": "identity",
+   "pass": true,
+   "checks": {
+    "tokens_identical": true,
+    "logprob_within_1e-3": true,
+    "smoke_answers_identical": true,
+    "repeats_identical": true,
+    "acceptance_same": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 0.0,
+   "max_dlogprob": 0.0,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7318401937046005
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "9 27B draft-head trim (LLAMA_MTP_DRAFT_VOCAB=98304) vs off, master image",
+   "ref": "27b-tr-off",
+   "cand": "27b-tr-on",
+   "mode": "iq4nl",
+   "pass": true,
+   "checks": {
+    "top1": true,
+    "kl_mean": true,
+    "acceptance": true,
+    "smoke": true,
+    "divergences_near_tie": true
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 4.9114211370254805e-06,
+   "max_dlogprob": 0.11714935302734375,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7393422655298416
+   ],
+   "smoke": [
+    9,
+    9
+   ]
+  },
+  {
+   "step": "9' same, identity",
+   "ref": "27b-tr-off",
+   "cand": "27b-tr-on",
+   "mode": "identity",
+   "pass": false,
+   "checks": {
+    "tokens_identical": true,
+    "logprob_within_1e-3": false,
+    "smoke_answers_identical": true,
+    "repeats_identical": true,
+    "acceptance_same": false
+   },
+   "identical": "8/8",
+   "top1": 1.0,
+   "kl_mean": 4.9114211370254805e-06,
+   "max_dlogprob": 0.11714935302734375,
+   "mean_prefix": 255.125,
+   "divergences": [],
+   "acc": [
+    0.7318401937046005,
+    0.7393422655298416
+   ],
+   "smoke": [
+    9,
+    9
+   ]
   }
  ],
  "needles": {
@@ -934,6 +1046,86 @@
      "2.49",
      "2.23",
      "3.63"
+    ]
+   }
+  ],
+  "27b-xc-best": [
+   {
+    "ts": "2026-11-15T01:58:09Z",
+    "memavail_gb": 49.1,
+    "loadavg": [
+     "1.39",
+     "2.35",
+     "3.17"
+    ]
+   },
+   {
+    "ts": "2026-11-15T01:59:46Z",
+    "memavail_gb": 49.2,
+    "loadavg": [
+     "1.98",
+     "2.34",
+     "3.09"
+    ]
+   }
+  ],
+  "27b-xc-on": [
+   {
+    "ts": "2026-11-15T01:59:46Z",
+    "memavail_gb": 49.2,
+    "loadavg": [
+     "1.98",
+     "2.34",
+     "3.09"
+    ]
+   },
+   {
+    "ts": "2026-11-15T02:01:22Z",
+    "memavail_gb": 49.3,
+    "loadavg": [
+     "1.81",
+     "2.16",
+     "2.95"
+    ]
+   }
+  ],
+  "27b-tr-off": [
+   {
+    "ts": "2026-11-15T02:01:52Z",
+    "memavail_gb": 48.9,
+    "loadavg": [
+     "1.24",
+     "1.99",
+     "2.86"
+    ]
+   },
+   {
+    "ts": "2026-11-15T02:03:30Z",
+    "memavail_gb": 48.0,
+    "loadavg": [
+     "5.37",
+     "2.85",
+     "3.06"
+    ]
+   }
+  ],
+  "27b-tr-on": [
+   {
+    "ts": "2026-11-15T02:03:30Z",
+    "memavail_gb": 48.0,
+    "loadavg": [
+     "5.37",
+     "2.85",
+     "3.06"
+    ]
+   },
+   {
+    "ts": "2026-11-15T02:05:07Z",
+    "memavail_gb": 45.9,
+    "loadavg": [
+     "9.53",
+     "5.09",
+     "3.86"
     ]
    }
   ]

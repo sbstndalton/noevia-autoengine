@@ -851,9 +851,10 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                     continue;
                 }
                 let feats = get(info, "features");
-                // 017a: the trimmed head cannot be cut from a tensor-split output tensor (meta-backend chunk assert)
+                // 017a: the trimmed head could not be cut from a tensor-split output tensor (meta-backend chunk assert);
+                // images with trimts (feature mtp_trim_tensor, master 6dad3f6+) can (0616 G2 pass, lead 23:49Z)
                 if has_sp && get(sp, "type").as_str() == Some("draft-mtp") && !truthy(get(sp, "model")) && truthy(get(feats, "mtp_trim"))
-                    && get(&v, "split_mode").as_str() != Some("tensor")
+                    && (get(&v, "split_mode").as_str() != Some("tensor") || truthy(get(feats, "mtp_trim_tensor")))
                 {
                     let vocab = crate::pyutil::py_str(&rules.fact("mtp_trim_vocab", json!(98304)));
                     let env = merge_env(&v, "LLAMA_MTP_DRAFT_VOCAB", json!(vocab));

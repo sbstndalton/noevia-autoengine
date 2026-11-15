@@ -1,0 +1,133 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": false,
+ "previous_job": {
+  "job": "0042-0621-r1-sparsefa-s2",
+  "ended": "2026-11-15T01:47:25Z",
+  "model": null,
+  "current": "0042-0615-autoengine-27b-xchg4"
+ },
+ "before_load": {
+  "t": 1794707266.0,
+  "MemFree_gb": 2.91,
+  "MemAvailable_gb": 48.22,
+  "Cached_gb": 44.63,
+  "SwapFree_gb": 66.77,
+  "loadavg": [
+   4.59,
+   3.52,
+   3.71
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 10670080,
+    "fraction": 0.0006,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 147456,
+     "fraction": 0.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 0,
+     "fraction": 0.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 0,
+     "fraction": 0.0
+    }
+   }
+  }
+ },
+ "window_start": {
+  "t": 1794707283.0,
+  "MemFree_gb": 2.22,
+  "MemAvailable_gb": 47.38,
+  "Cached_gb": 44.49,
+  "SwapFree_gb": 66.77,
+  "loadavg": [
+   3.93,
+   3.43,
+   3.67
+  ],
+  "majflt": 1666,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 116531200,
+    "fraction": 0.0066,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 117084160,
+     "fraction": 0.0071
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 520192,
+     "fraction": 0.0007
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 1654784,
+     "fraction": 0.0047
+    }
+   }
+  }
+ },
+ "window_end": {
+  "t": 1794707412.5,
+  "MemFree_gb": 0.83,
+  "MemAvailable_gb": 37.42,
+  "Cached_gb": 34.97,
+  "SwapFree_gb": 66.88,
+  "loadavg": [
+   4.89,
+   4.25,
+   3.95
+  ],
+  "majflt": 4448,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 219078656,
+    "fraction": 0.0124,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 117084160,
+     "fraction": 0.0071
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 104161280,
+     "fraction": 0.1456
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 1654784,
+     "fraction": 0.0047
+    }
+   }
+  }
+ },
+ "load_max_window": 9.78,
+ "noise_cores": 0.74,
+ "noise_cpus": "0-15",
+ "own_cpu_measured": true,
+ "noisy": false,
+ "majflt_window": 2782,
+ "majflt_total": 4448,
+ "mem_available_min_gb": 37.42,
+ "cache_unstable": false
+}

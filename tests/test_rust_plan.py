@@ -201,6 +201,27 @@ class TestRustPlan(unittest.TestCase):
         self.assertEqual(stale_sources(), [])
 
     # ---- rule flags the shipped rules.json leaves off (written to temp files, handed over with --rules)
+    def test_trim_under_tensor_split_needs_the_image_feature(self):
+        """0616 / lead 23:49Z: the trimmed MTP head under tensor split only on images with mtp_trim_tensor (trimts),
+        never on older images (017a chunk assert); Python and Rust agree."""
+        g = next((m for m in disk_models() if "Qwen3.8-27B-UD-Q4_K_XL" in m), None)
+        if g is None:
+            self.skipTest("27B GGUF not on disk")
+        hname, hwf, hw = self.hws[0]
+        py, rs = self.plan_pair(g, None, False, hwf, hw)
+        self.assertEqual(diffs(py, rs), [])
+        feats = {k: (v.get("features") or {}) for k, v in self.rules.images.items()}
+        seen = {True: 0, False: 0}
+        for v in py["variants"]:
+            sp = v.get("spec") or {}
+            if v.get("split_mode") != "tensor" or sp.get("type") != "draft-mtp" or sp.get("model") or \
+                    not feats.get(v.get("image"), {}).get("mtp_trim"):                  # built-in head only
+                continue
+            has = bool(feats[v["image"]].get("mtp_trim_tensor"))
+            self.assertEqual("LLAMA_MTP_DRAFT_VOCAB" in (v.get("env") or {}), has, (v["label"], v.get("env")))
+            seen[has] += 1
+        self.assertGreater(seen[True], 0, "no tensor-split MTP variant on a trimts image")
+
     def test_plans_match_with_rule_overrides(self):
         models = disk_models()
         self.assertGreater(len(models), 3)
@@ -495,18 +516,24 @@ class TestRustPlan(unittest.TestCase):
         py0, rs0 = self.plan_pair(Q27V31, None, True, hwf, hw, bare[0], bare[1])
         self.assertEqual(diffs(py0, rs0), [])
         best0 = next(c for c in py0["candidates"] if c["role"] == "best-predicted")
-        self.assertEqual(best0["label"], "ae-llama/tensor+mtp")
+        # physics best: tensor + built-in MTP; since trimts (0616) an image that can trim the head under tensor split
+        # predicts the trim gain and wins, with the trim env set
+        phys = best0["image"]
+        self.assertEqual(best0["label"], f"{phys}/tensor+mtp")
+        if phys != "ae-llama":
+            self.assertTrue(self.rules.images[phys]["features"].get("mtp_trim_tensor"), phys)
+            self.assertEqual(best0["env"].get("LLAMA_MTP_DRAFT_VOCAB"), "98304")
         strip = lambda c: {k: v for k, v in c.items() if k not in ("label", "predicted", "role")}   # noqa: E731
         # the freeze (and later learned bests) moved the measured best to another image + env flags: the same shape
         # as the physics best, only image and env differ, so it is a distinct config and no enumerated variant is dropped
         shape = lambda c: {k: v for k, v in strip(c).items()                                  # noqa: E731
                            if k not in ("image", "env") and not (k == "extra_args" and not v)}
         self.assertEqual(shape(best0), shape(best))
-        self.assertEqual((best0["image"], best["image"]), ("ae-llama", mb_img))
+        self.assertEqual(best["image"], mb_img)
         self.assertEqual(len(py["variants"]), len(py0["variants"]) + 1)
         # reference unchanged; the spec ablation follows the measured best onto its image
         self.assertEqual(py["candidates"][0]["label"], py0["candidates"][0]["label"])
-        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace("ae-llama/", f"{mb_img}/")
+        self.assertEqual([c["label"] for c in py["candidates"]][2:], [c["label"].replace(f"{phys}/", f"{mb_img}/")
                                                                        for c in py0["candidates"]][2:])
 
     # ---- rules.measured_best (measured beats predicted)
