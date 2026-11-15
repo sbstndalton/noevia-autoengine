@@ -1,0 +1,6 @@
+#!/bin/bash
+# evalq: timeout=4800 est=50 idle=2400 lock=yes containers=ae-run,ae-mmidq2-tbo
+# r3-mmidq2 (council r3 item 3): tbo MUL_MAT_ID q2_0 on SYCL0/SYCL1 at GGML_SYCL_MMID_Q2_0 0/1 + perf n 32/1024; then (only if tbo all OK) step 0 MMID stats (switch 0/1, one 4K prompt) and two C1 pairs switch 0 vs 1 (pp @4K + @16K, decode short/@4K, G2, smoke); image autoengine-llama:7d7d5e2-mmidq2, branch r3-mmidq2 e6cd6a67
+# enqueued 2026-11-14T19:18:15Z
+cd /home/sebastian/noevia-work/evals
+bash /home/sebastian/noevia-work/autoengine-r3-mmidq2/state/mmidq2/job.sh autoengine-llama:7d7d5e2-mmidq2 ab1
