@@ -368,7 +368,7 @@
    }
   },
   "ae-llama-master": {
-   "ref": "autoengine-llama:615b831-master",
+   "ref": "autoengine-llama:2dd4f55-master",
    "engine": "llamacpp",
    "tensor_split_ok": true,
    "has_perplexity": false,
@@ -378,7 +378,7 @@
     "moe_q4_0_reorder": true,
     "mtp_trim_tensor": true
    },
-   "src": "master 615b831 (5f60181 + r3-fnlayout + r1-sparsefa GGML_SYCL_SPARSE_FA_MAX_ROWS default off); host-built 2026-11-15 02:11Z, compile check OK",
+   "src": "master 2dd4f55: everything shipped for both models (iq4 reorder, xchg chunks, trimts, sparse FA, hygiene) + r3-statepath (default off); host-built 2026-11-15 04:00Z, compile check OK; the cutover candidate image",
    "tensor_env": {
     "SYCL_ENABLE_DEFAULT_CONTEXTS": "0"
    }
