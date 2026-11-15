@@ -1,0 +1,91 @@
+{
+ "step": "abab-058-fnsparse",
+ "a": "058a-fn-best",
+ "b": "058b-fn-master-sparse",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    17.7544734482345,
+    18.7576803076238
+   ],
+   "b": [
+    19.799246127843134,
+    17.41168728687959
+   ],
+   "pair_diffs": [
+    0.1152,
+    -0.0718
+   ],
+   "mean_diff": 0.0217,
+   "pairs_agree": false,
+   "secondary_mean_diff": {
+    "tg": -0.003,
+    "pp": -0.0276
+   },
+   "regressions": [],
+   "load_max": [
+    14.93,
+    15.12,
+    13.91,
+    14.53
+   ],
+   "noise_cores": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "verdict": "cache-unstable",
+   "reason": "major faults in a measured window; rerun under C1",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 17.471357843168082,
+     "tg_4k": 17.7544734482345,
+     "pp": 264.84598341533615,
+     "smoke": 8,
+     "load": 3.22412109375,
+     "c1": "majflt 19459 | MemAvail 45.99->37.37 GB | load 3.22->14.93 | resident 0.969 | noise 0.0 cores | load max 14.93 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": 16.872346923579787,
+     "tg_4k": 19.799246127843134,
+     "pp": 250.58956677115907,
+     "smoke": 8,
+     "load": 7.20458984375,
+     "c1": "majflt 12461 | MemAvail 45.68->37.67 GB | load 7.2->13.76 | resident 0.9829 | noise 0.0 cores | load max 15.12 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "A2",
+     "tg": 17.312663972334768,
+     "tg_4k": 18.7576803076238,
+     "pp": 269.333271854431,
+     "smoke": 8,
+     "load": 6.1162109375,
+     "c1": "majflt 10780 | MemAvail 46.48->38.23 GB | load 6.12->13.7 | resident 0.9873 | noise 0.0 cores | load max 13.91 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B2",
+     "tg": 17.80102335941399,
+     "tg_4k": 17.41168728687959,
+     "pp": 268.9806557912408,
+     "smoke": 8,
+     "load": 6.3994140625,
+     "c1": "majflt 10514 | MemAvail 46.84->38.73 GB | load 6.4->14.53 | resident 0.9878 | noise 0.0 cores | load max 14.53 | CACHE-UNSTABLE"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf >/dev/null && timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42 >/dev/null",
+  "B": "/home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf >/dev/null && timeout 600 /home/sebastian/noevia-work/agents/b50-opus-s0-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank /home/sebastian/noevia-work/autoengine/state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42 >/dev/null"
+ },
+ "at": "2026-11-15T02:59Z"
+}
