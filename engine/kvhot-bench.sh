@@ -49,3 +49,4 @@ for arm in $ARMS; do
   docker rm -f $NAME >/dev/null 2>&1
 done
 log "done"
+python3 "$HERE/kvhot-summary.py" "$OUT" "${LABEL:-$(basename $OUT)}"
