@@ -5,11 +5,9 @@
 #   cd engine && n5run --pull --timeout 1800 -- bash build-kvhot-lib.sh      -> ../out/libllama.so.0
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-export CARGO_TARGET_DIR=/tmp/kvhot-cargo
-(cd "$here/../rust/verify-batch" && cargo build --release --lib 2>&1 | tail -2)
-mkdir -p "$here/llama/build-ae-rust"
-cp "$CARGO_TARGET_DIR/release/libverify_batch.a" "$here/llama/build-ae-rust/"
-cp "$here/../rust/verify-batch/include/verify_batch.h" "$here/llama/build-ae-rust/"
+# llama/build-ae-rust/libverify_batch.a is copied from an engine worktree built at the same rust/verify-batch commit
+# (2d20622a): the builder's cargo slots are shared with the port, so no cargo run here.
+[ -f "$here/llama/build-ae-rust/libverify_batch.a" ] || { echo "prepare llama/build-ae-rust first"; exit 1; }
 B=/tmp/kvhot-build
 cmake -S "$here/llama" -B $B -DGGML_SYCL=OFF -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=OFF -DLLAMA_BUILD_TESTS=OFF \
   -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_CURL=OFF \
