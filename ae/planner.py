@@ -144,6 +144,8 @@ def compute_buffer_bytes(rules: Rules, ubatch: int, is_moe: bool, geom: str | No
 
 
 def usable_vram(rules: Rules, hw: Hardware, i: int, tiered: bool = False) -> int:
+    if i >= len(hw.gpus):
+        return 0             # a device the hardware document does not have (a two-card config on a one-card host)
     usable = rules.fact("vram_usable_gib", 15.92) * GiB
     usable = min(usable, hw.gpus[i].vram_bytes)
     margin = rules.fact("tiered_vram_margin_gib", 1.5) if tiered else rules.fact("vram_margin_gib", 0.5)
@@ -326,10 +328,25 @@ def predict(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict:
 
 # ------------------------------------------------------------------ variant enumeration
 
+def _tiered_one_card(m: ModelProfile, cfg: dict, hw: Hardware, rules: Rules) -> dict | None:
+    """One card (a single-GPU hardware document, e.g. production on GPU0 only): the experts of the first n_cpu_moe
+    blocks live in RAM, the smallest n_cpu_moe that fits. KV moves to RAM only when every expert in RAM still does not
+    fit (owner rule: KV to RAM before quantising); the ctx is never lowered. Returns cfg or None."""
+    for kv_offload in (True, False):
+        c = dict(copy.deepcopy(cfg), devices=[0], split_mode="none", tensor_split=None, kv_offload=kv_offload)
+        for ncm in range(1, m.n_layers + 1):
+            c["n_cpu_moe"] = ncm
+            if placement(m, hw, c, rules)[1].ok:
+                return c
+    return None
+
+
 def _tiered_layout(m: ModelProfile, hw: Hardware, cfg: dict, rules: Rules) -> dict | None:
-    """Both cards, layer split. The slow-PCIe card (GPU1) takes the LAST blocks fully resident (it
+    """Both cards, layer split (one card: _tiered_one_card). The slow-PCIe card (GPU1) takes the LAST blocks fully resident (it
     must not read host memory per token); GPU0 takes the rest with as many expert layers as fit;
     experts of the first n_cpu_moe blocks live in RAM. Returns cfg or None."""
+    if len(hw.gpus) < 2:
+        return _tiered_one_card(m, cfg, hw, rules)
     L = m.n_layers
     c = copy.deepcopy(cfg)
     c.update(devices=[0, 1], split_mode="layer")
@@ -509,11 +526,12 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             and not v.get("disabled")]
     out = []
     specs = [None] + discover_drafts(m, gguf_rel, rules)
+    two = len(hw.gpus) >= 2         # the two-card layouts (split, KV-only card, SSD tier, Strata) need a second card
     for img in imgs:
         info = rules.images[img]
         layouts = []
         one = dict(copy.deepcopy(base), image=img)
-        both = rules.fact("require_both_gpus", False)        # owner 08:40Z: every benchmark on both B50s
+        both = rules.fact("require_both_gpus", False) and two    # owner 08:40Z: every benchmark on both B50s
         fits_one = placement(m, hw, one, rules)[1].ok
         if fits_one and both and rules.fact("try_kv_only_split", False):     # measured slower (004/004c): off
             r = dict(copy.deepcopy(base), image=img, devices=[0, 1], split_mode="layer", tensor_split=[0, 1],
@@ -524,7 +542,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
             # owner 17:05Z supersedes 08:40Z for models that fit one card: all on GPU0, GPU1 only as spill
             # (measured 004b: same speed as the two-card split, GPU1 freed)
             layouts.append(("one-card", one))
-        if not fits_one:
+        if not fits_one and two:
             lay = _balanced_split(m, hw, dict(base, image=img), rules, "layer")
             if lay:
                 layouts.append(("layer", lay))
@@ -533,7 +551,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                 if ten:
                     ten["env"] = dict(ten.get("env") or {}, GGML_SYCL_DEV2DEV_MEMCPY="2", **(info.get("tensor_env") or {}))
                     layouts.append(("tensor", ten))
-        if layouts and m.is_moe is False and info.get("tensor_split_ok") and _tensor_arch_ok(m, rules) \
+        if two and layouts and m.is_moe is False and info.get("tensor_split_ok") and _tensor_arch_ok(m, rules) \
                 and layouts[0][0] == "one-card" \
                 and rules.fact("try_tensor_for_one_card_dense", True) and not rules.fact("one_gpu_weights_rule", True):
             ten = _balanced_split(m, hw, dict(base, image=img), rules, "tensor")
@@ -587,7 +605,7 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     v["env"] = dict(v.get("env") or {}, GGML_SYCL_MOE_Q4_0_REORDER="1")
                 v["label"] = f"{img}/{name}" + (f"+{sp['type'].replace('draft-', '')}" if sp else "")
                 out.append(v)
-        if needs_tier and (info.get("features") or {}).get("ssd_tier"):
+        if needs_tier and two and (info.get("features") or {}).get("ssd_tier"):
             out += _ssd_tier_variants(m, hw, base, img, info, specs, gguf_rel, rules)
     # KV policy (owner rule): f16 on GPU first; KV to RAM before quantising; quantise only as last resort
     if not out:
@@ -600,7 +618,8 @@ def enumerate_variants(m: ModelProfile, hw: Hardware, gguf_rel: str, ctx: int, r
                     v["label"] = f"{img}/one-card/kv-{kvt}{'' if off else '-ram'}"
                     out.append(v)
                     break
-    out += strata_variants(m, hw, gguf_rel, ctx, rules)
+    if len(hw.gpus) >= 2:
+        out += strata_variants(m, hw, gguf_rel, ctx, rules)
     for v in out:
         if "draft_ubatch" in v and not (v.get("spec") or {}).get("model"):
             del v["draft_ubatch"]                       # no separate draft file runs: nothing for the flag to size

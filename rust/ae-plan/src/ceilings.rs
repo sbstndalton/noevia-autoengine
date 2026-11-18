@@ -28,17 +28,19 @@ pub fn decode_ceiling(m: &ModelProfile, hw: &Hardware, pl: &Placement, ctx_fill:
     let frac = m.expert_fraction_used();
     let mut ms: Vec<(String, f64)> = Vec::new();
     for (i, (b, eb)) in pl.gpu_bytes.iter().zip(&pl.gpu_expert_bytes).enumerate() {
-        let g = &hw.gpus[i];
+        // a device the hardware document does not have: placement already fails the fit
+        let Some(g) = hw.gpus.get(i) else { continue };
         let bw = g.bw_gbs() * GB;
         let unread = pl.gpu_unread_bytes.get(i).copied().unwrap_or(0);
         let read = (b - eb - unread) as f64 + *eb as f64 * frac;
         ms.push((format!("gpu{}", i), read / bw * 1e3));
     }
     let n = pl.gpu_bytes.len();
-    if pl.parallel && n > 1 {
-        let slowest = ms.iter().take(n).map(|x| x.1).fold(f64::NEG_INFINITY, f64::max);
-        for i in 0..n {
-            ms[i].1 = slowest / n as f64;
+    let have = ms.len(); // the gpu tiers pushed above (fewer than n when the document lacks a device)
+    if pl.parallel && n > 1 && have > 0 {
+        let slowest = ms.iter().take(have).map(|x| x.1).fold(f64::NEG_INFINITY, f64::max);
+        for t in ms.iter_mut().take(have) {
+            t.1 = slowest / n as f64;
         }
     }
     let ram_read = pl.cpu_expert_bytes as f64 * frac;

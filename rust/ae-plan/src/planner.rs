@@ -232,8 +232,10 @@ pub fn compute_buffer_bytes(rules: &Rules, ubatch: i64, geom: Option<&str>) -> i
 }
 
 pub fn usable_vram(rules: &Rules, hw: &Hardware, i: usize, tiered: bool) -> i64 {
+    // a device the hardware document does not have (a two-card config on a one-card host)
+    let Some(g) = hw.gpus.get(i) else { return 0 };
     let mut usable = rules.fact_f("vram_usable_gib", 15.92) * GIB;
-    usable = usable.min(hw.gpus[i].vram_bytes as f64);
+    usable = usable.min(g.vram_bytes as f64);
     let margin = if tiered { rules.fact_f("tiered_vram_margin_gib", 1.5) } else { rules.fact_f("vram_margin_gib", 0.5) };
     (usable - margin * GIB) as i64
 }
@@ -476,9 +478,29 @@ pub fn predict(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) -> P
 
 // ------------------------------------------------------------------ variant enumeration
 
+/// One card (a single-GPU hardware document, e.g. production on GPU0 only): the experts of the first n_cpu_moe
+/// blocks live in RAM, the smallest n_cpu_moe that fits. KV moves to RAM only when every expert in RAM still does not
+/// fit (owner rule: KV to RAM before quantising); the ctx is never lowered.
+fn tiered_one_card(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) -> Option<Value> {
+    for kv_offload in [true, false] {
+        let mut c = with(cfg, vec![("devices", json!([0])), ("split_mode", json!("none")), ("tensor_split", Value::Null),
+            ("kv_offload", json!(kv_offload))]);
+        for ncm in 1..=m.n_layers {
+            set(&mut c, "n_cpu_moe", int(ncm));
+            if placement(m, hw, &c, rules).1.ok {
+                return Some(c);
+            }
+        }
+    }
+    None
+}
+
 /// Both cards, layer split. The slow-PCIe card (GPU1) takes the LAST blocks fully resident; GPU0 takes the rest
-/// with as many expert layers as fit; experts of the first n_cpu_moe blocks live in RAM.
+/// with as many expert layers as fit; experts of the first n_cpu_moe blocks live in RAM. One card: tiered_one_card.
 fn tiered_layout(m: &ModelProfile, hw: &Hardware, cfg: &Value, rules: &Rules) -> Option<Value> {
+    if hw.gpus.len() < 2 {
+        return tiered_one_card(m, hw, cfg, rules);
+    }
     let l = m.n_layers;
     let mut c = with(cfg, vec![("devices", json!([0, 1])), ("split_mode", json!("layer"))]);
     let mut best: Option<i64> = None;
@@ -773,11 +795,12 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
     let mut specs: Vec<Value> = vec![Value::Null];
     specs.extend(discover_drafts(m, gguf_rel, rules));
     let is_moe = m.is_moe();
+    let two = hw.gpus.len() >= 2; // the two-card layouts (split, KV-only card, SSD tier, Strata) need a second card
     for img in &imgs {
         let info = &all_images[img];
         let mut layouts: Vec<(&str, Value)> = Vec::new();
         let one = with(&base, vec![("image", json!(img))]);
-        let both = rules.fact_b("require_both_gpus", false);
+        let both = rules.fact_b("require_both_gpus", false) && two;
         let fits_one = placement(m, hw, &one, rules).1.ok;
         if fits_one && both && rules.fact_b("try_kv_only_split", false) {
             let rr = with(&base, vec![("image", json!(img)), ("devices", json!([0, 1])), ("split_mode", json!("layer")), ("tensor_split", json!([0, 1])),
@@ -795,7 +818,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
             _ => true,
         };
         let tensor_ok = truthy(get(info, "tensor_split_ok")) && tensor_arch_ok;
-        if !fits_one {
+        if !fits_one && two {
             if let Some(lay) = balanced_split(m, hw, &with(&base, vec![("image", json!(img))]), rules, "layer") {
                 layouts.push(("layer", lay));
             }
@@ -807,7 +830,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                 }
             }
         }
-        if !layouts.is_empty() && !is_moe && tensor_ok && layouts[0].0 == "one-card"
+        if two && !layouts.is_empty() && !is_moe && tensor_ok && layouts[0].0 == "one-card"
             && rules.fact_b("try_tensor_for_one_card_dense", true) && !rules.fact_b("one_gpu_weights_rule", true)
         {
             if let Some(mut ten) = balanced_split(m, hw, &with(&base, vec![("image", json!(img))]), rules, "tensor") {
@@ -869,7 +892,7 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
                 out.push(v);
             }
         }
-        if needs_tier && truthy(get(get(info, "features"), "ssd_tier")) {
+        if needs_tier && two && truthy(get(get(info, "features"), "ssd_tier")) {
             out.extend(ssd_tier_variants(m, hw, &base, img, info, &specs, gguf_rel, rules));
         }
     }
@@ -889,7 +912,9 @@ pub fn enumerate_variants(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, ctx: 
             }
         }
     }
-    out.extend(strata_variants(m, hw, gguf_rel, ctx, rules));
+    if two {
+        out.extend(strata_variants(m, hw, gguf_rel, ctx, rules));
+    }
     for v in out.iter_mut() {
         if get(v, "draft_ubatch") != &Value::Null && !truthy(get(get(v, "spec"), "model")) {
             v.as_object_mut().unwrap().remove("draft_ubatch");     // no separate draft file runs: nothing for the flag to size
@@ -1250,4 +1275,154 @@ pub fn plan(m: &ModelProfile, hw: &Hardware, gguf_rel: &str, rules: &Rules, a: &
     chosen.truncate(a.budget);
     json!({"model": m.name, "fingerprint": m.fingerprint, "gguf": gguf_rel, "ctx": ctx, "hardware": hw.fingerprint(),
         "candidates": chosen, "variants": variants, "strata": strata_option(m, ctx, rules), "inferssd": inferssd_option(rules)})
+}
+
+#[cfg(test)]
+mod tests {
+    //! One-card and two-card hardware documents on synthetic models (no GGUF, no rules file): a single-GPU host
+    //! plans single-device candidates and never indexes a second card.
+    use super::*;
+
+    const G: i64 = 1 << 30;
+    const CTX: i64 = 131072;
+
+    fn hw(n: usize) -> Hardware {
+        let gpu = |i: usize| json!({"render": format!("renderD{}", 128 + i), "index": i, "pci": format!("0000:0{}:00.0", 4 + i),
+            "device_id": "0xe212", "name": "Arc Pro B50", "vram_bytes": 16 * G, "mem_bw_gbs": 224.0, "fp16_tflops": 85.0,
+            "pcie_gts": 32.0, "pcie_width": 8, "pcie_gbs": 31.5, "pcie_meas_gbs": 26.6, "mem_bw_meas_gbs": null});
+        Hardware::from_json(&json!({"gpus": (0..n).map(gpu).collect::<Vec<_>>(), "ram_total": 64 * G, "ram_available": 40 * G,
+            "ram_bw_gbs": 76.8, "ram_bw_measured": false, "cpu_model": "test", "cpu_threads": 24, "nvme_gbs": 1.1,
+            "nvme_measured": true}))
+        .unwrap()
+    }
+
+    fn rules() -> Rules {
+        Rules { data: json!({"facts": {}, "images": {"prod": {"ref": "prod"}}}) }
+    }
+
+    /// `n_layers` blocks of `dense_gib` (+ `expert_gib` routed experts) each, 0.5 GiB output, `kv_elems` K+V
+    /// elements per token per block.
+    fn model(n_layers: i64, dense_gib: f64, expert_gib: f64, kv_elems: i64) -> ModelProfile {
+        let mut m = ModelProfile { name: "synthetic".into(), arch: "test".into(), n_layers, kv_layers: n_layers, ..Default::default() };
+        let (d, e) = ((dense_gib * G as f64) as i64, (expert_gib * G as f64) as i64);
+        for i in 0..n_layers {
+            m.layer_bytes.insert(i, d + e);
+            m.kv_elems_per_layer.insert(i, (kv_elems, false));
+            if e > 0 {
+                m.expert_bytes_per_layer.insert(i, e);
+            }
+        }
+        m.bytes_by_class.insert("attn".into(), d * n_layers);
+        m.bytes_by_class.insert("output".into(), G / 2);
+        m.params_by_class.insert("attn".into(), (d * n_layers) as u64);
+        if e > 0 {
+            m.n_expert = 128;
+            m.n_expert_used = 8;
+            m.bytes_by_class.insert("experts".into(), e * n_layers);
+            m.params_by_class.insert("experts".into(), (e * n_layers) as u64);
+        }
+        m.n_params = ((d + e) * n_layers) as u64;
+        m
+    }
+
+    fn plan_of(m: &ModelProfile, n_gpus: usize) -> Value {
+        let a = PlanArgs { ctx: Some(CTX), reference: None, available_images: None, budget: 3 };
+        plan(m, &hw(n_gpus), "candidates/synthetic.gguf", &rules(), &a)
+    }
+
+    fn cands(p: &Value) -> Vec<Value> {
+        p["candidates"].as_array().cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn one_gpu_moe_tiers_experts_to_ram_on_one_card() {
+        let m = model(30, 0.1, 0.6, 64); // ~21.5 GiB: more than one card
+        let p = plan_of(&m, 1);
+        let c = cands(&p);
+        assert!(!c.is_empty(), "no candidates: {}", p);
+        for v in p["variants"].as_array().unwrap() {
+            assert_eq!(v["devices"], json!([0]), "{}", v["label"]);
+            assert_eq!(v["split_mode"], json!("none"));
+            assert_eq!(v["ctx"], json!(CTX));
+        }
+        let t = &c[0];
+        assert_eq!(t["label"], json!("prod/tiered"));
+        assert_eq!(t["predicted"]["fit"], json!(true));
+        assert_eq!(t["predicted"]["per_gpu_gib"].as_array().unwrap().len(), 1);
+        let ncm = as_int(&t["n_cpu_moe"]).unwrap();
+        assert!(ncm > 0 && ncm < m.n_layers);
+        // the smallest n_cpu_moe that fits: one fewer expert layer in RAM does not
+        let fewer = with(t, vec![("n_cpu_moe", json!(ncm - 1))]);
+        assert!(!placement(&m, &hw(1), &fewer, &rules()).1.ok);
+        assert_eq!(t["kv_offload"], json!(true));
+    }
+
+    #[test]
+    fn one_gpu_moe_moves_kv_to_ram_when_all_experts_in_ram_do_not_fit() {
+        let m = model(30, 0.3, 0.5, 2048); // 9 GiB dense + ~30 GiB KV at 128K: only KV in RAM fits
+        let c = cands(&plan_of(&m, 1));
+        assert!(!c.is_empty());
+        assert_eq!(c[0]["devices"], json!([0]));
+        assert_eq!(c[0]["kv_offload"], json!(false));
+        assert_eq!(c[0]["ctx"], json!(CTX));
+        assert!(as_int(&c[0]["n_cpu_moe"]).unwrap() > 0);
+    }
+
+    #[test]
+    fn one_gpu_dense_kv_to_ram_keeps_128k() {
+        let m = model(40, 0.3, 0.0, 512); // 12.5 GiB weights + 5 GiB f16 KV at 128K
+        let c = cands(&plan_of(&m, 1));
+        assert!(!c.is_empty());
+        assert_eq!(c[0]["label"], json!("prod/one-card/kv-f16-ram"));
+        assert_eq!(c[0]["devices"], json!([0]));
+        assert_eq!(c[0]["kv_offload"], json!(false));
+        assert_eq!(c[0]["kv_type"], json!("f16"));
+        assert_eq!(c[0]["ctx"], json!(CTX));
+    }
+
+    #[test]
+    fn one_gpu_dense_too_big_plans_nothing_without_panicking() {
+        let m = model(40, 0.5, 0.0, 64); // 20.5 GiB of weights: no one-card layout exists
+        let p = plan_of(&m, 1);
+        assert!(cands(&p).is_empty());
+        assert!(p["variants"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn one_gpu_fitting_model_is_one_card() {
+        let m = model(30, 0.2, 0.0, 64);
+        let c = cands(&plan_of(&m, 1));
+        assert_eq!(c[0]["label"], json!("prod/one-card"));
+        assert_eq!(c[0]["devices"], json!([0]));
+    }
+
+    #[test]
+    fn two_card_config_on_one_gpu_fails_the_fit_without_panicking() {
+        let m = model(30, 0.1, 0.6, 64);
+        let r = rules();
+        let cfg = with(&base_config(&m, "candidates/synthetic.gguf", CTX, &r), vec![("devices", json!([0, 1])),
+            ("split_mode", json!("tensor"))]);
+        let p = predict(&m, &hw(1), &cfg, &r);
+        assert!(!p.fit_ok);
+        let cfg = with(&cfg, vec![("split_mode", json!("layer")), ("tensor_split", ts_for_blocks(15, 30))]);
+        assert!(!predict(&m, &hw(1), &cfg, &r).fit_ok);
+    }
+
+    #[test]
+    fn two_gpu_split_and_tiered_use_both_cards() {
+        // fits two cards fully resident: layer split
+        let c = cands(&plan_of(&model(30, 0.1, 0.6, 64), 2));
+        assert!(!c.is_empty());
+        assert!(c.iter().all(|v| v["devices"] == json!([0, 1]) && v["split_mode"] == json!("layer")));
+        // more than two cards: the two-card tiered layout
+        let c = cands(&plan_of(&model(30, 0.1, 1.2, 64), 2));
+        assert!(!c.is_empty());
+        assert_eq!(c[0]["label"], json!("prod/tiered"));
+        assert_eq!(c[0]["devices"], json!([0, 1]));
+        assert!(as_int(&c[0]["n_cpu_moe"]).unwrap() > 0);
+        // dense, more than one card: layer split
+        let c = cands(&plan_of(&model(40, 0.5, 0.0, 64), 2));
+        assert_eq!(c[0]["devices"], json!([0, 1]));
+        assert_eq!(c[0]["label"], json!("prod/layer"));
+    }
 }

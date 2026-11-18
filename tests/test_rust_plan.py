@@ -82,7 +82,7 @@ def disk_models():
 
 
 def hardware_variants(base: Hardware, tmp: str):
-    """The host as probed, a measured-bandwidth host with a smaller RAM, and a host with two 24 GiB cards."""
+    """The host as probed, a measured-bandwidth host with a smaller RAM, a host with two 24 GiB cards, and GPU0 alone."""
     d = base.to_dict()
     v2 = copy.deepcopy(d)
     v2["gpus"][0]["mem_bw_meas_gbs"] = 198.5
@@ -93,8 +93,10 @@ def hardware_variants(base: Hardware, tmp: str):
     for g in v3["gpus"]:                     # two 24 GiB cards: the one-card and tensor layouts for bigger models
         g["vram_bytes"] = 24 * (1 << 30)
     v3["gpus"][1]["pcie_meas_gbs"] = 12.5
+    v4 = copy.deepcopy(d)                    # GPU0 only (production): single-device layouts, no second card indexed
+    v4["gpus"] = [g for g in v4["gpus"] if g["index"] == 0]
     out = []
-    for name, doc in (("host", d), ("measured-small-ram", v2), ("big-vram", v3)):
+    for name, doc in (("host", d), ("measured-small-ram", v2), ("big-vram", v3), ("gpu0-only", v4)):
         doc.pop("fingerprint", None)
         f = os.path.join(tmp, f"hw-{name}.json")
         with open(f, "w") as fh:

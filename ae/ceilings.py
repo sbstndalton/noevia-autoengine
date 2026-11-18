@@ -57,14 +57,17 @@ def decode_ceiling(m: ModelProfile, hw: Hardware, pl: Placement, ctx_fill: int =
     frac = m.expert_fraction_used
     ms: dict[str, float] = {}
     for i, (b, eb) in enumerate(zip(pl.gpu_bytes, pl.gpu_expert_bytes)):
+        if i >= len(hw.gpus):
+            continue         # a device the hardware document does not have: placement already fails the fit
         g = hw.gpus[i]
         bw = (g.mem_bw_meas_gbs or g.mem_bw_gbs) * GB
         unread = pl.gpu_unread_bytes[i] if i < len(pl.gpu_unread_bytes) else 0
         read = (b - eb - unread) + eb * frac
         ms[f"gpu{i}"] = read / bw * 1e3
-    if pl.parallel and len(pl.gpu_bytes) > 1:
-        slowest = max(ms[f"gpu{i}"] for i in range(len(pl.gpu_bytes)))
-        for i in range(len(pl.gpu_bytes)):
+    have = [i for i in range(len(pl.gpu_bytes)) if f"gpu{i}" in ms]
+    if pl.parallel and len(pl.gpu_bytes) > 1 and have:
+        slowest = max(ms[f"gpu{i}"] for i in have)
+        for i in have:
             ms[f"gpu{i}"] = slowest / len(pl.gpu_bytes)     # sum over tiers == the slowest card
     ram_read = pl.cpu_expert_bytes * frac
     if ram_read:
