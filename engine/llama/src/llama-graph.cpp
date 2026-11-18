@@ -3244,6 +3244,10 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                  int   il) const {
     const bool v_trans = v->nb[1] > v->nb[2];
 
+    // LLAMA_KV_HOST_LAYERS (llama-kv-cache.cpp): this layer's KV cache tensor lives in a host buffer
+    const ggml_tensor * k_base = k->view_src ? k->view_src : k;
+    const bool kv_in_host = cparams.offload_kqv && k_base->buffer != nullptr && ggml_backend_buffer_is_host(k_base->buffer);
+
     // split the batch into streams if needed
     const auto n_stream = kv_rows ? kv_rows->ne[1] : k->ne[3];
 
@@ -3365,8 +3369,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         // recombine streams
         cur = ggml_cont_2d(ctx0, cur, cur->ne[0]*cur->ne[1], cur->ne[2]*cur->ne[3]);
 
-        if (!cparams.offload_kqv) {
+        if (!cparams.offload_kqv || kv_in_host) {
             // all nodes between the KV store and the attention output are run on the CPU
+            // (kv_in_host: this layer's KV was kept in host RAM by LLAMA_KV_HOST_LAYERS)
             ggml_backend_sched_set_tensor_backend(sched, cur, backend_cpu);
         }
     }

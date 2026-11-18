@@ -162,6 +162,39 @@ llama_kv_cache::llama_kv_cache(
 
     const bool is_mla = hparams.is_mla();
 
+    // KV hot/cold tier, step (a) (autoengine research/KV-HOTCOLD.md): LLAMA_KV_HOST_LAYERS=N keeps the K/V of the
+    // first N KV layers of this cache in host RAM (the rest stay on the layer's device), so a long context can spill
+    // part of its KV without -nkvo moving all of it. The graph runs those layers' attention on the CPU, exactly like
+    // -nkvo does for every layer. LLAMA_KV_HOST_LAYERS_FROM=last counts N from the last layer instead. Default off.
+    int32_t kv_host_left = 0;
+    bool    kv_host_from_last = false;
+    if (offload && !is_indexer) {
+        if (const char * e = getenv("LLAMA_KV_HOST_LAYERS")) {
+            kv_host_left = atoi(e);
+        }
+        if (const char * e = getenv("LLAMA_KV_HOST_LAYERS_FROM")) {
+            kv_host_from_last = strcmp(e, "last") == 0;
+        }
+        if (kv_host_left > 0) {
+            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_LAYERS=%d (from %s): those KV layers stay in host RAM\n", __func__,
+                    kv_host_left, kv_host_from_last ? "last" : "first");
+        }
+    }
+    std::vector<bool> kv_host_layer(n_layer, false);
+    if (kv_host_left > 0) {
+        for (uint32_t i = 0; i < n_layer && kv_host_left > 0; i++) {
+            const uint32_t il = kv_host_from_last ? n_layer - 1 - i : i;
+            if (!hparams.has_kv(il) || (filter && !filter(il))) {
+                continue;
+            }
+            if (share && other && share(il) >= 0) {
+                continue;
+            }
+            kv_host_layer[il] = true;
+            kv_host_left--;
+        }
+    }
+
     for (uint32_t il = 0; il < n_layer; il++) {
         if (!hparams.has_kv(il)) {
             LLAMA_LOG_DEBUG("%s: layer %3d: does not have KV cache\n", __func__, il);
@@ -213,7 +246,7 @@ llama_kv_cache::llama_kv_cache(
 
         ggml_backend_buffer_type_t buft = ggml_backend_cpu_buffer_type();
 
-        if (offload) {
+        if (offload && !kv_host_layer[il]) {
             auto * dev = model.dev_layer(il);
             buft = ggml_backend_dev_buffer_type(dev);
 
