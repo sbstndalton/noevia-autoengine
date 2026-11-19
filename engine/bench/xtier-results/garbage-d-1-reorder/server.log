@@ -1,0 +1,379 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.220.371 I srv  llama_server: initializing ...
+0.00.220.383 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.220.464 I srv  init_listene: The UI is disabled
+0.00.220.464 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.220.530 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.222.295 I srv    load_model: loading model '/m/candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-Q8_0.gguf'
+0.00.575.920 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.00.578.160 W model has unused tensor blk.40.attn_norm.weight (size = 8192 bytes) -- ignoring
+0.00.578.163 W model has unused tensor blk.40.post_attention_norm.weight (size = 8192 bytes) -- ignoring
+0.00.578.167 W model has unused tensor blk.40.attn_q.weight (size = 17825792 bytes) -- ignoring
+0.00.578.169 W model has unused tensor blk.40.attn_k.weight (size = 1114112 bytes) -- ignoring
+0.00.578.170 W model has unused tensor blk.40.attn_v.weight (size = 1114112 bytes) -- ignoring
+0.00.578.175 W model has unused tensor blk.40.attn_output.weight (size = 8912896 bytes) -- ignoring
+0.00.578.176 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.578.178 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.578.180 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 1048576 bytes) -- ignoring
+0.00.578.181 W model has unused tensor blk.40.ffn_down_exps.weight (size = 285212672 bytes) -- ignoring
+0.00.578.184 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 285212672 bytes) -- ignoring
+0.00.578.186 W model has unused tensor blk.40.ffn_up_exps.weight (size = 285212672 bytes) -- ignoring
+0.00.578.187 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 4096 bytes) -- ignoring
+0.00.578.189 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 1114112 bytes) -- ignoring
+0.00.578.190 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 1114112 bytes) -- ignoring
+0.00.578.192 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 1114112 bytes) -- ignoring
+0.00.578.195 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 8912896 bytes) -- ignoring
+0.00.578.196 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.00.578.198 W model has unused tensor blk.40.nextn.hnorm.weight (size = 8192 bytes) -- ignoring
+0.00.578.202 W model has unused tensor blk.40.nextn.shared_head_norm.weight (size = 8192 bytes) -- ignoring
+0.22.948.402 W llama_expert_tiers: SYCL0: budget 1791 MiB (free 14620 of 16304 MiB, this context 1597 MiB, margin 1536 MiB, cap none, process total 3900 MiB)
+0.22.948.418 W llama_expert_tiers: SYCL1: budget 13019 MiB (free 14597 of 16304 MiB, this context 1749 MiB, margin 1536 MiB, cap none, process total none)
+0.23.237.065 W llama_expert_tiers: main GPU SYCL1 (fixed by AE_EXPERT_MAIN_GPU)
+0.23.237.075 W llama_expert_tiers: tier 0 on SYCL1: 102 slots per layer (100 resident + 2 spare) x 40 layers, 13005 MiB
+0.23.237.076 W llama_expert_tiers: tier 1 on SYCL0: 13 slots per layer (11 resident + 2 spare) x 40 layers, 1658 MiB
+0.23.237.079 W llama_expert_tiers: 40 tiered layers of 256 experts; rerank every 8 tokens, heat half-life 256 tokens, per rerank at most 512 fills and 32 swaps (hysteresis 0.25); seed none (0 entries); the rest of each layer runs on the CPU
+0.23.268.952 I cmn          init: llama threadpool init, n_threads = 8
+0.25.724.610 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+0.25.741.523 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.25.742.097 I srv  server_run_i: model loaded
+0.25.742.108 I srv  server_on_li: listening on http://0.0.0.0:8080
+0.27.499.414 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.27.499.654 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.29.615.810 I slot print_timing: id  0 | task 0 | prompt eval time =    1191.38 ms /    15 tokens (   79.43 ms per token,    12.59 tokens per second)
+0.29.615.814 I slot print_timing: id  0 | task 0 |        eval time =     924.75 ms /    16 tokens (   61.65 ms per token,    16.22 tokens per second)
+0.29.615.814 I slot print_timing: id  0 | task 0 |       total time =    2116.12 ms /    31 tokens
+0.29.615.817 I slot print_timing: id  0 | task 0 |    graphs reused =         15
+0.29.615.818 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.29.618.821 I slot      release: id  0 | task 0 | stop processing: n_tokens = 30, truncated = 0
+0.29.839.498 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 30, t_last = 453296055595
+0.29.876.590 I slot launch_slot_: id  0 | task 18 | processing task, is_child = 0
+0.33.231.105 I slot print_timing: id  0 | task 18 | prompt processing, n_tokens =    922, progress = 1.00, t =   3.35 s / 274.86 tokens per second
+0.36.456.951 I slot print_timing: id  0 | task 18 | n_gen =    100, tg =  31.61 t/s, tg_3s =  31.93 t/s
+0.39.458.081 I slot print_timing: id  0 | task 18 | n_gen =    204, tg =  33.10 t/s, tg_3s =  34.65 t/s
+0.40.949.993 I slot print_timing: id  0 | task 18 | prompt eval time =    3448.26 ms /   926 tokens (    3.72 ms per token,   268.54 tokens per second)
+0.40.949.997 I slot print_timing: id  0 | task 18 |        eval time =    7625.12 ms /   256 tokens (   29.90 ms per token,    33.44 tokens per second)
+0.40.949.998 I slot print_timing: id  0 | task 18 |       total time =   11073.39 ms /  1182 tokens
+0.40.949.999 I slot print_timing: id  0 | task 18 |    graphs reused =        268
+0.40.949.999 I slot print_timing: id  0 | task 18 |   graph reallocs =          1    /     0        (same size) / (changed size)
+0.40.959.706 I slot      release: id  0 | task 18 | stop processing: n_tokens = 1181, truncated = 0
+0.41.204.280 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 1181, t_last = 453307396480
+0.41.253.517 I slot launch_slot_: id  0 | task 276 | processing task, is_child = 0
+0.41.254.003 W llama_expert_tiers: report tokens=2219 routes tier0=68.4% tier1=0.0% host=31.6% resident tier0=2557 tier1=11 moves queued=2586 landed=2586 failed=0 in_queue=0 uploaded=8243 MiB in 1.94 s
+0.46.421.732 I slot print_timing: id  0 | task 276 | n_gen =    105, tg =  34.66 t/s, tg_3s =  34.99 t/s
+0.49.426.149 I slot print_timing: id  0 | task 276 | n_gen =    210, tg =  34.80 t/s, tg_3s =  34.95 t/s
+0.52.455.090 I slot print_timing: id  0 | task 276 | n_gen =    315, tg =  34.76 t/s, tg_3s =  34.67 t/s
+0.55.458.292 I slot print_timing: id  0 | task 276 | n_gen =    419, tg =  34.73 t/s, tg_3s =  34.63 t/s
+0.58.484.111 I slot print_timing: id  0 | task 276 | n_gen =    523, tg =  34.65 t/s, tg_3s =  34.37 t/s
+1.01.495.025 I slot print_timing: id  0 | task 276 | n_gen =    626, tg =  34.58 t/s, tg_3s =  34.21 t/s
+1.04.506.679 I slot print_timing: id  0 | task 276 | n_gen =    729, tg =  34.53 t/s, tg_3s =  34.20 t/s
+1.07.520.805 I slot print_timing: id  0 | task 276 | n_gen =    832, tg =  34.48 t/s, tg_3s =  34.17 t/s
+1.10.537.820 I slot print_timing: id  0 | task 276 | n_gen =    935, tg =  34.44 t/s, tg_3s =  34.14 t/s
+1.13.554.185 I slot print_timing: id  0 | task 276 | n_gen =   1038, tg =  34.41 t/s, tg_3s =  34.15 t/s
+1.16.555.850 I slot print_timing: id  0 | task 276 | n_gen =   1140, tg =  34.37 t/s, tg_3s =  33.98 t/s
+1.19.556.443 I slot print_timing: id  0 | task 276 | n_gen =   1242, tg =  34.34 t/s, tg_3s =  33.99 t/s
+1.22.560.629 I slot print_timing: id  0 | task 276 | n_gen =   1345, tg =  34.34 t/s, tg_3s =  34.29 t/s
+1.25.564.071 I slot print_timing: id  0 | task 276 | n_gen =   1447, tg =  34.31 t/s, tg_3s =  33.96 t/s
+1.28.592.504 I slot print_timing: id  0 | task 276 | n_gen =   1550, tg =  34.29 t/s, tg_3s =  34.01 t/s
+1.31.594.074 I slot print_timing: id  0 | task 276 | n_gen =   1652, tg =  34.27 t/s, tg_3s =  33.98 t/s
+1.34.600.563 I slot print_timing: id  0 | task 276 | n_gen =   1754, tg =  34.25 t/s, tg_3s =  33.93 t/s
+1.37.606.131 I slot print_timing: id  0 | task 276 | n_gen =   1856, tg =  34.23 t/s, tg_3s =  33.94 t/s
+1.40.608.965 I slot print_timing: id  0 | task 276 | n_gen =   1958, tg =  34.22 t/s, tg_3s =  33.97 t/s
+1.43.144.231 W llama_expert_tiers: report tokens=4267 routes tier0=99.6% tier1=0.0% host=0.4% resident tier0=2557 tier1=11 moves queued=2624 landed=2624 failed=0 in_queue=0 uploaded=8364 MiB in 1.97 s
+1.43.262.867 I slot print_timing: id  0 | task 276 | prompt eval time =    2167.51 ms /  1008 tokens (    2.15 ms per token,   465.05 tokens per second)
+1.43.262.870 I slot print_timing: id  0 | task 276 |        eval time =   59841.82 ms /  2048 tokens (   29.23 ms per token,    34.21 tokens per second)
+1.43.262.870 I slot print_timing: id  0 | task 276 |       total time =   62009.33 ms /  3056 tokens
+1.43.262.871 I slot print_timing: id  0 | task 276 |    graphs reused =       2306
+1.43.262.871 I slot print_timing: id  0 | task 276 |   graph reallocs =          9    /     0        (same size) / (changed size)
+1.43.269.252 I slot      release: id  0 | task 276 | stop processing: n_tokens = 3055, truncated = 0
+1.43.280.478 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 3055, t_last = 453369706026
+1.43.358.818 I slot launch_slot_: id  0 | task 2326 | processing task, is_child = 0
+1.48.448.801 I slot print_timing: id  0 | task 2326 | n_gen =    104, tg =  34.19 t/s, tg_3s =  34.52 t/s
+1.51.456.976 I slot print_timing: id  0 | task 2326 | n_gen =    207, tg =  34.22 t/s, tg_3s =  34.24 t/s
+1.54.470.207 I slot print_timing: id  0 | task 2326 | n_gen =    310, tg =  34.20 t/s, tg_3s =  34.18 t/s
+1.57.483.454 I slot print_timing: id  0 | task 2326 | n_gen =    413, tg =  34.20 t/s, tg_3s =  34.18 t/s
+2.00.498.662 I slot print_timing: id  0 | task 2326 | n_gen =    516, tg =  34.19 t/s, tg_3s =  34.16 t/s
+2.03.515.875 I slot print_timing: id  0 | task 2326 | n_gen =    619, tg =  34.18 t/s, tg_3s =  34.14 t/s
+2.06.535.127 I slot print_timing: id  0 | task 2326 | n_gen =    722, tg =  34.17 t/s, tg_3s =  34.11 t/s
+2.09.544.127 I slot print_timing: id  0 | task 2326 | n_gen =    825, tg =  34.18 t/s, tg_3s =  34.23 t/s
+2.12.562.412 I slot print_timing: id  0 | task 2326 | n_gen =    928, tg =  34.17 t/s, tg_3s =  34.13 t/s
+2.15.584.886 I slot print_timing: id  0 | task 2326 | n_gen =   1031, tg =  34.16 t/s, tg_3s =  34.08 t/s
+2.16.202.574 W llama_expert_tiers: report tokens=6320 routes tier0=99.5% tier1=0.1% host=0.5% resident tier0=2557 tier1=11 moves queued=2651 landed=2651 failed=0 in_queue=0 uploaded=8450 MiB in 2.00 s
+2.18.609.281 I slot print_timing: id  0 | task 2326 | n_gen =   1134, tg =  34.15 t/s, tg_3s =  34.06 t/s
+2.21.636.240 I slot print_timing: id  0 | task 2326 | n_gen =   1237, tg =  34.14 t/s, tg_3s =  34.03 t/s
+2.24.640.487 I slot print_timing: id  0 | task 2326 | n_gen =   1339, tg =  34.13 t/s, tg_3s =  33.95 t/s
+2.27.640.585 I slot print_timing: id  0 | task 2326 | n_gen =   1441, tg =  34.12 t/s, tg_3s =  34.00 t/s
+2.30.642.515 I slot print_timing: id  0 | task 2326 | n_gen =   1543, tg =  34.11 t/s, tg_3s =  33.98 t/s
+2.33.644.295 I slot print_timing: id  0 | task 2326 | n_gen =   1645, tg =  34.10 t/s, tg_3s =  33.98 t/s
+2.36.659.800 I slot print_timing: id  0 | task 2326 | n_gen =   1747, tg =  34.09 t/s, tg_3s =  33.83 t/s
+2.39.664.946 I slot print_timing: id  0 | task 2326 | n_gen =   1849, tg =  34.08 t/s, tg_3s =  33.94 t/s
+2.42.679.011 I slot print_timing: id  0 | task 2326 | n_gen =   1951, tg =  34.07 t/s, tg_3s =  33.84 t/s
+2.45.544.673 I slot print_timing: id  0 | task 2326 | prompt eval time =    2077.55 ms /   998 tokens (    2.08 ms per token,   480.37 tokens per second)
+2.45.544.677 I slot print_timing: id  0 | task 2326 |        eval time =   60108.29 ms /  2048 tokens (   29.36 ms per token,    34.06 tokens per second)
+2.45.544.677 I slot print_timing: id  0 | task 2326 |       total time =   62185.83 ms /  3046 tokens
+2.45.544.678 I slot print_timing: id  0 | task 2326 |    graphs reused =       4344
+2.45.544.678 I slot print_timing: id  0 | task 2326 |   graph reallocs =         17    /     0        (same size) / (changed size)
+2.45.607.326 I slot      release: id  0 | task 2326 | stop processing: n_tokens = 3045, truncated = 0
+2.45.617.467 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 3045, t_last = 453432044101
+2.45.670.180 I slot launch_slot_: id  0 | task 4376 | processing task, is_child = 0
+2.48.657.361 W llama_expert_tiers: report tokens=8368 routes tier0=99.5% tier1=0.1% host=0.4% resident tier0=2557 tier1=11 moves queued=2665 landed=2665 failed=0 in_queue=0 uploaded=8495 MiB in 2.01 s
+2.50.844.127 I slot print_timing: id  0 | task 4376 | n_gen =    104, tg =  34.29 t/s, tg_3s =  34.63 t/s
+2.53.853.689 I slot print_timing: id  0 | task 4376 | n_gen =    207, tg =  34.26 t/s, tg_3s =  34.22 t/s
+2.56.868.399 I slot print_timing: id  0 | task 4376 | n_gen =    310, tg =  34.23 t/s, tg_3s =  34.17 t/s
+2.59.887.506 I slot print_timing: id  0 | task 4376 | n_gen =    413, tg =  34.21 t/s, tg_3s =  34.14 t/s
+3.02.907.862 I slot print_timing: id  0 | task 4376 | n_gen =    516, tg =  34.18 t/s, tg_3s =  34.08 t/s
+3.05.922.041 I slot print_timing: id  0 | task 4376 | n_gen =    619, tg =  34.18 t/s, tg_3s =  34.17 t/s
+3.08.936.907 I slot print_timing: id  0 | task 4376 | n_gen =    722, tg =  34.18 t/s, tg_3s =  34.16 t/s
+3.11.937.733 I slot print_timing: id  0 | task 4376 | n_gen =    824, tg =  34.15 t/s, tg_3s =  33.99 t/s
+3.14.955.193 I slot print_timing: id  0 | task 4376 | n_gen =    927, tg =  34.15 t/s, tg_3s =  34.13 t/s
+3.17.972.324 I slot print_timing: id  0 | task 4376 | n_gen =   1030, tg =  34.15 t/s, tg_3s =  34.14 t/s
+3.20.993.699 I slot print_timing: id  0 | task 4376 | n_gen =   1132, tg =  34.11 t/s, tg_3s =  33.76 t/s
+3.24.006.114 I slot print_timing: id  0 | task 4376 | n_gen =   1231, tg =  34.01 t/s, tg_3s =  32.86 t/s
+3.27.010.769 I slot print_timing: id  0 | task 4376 | n_gen =   1331, tg =  33.95 t/s, tg_3s =  33.28 t/s
+3.30.013.255 I slot print_timing: id  0 | task 4376 | n_gen =   1433, tg =  33.96 t/s, tg_3s =  33.97 t/s
+3.33.024.329 I slot print_timing: id  0 | task 4376 | n_gen =   1535, tg =  33.95 t/s, tg_3s =  33.87 t/s
+3.36.026.416 I slot print_timing: id  0 | task 4376 | n_gen =   1636, tg =  33.93 t/s, tg_3s =  33.64 t/s
+3.39.032.869 I slot print_timing: id  0 | task 4376 | n_gen =   1738, tg =  33.93 t/s, tg_3s =  33.93 t/s
+3.42.045.193 I slot print_timing: id  0 | task 4376 | n_gen =   1840, tg =  33.93 t/s, tg_3s =  33.86 t/s
+3.45.055.737 I slot print_timing: id  0 | task 4376 | n_gen =   1942, tg =  33.93 t/s, tg_3s =  33.91 t/s
+3.48.075.293 I slot print_timing: id  0 | task 4376 | n_gen =   2044, tg =  33.92 t/s, tg_3s =  33.75 t/s
+3.48.192.346 I slot print_timing: id  0 | task 4376 | prompt eval time =    2170.39 ms /  1024 tokens (    2.12 ms per token,   471.81 tokens per second)
+3.48.192.349 I slot print_timing: id  0 | task 4376 |        eval time =   60351.76 ms /  2048 tokens (   29.48 ms per token,    33.92 tokens per second)
+3.48.192.350 I slot print_timing: id  0 | task 4376 |       total time =   62522.14 ms /  3072 tokens
+3.48.192.351 I slot print_timing: id  0 | task 4376 |    graphs reused =       6383
+3.48.192.351 I slot print_timing: id  0 | task 4376 |   graph reallocs =         24    /     0        (same size) / (changed size)
+3.48.207.138 I slot      release: id  0 | task 4376 | stop processing: n_tokens = 3071, truncated = 0
+3.48.230.365 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 3071, t_last = 453494643912
+3.48.301.470 I slot launch_slot_: id  0 | task 6426 | processing task, is_child = 0
+3.48.303.137 W llama_expert_tiers: report tokens=12434 routes tier0=100.0% tier1=0.0% host=0.0% resident tier0=2557 tier1=11 moves queued=2674 landed=2674 failed=0 in_queue=0 uploaded=8523 MiB in 2.02 s
+3.53.082.927 I slot print_timing: id  0 | task 6426 | prompt processing, n_tokens =   2048, progress = 0.50, t =   4.78 s / 428.32 tokens per second
+3.55.322.548 I slot print_timing: id  0 | task 6426 | prompt processing, n_tokens =   3092, progress = 0.75, t =   7.02 s / 440.39 tokens per second
+3.55.350.420 W llama_expert_tiers: report tokens=14502 routes tier0=98.6% tier1=0.2% host=1.2% resident tier0=2556 tier1=9 moves queued=2685 landed=2678 failed=0 in_queue=0 uploaded=8536 MiB in 2.02 s
+3.57.584.312 I slot print_timing: id  0 | task 6426 | prompt processing, n_tokens =   4116, progress = 1.00, t =   9.28 s / 443.40 tokens per second
+4.00.681.174 I slot print_timing: id  0 | task 6426 | n_gen =    103, tg =  33.84 t/s, tg_3s =  34.17 t/s
+4.03.701.277 I slot print_timing: id  0 | task 6426 | n_gen =    205, tg =  33.81 t/s, tg_3s =  33.77 t/s
+4.06.730.054 I slot print_timing: id  0 | task 6426 | n_gen =    307, tg =  33.76 t/s, tg_3s =  33.68 t/s
+4.09.730.486 I slot print_timing: id  0 | task 6426 | n_gen =    408, tg =  33.74 t/s, tg_3s =  33.66 t/s
+4.12.734.669 I slot print_timing: id  0 | task 6426 | n_gen =    509, tg =  33.71 t/s, tg_3s =  33.62 t/s
+4.15.757.561 I slot print_timing: id  0 | task 6426 | n_gen =    611, tg =  33.72 t/s, tg_3s =  33.74 t/s
+4.18.786.708 I slot print_timing: id  0 | task 6426 | n_gen =    713, tg =  33.71 t/s, tg_3s =  33.67 t/s
+4.21.790.141 I slot print_timing: id  0 | task 6426 | n_gen =    814, tg =  33.70 t/s, tg_3s =  33.63 t/s
+4.24.797.550 I slot print_timing: id  0 | task 6426 | n_gen =    915, tg =  33.69 t/s, tg_3s =  33.58 t/s
+4.27.810.246 I slot print_timing: id  0 | task 6426 | n_gen =   1016, tg =  33.67 t/s, tg_3s =  33.52 t/s
+4.30.824.573 I slot print_timing: id  0 | task 6426 | n_gen =   1117, tg =  33.66 t/s, tg_3s =  33.51 t/s
+4.33.832.519 I slot print_timing: id  0 | task 6426 | n_gen =   1218, tg =  33.65 t/s, tg_3s =  33.58 t/s
+4.36.836.737 I slot print_timing: id  0 | task 6426 | n_gen =   1319, tg =  33.65 t/s, tg_3s =  33.62 t/s
+4.39.859.280 I slot print_timing: id  0 | task 6426 | n_gen =   1421, tg =  33.66 t/s, tg_3s =  33.75 t/s
+4.42.870.547 I slot print_timing: id  0 | task 6426 | n_gen =   1522, tg =  33.65 t/s, tg_3s =  33.54 t/s
+4.45.880.397 I slot print_timing: id  0 | task 6426 | n_gen =   1623, tg =  33.64 t/s, tg_3s =  33.56 t/s
+4.48.883.286 I slot print_timing: id  0 | task 6426 | n_gen =   1724, tg =  33.64 t/s, tg_3s =  33.66 t/s
+4.51.892.310 I slot print_timing: id  0 | task 6426 | n_gen =   1825, tg =  33.64 t/s, tg_3s =  33.54 t/s
+4.54.904.152 I slot print_timing: id  0 | task 6426 | n_gen =   1926, tg =  33.63 t/s, tg_3s =  33.53 t/s
+4.57.915.633 I slot print_timing: id  0 | task 6426 | n_gen =   2027, tg =  33.63 t/s, tg_3s =  33.54 t/s
+4.58.424.122 W llama_expert_tiers: report tokens=16550 routes tier0=99.6% tier1=0.0% host=0.3% resident tier0=2557 tier1=11 moves queued=2722 landed=2722 failed=0 in_queue=0 uploaded=8676 MiB in 2.06 s
+4.58.543.772 I slot print_timing: id  0 | task 6426 | prompt eval time =    9365.34 ms /  4120 tokens (    2.27 ms per token,   439.92 tokens per second)
+4.58.543.774 I slot print_timing: id  0 | task 6426 |        eval time =   60876.95 ms /  2048 tokens (   29.74 ms per token,    33.63 tokens per second)
+4.58.543.775 I slot print_timing: id  0 | task 6426 |       total time =   70242.29 ms /  6168 tokens
+4.58.543.781 I slot print_timing: id  0 | task 6426 |    graphs reused =       8421
+4.58.543.782 I slot print_timing: id  0 | task 6426 |   graph reallocs =         34    /     0        (same size) / (changed size)
+4.58.637.756 I slot      release: id  0 | task 6426 | stop processing: n_tokens = 6167, truncated = 0
+4.58.671.507 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 6167, t_last = 453565074531
+4.58.763.801 I slot launch_slot_: id  0 | task 8478 | processing task, is_child = 0
+4.58.765.324 W llama_expert_tiers: report tokens=18601 routes tier0=100.0% tier1=0.0% host=0.0% resident tier0=2557 tier1=11 moves queued=2722 landed=2722 failed=0 in_queue=0 uploaded=8676 MiB in 2.06 s
+5.03.120.388 I slot print_timing: id  0 | task 8478 | prompt processing, n_tokens =   2048, progress = 0.50, t =   4.36 s / 470.10 tokens per second
+5.05.446.087 I slot print_timing: id  0 | task 8478 | prompt processing, n_tokens =   3076, progress = 0.75, t =   6.68 s / 460.32 tokens per second
+5.05.482.906 W llama_expert_tiers: report tokens=20653 routes tier0=98.7% tier1=0.1% host=1.2% resident tier0=2555 tier1=11 moves queued=2732 landed=2726 failed=0 in_queue=0 uploaded=8689 MiB in 2.06 s
+5.07.618.580 I slot print_timing: id  0 | task 8478 | prompt processing, n_tokens =   4100, progress = 1.00, t =   8.85 s / 463.03 tokens per second
+5.10.717.400 I slot print_timing: id  0 | task 8478 | n_gen =    103, tg =  33.82 t/s, tg_3s =  34.16 t/s
+5.13.740.247 I slot print_timing: id  0 | task 8478 | n_gen =    206, tg =  33.95 t/s, tg_3s =  34.07 t/s
+5.16.767.948 I slot print_timing: id  0 | task 8478 | n_gen =    308, tg =  33.86 t/s, tg_3s =  33.69 t/s
+5.19.793.633 I slot print_timing: id  0 | task 8478 | n_gen =    410, tg =  33.82 t/s, tg_3s =  33.71 t/s
+5.22.796.774 I slot print_timing: id  0 | task 8478 | n_gen =    511, tg =  33.79 t/s, tg_3s =  33.63 t/s
+5.25.801.008 I slot print_timing: id  0 | task 8478 | n_gen =    612, tg =  33.76 t/s, tg_3s =  33.62 t/s
+5.28.820.604 I slot print_timing: id  0 | task 8478 | n_gen =    714, tg =  33.76 t/s, tg_3s =  33.78 t/s
+5.31.838.487 I slot print_timing: id  0 | task 8478 | n_gen =    816, tg =  33.77 t/s, tg_3s =  33.80 t/s
+5.34.865.625 I slot print_timing: id  0 | task 8478 | n_gen =    918, tg =  33.76 t/s, tg_3s =  33.70 t/s
+5.37.889.132 I slot print_timing: id  0 | task 8478 | n_gen =   1020, tg =  33.76 t/s, tg_3s =  33.74 t/s
+5.40.917.146 I slot print_timing: id  0 | task 8478 | n_gen =   1122, tg =  33.75 t/s, tg_3s =  33.69 t/s
+5.43.921.596 I slot print_timing: id  0 | task 8478 | n_gen =   1223, tg =  33.74 t/s, tg_3s =  33.62 t/s
+5.46.946.877 I slot print_timing: id  0 | task 8478 | n_gen =   1325, tg =  33.74 t/s, tg_3s =  33.72 t/s
+5.49.969.140 I slot print_timing: id  0 | task 8478 | n_gen =   1427, tg =  33.74 t/s, tg_3s =  33.75 t/s
+5.52.984.291 I slot print_timing: id  0 | task 8478 | n_gen =   1528, tg =  33.72 t/s, tg_3s =  33.50 t/s
+5.55.994.174 I slot print_timing: id  0 | task 8478 | n_gen =   1629, tg =  33.71 t/s, tg_3s =  33.56 t/s
+5.59.005.053 I slot print_timing: id  0 | task 8478 | n_gen =   1730, tg =  33.70 t/s, tg_3s =  33.55 t/s
+6.02.012.908 I slot print_timing: id  0 | task 8478 | n_gen =   1831, tg =  33.69 t/s, tg_3s =  33.58 t/s
+6.05.028.219 I slot print_timing: id  0 | task 8478 | n_gen =   1932, tg =  33.68 t/s, tg_3s =  33.50 t/s
+6.08.052.003 I slot print_timing: id  0 | task 8478 | n_gen =   2034, tg =  33.69 t/s, tg_3s =  33.73 t/s
+6.08.351.323 W llama_expert_tiers: report tokens=22701 routes tier0=99.6% tier1=0.0% host=0.4% resident tier0=2557 tier1=11 moves queued=2768 landed=2768 failed=0 in_queue=0 uploaded=8823 MiB in 2.10 s
+6.08.471.491 I slot print_timing: id  0 | task 8478 | prompt eval time =    8937.94 ms /  4104 tokens (    2.18 ms per token,   459.17 tokens per second)
+6.08.471.493 I slot print_timing: id  0 | task 8478 |        eval time =   60769.73 ms /  2048 tokens (   29.69 ms per token,    33.68 tokens per second)
+6.08.471.494 I slot print_timing: id  0 | task 8478 |       total time =   69707.67 ms /  6152 tokens
+6.08.471.495 I slot print_timing: id  0 | task 8478 |    graphs reused =      10459
+6.08.471.495 I slot print_timing: id  0 | task 8478 |   graph reallocs =         44    /     0        (same size) / (changed size)
+6.08.476.969 I slot      release: id  0 | task 8478 | stop processing: n_tokens = 6151, truncated = 0
+6.08.519.657 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 6151, t_last = 453634913742
+6.08.617.319 I slot launch_slot_: id  0 | task 10530 | processing task, is_child = 0
+6.08.618.725 W llama_expert_tiers: report tokens=24752 routes tier0=100.0% tier1=0.0% host=0.0% resident tier0=2557 tier1=11 moves queued=2768 landed=2768 failed=0 in_queue=0 uploaded=8823 MiB in 2.10 s
+6.12.734.405 I slot print_timing: id  0 | task 10530 | prompt processing, n_tokens =   2048, progress = 0.50, t =   4.12 s / 497.44 tokens per second
+6.14.886.879 I slot print_timing: id  0 | task 10530 | prompt processing, n_tokens =   3076, progress = 0.75, t =   6.27 s / 490.63 tokens per second
+6.14.923.648 W llama_expert_tiers: report tokens=26804 routes tier0=98.7% tier1=0.1% host=1.2% resident tier0=2557 tier1=11 moves queued=2776 landed=2772 failed=0 in_queue=0 uploaded=8836 MiB in 2.10 s
+6.17.003.985 I slot print_timing: id  0 | task 10530 | prompt processing, n_tokens =   4100, progress = 1.00, t =   8.39 s / 488.87 tokens per second
+6.20.112.829 I slot print_timing: id  0 | task 10530 | n_gen =    103, tg =  33.71 t/s, tg_3s =  34.04 t/s
+6.23.136.051 I slot print_timing: id  0 | task 10530 | n_gen =    206, tg =  33.89 t/s, tg_3s =  34.07 t/s
+6.26.147.604 I slot print_timing: id  0 | task 10530 | n_gen =    308, tg =  33.88 t/s, tg_3s =  33.87 t/s
+6.29.163.432 I slot print_timing: id  0 | task 10530 | n_gen =    410, tg =  33.87 t/s, tg_3s =  33.82 t/s
+6.32.165.158 I slot print_timing: id  0 | task 10530 | n_gen =    511, tg =  33.82 t/s, tg_3s =  33.65 t/s
+6.35.166.853 I slot print_timing: id  0 | task 10530 | n_gen =    612, tg =  33.79 t/s, tg_3s =  33.65 t/s
+6.38.175.677 I slot print_timing: id  0 | task 10530 | n_gen =    713, tg =  33.76 t/s, tg_3s =  33.57 t/s
+6.41.203.984 I slot print_timing: id  0 | task 10530 | n_gen =    815, tg =  33.75 t/s, tg_3s =  33.68 t/s
+6.44.249.540 I slot print_timing: id  0 | task 10530 | n_gen =    917, tg =  33.76 t/s, tg_3s =  33.81 t/s
+6.47.251.179 I slot print_timing: id  0 | task 10530 | n_gen =   1018, tg =  33.72 t/s, tg_3s =  33.33 t/s
+6.50.278.890 I slot print_timing: id  0 | task 10530 | n_gen =   1120, tg =  33.71 t/s, tg_3s =  33.69 t/s
+6.53.303.554 I slot print_timing: id  0 | task 10530 | n_gen =   1222, tg =  33.71 t/s, tg_3s =  33.72 t/s
+6.56.331.982 I slot print_timing: id  0 | task 10530 | n_gen =   1324, tg =  33.71 t/s, tg_3s =  33.68 t/s
+6.59.361.113 I slot print_timing: id  0 | task 10530 | n_gen =   1425, tg =  33.68 t/s, tg_3s =  33.34 t/s
+7.02.362.141 I slot print_timing: id  0 | task 10530 | n_gen =   1526, tg =  33.68 t/s, tg_3s =  33.66 t/s
+7.05.383.343 I slot print_timing: id  0 | task 10530 | n_gen =   1628, tg =  33.69 t/s, tg_3s =  33.76 t/s
+7.08.394.616 I slot print_timing: id  0 | task 10530 | n_gen =   1729, tg =  33.68 t/s, tg_3s =  33.54 t/s
+7.11.405.950 I slot print_timing: id  0 | task 10530 | n_gen =   1830, tg =  33.67 t/s, tg_3s =  33.54 t/s
+7.14.412.494 I slot print_timing: id  0 | task 10530 | n_gen =   1931, tg =  33.67 t/s, tg_3s =  33.59 t/s
+7.17.421.307 I slot print_timing: id  0 | task 10530 | n_gen =   2032, tg =  33.66 t/s, tg_3s =  33.57 t/s
+7.17.779.376 W llama_expert_tiers: report tokens=28852 routes tier0=99.6% tier1=0.0% host=0.4% resident tier0=2557 tier1=11 moves queued=2810 landed=2810 failed=0 in_queue=0 uploaded=8957 MiB in 2.14 s
+7.17.899.142 I slot print_timing: id  0 | task 10530 | prompt eval time =    8469.74 ms /  4104 tokens (    2.06 ms per token,   484.55 tokens per second)
+7.17.899.144 I slot print_timing: id  0 | task 10530 |        eval time =   60812.07 ms /  2048 tokens (   29.71 ms per token,    33.66 tokens per second)
+7.17.899.149 I slot print_timing: id  0 | task 10530 |       total time =   69281.81 ms /  6152 tokens
+7.17.899.150 I slot print_timing: id  0 | task 10530 |    graphs reused =      12497
+7.17.899.150 I slot print_timing: id  0 | task 10530 |   graph reallocs =         54    /     0        (same size) / (changed size)
+7.17.926.262 I slot      release: id  0 | task 10530 | stop processing: n_tokens = 6151, truncated = 0
+7.18.029.886 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 6151, t_last = 453704363036
+7.18.115.623 I slot launch_slot_: id  0 | task 12582 | processing task, is_child = 0
+7.18.117.066 W llama_expert_tiers: report tokens=30903 routes tier0=100.0% tier1=0.0% host=0.0% resident tier0=2557 tier1=11 moves queued=2810 landed=2810 failed=0 in_queue=0 uploaded=8957 MiB in 2.14 s
+7.22.176.654 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =   2048, progress = 0.14, t =   4.06 s / 504.31 tokens per second
+7.22.177.299 W llama_expert_tiers: report tokens=32951 routes tier0=98.9% tier1=0.1% host=1.0% resident tier0=2557 tier1=11 moves queued=2814 landed=2810 failed=0 in_queue=0 uploaded=8957 MiB in 2.14 s
+7.26.319.590 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =   4096, progress = 0.28, t =   8.20 s / 499.27 tokens per second
+7.26.320.316 W llama_expert_tiers: report tokens=34999 routes tier0=98.7% tier1=0.1% host=1.2% resident tier0=2556 tier1=11 moves queued=2819 landed=2814 failed=0 in_queue=0 uploaded=8970 MiB in 2.14 s
+7.30.604.874 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =   6144, progress = 0.42, t =  12.49 s / 491.94 tokens per second
+7.30.605.493 W llama_expert_tiers: report tokens=37047 routes tier0=98.9% tier1=0.1% host=1.0% resident tier0=2556 tier1=11 moves queued=2823 landed=2819 failed=0 in_queue=0 uploaded=8986 MiB in 2.14 s
+7.34.896.623 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =   8192, progress = 0.57, t =  16.78 s / 488.17 tokens per second
+7.34.897.281 W llama_expert_tiers: report tokens=39095 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2557 tier1=10 moves queued=2828 landed=2823 failed=0 in_queue=0 uploaded=8998 MiB in 2.14 s
+7.39.116.995 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =  10240, progress = 0.71, t =  21.00 s / 487.59 tokens per second
+7.39.117.674 W llama_expert_tiers: report tokens=41143 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2556 tier1=11 moves queued=2833 landed=2828 failed=0 in_queue=0 uploaded=9014 MiB in 2.15 s
+7.43.433.417 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =  12288, progress = 0.85, t =  25.32 s / 485.35 tokens per second
+7.45.955.922 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =  13438, progress = 0.93, t =  27.84 s / 482.68 tokens per second
+7.45.989.230 W llama_expert_tiers: report tokens=43317 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2555 tier1=9 moves queued=2846 landed=2838 failed=0 in_queue=0 uploaded=9046 MiB in 2.15 s
+7.48.137.353 I slot print_timing: id  0 | task 12582 | prompt processing, n_tokens =  14462, progress = 1.00, t =  30.02 s / 481.72 tokens per second
+7.51.233.466 I slot print_timing: id  0 | task 12582 | n_gen =    100, tg =  32.91 t/s, tg_3s =  33.24 t/s
+7.54.250.100 I slot print_timing: id  0 | task 12582 | n_gen =    199, tg =  32.86 t/s, tg_3s =  32.82 t/s
+7.57.270.099 I slot print_timing: id  0 | task 12582 | n_gen =    299, tg =  32.95 t/s, tg_3s =  33.11 t/s
+8.00.290.816 I slot print_timing: id  0 | task 12582 | n_gen =    399, tg =  32.99 t/s, tg_3s =  33.10 t/s
+8.03.309.392 I slot print_timing: id  0 | task 12582 | n_gen =    499, tg =  33.01 t/s, tg_3s =  33.13 t/s
+8.06.319.208 I slot print_timing: id  0 | task 12582 | n_gen =    596, tg =  32.88 t/s, tg_3s =  32.23 t/s
+8.09.340.773 I slot print_timing: id  0 | task 12582 | n_gen =    695, tg =  32.87 t/s, tg_3s =  32.76 t/s
+8.12.367.249 I slot print_timing: id  0 | task 12582 | n_gen =    794, tg =  32.85 t/s, tg_3s =  32.71 t/s
+8.15.392.783 I slot print_timing: id  0 | task 12582 | n_gen =    893, tg =  32.83 t/s, tg_3s =  32.72 t/s
+8.18.412.654 I slot print_timing: id  0 | task 12582 | n_gen =    992, tg =  32.83 t/s, tg_3s =  32.78 t/s
+8.21.425.165 I slot print_timing: id  0 | task 12582 | n_gen =   1091, tg =  32.83 t/s, tg_3s =  32.86 t/s
+8.24.447.406 I slot print_timing: id  0 | task 12582 | n_gen =   1190, tg =  32.83 t/s, tg_3s =  32.76 t/s
+8.27.472.892 I slot print_timing: id  0 | task 12582 | n_gen =   1289, tg =  32.82 t/s, tg_3s =  32.72 t/s
+8.30.496.342 I slot print_timing: id  0 | task 12582 | n_gen =   1388, tg =  32.81 t/s, tg_3s =  32.74 t/s
+8.33.525.290 I slot print_timing: id  0 | task 12582 | n_gen =   1487, tg =  32.80 t/s, tg_3s =  32.68 t/s
+8.36.526.521 I slot print_timing: id  0 | task 12582 | n_gen =   1585, tg =  32.79 t/s, tg_3s =  32.65 t/s
+8.39.554.731 I slot print_timing: id  0 | task 12582 | n_gen =   1684, tg =  32.79 t/s, tg_3s =  32.69 t/s
+8.42.557.989 I slot print_timing: id  0 | task 12582 | n_gen =   1782, tg =  32.78 t/s, tg_3s =  32.63 t/s
+8.45.559.604 I slot print_timing: id  0 | task 12582 | n_gen =   1880, tg =  32.77 t/s, tg_3s =  32.65 t/s
+8.48.572.114 I slot print_timing: id  0 | task 12582 | n_gen =   1978, tg =  32.76 t/s, tg_3s =  32.53 t/s
+8.50.593.734 W llama_expert_tiers: report tokens=45365 routes tier0=99.6% tier1=0.0% host=0.4% resident tier0=2557 tier1=11 moves queued=2883 landed=2883 failed=0 in_queue=0 uploaded=9190 MiB in 2.19 s
+8.50.716.979 I slot print_timing: id  0 | task 12582 | prompt eval time =   30109.43 ms / 14466 tokens (    2.08 ms per token,   480.45 tokens per second)
+8.50.716.982 I slot print_timing: id  0 | task 12582 |        eval time =   62491.91 ms /  2048 tokens (   30.53 ms per token,    32.76 tokens per second)
+8.50.716.982 I slot print_timing: id  0 | task 12582 |       total time =   92601.34 ms / 16514 tokens
+8.50.719.269 I slot print_timing: id  0 | task 12582 |    graphs reused =      14535
+8.50.719.271 I slot print_timing: id  0 | task 12582 |   graph reallocs =         75    /     0        (same size) / (changed size)
+8.50.779.241 I slot      release: id  0 | task 12582 | stop processing: n_tokens = 16513, truncated = 0
+8.50.843.933 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 16513, t_last = 453797216016
+8.50.995.193 I slot launch_slot_: id  0 | task 14639 | processing task, is_child = 0
+8.50.997.814 W llama_expert_tiers: report tokens=47416 routes tier0=100.0% tier1=0.0% host=0.0% resident tier0=2557 tier1=11 moves queued=2883 landed=2883 failed=0 in_queue=0 uploaded=9190 MiB in 2.19 s
+8.55.241.070 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =   2048, progress = 0.14, t =   4.25 s / 482.35 tokens per second
+8.55.241.736 W llama_expert_tiers: report tokens=49464 routes tier0=99.0% tier1=0.1% host=0.9% resident tier0=2557 tier1=11 moves queued=2887 landed=2883 failed=0 in_queue=0 uploaded=9190 MiB in 2.19 s
+8.59.568.618 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =   4096, progress = 0.28, t =   8.57 s / 477.76 tokens per second
+8.59.569.275 W llama_expert_tiers: report tokens=51512 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2555 tier1=11 moves queued=2893 landed=2887 failed=0 in_queue=0 uploaded=9202 MiB in 2.19 s
+9.03.925.846 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =   6144, progress = 0.43, t =  12.93 s / 475.15 tokens per second
+9.03.926.497 W llama_expert_tiers: report tokens=53560 routes tier0=98.9% tier1=0.1% host=1.0% resident tier0=2555 tier1=11 moves queued=2897 landed=2893 failed=0 in_queue=0 uploaded=9221 MiB in 2.20 s
+9.08.216.910 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =   8192, progress = 0.57, t =  17.22 s / 475.68 tokens per second
+9.08.217.582 W llama_expert_tiers: report tokens=55608 routes tier0=98.8% tier1=0.1% host=1.2% resident tier0=2557 tier1=10 moves queued=2902 landed=2897 failed=0 in_queue=0 uploaded=9234 MiB in 2.20 s
+9.12.577.564 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =  10240, progress = 0.71, t =  21.58 s / 474.46 tokens per second
+9.12.578.247 W llama_expert_tiers: report tokens=57656 routes tier0=98.9% tier1=0.1% host=1.0% resident tier0=2556 tier1=11 moves queued=2907 landed=2902 failed=0 in_queue=0 uploaded=9250 MiB in 2.20 s
+9.16.936.290 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =  12288, progress = 0.85, t =  25.94 s / 473.69 tokens per second
+9.19.293.583 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =  13374, progress = 0.93, t =  28.30 s / 472.61 tokens per second
+9.19.326.830 W llama_expert_tiers: report tokens=59766 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2556 tier1=10 moves queued=2918 landed=2912 failed=0 in_queue=0 uploaded=9282 MiB in 2.21 s
+9.21.459.883 I slot print_timing: id  0 | task 14639 | prompt processing, n_tokens =  14398, progress = 1.00, t =  30.46 s / 472.61 tokens per second
+9.24.560.832 I slot print_timing: id  0 | task 14639 | n_gen =    101, tg =  33.20 t/s, tg_3s =  33.53 t/s
+9.27.583.150 I slot print_timing: id  0 | task 14639 | n_gen =    202, tg =  33.31 t/s, tg_3s =  33.42 t/s
+9.30.598.579 I slot print_timing: id  0 | task 14639 | n_gen =    302, tg =  33.26 t/s, tg_3s =  33.16 t/s
+9.33.617.802 I slot print_timing: id  0 | task 14639 | n_gen =    403, tg =  33.31 t/s, tg_3s =  33.45 t/s
+9.36.619.739 I slot print_timing: id  0 | task 14639 | n_gen =    503, tg =  33.31 t/s, tg_3s =  33.31 t/s
+9.39.640.525 I slot print_timing: id  0 | task 14639 | n_gen =    601, tg =  33.16 t/s, tg_3s =  32.44 t/s
+9.42.648.669 I slot print_timing: id  0 | task 14639 | n_gen =    700, tg =  33.13 t/s, tg_3s =  32.91 t/s
+9.45.665.323 I slot print_timing: id  0 | task 14639 | n_gen =    799, tg =  33.09 t/s, tg_3s =  32.82 t/s
+9.48.685.283 I slot print_timing: id  0 | task 14639 | n_gen =    898, tg =  33.05 t/s, tg_3s =  32.78 t/s
+9.51.693.265 I slot print_timing: id  0 | task 14639 | n_gen =    997, tg =  33.04 t/s, tg_3s =  32.91 t/s
+9.54.699.929 I slot print_timing: id  0 | task 14639 | n_gen =   1096, tg =  33.03 t/s, tg_3s =  32.93 t/s
+9.57.708.590 I slot print_timing: id  0 | task 14639 | n_gen =   1194, tg =  32.99 t/s, tg_3s =  32.57 t/s
+10.00.726.470 I slot print_timing: id  0 | task 14639 | n_gen =   1293, tg =  32.98 t/s, tg_3s =  32.80 t/s
+10.03.737.038 I slot print_timing: id  0 | task 14639 | n_gen =   1392, tg =  32.97 t/s, tg_3s =  32.88 t/s
+10.06.759.998 I slot print_timing: id  0 | task 14639 | n_gen =   1490, tg =  32.93 t/s, tg_3s =  32.42 t/s
+10.09.773.241 I slot print_timing: id  0 | task 14639 | n_gen =   1589, tg =  32.93 t/s, tg_3s =  32.85 t/s
+10.12.785.684 I slot print_timing: id  0 | task 14639 | n_gen =   1688, tg =  32.93 t/s, tg_3s =  32.86 t/s
+10.15.814.795 I slot print_timing: id  0 | task 14639 | n_gen =   1787, tg =  32.91 t/s, tg_3s =  32.68 t/s
+10.18.828.557 I slot print_timing: id  0 | task 14639 | n_gen =   1886, tg =  32.91 t/s, tg_3s =  32.85 t/s
+10.21.852.837 I slot print_timing: id  0 | task 14639 | n_gen =   1984, tg =  32.88 t/s, tg_3s =  32.40 t/s
+10.23.685.476 W llama_expert_tiers: report tokens=61814 routes tier0=99.6% tier1=0.0% host=0.4% resident tier0=2557 tier1=11 moves queued=2955 landed=2955 failed=0 in_queue=0 uploaded=9419 MiB in 2.25 s
+10.23.807.718 I slot print_timing: id  0 | task 14639 | prompt eval time =   30553.27 ms / 14402 tokens (    2.12 ms per token,   471.37 tokens per second)
+10.23.807.720 I slot print_timing: id  0 | task 14639 |        eval time =   62259.23 ms /  2048 tokens (   30.41 ms per token,    32.88 tokens per second)
+10.23.807.721 I slot print_timing: id  0 | task 14639 |       total time =   92812.51 ms / 16450 tokens
+10.23.807.721 I slot print_timing: id  0 | task 14639 |    graphs reused =      16573
+10.23.807.722 I slot print_timing: id  0 | task 14639 |   graph reallocs =         96    /     0        (same size) / (changed size)
+10.23.825.835 I slot      release: id  0 | task 14639 | stop processing: n_tokens = 16449, truncated = 0
+10.23.917.121 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 16449, t_last = 453890262609
+10.24.090.663 I slot launch_slot_: id  0 | task 16696 | processing task, is_child = 0
+10.24.093.352 W llama_expert_tiers: report tokens=63865 routes tier0=100.0% tier1=0.0% host=0.0% resident tier0=2557 tier1=11 moves queued=2955 landed=2955 failed=0 in_queue=0 uploaded=9419 MiB in 2.25 s
+10.28.347.994 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =   2048, progress = 0.14, t =   4.26 s / 481.06 tokens per second
+10.28.348.636 W llama_expert_tiers: report tokens=65913 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2557 tier1=11 moves queued=2959 landed=2955 failed=0 in_queue=0 uploaded=9419 MiB in 2.25 s
+10.32.682.638 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =   4096, progress = 0.28, t =   8.59 s / 476.73 tokens per second
+10.32.683.316 W llama_expert_tiers: report tokens=67961 routes tier0=98.7% tier1=0.1% host=1.3% resident tier0=2555 tier1=11 moves queued=2965 landed=2959 failed=0 in_queue=0 uploaded=9432 MiB in 2.25 s
+10.37.200.281 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =   6144, progress = 0.43, t =  13.11 s / 468.66 tokens per second
+10.37.200.948 W llama_expert_tiers: report tokens=70009 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2557 tier1=10 moves queued=2970 landed=2965 failed=0 in_queue=0 uploaded=9451 MiB in 2.26 s
+10.41.514.486 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =   8192, progress = 0.57, t =  17.42 s / 470.16 tokens per second
+10.41.515.147 W llama_expert_tiers: report tokens=72057 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2556 tier1=10 moves queued=2976 landed=2970 failed=0 in_queue=0 uploaded=9467 MiB in 2.26 s
+10.45.950.965 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =  10240, progress = 0.71, t =  21.86 s / 468.43 tokens per second
+10.45.980.825 W llama_expert_tiers: report tokens=74105 routes tier0=98.8% tier1=0.1% host=1.1% resident tier0=2557 tier1=9 moves queued=2982 landed=2976 failed=0 in_queue=0 uploaded=9486 MiB in 2.27 s
+10.50.409.703 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =  12288, progress = 0.85, t =  26.32 s / 466.93 tokens per second
+10.52.849.072 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =  13388, progress = 0.93, t =  28.76 s / 465.53 tokens per second
+10.52.883.243 W llama_expert_tiers: report tokens=76229 routes tier0=98.7% tier1=0.1% host=1.2% resident tier0=2555 tier1=11 moves queued=2998 landed=2986 failed=0 in_queue=0 uploaded=9518 MiB in 2.27 s
+10.55.145.274 I slot print_timing: id  0 | task 16696 | prompt processing, n_tokens =  14412, progress = 1.00, t =  31.05 s / 464.09 tokens per second
+10.58.264.271 I slot print_timing: id  0 | task 16696 | n_gen =    102, tg =  33.35 t/s, tg_3s =  33.68 t/s
+11.01.276.678 I slot print_timing: id  0 | task 16696 | n_gen =    203, tg =  33.44 t/s, tg_3s =  33.53 t/s
+11.04.281.492 I slot print_timing: id  0 | task 16696 | n_gen =    302, tg =  33.28 t/s, tg_3s =  32.95 t/s
+11.07.293.925 I slot print_timing: id  0 | task 16696 | n_gen =    402, tg =  33.26 t/s, tg_3s =  33.20 t/s
+11.10.314.491 I slot print_timing: id  0 | task 16696 | n_gen =    502, tg =  33.23 t/s, tg_3s =  33.11 t/s
+11.13.326.833 I slot print_timing: id  0 | task 16696 | n_gen =    601, tg =  33.17 t/s, tg_3s =  32.86 t/s
+11.16.334.952 I slot print_timing: id  0 | task 16696 | n_gen =    699, tg =  33.08 t/s, tg_3s =  32.58 t/s
+11.19.364.320 I slot print_timing: id  0 | task 16696 | n_gen =    798, tg =  33.03 t/s, tg_3s =  32.68 t/s
+11.22.388.926 I slot print_timing: id  0 | task 16696 | n_gen =    894, tg =  32.89 t/s, tg_3s =  31.74 t/s
+11.25.417.786 I slot print_timing: id  0 | task 16696 | n_gen =    990, tg =  32.77 t/s, tg_3s =  31.70 t/s
+11.28.421.956 I slot print_timing: id  0 | task 16696 | n_gen =   1088, tg =  32.75 t/s, tg_3s =  32.62 t/s
+11.31.469.915 I slot print_timing: id  0 | task 16696 | n_gen =   1187, tg =  32.76 t/s, tg_3s =  32.79 t/s
+11.34.468.308 I slot print_timing: id  0 | task 16696 | n_gen =   1285, tg =  32.73 t/s, tg_3s =  32.37 t/s
+11.37.493.322 I slot print_timing: id  0 | task 16696 | n_gen =   1384, tg =  32.73 t/s, tg_3s =  32.73 t/s
+11.40.513.999 I slot print_timing: id  0 | task 16696 | n_gen =   1483, tg =  32.73 t/s, tg_3s =  32.77 t/s
+11.43.535.656 I slot print_timing: id  0 | task 16696 | n_gen =   1582, tg =  32.73 t/s, tg_3s =  32.76 t/s
+11.46.545.263 I slot print_timing: id  0 | task 16696 | n_gen =   1681, tg =  32.74 t/s, tg_3s =  32.89 t/s
+11.49.573.972 I slot print_timing: id  0 | task 16696 | n_gen =   1780, tg =  32.74 t/s, tg_3s =  32.69 t/s
+11.52.598.964 I slot print_timing: id  0 | task 16696 | n_gen =   1879, tg =  32.74 t/s, tg_3s =  32.73 t/s
+11.55.628.771 I slot print_timing: id  0 | task 16696 | n_gen =   1978, tg =  32.74 t/s, tg_3s =  32.68 t/s
+11.57.652.757 W llama_expert_tiers: report tokens=78277 routes tier0=99.6% tier1=0.0% host=0.4% resident tier0=2563 tier1=11 moves queued=3040 landed=3040 failed=0 in_queue=0 uploaded=9690 MiB in 2.32 s
+11.57.775.240 I slot print_timing: id  0 | task 16696 | prompt eval time =   31145.31 ms / 14416 tokens (    2.16 ms per token,   462.86 tokens per second)
+11.57.775.243 I slot print_timing: id  0 | task 16696 |        eval time =   62539.25 ms /  2048 tokens (   30.55 ms per token,    32.73 tokens per second)
+11.57.775.243 I slot print_timing: id  0 | task 16696 |       total time =   93684.56 ms / 16464 tokens
+11.57.775.244 I slot print_timing: id  0 | task 16696 |    graphs reused =      18611
+11.57.775.244 I slot print_timing: id  0 | task 16696 |   graph reallocs =        117    /     0        (same size) / (changed size)
+11.57.851.709 I slot      release: id  0 | task 16696 | stop processing: n_tokens = 16463, truncated = 0

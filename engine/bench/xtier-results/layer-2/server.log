@@ -1,0 +1,72 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.230.350 I srv  llama_server: initializing ...
+0.00.230.363 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.232.929 I srv  init_listene: The UI is disabled
+0.00.232.930 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.233.410 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.235.538 I srv    load_model: loading model '/m/candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-Q8_0.gguf'
+0.00.564.768 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.00.566.951 W model has unused tensor blk.40.attn_norm.weight (size = 8192 bytes) -- ignoring
+0.00.566.955 W model has unused tensor blk.40.post_attention_norm.weight (size = 8192 bytes) -- ignoring
+0.00.566.959 W model has unused tensor blk.40.attn_q.weight (size = 17825792 bytes) -- ignoring
+0.00.566.960 W model has unused tensor blk.40.attn_k.weight (size = 1114112 bytes) -- ignoring
+0.00.566.961 W model has unused tensor blk.40.attn_v.weight (size = 1114112 bytes) -- ignoring
+0.00.566.966 W model has unused tensor blk.40.attn_output.weight (size = 8912896 bytes) -- ignoring
+0.00.566.967 W model has unused tensor blk.40.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+0.00.566.968 W model has unused tensor blk.40.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+0.00.566.970 W model has unused tensor blk.40.ffn_gate_inp.weight (size = 1048576 bytes) -- ignoring
+0.00.566.971 W model has unused tensor blk.40.ffn_down_exps.weight (size = 285212672 bytes) -- ignoring
+0.00.566.974 W model has unused tensor blk.40.ffn_gate_exps.weight (size = 285212672 bytes) -- ignoring
+0.00.566.975 W model has unused tensor blk.40.ffn_up_exps.weight (size = 285212672 bytes) -- ignoring
+0.00.566.977 W model has unused tensor blk.40.ffn_gate_inp_shexp.weight (size = 4096 bytes) -- ignoring
+0.00.566.978 W model has unused tensor blk.40.ffn_gate_shexp.weight (size = 1114112 bytes) -- ignoring
+0.00.566.980 W model has unused tensor blk.40.ffn_up_shexp.weight (size = 1114112 bytes) -- ignoring
+0.00.566.981 W model has unused tensor blk.40.ffn_down_shexp.weight (size = 1114112 bytes) -- ignoring
+0.00.566.984 W model has unused tensor blk.40.nextn.eh_proj.weight (size = 8912896 bytes) -- ignoring
+0.00.566.985 W model has unused tensor blk.40.nextn.enorm.weight (size = 8192 bytes) -- ignoring
+0.00.566.987 W model has unused tensor blk.40.nextn.hnorm.weight (size = 8192 bytes) -- ignoring
+0.00.566.991 W model has unused tensor blk.40.nextn.shared_head_norm.weight (size = 8192 bytes) -- ignoring
+0.19.680.671 W llama_expert_tiers: SYCL0: budget 1791 MiB (free 14620 of 16304 MiB, this context 1597 MiB, margin 1536 MiB, cap none, process total 3900 MiB)
+0.19.680.682 W llama_expert_tiers: SYCL1: budget 13019 MiB (free 14597 of 16304 MiB, this context 1749 MiB, margin 1536 MiB, cap none, process total none)
+0.19.816.905 W llama_expert_tiers: main GPU SYCL1 (auto: GPU 1 has the slowest link (6.9 GB/s), it holds the stable hottest set and the faster link takes the refills)
+0.19.816.914 W llama_expert_tiers: tier 0 on SYCL1: 214 slots per layer (212 resident + 2 spare) x 19 layers, 12960 MiB (layout layer: only the layers this GPU runs)
+0.19.816.915 W llama_expert_tiers: tier 1 on SYCL0: 26 slots per layer (24 resident + 2 spare) x 21 layers, 1740 MiB (layout layer: only the layers this GPU runs)
+0.19.816.917 W llama_expert_tiers: 40 tiered layers of 256 experts; rerank every 8 tokens, heat half-life 256 tokens, per rerank at most 512 fills and 32 swaps (hysteresis 0.25); seed none (0 entries); the rest of each layer runs on the CPU
+0.19.839.278 I cmn          init: llama threadpool init, n_threads = 8
+0.20.648.998 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+0.20.670.917 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.20.670.989 I srv  server_run_i: model loaded
+0.20.670.998 I srv  server_on_li: listening on http://0.0.0.0:8080
+0.21.171.648 I slot get_availabl: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.21.171.880 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.21.956.857 I slot print_timing: id  0 | task 0 | prompt eval time =     397.43 ms /    24 tokens (   16.56 ms per token,    60.39 tokens per second)
+0.21.956.860 I slot print_timing: id  0 | task 0 |        eval time =     387.51 ms /     8 tokens (   55.36 ms per token,    18.06 tokens per second)
+0.21.956.861 I slot print_timing: id  0 | task 0 |       total time =     784.94 ms /    32 tokens
+0.21.956.864 I slot print_timing: id  0 | task 0 |    graphs reused =          7
+0.21.956.864 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.21.956.894 I slot      release: id  0 | task 0 | stop processing: n_tokens = 31, truncated = 0
+0.21.969.808 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.200 (> 0.100 thold), f_keep = 0.097
+0.22.009.641 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0
+0.22.797.135 I slot print_timing: id  0 | task 10 | prompt eval time =     290.17 ms /    15 tokens (   19.34 ms per token,    51.69 tokens per second)
+0.22.797.138 I slot print_timing: id  0 | task 10 |        eval time =     497.30 ms /    10 tokens (   55.26 ms per token,    18.10 tokens per second)
+0.22.797.138 I slot print_timing: id  0 | task 10 |       total time =     787.47 ms /    25 tokens
+0.22.797.139 I slot print_timing: id  0 | task 10 |    graphs reused =         15
+0.22.797.139 I slot print_timing: id  0 | task 10 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.22.797.154 I slot      release: id  0 | task 10 | stop processing: n_tokens = 24, truncated = 0
+0.22.807.509 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.125 (> 0.100 thold), f_keep = 0.125
+0.22.880.982 I slot launch_slot_: id  0 | task 22 | processing task, is_child = 0
+0.23.583.766 I slot print_timing: id  0 | task 22 | prompt eval time =     310.44 ms /    24 tokens (   12.93 ms per token,    77.31 tokens per second)
+0.23.583.768 I slot print_timing: id  0 | task 22 |        eval time =     392.32 ms /     8 tokens (   56.05 ms per token,    17.84 tokens per second)
+0.23.583.769 I slot print_timing: id  0 | task 22 |       total time =     702.76 ms /    32 tokens
+0.23.583.770 I slot print_timing: id  0 | task 22 |    graphs reused =         21
+0.23.583.770 I slot print_timing: id  0 | task 22 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.23.583.785 I slot      release: id  0 | task 22 | stop processing: n_tokens = 31, truncated = 0
+0.23.595.501 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.143 (> 0.100 thold), f_keep = 0.097
+0.23.630.648 I slot launch_slot_: id  0 | task 32 | processing task, is_child = 0
+0.25.315.904 I slot print_timing: id  0 | task 32 | prompt eval time =     256.41 ms /    21 tokens (   12.21 ms per token,    81.90 tokens per second)
+0.25.315.908 I slot print_timing: id  0 | task 32 |        eval time =    1428.82 ms /    31 tokens (   47.63 ms per token,    21.00 tokens per second)
+0.25.315.909 I slot print_timing: id  0 | task 32 |       total time =    1685.23 ms /    52 tokens
+0.25.315.910 I slot print_timing: id  0 | task 32 |    graphs reused =         50
+0.25.315.910 I slot print_timing: id  0 | task 32 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.25.315.931 I slot      release: id  0 | task 32 | stop processing: n_tokens = 51, truncated = 0

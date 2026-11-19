@@ -91,7 +91,7 @@ pick, list parser), `src/llama-hot-experts.{h,cpp}` (creation, worker, `tiers_st
 - `engine/build-xtier-lib.sh` builds only `libllama.so` with g++ on the N5 (`n5run --pull`; the N5 has no oneAPI),
   plus the CPU test. It uses the same libllama switches as kvhot (`LLAMA_SSD_STORE`, `LLAMA_AE_VERIFY_BATCH`).
 - `engine/images/xtier.Dockerfile` is a copy-only layer over `autoengine-llama:5f60181-master`.
-  - Image `autoengine-llama:5f60181-xtier-a`, sha256:617497f83838, built 2026-11-19 04:19Z on MS02 (docker build of
+  - Image `autoengine-llama:5f60181-xtier-a`, sha256:ab0ab37acdac, rebuilt 2026-11-19 05:41Z on MS02 (docker build of
     the copy layer only), from commit `xtier` HEAD.
   - ABI check: every `ggml*`/`gguf*` symbol the new lib needs is exported by the image's ggml. The image's
     libllama-common / libllama-server-impl need nothing the old lib had and the new one lacks.
@@ -163,7 +163,64 @@ What to expect, before measuring:
 - Prefill in both A and the tiers uploads the CPU experts a ubatch uses (scheduler offload, GPU0's link). The tiers
   upload only the cold ones.
 
-## 6. Results
+## 6. Results (pass 1, 2026-11-19 05:06-06:00Z; pass 2 queued)
 
-Pending: the queue reaches the arms after 0580ap, about 07:20Z. Read `engine/bench/xtier-results/SUMMARY.md` once
-0580ap1j is done. The decision (adopt, or keep it default off) and the ae-plan rule follow from that table.
+### First GPU run: garbage, two fixes
+
+D pass 1 (05:07Z) gave garbage ("3333...") as soon as the uploads landed. A probe (`engine/bench/xtier-debug.sh`,
+evalq 0580ap1b2) isolated it:
+- flag off: correct;
+- tiers with no uploads (`AE_EXPERT_FILL_MAX=0 AE_EXPERT_SWAP_MAX=0`): correct, so the three-pass graph, the custom op
+  and id -1 are fine on SYCL;
+- every variant with uploads: garbage.
+
+Cause: ggml-sycl reorders Q8_0 MoE weights in place, into a per-expert SoA layout (`reorder_qw_q8_0_moe`), at their
+first MUL_MAT_ID, and marks it in `tensor->extra`. Slots uploaded later in the file layout were misread. The static
+hotx pin never hits this, because it copies everything before the first use.
+
+1. d7909bc4: drop the extra of the slot tensors, so they keep the plain layout. Correct, but slow: 22.6 t/s with 82%
+   of routes on the GPUs (results kept in `xtier-results/d-1-plainlayout`).
+2. 0e75999b: Q8_0 slots keep the reorder, and the worker uploads in the reordered layout. It reads the flag byte of
+   `ggml_tensor_extra_gpu`: offset 48 + 48x8 pointers, from ggml-sycl.h / presets.hpp. An unknown value cancels the
+   move. Other types still drop the extra. Probe 3: correct. All numbers below are on this build.
+
+### ABAB pass 1
+
+Qwen3.6-35B-A3B Q8_0, both B50s, cold page cache, ladder stream-timing, medians of 3, decode t/s:
+
+| arm | decode 1K | 4K | 14K | prefill t/s | vs A (decode 1K / 4K / 14K, prefill) |
+|---|---|---|---|---|---|
+| A plain `--fit` layer split | 32.89 | 32.49 | 31.37 | 461 | - |
+| B hotx static pin on GPU1 (13.0 GB, ranking = D's heat) | 32.19 | 32.02 | 30.60 | 257 | -2.1 / -1.5 / -2.4 %, -44 % |
+| C tiers, main = GPU0 (fast link; 11 resident/layer), second = GPU1 (100/layer) | 32.32 | 31.33 | 30.07 | 191 | -1.7 / -3.6 / -4.1 %, -59 % |
+| D tiers, main = GPU1 (slow link; 100/layer), second = GPU0 (11/layer) | 30.77 | 29.98 | 28.27 | 236 | -6.4 / -7.7 / -9.9 %, -49 % |
+| O `--cpu-moe`, flag off (all experts on the CPU) | 26.52 | 26.31 | 25.64 | 290 | -19 %, -37 % |
+
+- Placement works. 77% of routes run on the GPUs (C: tier 0 19.2%, tier 1 56.0%, host 24.8%; D: tier 0 73.5%, tier 1
+  3.6%, host 22.9%). Plain fit runs about 44% there. ~11,700 moves over 60K tokens, 36 GB uploaded in ~14 s of worker
+  time, no failed move.
+- It is still slower than A on decode, and much slower on prefill:
+  - Decode: each tiered layer pays two device passes, the cross-GPU activation hops and a CPU pass. Fit's whole layers
+    pay none of these.
+  - Prefill: `--cpu-moe` makes the scheduler upload the used experts of all 40 layers per ubatch, against 22 layers for
+    A.
+- Orientation, measured: C (hottest on the fast-link GPU0) beats D by 4-6% on decode. That contradicts the brief's
+  default heuristic, which is what `auto` implements today (slow link = main).
+- Outputs at temperature 0: every answer is coherent (status ok). They are not token-identical to O. They diverge
+  after 50-480 characters, as A vs O does too (4/9 identical): the GPU and CPU kernels round differently on the same
+  weights. Full list in `xtier-results/SUMMARY.md`.
+
+**Decision (pass 1): not adopted.** No tier arm is >= 3% faster than A; all are slower. Stays default off. ae-plan is
+not changed. Pass 2 (D, A, B, C, F) and F pass 1 (`AE_EXPERT_LAYOUT=layer`, no cross-GPU hops) are still queued; the
+summary job 0580ap1j rewrites `xtier-results/SUMMARY.md`.
+
+### Next steps
+
+1. Read SUMMARY.md after pass 2. If C stays ahead of D, flip `auto` to "fast link = main" in `llama_xtier_pick_main`
+   and its test.
+2. The likely way to beat A: keep fit's whole GPU layers, and tier only the RAM layers. That means `--n-cpu-moe N`
+   instead of `--cpu-moe`, with the tier budget = what fit leaves. Prefill then stays at A's 22 offloaded layers, and
+   decode gains only where A runs on the CPU.
+   - Arm G: `-ot` for the layers fit spills plus `AE_EXPERT_LAYOUT=layer`.
+3. A merged device pass (one MUL_MAT_ID over both tiers when they share a GPU) would cut the per-layer overhead.
+4. Only after an arm wins: ae-plan orientation rule, cargo test on the N5.
