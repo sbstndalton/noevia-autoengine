@@ -9,7 +9,7 @@ import json, os, re, statistics, sys
 
 RES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xtier-results")
 NAMES = {"a": "A plain --fit layer split", "o": "O --cpu-moe, flag off (reference)", "b": "B hotx static pin, GPU1",
-         "c": "C tiers, main = GPU0", "d": "D tiers, main = GPU1", "e": "E tiers, main = auto"}
+         "c": "C tiers, main = GPU0", "d": "D tiers, main = GPU1", "e": "E tiers, main = auto", "f": "F tiers, layout layer (own GPU only)"}
 SIZES = [1024, 4096, 14336]
 
 

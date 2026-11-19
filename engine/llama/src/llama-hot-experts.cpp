@@ -728,6 +728,26 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
     }
     const int32_t n_el = (int32_t) el.size();
 
+    // AE_EXPERT_LAYOUT=layer: each layer uses only the tier on the GPU that runs the layer (no cross-GPU activation
+    // copies; the budget of a GPU is spread over its own layers). Default "tiers": every layer uses both tiers.
+    const std::string layout = xtier_env_s("AE_EXPERT_LAYOUT");
+    if (!layout.empty() && layout != "tiers" && layout != "layer") {
+        throw std::runtime_error("AE_EXPERT_LAYOUT=\"" + layout + "\" is not \"tiers\" or \"layer\"");
+    }
+    const bool by_layer = layout == "layer";
+    std::vector<std::array<bool, 2>> use(n_el, std::array<bool, 2>{ true, true });
+    int32_t n_on[2] = { tier_dev[0] >= 0 ? n_el : 0, tier_dev[1] >= 0 ? n_el : 0 };
+    if (by_layer) {
+        n_on[0] = n_on[1] = 0;
+        for (int32_t k = 0; k < n_el; ++k) {
+            ggml_backend_dev_t dev = model.dev_layer(el[k].il);
+            for (int t = 0; t < 2; ++t) {
+                use[k][t] = tier_dev[t] >= 0 && gpus[tier_dev[t]].dev == dev;
+                n_on[t] += use[k][t];
+            }
+        }
+    }
+
     // slots per layer and tier: the budget spread evenly over the tiered layers (heat moves experts within a layer)
     const int32_t spare = std::max<int32_t>(1, (int32_t) hot_env_mib("AE_EXPERT_SPARE", 2));
     int32_t slots[2] = { 0, 0 };
@@ -739,7 +759,10 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         }
         const size_t align = ggml_backend_buft_get_alignment(gpus[tier_dev[t]].buft);
         const size_t overhead = 4*(align + 64*1024) + 2*align + n_expert_max*sizeof(int32_t);
-        const size_t per_layer = budgets[tier_dev[t]]/n_el;
+        if (n_on[t] == 0) {
+            continue;
+        }
+        const size_t per_layer = budgets[tier_dev[t]]/n_on[t];
         int32_t s = per_layer > overhead ? (int32_t) ((per_layer - overhead)/max_expert_bytes) : 0;
         if ((size_t) t < forced.size()) {
             s = std::min(s, (int32_t) forced[t]);
@@ -751,7 +774,7 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         slots[t] = s;
         caps[t]  = s > 0 ? s - spare : 0;
     }
-    if (caps[0] + caps[1] > n_expert_max) {
+    if (!by_layer && caps[0] + caps[1] > n_expert_max) {
         caps[1] = std::max(0, n_expert_max - caps[0]);
         slots[1] = caps[1] > 0 ? caps[1] + spare : 0;
         if (slots[1] == 0) {
@@ -786,12 +809,16 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         ctx_maps[t] = res->pimpl->ctxs.back().get();
         rt->dev_name[t] = ggml_backend_dev_name(gpus[tier_dev[t]].dev);
     }
-    for (const auto & l : el) {
+    for (int32_t k = 0; k < n_el; ++k) {
+        const auto & l = el[k];
+        if (!(use[k][0] && slots[0] > 0) && !(use[k][1] && slots[1] > 0)) {
+            continue; // by layer: the layer runs on a GPU without a tier (or on the CPU)
+        }
         auto xl = std::make_unique<xtier_layer>();
         xl->il = l.il;
         auto & hl = res->layers[l.il];
         for (int t = 0; t < 2; ++t) {
-            if (slots[t] == 0) {
+            if (slots[t] == 0 || !use[k][t]) {
                 continue;
             }
             for (ggml_tensor * w : l.ts) {
@@ -807,11 +834,15 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         }
         rt->layers.push_back(std::move(xl));
     }
+    if (rt->layers.empty()) {
+        LLAMA_LOG_WARN("llama_expert_tiers: no tiered layer runs on a GPU with a tier budget, off\n");
+        return res;
+    }
     size_t buf_bytes[2] = { 0, 0 };
     for (int t = 0; t < 2; ++t) {
         for (ggml_context * ctx : { ctx_slots[t], ctx_maps[t] }) {
-            if (ctx == nullptr) {
-                continue;
+            if (ctx == nullptr || ggml_get_first_tensor(ctx) == nullptr) {
+                continue; // no layer uses the tier (layout layer)
             }
             ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, gpus[tier_dev[t]].buft);
             if (buf == nullptr) {
@@ -846,8 +877,9 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
     // initial state: everything on the host, all slots free, maps -1
     for (auto & xl : rt->layers) {
         auto & hl = res->layers[xl->il];
-        const int32_t n_expert = (int32_t) xl->tensors[slots[0] > 0 ? 0 : 1][0].first->ne[2];
-        xl->st.init(n_expert, caps[0], caps[1], slots[0], slots[1]);
+        const int32_t n_expert = (int32_t) xl->tensors[!xl->tensors[0].empty() ? 0 : 1][0].first->ne[2];
+        const int32_t ls[2] = { hl.n_tier_slots[0], hl.n_tier_slots[1] };
+        xl->st.init(n_expert, ls[0] > 0 ? caps[0] : 0, ls[1] > 0 ? caps[1] : 0, ls[0], ls[1]);
         xl->cold_map.resize(n_expert);
         for (int32_t e = 0; e < n_expert; ++e) {
             xl->cold_map[e] = e;
@@ -857,7 +889,7 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
             xl->map[t].assign(n_expert, -1);
             xl->slot_of[t].assign(n_expert, -1);
             xl->free_list[t].clear();
-            for (int32_t s = slots[t] - 1; s >= 0; --s) {
+            for (int32_t s = ls[t] - 1; s >= 0; --s) {
                 xl->free_list[t].push_back(s);
             }
             if (hl.tier_map[t] != nullptr) {
@@ -889,12 +921,13 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
     rt->report_tokens = std::max<int64_t>(1, (int64_t) hot_env_mib("AE_EXPERT_REPORT_TOKENS", 4096));
     rt->dump_path     = xtier_env_s("AE_EXPERT_DUMP");
 
-    res->n_layers_hot = n_el;
+    res->n_layers_hot = (int32_t) rt->layers.size();
     LLAMA_LOG_WARN("llama_expert_tiers: main GPU %s (%s)\n", ggml_backend_dev_name(gpus[main_gpu].dev), why.c_str());
     for (int t = 0; t < 2; ++t) {
         if (slots[t] > 0) {
-            LLAMA_LOG_WARN("llama_expert_tiers: tier %d on %s: %d slots per layer (%d resident + %d spare) x %d layers, %.0f MiB\n",
-                t, rt->dev_name[t].c_str(), slots[t], caps[t], spare, n_el, mib(buf_bytes[t]));
+            LLAMA_LOG_WARN("llama_expert_tiers: tier %d on %s: %d slots per layer (%d resident + %d spare) x %d layers, %.0f MiB%s\n",
+                t, rt->dev_name[t].c_str(), slots[t], caps[t], spare, n_on[t], mib(buf_bytes[t]),
+                by_layer ? " (layout layer: only the layers this GPU runs)" : "");
         }
     }
     LLAMA_LOG_WARN("llama_expert_tiers: %d tiered layers of %d experts; rerank every %lld tokens, heat half-life %.0f tokens, "

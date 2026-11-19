@@ -6,6 +6,7 @@
 #        b = --cpu-moe + hotx static pin on GPU1 (ranking = the heat dump of arm d pass 1)
 #        c = --cpu-moe + expert tiers, main = GPU0                     d = --cpu-moe + expert tiers, main = GPU1
 #        e = --cpu-moe + expert tiers, main = auto (from AE_PCIE_GBS)
+#        f = --cpu-moe + expert tiers, layout layer (each layer only on its own GPU: no cross-GPU activation copies)
 # The model file's page cache is dropped before every arm (posix_fadvise DONTNEED). Each arm: the server's own
 # "Say hi" warm-up plus one 1K-token warm-up request with 256 decode tokens (the tiers fill), then
 # stream-timing.py --full-answers at 1K/4K/14K x 3 runs (temperature 0; texts kept for the same-output check).
@@ -31,6 +32,7 @@ case $ARM in
   c) EXTRA="$EXTRA --cpu-moe"; DENV="$DENV $TIERS -e AE_EXPERT_MAIN_GPU=0 -e AE_EXPERT_DUMP=/xt/heat-c-$PASS.tsv";;
   d) EXTRA="$EXTRA --cpu-moe"; DENV="$DENV $TIERS -e AE_EXPERT_MAIN_GPU=1 -e AE_EXPERT_DUMP=/xt/heat-d-$PASS.tsv";;
   e) EXTRA="$EXTRA --cpu-moe"; DENV="$DENV $TIERS -e AE_EXPERT_MAIN_GPU=auto -e AE_EXPERT_DUMP=/xt/heat-e-$PASS.tsv";;
+  f) EXTRA="$EXTRA --cpu-moe"; DENV="$DENV $TIERS -e AE_EXPERT_LAYOUT=layer -e AE_EXPERT_DUMP=/xt/heat-f-$PASS.tsv";;
   *) log "unknown arm"; exit 2;;
 esac
 # the first tier run (d 1) is the functional check: the other tier arms and the pin run only after it produced results

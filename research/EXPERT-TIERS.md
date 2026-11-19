@@ -62,6 +62,12 @@ where `--fit` puts them.
     faster link takes tier 1, where the heat boundary with RAM sits and most of the churn is.
   - `auto` without bandwidths: the GPU with the largest budget is main.
   - This is the brief's default heuristic. It is not validated yet (section 5).
+- **Layout**: `AE_EXPERT_LAYOUT=tiers|layer`.
+  - `tiers` (the default) gives every layer slots on both GPUs.
+  - `layer` gives each layer slots only on the GPU that runs it (`--fit`'s split), so there are no cross-GPU activation
+    copies. Each GPU's budget is spread over its own layers, and the heat still decides which experts get the slots.
+  - This is the dynamic version of hotx's `AE_HOT_EXPERTS_DEVICE=layer`. It is arm F: it isolates the cost of the
+    cross-GPU hops that `tiers` pays on every layer.
 - **Telemetry.**
   - Startup (WARN, so the server prints it):
     - `llama_expert_tiers: <GPU>: budget ...`
@@ -85,7 +91,8 @@ pick, list parser), `src/llama-hot-experts.{h,cpp}` (creation, worker, `tiers_st
 - `engine/build-xtier-lib.sh` builds only `libllama.so` with g++ on the N5 (`n5run --pull`; the N5 has no oneAPI),
   plus the CPU test. It uses the same libllama switches as kvhot (`LLAMA_SSD_STORE`, `LLAMA_AE_VERIFY_BATCH`).
 - `engine/images/xtier.Dockerfile` is a copy-only layer over `autoengine-llama:5f60181-master`.
-  - Image `autoengine-llama:5f60181-xtier-a`, sha256:87b636a0893c, built 2026-11-19 04:13Z on MS02 (docker build of the copy layer only).
+  - Image `autoengine-llama:5f60181-xtier-a`, sha256:617497f83838, built 2026-11-19 04:19Z on MS02 (docker build of
+    the copy layer only), from commit `xtier` HEAD.
   - ABI check: every `ggml*`/`gguf*` symbol the new lib needs is exported by the image's ggml. The image's
     libllama-common / libllama-server-impl need nothing the old lib had and the new one lacks.
 - Nothing was compiled on MS02. The production image is untouched.
@@ -134,8 +141,12 @@ All arms use image `5f60181-xtier-a`, so A and O are bit-for-bit the master engi
 | 0580ap1c | A pass 1 | ladder conf as is: plain `--fit` layer split |
 | 0580ap1d | B pass 1 | `--cpu-moe` + hotx static pin on GPU1 (`AE_HOT_EXPERTS=heat-d-1.tsv`, `AE_HOT_EXPERTS_DEVICE=1`) |
 | 0580ap1e | C pass 1 | `--cpu-moe`, tiers, `AE_EXPERT_MAIN_GPU=0` |
-| 0580ap1f-i | D, A, B, C pass 2 | the same |
+| 0580ap1e2 | F pass 1 | `--cpu-moe`, tiers, `AE_EXPERT_LAYOUT=layer` |
+| 0580ap1f-i2 | D, A, B, C, F pass 2 | the same |
 | 0580ap1j | summary | `xtier-summary.py` -> `engine/bench/xtier-results/SUMMARY.md` (medians, mean of passes, % vs A, same-output check, tier log lines) |
+
+The arms after D pass 1 (except A and O) run only if D pass 1 produced results, since D pass 1 is the first GPU run of
+the code. Otherwise they skip in seconds and leave the GPUs to the queue.
 
 Tier arms: `AE_EXPERT_GPU_TOTAL_MIB=3900,0 AE_PCIE_GBS=26.6,6.9 AE_EXPERT_REPORT_TOKENS=2048`. All other settings are
 the defaults above.
