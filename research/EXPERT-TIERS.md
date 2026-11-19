@@ -194,6 +194,7 @@ Qwen3.6-35B-A3B Q8_0, both B50s, cold page cache, ladder stream-timing, medians 
 | B hotx static pin on GPU1 (13.0 GB, ranking = D's heat) | 32.19 | 32.02 | 30.60 | 257 | -2.1 / -1.5 / -2.4 %, -44 % |
 | C tiers, main = GPU0 (fast link; 11 resident/layer), second = GPU1 (100/layer) | 32.32 | 31.33 | 30.07 | 191 | -1.7 / -3.6 / -4.1 %, -59 % |
 | D tiers, main = GPU1 (slow link; 100/layer), second = GPU0 (11/layer) | 30.77 | 29.98 | 28.27 | 236 | -6.4 / -7.7 / -9.9 %, -49 % |
+| F tiers, `AE_EXPERT_LAYOUT=layer` (each layer only on its own GPU, no cross-GPU hops) | 31.89 | 30.55 | 29.90 | 370 | -3.0 / -6.0 / -4.7 %, -20 % |
 | O `--cpu-moe`, flag off (all experts on the CPU) | 26.52 | 26.31 | 25.64 | 290 | -19 %, -37 % |
 
 - Placement works. 77% of routes run on the GPUs (C: tier 0 19.2%, tier 1 56.0%, host 24.8%; D: tier 0 73.5%, tier 1
@@ -211,8 +212,9 @@ Qwen3.6-35B-A3B Q8_0, both B50s, cold page cache, ladder stream-timing, medians 
   weights. Full list in `xtier-results/SUMMARY.md`.
 
 **Decision (pass 1): not adopted.** No tier arm is >= 3% faster than A; all are slower. Stays default off. ae-plan is
-not changed. Pass 2 (D, A, B, C, F) and F pass 1 (`AE_EXPERT_LAYOUT=layer`, no cross-GPU hops) are still queued; the
-summary job 0580ap1j rewrites `xtier-results/SUMMARY.md`.
+not changed. F (no cross-GPU hops) has the best prefill of the tier arms (370) but is still below A. Pass 2 is trimmed to A, C
+and F (evalq 0580ap1g, 0580ap1i, 0580ap1i2; D-2 and B-2 were moved to evals/cancelled, since the decision does not
+hang on them). The summary job 0580ap1j then rewrites `xtier-results/SUMMARY.md`.
 
 ### Next steps
 
