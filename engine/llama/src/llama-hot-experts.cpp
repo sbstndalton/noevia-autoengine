@@ -857,10 +857,14 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
             // ggml-sycl reorders MoE expert weights in place at their first MUL_MAT_ID (per-expert SoA layout, flag in
             // tensor->extra). Slots are re-uploaded in the file layout later, which a reordered tensor would misread:
             // without an extra the backend keeps the plain layout for these tensors (first GPU run: garbage output)
-            if (ctx == ctx_slots[t] && strncmp(ggml_backend_buft_name(gpus[tier_dev[t]].buft), "SYCL", 4) == 0 &&
-                    hot_env_mib("AE_EXPERT_KEEP_REORDER", 0) == 0) {
+            // Q8_0 keeps its extra (the fast reordered kernels): the worker then uploads in the reordered layout
+            // (xtier_sycl_reordered, xtier_q8_0_soa); other types lose it and stay in the plain layout
+            if (ctx == ctx_slots[t] && strncmp(ggml_backend_buft_name(gpus[tier_dev[t]].buft), "SYCL", 4) == 0) {
+                const bool keep_q8 = hot_env_mib("AE_EXPERT_SYCL_REORDER", 1) != 0;
                 for (ggml_tensor * h = ggml_get_first_tensor(ctx); h != nullptr; h = ggml_get_next_tensor(ctx, h)) {
-                    h->extra = nullptr;
+                    if (!(keep_q8 && h->type == GGML_TYPE_Q8_0)) {
+                        h->extra = nullptr;
+                    }
                 }
             }
             ggml_backend_buffer_set_usage(buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
@@ -959,7 +963,30 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
 
 } // namespace
 
+// whether ggml-sycl has reordered tensor h in place (ggml_tensor_extra_gpu::optimized_feature.reorder, after
+// data_device[48] and events[48][8]: ggml-sycl.h GGML_SYCL_MAX_DEVICES, presets.hpp GGML_SYCL_MAX_STREAMS).
+// -1 if the byte is neither 0 nor 1 (layout changed: do not guess)
+static int xtier_sycl_reordered(const ggml_tensor * h) {
+    if (h->extra == nullptr) {
+        return 0;
+    }
+    const uint8_t v = ((const uint8_t *) h->extra)[48*sizeof(void *) + 48*8*sizeof(void *)];
+    return v <= 1 ? (int) v : -1;
+}
+
+// the per-expert SoA layout of ggml-sycl reorder_qw_q8_0_moe: all qs (32 B per block), then all d (fp16)
+static void xtier_q8_0_soa(uint8_t * data, size_t size, std::vector<uint8_t> & tmp) {
+    const size_t bs = 2 + 32;
+    const size_t nb = size/bs;
+    tmp.assign(data, data + size);
+    for (size_t ib = 0; ib < nb; ++ib) {
+        memcpy(data + ib*32, tmp.data() + ib*bs + 2, 32);
+        memcpy(data + nb*32 + ib*2, tmp.data() + ib*bs, 2);
+    }
+}
+
 void llama_xtier_runtime::run() {
+    std::vector<uint8_t> tmp;
     std::vector<uint8_t> stage;
     for (;;) {
         xtier_job job;
@@ -982,6 +1009,13 @@ void llama_xtier_runtime::run() {
                 const size_t size = w->nb[2];
                 stage.resize(size);
                 hot_read_expert(*model, w, job.m.expert, stage.data());
+                const int ro = xtier_sycl_reordered(h);
+                if (ro < 0 || (ro == 1 && h->type != GGML_TYPE_Q8_0)) {
+                    throw std::runtime_error(std::string("unknown device layout of ") + h->name);
+                }
+                if (ro == 1) {
+                    xtier_q8_0_soa(stage.data(), size, tmp);
+                }
                 ggml_backend_tensor_set(h, stage.data(), (size_t) job.slot*size, size);
                 last = h;
                 last_size = size;
