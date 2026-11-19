@@ -1410,6 +1410,10 @@ bool llm_arch_supports_rs_rollback(const llm_arch & arch) {
         case LLM_ARCH_KIMI_K31:
         case LLM_ARCH_QWEN35:
         case LLM_ARCH_QWEN35MOE:
+        // AE: the loop graph builds its linear-attention layers with the qwen35 builders (build_conv_state,
+        // build_rs), which keep per-token snapshots; without this MTP clamps n_rs_seq to 0 and every speculative
+        // step saves and, on a rejected draft, restores and replays the recurrent state (not in the fork either)
+        case LLM_ARCH_SENSENOVA_LOOP:
         case LLM_ARCH_CLOVER_MOE:
         case LLM_ARCH_QWEN4EXP:
         case LLM_ARCH_DEEPSEEK4:
