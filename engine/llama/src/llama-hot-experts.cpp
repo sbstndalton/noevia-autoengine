@@ -626,6 +626,13 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         throw std::runtime_error("not a MoE model");
     }
     const int64_t n_used = hparams.n_expert_used_max();
+    {
+        // the upload worker submits copies to the device queue while a graph runs: a recorded SYCL graph would take them in
+        const char * g = getenv("GGML_SYCL_ENABLE_GRAPH");
+        if (g != nullptr && atoi(g) != 0) {
+            throw std::runtime_error("expert tiers do not run with GGML_SYCL_ENABLE_GRAPH set");
+        }
+    }
 
     std::vector<hot_gpu> gpus;
     for (ggml_backend_t backend : backends) {
