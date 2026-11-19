@@ -2711,6 +2711,11 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
         return -1;
     }
 
+    // autoengine (research/EXPERT-TIERS.md): land finished expert uploads, re-rank by heat every N tokens
+    if (model.hot_experts && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
+        model.hot_experts->tiers_step((int64_t) batch_inp.tokens.size(), sched.get());
+    }
+
     if (batch_inp.n_embd > 0 && batch_inp.n_embd != batch_inp.n_embd_inp) {
         LLAMA_LOG_ERROR("%s: embd row width %zu does not match the decoder input %zu\n",
                 __func__, batch_inp.n_embd, batch_inp.n_embd_inp);
@@ -3557,7 +3562,7 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
 
     // autoengine (HOTX.md): the hot pass and the merge of each pinned layer
     if (model.hot_experts) {
-        res += 64u*model.hot_experts->n_layers();
+        res += (model.hot_experts->tiers() ? 160u : 64u)*model.hot_experts->n_layers();
     }
 
     if (cparams.training) {

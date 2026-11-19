@@ -3,7 +3,9 @@
 //    from the full tensor, each pass reading the other's experts as id -1, the remaps done with GET_ROWS on I32 maps,
 //    the two results added) equals the single-pass FFN, per projection and after the router weights; on the CPU
 //    backend, for several expert types and batch sizes (decode, MTP verify, prefill).
-// 2. The ranking parser, the budget plan and the device map of src/llama-hot-experts-plan.cpp.
+// 2. Expert tiers (research/EXPERT-TIERS.md): three passes (two device tiers + host via the CPU op) == one; the
+//    re-rank planner, the cold-ids op body and the main GPU choice.
+// 3. The ranking parser, the budget plan and the device map of src/llama-hot-experts-plan.cpp.
 
 #include "ggml-alloc.h"
 #include "ggml-backend.h"
@@ -292,6 +294,247 @@ static void test_two_pass() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// expert tiers (research/EXPERT-TIERS.md): three passes (tier 0 slots, tier 1 slots, host via the CPU custom op) == one
+
+struct xtier_test_op {
+    const int32_t * cold_map;
+    float         * heat;
+    int32_t         n_expert;
+};
+
+static void xtier_test_cold_op(ggml_tensor * dst, const ggml_tensor * a, int ith, int nth, void * userdata) {
+    (void) nth;
+    if (ith != 0) {
+        return;
+    }
+    const auto * d = (const xtier_test_op *) userdata;
+    llama_xtier_cold_ids((const int32_t *) a->data, (int32_t *) dst->data, ggml_nelements(a), d->cold_map, d->n_expert,
+        d->heat, nullptr, nullptr);
+}
+
+static bool run_case_tiers(ggml_backend_t backend, ggml_type tg, ggml_type td, int64_t T, int64_t n0, int64_t n1, std::mt19937 & rng) {
+    const int64_t n_embd = 256, n_ff = 128, n_expert = 32, n_used = 6;
+    const int64_t slots0 = n0 + 2, slots1 = n1 + 2; // spare slots stay unmapped (and hold garbage)
+    std::uniform_real_distribution<float> uni(-1.0f, 1.0f);
+    auto rand_vec = [&](size_t n) { std::vector<float> v(n); for (auto & x : v) { x = uni(rng); } return v; };
+    const auto up_q   = quantize(tg, rand_vec(n_embd*n_ff*n_expert), n_ff*n_expert, n_embd);
+    const auto gate_q = quantize(tg, rand_vec(n_embd*n_ff*n_expert), n_ff*n_expert, n_embd);
+    const auto down_q = quantize(td, rand_vec(n_ff*n_embd*n_expert), n_embd*n_expert, n_ff);
+    const auto x      = rand_vec(n_embd*T);
+    std::vector<int32_t> sel(n_used*T);
+    for (int64_t t = 0; t < T; ++t) {
+        std::vector<int32_t> perm(n_expert);
+        for (int64_t e = 0; e < n_expert; ++e) { perm[e] = (int32_t) e; }
+        std::shuffle(perm.begin(), perm.end(), rng);
+        for (int64_t k = 0; k < n_used; ++k) { sel[t*n_used + k] = perm[k]; }
+    }
+    std::vector<float> w(n_used*T);
+    for (auto & v : w) { v = 0.5f + 0.5f*uni(rng); }
+
+    // tier 0 holds n0 experts, tier 1 n1 others, each at shuffled slots; the rest on the host
+    std::vector<int32_t> perm(n_expert);
+    for (int64_t e = 0; e < n_expert; ++e) { perm[e] = (int32_t) e; }
+    std::shuffle(perm.begin(), perm.end(), rng);
+    std::vector<int32_t> map0(n_expert, -1), map1(n_expert, -1), cold(n_expert);
+    for (int64_t e = 0; e < n_expert; ++e) { cold[e] = (int32_t) e; }
+    std::vector<int32_t> s0(slots0), s1(slots1);
+    for (int64_t s = 0; s < slots0; ++s) { s0[s] = (int32_t) s; }
+    for (int64_t s = 0; s < slots1; ++s) { s1[s] = (int32_t) s; }
+    std::shuffle(s0.begin(), s0.end(), rng);
+    std::shuffle(s1.begin(), s1.end(), rng);
+    for (int64_t i = 0; i < n0; ++i) { map0[perm[i]] = s0[i]; cold[perm[i]] = -1; }
+    for (int64_t i = 0; i < n1; ++i) { map1[perm[n0 + i]] = s1[i]; cold[perm[n0 + i]] = -1; }
+
+    ggml_init_params params = { 64*ggml_tensor_overhead() + ggml_graph_overhead(), nullptr, true };
+    ggml_context * ctx = ggml_init(params);
+    ggml_tensor * W_up   = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, n_expert);
+    ggml_tensor * W_gate = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, n_expert);
+    ggml_tensor * W_down = ggml_new_tensor_3d(ctx, td, n_ff, n_embd, n_expert);
+    ggml_tensor * A_up   = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots0);
+    ggml_tensor * A_gate = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots0);
+    ggml_tensor * A_down = ggml_new_tensor_3d(ctx, td, n_ff, n_embd, slots0);
+    ggml_tensor * B_up   = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots1);
+    ggml_tensor * B_gate = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots1);
+    ggml_tensor * B_down = ggml_new_tensor_3d(ctx, td, n_ff, n_embd, slots1);
+    ggml_tensor * M0     = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * M1     = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * X      = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, 1, T);
+    ggml_tensor * SEL    = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, T);
+    ggml_tensor * WGT    = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 1, n_used, T);
+    auto ffn = [&](ggml_tensor * u, ggml_tensor * g, ggml_tensor * d, ggml_tensor * ids) {
+        ggml_tensor * up   = ggml_mul_mat_id(ctx, u, X, ids);
+        ggml_tensor * gate = ggml_mul_mat_id(ctx, g, X, ids);
+        return ggml_mul_mat_id(ctx, d, ggml_swiglu_split(ctx, gate, up), ids);
+    };
+    ggml_tensor * ref_out = ggml_mul(ctx, ffn(W_up, W_gate, W_down, SEL), WGT);
+    std::vector<float> heat(n_expert, 0.0f);
+    xtier_test_op op = { cold.data(), heat.data(), (int32_t) n_expert };
+    ggml_tensor * flat = ggml_reshape_1d(ctx, SEL, n_used*T);
+    ggml_tensor * i0 = ggml_reshape_2d(ctx, ggml_get_rows(ctx, M0, flat), n_used, T);
+    ggml_tensor * i1 = ggml_reshape_2d(ctx, ggml_get_rows(ctx, M1, flat), n_used, T);
+    ggml_tensor * ic = ggml_reshape_2d(ctx, ggml_map_custom1(ctx, flat, xtier_test_cold_op, 1, &op), n_used, T);
+    ggml_tensor * sum = ggml_add(ctx, ggml_add(ctx, ffn(A_up, A_gate, A_down, i0), ffn(B_up, B_gate, B_down, i1)), ffn(W_up, W_gate, W_down, ic));
+    ggml_tensor * out = ggml_mul(ctx, sum, WGT);
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, ref_out);
+    ggml_build_forward_expand(gf, out);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(ctx, backend);
+    GGML_ASSERT(buf != nullptr);
+    ggml_backend_buffer_clear(buf, 0x7f); // garbage in the spare slots
+    ggml_backend_tensor_set(W_up, up_q.data(), 0, up_q.size());
+    ggml_backend_tensor_set(W_gate, gate_q.data(), 0, gate_q.size());
+    ggml_backend_tensor_set(W_down, down_q.data(), 0, down_q.size());
+    auto place = [&](ggml_tensor * H, const std::vector<uint8_t> & all, const ggml_tensor * W, const std::vector<int32_t> & map) {
+        for (int64_t e = 0; e < n_expert; ++e) {
+            if (map[e] >= 0) {
+                ggml_backend_tensor_set(H, all.data() + e*W->nb[2], (size_t) map[e]*H->nb[2], W->nb[2]);
+            }
+        }
+    };
+    place(A_up, up_q, W_up, map0); place(A_gate, gate_q, W_gate, map0); place(A_down, down_q, W_down, map0);
+    place(B_up, up_q, W_up, map1); place(B_gate, gate_q, W_gate, map1); place(B_down, down_q, W_down, map1);
+    ggml_backend_tensor_set(M0, map0.data(), 0, ggml_nbytes(M0));
+    ggml_backend_tensor_set(M1, map1.data(), 0, ggml_nbytes(M1));
+    ggml_backend_tensor_set(X, x.data(), 0, ggml_nbytes(X));
+    ggml_backend_tensor_set(SEL, sel.data(), 0, ggml_nbytes(SEL));
+    ggml_backend_tensor_set(WGT, w.data(), 0, ggml_nbytes(WGT));
+    GGML_ASSERT(ggml_backend_graph_compute(backend, gf) == GGML_STATUS_SUCCESS);
+    std::vector<float> a(ggml_nelements(ref_out)), b(ggml_nelements(out));
+    ggml_backend_tensor_get(ref_out, a.data(), 0, ggml_nbytes(ref_out));
+    ggml_backend_tensor_get(out, b.data(), 0, ggml_nbytes(out));
+    double max_err = 0.0, max_ref = 0.0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        max_err = std::max(max_err, (double) std::fabs(a[i] - b[i]));
+        max_ref = std::max(max_ref, (double) std::fabs(a[i]));
+    }
+    // the heat counted every route once
+    double heat_sum = 0.0;
+    for (float h : heat) { heat_sum += h; }
+    const bool pass = std::all_of(b.begin(), b.end(), [](float v) { return std::isfinite(v); }) &&
+        max_err <= 1e-5*std::max(1.0, max_ref) && heat_sum == (double) (n_used*T);
+    printf("  %-7s/%-7s T=%3lld tier0=%2lld tier1=%2lld host=%2lld max|ref|=%9.4f max err=%.3g heat=%.0f %s\n",
+        ggml_type_name(tg), ggml_type_name(td), (long long) T, (long long) n0, (long long) n1, (long long) (n_expert - n0 - n1),
+        max_ref, max_err, heat_sum, pass ? "ok" : "FAIL");
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+    return pass;
+}
+
+static void test_three_pass() {
+    ggml_backend_t backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr);
+    GGML_ASSERT(backend != nullptr);
+    std::mt19937 rng(4321);
+    printf("three-pass tier0/tier1/host MUL_MAT_ID vs single pass (CPU backend):\n");
+    const std::vector<std::pair<ggml_type, ggml_type>> types = {
+        { GGML_TYPE_F32, GGML_TYPE_F32 }, { GGML_TYPE_Q8_0, GGML_TYPE_Q8_0 }, { GGML_TYPE_Q4_0, GGML_TYPE_IQ4_NL },
+    };
+    for (const auto & [tg, td] : types) {
+        for (int64_t T : { 1, 3, 37 }) {
+            for (auto [n0, n1] : { std::make_pair(4, 9), std::make_pair(1, 30), std::make_pair(31, 1), std::make_pair(16, 16) }) {
+                if (!run_case_tiers(backend, tg, td, T, n0, n1, rng)) {
+                    n_failed++;
+                }
+            }
+        }
+    }
+    ggml_backend_free(backend);
+}
+
+// the re-rank planner: fills, swaps with hysteresis, promotions between the tiers, capacities and slots
+static void test_rerank() {
+    llama_xtier_layer_state st;
+    st.init(8, 2, 3, 3, 4); // tier 0: 2 resident + 1 spare slot, tier 1: 3 + 1
+    std::vector<float> heat = { 0, 5, 1, 9, 0, 7, 3, 2 };
+    // empty tiers: fills only, tier 0 = {3, 5}, tier 1 = {1, 6, 7}
+    auto mv = llama_xtier_rerank(heat.data(), st, 100, 100, 0.25f);
+    CHECK(mv.size() == 5, "%zu moves, want 5 fills", mv.size());
+    for (const auto & m : mv) {
+        CHECK(m.victim < 0, "a fill with a victim");
+        CHECK((m.to == 0) == (m.expert == 3 || m.expert == 5), "expert %d to tier %d", m.expert, m.to);
+    }
+    // a second rerank while they are in flight plans nothing
+    CHECK(llama_xtier_rerank(heat.data(), st, 100, 100, 0.25f).empty(), "re-planned pending moves");
+    for (const auto & m : mv) {
+        llama_xtier_apply(st, m);
+    }
+    CHECK(st.n_resident[0] == 2 && st.n_resident[1] == 3, "resident %d %d", st.n_resident[0], st.n_resident[1]);
+    CHECK(st.free_slots[0] == 1 && st.free_slots[1] == 1, "free %d %d", st.free_slots[0], st.free_slots[1]);
+    // stable heat: nothing moves
+    CHECK(llama_xtier_rerank(heat.data(), st, 100, 100, 0.25f).empty(), "moves at stable heat");
+    // expert 2 heats up a little (within hysteresis of tier 1's coldest, expert 7 at 2): no swap
+    heat[2] = 2.3f;
+    CHECK(llama_xtier_rerank(heat.data(), st, 100, 100, 0.25f).empty(), "swap inside the hysteresis");
+    // expert 2 becomes the hottest: tier 0 swap, victim 5 (the colder of 3 and 5); 5 is pending as a victim, so
+    // tier 1 does not take it yet
+    heat[2] = 20.0f;
+    mv = llama_xtier_rerank(heat.data(), st, 100, 100, 0.25f);
+    CHECK(mv.size() == 1 && mv[0].expert == 2 && mv[0].to == 0 && mv[0].victim == 5, "swap into tier 0");
+    CHECK(st.free_slots[0] == 0 && st.free_slots[1] == 1, "slots %d %d", st.free_slots[0], st.free_slots[1]);
+    llama_xtier_apply(st, mv[0]);
+    CHECK(st.tier[2] == 0 && st.tier[3] == 0 && st.tier[5] == -1 && st.free_slots[0] == 1, "after landing");
+    // next rerank: 5 (heat 7) goes back to tier 1 in place of its coldest, 7 (heat 2)
+    mv = llama_xtier_rerank(heat.data(), st, 100, 100, 0.25f);
+    CHECK(mv.size() == 1 && mv[0].expert == 5 && mv[0].to == 1 && mv[0].victim == 7, "demoted expert back into tier 1");
+    if (!mv.empty()) {
+        llama_xtier_apply(st, mv[0]);
+    }
+    CHECK(st.tier[5] == 1 && st.tier[7] == -1, "tiers after landing");
+    CHECK(st.n_resident[0] == 2 && st.n_resident[1] == 3 && st.free_slots[0] == 1 && st.free_slots[1] == 1, "counts after landing");
+    // caps on the planner: max_swap 0 plans no swap
+    heat[0] = 100.0f;
+    CHECK(llama_xtier_rerank(heat.data(), st, 100, 0, 0.25f).empty(), "a swap past max_swap");
+    // a promotion from tier 1 to tier 0 frees the tier 1 slot when it lands; a cancel returns everything
+    {
+        llama_xtier_layer_state s2;
+        s2.init(4, 1, 2, 2, 3);
+        std::vector<float> h = { 3, 2, 1, 0 };
+        for (const auto & m : llama_xtier_rerank(h.data(), s2, 100, 100, 0.0f)) {
+            llama_xtier_apply(s2, m);
+        }
+        h[1] = 10.0f; // expert 1 (tier 1) becomes the hottest
+        auto m2 = llama_xtier_rerank(h.data(), s2, 100, 100, 0.0f);
+        CHECK(!m2.empty() && m2[0].expert == 1 && m2[0].to == 0 && m2[0].victim == 0, "promotion");
+        const int fs1 = s2.free_slots[1];
+        const int8_t from = llama_xtier_apply(s2, m2[0]);
+        CHECK(from == 1 && s2.free_slots[1] == fs1 + 1 && s2.tier[0] == -1, "promotion landing");
+        CHECK(m2.size() == 1, "%zu moves", m2.size());
+        h[0] = 50.0f;
+        auto m3 = llama_xtier_rerank(h.data(), s2, 100, 100, 0.0f);
+        CHECK(m3.size() == 1 && m3[0].expert == 0 && m3[0].victim == 1, "swap back");
+        const int fs0 = s2.free_slots[0];
+        for (const auto & m : m3) {
+            llama_xtier_cancel(s2, m);
+        }
+        CHECK(s2.free_slots[0] == fs0 + 1 && s2.pending[0] == 0 && s2.pending[1] == 0, "cancel");
+        CHECK(s2.n_pending[0] == 0 && s2.n_pending[1] == 0 && s2.n_victim[0] == 0 && s2.n_victim[1] == 0, "cancel counts");
+    }
+    // the cold ids op body
+    {
+        const int32_t ids[5] = { 0, 3, 1, 3, 7 };
+        const int32_t cm[4] = { 0, -1, 2, 3 };
+        const int8_t tier_of[4] = { -1, 0, -1, -1 };
+        int32_t out[5];
+        float h[4] = { 0, 0, 0, 0 };
+        uint64_t routes[3] = { 0, 0, 0 };
+        llama_xtier_cold_ids(ids, out, 5, cm, 4, h, tier_of, routes);
+        CHECK(out[0] == 0 && out[1] == 3 && out[2] == -1 && out[3] == 3 && out[4] == -1, "cold ids");
+        CHECK(h[3] == 2.0f && h[1] == 1.0f && routes[0] == 1 && routes[2] == 3, "heat/routes");
+    }
+    // the main GPU choice
+    {
+        std::string why;
+        CHECK(llama_xtier_pick_main("auto", { 26.6, 6.9 }, { 4u << 30, 14u << 30 }, &why) == 1, "auto picks the slow link");
+        CHECK(llama_xtier_pick_main("auto", { 6.9, 26.6 }, { 14u << 30, 4u << 30 }, &why) == 0, "auto picks the slow link (2)");
+        CHECK(llama_xtier_pick_main("auto", {}, { 4u << 30, 14u << 30 }, &why) == 1, "auto without bandwidths: largest budget");
+        CHECK(llama_xtier_pick_main("0", { 26.6, 6.9 }, { 4u << 30, 14u << 30 }, &why) == 0, "fixed 0");
+        bool threw = false;
+        try { llama_xtier_pick_main("2", {}, { 1, 1 }, &why); } catch (const std::exception &) { threw = true; }
+        CHECK(threw, "bad AE_EXPERT_MAIN_GPU accepted");
+        CHECK(llama_xtier_parse_list("26.6,6.9").size() == 2 && llama_xtier_parse_list("").empty(), "parse list");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // ranking, plan, device map
 
 static void test_parse() {
@@ -390,7 +633,9 @@ int main() {
     test_parse();
     test_plan();
     test_device_map();
+    test_rerank();
     test_two_pass();
+    test_three_pass();
     if (n_failed > 0) {
         fprintf(stderr, "test-hot-experts: %d failure(s)\n", n_failed);
         return 1;
