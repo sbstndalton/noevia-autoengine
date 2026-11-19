@@ -2647,6 +2647,7 @@ struct llama_model_sensenova_loop : public llama_model_qwen35 {
         };
 
         routing build_route(ggml_tensor * a, ggml_tensor * b, ggml_tensor * weight, ggml_tensor * bias, int il);
+        static bool mhc_reference();
         void build_merge(ggml_tensor * & a, ggml_tensor * & b, ggml_tensor * branch, const routing & route);
     };
 

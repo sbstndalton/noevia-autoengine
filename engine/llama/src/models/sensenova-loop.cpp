@@ -1,6 +1,7 @@
 #include "models.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 void llama_model_sensenova_loop::load_arch_hparams(llama_model_loader & ml) {
@@ -102,6 +103,14 @@ std::unique_ptr<llm_graph_context> llama_model_sensenova_loop::build_arch_graph(
     return std::make_unique<graph>(params);
 }
 
+bool llama_model_sensenova_loop::graph::mhc_reference() {
+    static const bool ref = [] {
+        const char * v = getenv("LLAMA_SENSENOVA_MHC_REF");
+        return v && v[0] == '1';
+    }();
+    return ref;
+}
+
 llama_model_sensenova_loop::graph::routing llama_model_sensenova_loop::graph::build_route(
         ggml_tensor * a, ggml_tensor * b, ggml_tensor * weight, ggml_tensor * bias, int il) {
     ggml_tensor * flat = ggml_concat(ctx0, a, b, 0);
@@ -121,7 +130,27 @@ llama_model_sensenova_loop::graph::routing llama_model_sensenova_loop::graph::bu
     result.input = ggml_scale(ctx0, result.input, hparams.mhc_pre_scale);
     result.post[0] = ggml_scale(ctx0, ggml_sigmoid(ctx0, row(2)), 2.0f);
     result.post[1] = ggml_scale(ctx0, ggml_sigmoid(ctx0, row(3)), 2.0f);
-    if (!hparams.mhc_fixed_identity) {
+    if (!hparams.mhc_fixed_identity && !mhc_reference()) {
+        // AE: the same 2x2 log-domain Sinkhorn on stacked pair deltas. A pair normalize depends only on its delta,
+        // and row and column steps map the delta pair X to [sp(-x1) - sp(-x0), sp(x1) - sp(x0)], so one step is
+        // 4 ops for both pairs instead of 12, and exp(log sigmoid) of the last column step is a sigmoid.
+        // About 160 graph nodes per route instead of 484. LLAMA_SENSENOVA_MHC_REF=1 builds the fork's graph.
+        const size_t es = ggml_element_size(logits);
+        auto pair = [&](size_t first) {
+            return ggml_view_3d(ctx0, logits, 1, 2, a->ne[1], 2*es, logits->nb[1], first*es);
+        };
+        ggml_tensor * x = ggml_reshape_2d(ctx0, ggml_sub(ctx0, pair(4), pair(5)), 2, a->ne[1]);
+        for (uint32_t i = 0; i + 1 < 2*hparams.mhc_iterations; ++i) {
+            ggml_tensor * p = ggml_softplus(ctx0, ggml_concat(ctx0, ggml_neg(ctx0, x), x, 0));
+            ggml_tensor * p_even = ggml_view_3d(ctx0, p, 1, 2, a->ne[1], 2*es, p->nb[1], 0);
+            ggml_tensor * p_odd  = ggml_view_3d(ctx0, p, 1, 2, a->ne[1], 2*es, p->nb[1], es);
+            x = ggml_reshape_2d(ctx0, ggml_sub(ctx0, p_odd, p_even), 2, a->ne[1]);
+        }
+        ggml_tensor * mix = ggml_sigmoid(ctx0, ggml_concat(ctx0, x, ggml_neg(ctx0, x), 0));
+        for (int i = 0; i < 4; ++i) {
+            result.mix[i] = ggml_view_2d(ctx0, mix, 1, a->ne[1], mix->nb[1], i*es);
+        }
+    } else if (!hparams.mhc_fixed_identity) {
         for (int i = 0; i < 4; ++i) {
             result.mix[i] = row(4 + i);
         }

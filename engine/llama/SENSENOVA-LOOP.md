@@ -10,3 +10,10 @@
   recurrent array and the MTP block index are written for that count, so there is no runtime loop-count switch.
 - Build: engine/build-sensenova-lib.sh (libllama only, g++ on the N5) -> image autoengine-llama:5f60181-sensenova-a
   (engine/images/sensenova.Dockerfile, copy-only on 5f60181-master).
+- Fused tensors: the published GGUFs store blk.N.attn_qkv_gate ([qkv | z]) and blk.N.ssm_beta_alpha ([beta | alpha]).
+  Our qwen35 loader only knew the split tensors; the fork's fused-load and fused-split paths are ported into
+  models/qwen35.cpp (split tensors still load as before).
+- AE (ours, not in the fork): the mHC 2x2 log-domain Sinkhorn runs on stacked pair deltas, 4 ops per half-step for
+  both pairs instead of 12 (about 160 graph nodes per route instead of 484; 96 routes per token). Exact in real
+  arithmetic (Python check: max abs diff 1.7e-16 over 60K random cases). LLAMA_SENSENOVA_MHC_REF=1 builds the
+  fork's graph for A/B. Image autoengine-llama:5f60181-sensenova-b.
