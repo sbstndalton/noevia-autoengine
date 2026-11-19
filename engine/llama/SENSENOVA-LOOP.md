@@ -17,3 +17,7 @@
   both pairs instead of 12 (about 160 graph nodes per route instead of 484; 96 routes per token). Exact in real
   arithmetic (Python check: max abs diff 1.7e-16 over 60K random cases). LLAMA_SENSENOVA_MHC_REF=1 builds the
   fork's graph for A/B. Image autoengine-llama:5f60181-sensenova-b.
+- MTP (draft-mtp, the GGUF's builtin nextn block 56): the fork's two MTP hunks were already ported. Ours on top
+  (not in the fork): LLM_ARCH_SENSENOVA_LOOP in llm_arch_supports_rs_rollback, so draft-mtp keeps in-graph recurrent
+  snapshots (n_rs_seq = n-max) instead of a host checkpoint per step plus restore-and-replay on every rejected draft.
+  Image autoengine-llama:5f60181-sensenova-c. A/B: agents/newmodels2/sensenova-mtp/RESULT.md.
