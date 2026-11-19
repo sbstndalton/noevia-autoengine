@@ -61,6 +61,7 @@ struct xtier_layer {
     std::vector<int32_t> free_list[2]; // free slots of the tier
     std::vector<std::pair<const ggml_tensor *, ggml_tensor *>> tensors[2]; // (host expert tensor, its tier slots)
     bool dirty[2] = { false, false };
+    int32_t unmapped[2] = { -1, -1 }; // the map value of an expert not in the tier: -1, or the zero slot (AE_EXPERT_ZERO_SLOT=1)
     uint64_t routes[3] = { 0, 0, 0 };  // routes served by tier 0, tier 1, host (counted by the graph op)
     xtier_op_data op;
 };
@@ -735,6 +736,9 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         throw std::runtime_error("AE_EXPERT_LAYOUT=\"" + layout + "\" is not \"tiers\" or \"layer\"");
     }
     const bool by_layer = layout == "layer";
+    // AE_EXPERT_ZERO_SLOT=1: experts not in a tier read an all-zero slot instead of id -1 (for device MUL_MAT_ID
+    // paths that do not write a zero row for id -1)
+    const bool zero_slot = hot_env_mib("AE_EXPERT_ZERO_SLOT", 0) != 0;
     std::vector<std::array<bool, 2>> use(n_el, std::array<bool, 2>{ true, true });
     int32_t n_on[2] = { tier_dev[0] >= 0 ? n_el : 0, tier_dev[1] >= 0 ? n_el : 0 };
     if (by_layer) {
@@ -822,7 +826,7 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
                 continue;
             }
             for (ggml_tensor * w : l.ts) {
-                ggml_tensor * h = ggml_new_tensor_3d(ctx_slots[t], w->type, w->ne[0], w->ne[1], slots[t]);
+                ggml_tensor * h = ggml_new_tensor_3d(ctx_slots[t], w->type, w->ne[0], w->ne[1], slots[t] + (zero_slot ? 1 : 0));
                 GGML_ASSERT(h->nb[2] == w->nb[2]);
                 ggml_format_name(h, "xtier%d.%s", t, w->name);
                 xl->tensors[t].push_back({ w, h });
@@ -850,6 +854,15 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
                     " (lower AE_HOT_EXPERTS_MIB or AE_EXPERT_GPU_TOTAL_MIB)");
             }
             ggml_backend_buffer_clear(buf, 0); // free slots hold zeros, never stale bytes
+            // ggml-sycl reorders MoE expert weights in place at their first MUL_MAT_ID (per-expert SoA layout, flag in
+            // tensor->extra). Slots are re-uploaded in the file layout later, which a reordered tensor would misread:
+            // without an extra the backend keeps the plain layout for these tensors (first GPU run: garbage output)
+            if (ctx == ctx_slots[t] && strncmp(ggml_backend_buft_name(gpus[tier_dev[t]].buft), "SYCL", 4) == 0 &&
+                    hot_env_mib("AE_EXPERT_KEEP_REORDER", 0) == 0) {
+                for (ggml_tensor * h = ggml_get_first_tensor(ctx); h != nullptr; h = ggml_get_next_tensor(ctx, h)) {
+                    h->extra = nullptr;
+                }
+            }
             ggml_backend_buffer_set_usage(buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
             buf_bytes[t] += ggml_backend_buffer_get_size(buf);
             res->pimpl->bufs.emplace_back(buf);
@@ -886,7 +899,8 @@ std::shared_ptr<llama_hot_experts> hot_create_tiers(
         }
         xl->heat.assign(n_expert, 0.0f);
         for (int t = 0; t < 2; ++t) {
-            xl->map[t].assign(n_expert, -1);
+            xl->unmapped[t] = zero_slot && ls[t] > 0 ? ls[t] : -1; // the zero slot is the one after the last
+            xl->map[t].assign(n_expert, xl->unmapped[t]);
             xl->slot_of[t].assign(n_expert, -1);
             xl->free_list[t].clear();
             for (int32_t s = ls[t] - 1; s >= 0; --s) {
@@ -1034,7 +1048,7 @@ void llama_hot_experts::tiers_step(int64_t n_tokens, ggml_backend_sched_t sched)
         const int8_t from = llama_xtier_apply(L.st, job.m);
         if (from >= 0) {
             const int32_t s = L.slot_of[from][e];
-            L.map[from][e] = -1;
+            L.map[from][e] = L.unmapped[from];
             L.slot_of[from][e] = -1;
             if (s >= 0) {
                 L.free_list[from].push_back(s);
@@ -1049,7 +1063,7 @@ void llama_hot_experts::tiers_step(int64_t n_tokens, ggml_backend_sched_t sched)
         if (v >= 0 && L.st.tier[v] < 0 && L.slot_of[to][v] >= 0) {
             L.free_list[to].push_back(L.slot_of[to][v]);
             L.slot_of[to][v] = -1;
-            L.map[to][v]     = -1;
+            L.map[to][v]     = L.unmapped[to];
             L.cold_map[v]    = v;
         }
         rt->n_landed++;
