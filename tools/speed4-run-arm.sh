@@ -105,7 +105,7 @@ if [[ $STEP == timing ]]; then
     CHECK=$W/wt/speed-ideas-4/tools/engine-token-check.py
     python3 -B "$CHECK" capture --port "$PORT" --label "$CONF/$RUN" \
         --out "$OUT/tokens.json" "${args[@]}"
-    if [[ ${SPEED4_COMBINED:-0} == 1 ]]; then
+    if [[ ${SPEED4_COMBINED:-0} == 1 && ${SPEED4_REPEAT_CAPTURE:-1} == 1 ]]; then
         python3 -B "$CHECK" capture --port "$PORT" --label "$CONF/$RUN-repeat" \
             --out "$OUT/tokens-repeat.json" "${args[@]}"
         python3 -B "$CHECK" compare "$OUT/tokens.json" "$OUT/tokens-repeat.json"
