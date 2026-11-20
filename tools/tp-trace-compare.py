@@ -50,15 +50,21 @@ def main():
     parser.add_argument("left", type=Path)
     parser.add_argument("right", type=Path)
     parser.add_argument("--pos", type=int, required=True)
+    parser.add_argument("--right-pos", type=int, help="start position of the right batch, defaults to --pos")
     parser.add_argument("--left-rows", type=int, required=True)
     parser.add_argument("--right-rows", type=int)
     parser.add_argument("--left-occurrence", type=int, default=1)
     parser.add_argument("--right-occurrence", type=int, default=1)
     parser.add_argument("--sample", choices=(0, 1, 2), type=int, default=0, help="first, middle or last sampled row")
+    parser.add_argument("--right-sample", choices=(0, 1, 2), type=int,
+                        help="sample a later verify row when the right batch starts earlier")
     args = parser.parse_args()
 
     left = rows(read_target(args.left, args.pos, args.left_rows, args.left_occurrence), args.sample)
-    right = rows(read_target(args.right, args.pos, args.right_rows or args.left_rows, args.right_occurrence), args.sample)
+    right_pos = args.pos if args.right_pos is None else args.right_pos
+    right_sample = args.sample if args.right_sample is None else args.right_sample
+    right = rows(read_target(args.right, right_pos, args.right_rows or args.left_rows, args.right_occurrence),
+                 right_sample)
     comparable = len(left.keys() & right.keys())
     if comparable == 0:
         parser.error("no mutually identified tensor rows")
