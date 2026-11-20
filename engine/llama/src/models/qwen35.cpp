@@ -322,8 +322,14 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn(
     ggml_tensor * gate_sigmoid = ggml_sigmoid(ctx0, gate);
     cb(gate_sigmoid, "gate_sigmoid", il);
 
-    // The gate supplies the head split for both GPU and host-attention layers.
-    cur = ggml_mul(ctx0, gate_sigmoid, cur);
+    if (!cparams.training && cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR &&
+            inp->mctx->is_host_layer(il)) {
+        // The split gate selects the matching local heads from the full CPU result.
+        cur = ggml_mul(ctx0, gate_sigmoid, cur);
+        cur->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+    } else {
+        cur = ggml_mul(ctx0, cur, gate_sigmoid);
+    }
     cb(cur, "attn_gated", il);
 
     cur = build_lora_mm(model.layers[il].wo, cur, model.layers[il].wo_s);
@@ -600,7 +606,13 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
             Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
     cb(cur, "mtp_attn_pregate", il);
 
-    cur = ggml_mul(ctx0, ggml_sigmoid(ctx0, gate), cur);
+    ggml_tensor * gate_sigmoid = ggml_sigmoid(ctx0, gate);
+    if (cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && inp_attn->mctx->is_host_layer(il)) {
+        cur = ggml_mul(ctx0, gate_sigmoid, cur);
+        cur->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+    } else {
+        cur = ggml_mul(ctx0, cur, gate_sigmoid);
+    }
     cur = build_lora_mm(layer.wo, cur, layer.wo_s);
     cb(cur, "mtp_attn_out", il);
 

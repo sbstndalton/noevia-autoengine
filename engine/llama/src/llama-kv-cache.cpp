@@ -1527,6 +1527,11 @@ ggml_tensor * llama_kv_cache::get_v_scale(int32_t il) const {
     return layers[ikv].v_scale;
 }
 
+bool llama_kv_cache::is_host_layer(int32_t il) const {
+    const auto * k = layers[map_layer_ids.at(il)].k;
+    return k->buffer && ggml_backend_buffer_is_host(k->buffer);
+}
+
 ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il, const slot_info & sinfo) const {
     GGML_UNUSED(sinfo);
 
@@ -3112,6 +3117,10 @@ ggml_tensor * llama_kv_cache_context::get_k_scale(int32_t il) const {
 
 ggml_tensor * llama_kv_cache_context::get_v_scale(int32_t il) const {
     return kv->get_v_scale(il);
+}
+
+bool llama_kv_cache_context::is_host_layer(int32_t il) const {
+    return kv->is_host_layer(il);
 }
 
 ggml_tensor * llama_kv_cache_context::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il) const {

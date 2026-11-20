@@ -518,7 +518,8 @@ static int ggml_backend_meta_view_slab_dim(const struct ggml_tensor * view, cons
 static bool ggml_backend_meta_mul_slice_rhs(
         const ggml_tensor * tensor, const ggml_backend_meta_split_state & lhs, const ggml_backend_meta_split_state & rhs) {
     // An elementwise gate can pair its local head shard with a mirrored activation of the same shape.
-    return tensor->op == GGML_OP_MUL && lhs.axis == GGML_BACKEND_SPLIT_AXIS_0 &&
+    return tensor->op == GGML_OP_MUL && (tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) &&
+        lhs.axis == GGML_BACKEND_SPLIT_AXIS_0 &&
         lhs.n_segments == 1 && lhs.nr[0] == 1 && rhs.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED &&
         tensor->src[0]->type == GGML_TYPE_F32 && tensor->src[1]->type == GGML_TYPE_F32 &&
         ggml_are_same_shape(tensor->src[0], tensor->src[1]) && ggml_is_contiguous(tensor->src[1]);
@@ -1384,7 +1385,8 @@ static enum ggml_status ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_m
             }
         }
 
-        if (tensor->op == GGML_OP_MUL && split_dim == GGML_BACKEND_SPLIT_AXIS_0) {
+        if (tensor->op == GGML_OP_MUL && (tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) &&
+                split_dim == GGML_BACKEND_SPLIT_AXIS_0) {
             const auto lhs = ggml_backend_meta_get_split_state(tensor->src[0], /*assume_sync =*/ true);
             const auto rhs = ggml_backend_meta_get_split_state(tensor->src[1], /*assume_sync =*/ true);
             if (ggml_backend_meta_mul_slice_rhs(tensor, lhs, rhs) && ne[0] != 0) {
