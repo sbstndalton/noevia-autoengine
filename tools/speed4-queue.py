@@ -37,6 +37,7 @@ def main():
     cli.add_argument("--sizes", type=int, nargs="+", default=[49152])
     cli.add_argument("--case", action="append", default=[])
     cli.add_argument("--env", action="append", default=[])
+    cli.add_argument("--expect-load", help="require this server log line in both smoke and timing")
     cli.add_argument("--tokens", type=int, default=96)
     cli.add_argument("--trace", action="store_true", help="capture five ranked target log probabilities")
     cli.add_argument("--ubatch", type=int, choices=(512, 1024), default=1024)
@@ -92,9 +93,10 @@ def main():
 
     stem = f"1100-speed4-{args.name}"
     publish(config_path, base)
-    named_job(f"{stem}-a-smoke", conf, "smoke", 3, 360, [])
+    require_load = [f"REQUIRE_LOAD_MARKER={args.expect_load}"] if args.expect_load else []
+    named_job(f"{stem}-a-smoke", conf, "smoke", 3, 360, require_load)
     env = [f"TIMING_SIZES={' '.join(map(str, args.sizes))}", f"SPEED4_CASES={' '.join(args.case)}",
-           f"CAPTURE_TOKENS={args.tokens}"]
+           f"CAPTURE_TOKENS={args.tokens}", *require_load]
     if args.draft:
         env.append("REQUIRE_DRAFT=1")
     if args.trace:
