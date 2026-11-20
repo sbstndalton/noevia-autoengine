@@ -6,7 +6,7 @@ Use `engine-token-check.py` with scratch llama-server instances started by evalq
     python3 tools/engine-token-check.py capture --port 18095 --label candidate --out b.json
     python3 tools/engine-token-check.py compare a.json b.json
 
-Start and stop the scratch servers through separate evalq jobs before capturing each arm. To check MTP, collect the plain greedy dump, then start the same configuration with the MTP head and the desired draft depth.
+Run capture inside each evalq job while its scratch server is healthy. After each capture, let evalq clean up the scratch server before the next arm starts. To check MTP, collect the plain greedy dump, then start the same configuration with the MTP head and the desired draft depth.
 
     python3 tools/engine-token-check.py capture --port 18095 --label draft-mtp --out mtp.json --require-draft
     python3 tools/engine-token-check.py compare a.json mtp.json --spec
