@@ -135,6 +135,44 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     return values;
 }
 
+static void test_split_state_reuse(ggml_backend_t meta, ggml_backend_t cpu) {
+    ggml_backend_t backends[] = {meta, cpu};
+    auto * sched = ggml_backend_sched_new(backends, nullptr, 2, 1024, false, false);
+    auto * inputs = context();
+    auto * input = ggml_new_tensor_1d(inputs, GGML_TYPE_F32, width);
+    auto * input_buf = ggml_backend_alloc_ctx_tensors(inputs, meta);
+    check(input_buf);
+    ggml_backend_buffer_set_usage(input_buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    store(input, std::vector<float>(width, 1.0f));
+
+    auto * ctx = context();
+    for (int batch = 1; batch <= 2; ++batch) {
+        auto * left = input;
+        for (int depth = 0; depth < 512; ++depth) {
+            left = ggml_scale(ctx, left, 1.0f);
+        }
+        // Change one branch while reusing tensor addresses from the first graph.
+        auto * right = ggml_scale(ctx, input, float(batch));
+        auto * output = ggml_add(ctx, left, right);
+        auto * graph = ggml_new_graph_custom(ctx, 1024, false);
+        ggml_build_forward_expand(graph, output);
+        check(ggml_backend_sched_alloc_graph(sched, graph));
+        check(ggml_backend_sched_graph_compute(sched, graph) == GGML_STATUS_SUCCESS);
+        float values[width];
+        ggml_backend_tensor_get(output, values, 0, sizeof(values));
+        for (float value : values) {
+            check(value == float(batch + 1));
+        }
+        ggml_backend_sched_reset(sched);
+        ggml_reset(ctx);
+    }
+
+    ggml_backend_sched_free(sched);
+    ggml_free(ctx);
+    ggml_backend_buffer_free(input_buf);
+    ggml_free(inputs);
+}
+
 int main() {
     auto * cpu = ggml_backend_cpu_init();
     // Simulate device-only buffers backed by CPU allocations.
@@ -173,6 +211,8 @@ int main() {
         check(max_error < 1e-5f);
     }
 
+    test_split_state_reuse(meta, cpu);
+    std::puts("Split-state cache reuse: exact output for both graphs");
     ggml_backend_free(meta);
     ggml_backend_free(cpu);
 }
