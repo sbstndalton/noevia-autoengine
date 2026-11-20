@@ -1,0 +1,118 @@
+=== results/ladder-speed3-21-plain/timing-first/server.log
+2.30.360.863 I [target-logits] index=3 row=0 outputs=1 hash=2a958049befd6b24
+2.30.371.557 I [tp-ubatch] kind=0 pos=49152 rows=1
+2.30.378.318 I [tp-trace] graph=0x41e584b0 sub=0 dev=0 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=3200,1,1,1 hash=abf1f52efc69adbe,abf1f52efc69adbe,abf1f52efc69adbe
+2.30.386.251 I [tp-trace] graph=0x41e584b0 sub=0 dev=0 node=28 phase=op op=SSM_CONV name=conv_output_raw-0 shape=3200,1,1,1 hash=9c10fd885c5ad995,9c10fd885c5ad995,9c10fd885c5ad995
+2.30.394.358 I [tp-trace] graph=0x41e584b0 sub=0 dev=1 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=7040,1,1,1 hash=be3c616b8af8c387,be3c616b8af8c387,be3c616b8af8c387
+2.30.395.167 I [tp-trace] graph=0x41e584b0 sub=0 dev=1 node=28 phase=op op=SSM_CONV name=conv_output_raw-0 shape=7040,1,1,1 hash=a73ac7267e9a665e,a73ac7267e9a665e,a73ac7267e9a665e
+2.30.398.993 I [tp-trace] graph=0x41e584b0 sub=3 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-1 shape=5120,1,1,1 hash=ce05e144da86a484,ce05e144da86a484,ce05e144da86a484
+2.30.399.228 I [tp-trace] graph=0x41e584b0 sub=3 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-1 shape=5120,1,1,1 hash=9f9ec50081dc24f7,9f9ec50081dc24f7,9f9ec50081dc24f7
+2.30.399.328 I [tp-trace] graph=0x41e584b0 sub=3 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-1 shape=5120,1,1,1 hash=3085c8287188d997,3085c8287188d997,3085c8287188d997
+2.30.399.409 I [tp-trace] graph=0x41e584b0 sub=3 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-1 shape=5120,1,1,1 hash=3085c8287188d997,3085c8287188d997,3085c8287188d997
+2.30.415.340 I [tp-trace] graph=0x41e584b0 sub=21 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-10 shape=5120,1,1,1 hash=e3061e06e2a05aee,e3061e06e2a05aee,e3061e06e2a05aee
+2.30.415.616 I [tp-trace] graph=0x41e584b0 sub=21 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-10 shape=5120,1,1,1 hash=9178a053268ab0da,9178a053268ab0da,9178a053268ab0da
+2.30.415.712 I [tp-trace] graph=0x41e584b0 sub=21 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-10 shape=5120,1,1,1 hash=7ae459bd19402fcd,7ae459bd19402fcd,7ae459bd19402fcd
+2.30.415.800 I [tp-trace] graph=0x41e584b0 sub=21 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-10 shape=5120,1,1,1 hash=7ae459bd19402fcd,7ae459bd19402fcd,7ae459bd19402fcd
+2.30.417.682 I [tp-trace] graph=0x41e584b0 sub=23 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-11 shape=5120,1,1,1 hash=71f06328c3eb22da,71f06328c3eb22da,71f06328c3eb22da
+2.30.417.932 I [tp-trace] graph=0x41e584b0 sub=23 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-11 shape=5120,1,1,1 hash=22161daa2e57492f,22161daa2e57492f,22161daa2e57492f
+2.30.418.026 I [tp-trace] graph=0x41e584b0 sub=23 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-11 shape=5120,1,1,1 hash=c9ae45149648c4c5,c9ae45149648c4c5,c9ae45149648c4c5
+2.30.418.107 I [tp-trace] graph=0x41e584b0 sub=23 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-11 shape=5120,1,1,1 hash=c9ae45149648c4c5,c9ae45149648c4c5,c9ae45149648c4c5
+2.30.419.230 I [tp-trace] graph=0x41e584b0 sub=25 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-12 shape=5120,1,1,1 hash=583d213a743c3f18,583d213a743c3f18,583d213a743c3f18
+2.30.419.456 I [tp-trace] graph=0x41e584b0 sub=25 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-12 shape=5120,1,1,1 hash=b487b319011129dd,b487b319011129dd,b487b319011129dd
+2.30.419.553 I [tp-trace] graph=0x41e584b0 sub=25 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-12 shape=5120,1,1,1 hash=374dbd5b82b36a41,374dbd5b82b36a41,374dbd5b82b36a41
+2.30.419.634 I [tp-trace] graph=0x41e584b0 sub=25 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-12 shape=5120,1,1,1 hash=374dbd5b82b36a41,374dbd5b82b36a41,374dbd5b82b36a41
+2.30.420.761 I [tp-trace] graph=0x41e584b0 sub=27 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-13 shape=5120,1,1,1 hash=11873adb2849f02d,11873adb2849f02d,11873adb2849f02d
+2.30.420.954 I [tp-trace] graph=0x41e584b0 sub=27 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-13 shape=5120,1,1,1 hash=b0dc74dc6b3bfd4e,b0dc74dc6b3bfd4e,b0dc74dc6b3bfd4e
+2.30.421.046 I [tp-trace] graph=0x41e584b0 sub=27 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-13 shape=5120,1,1,1 hash=b15032d79795a192,b15032d79795a192,b15032d79795a192
+2.30.421.125 I [tp-trace] graph=0x41e584b0 sub=27 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-13 shape=5120,1,1,1 hash=b15032d79795a192,b15032d79795a192,b15032d79795a192
+2.30.422.242 I [tp-trace] graph=0x41e584b0 sub=29 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-14 shape=5120,1,1,1 hash=15c3c3abaec55415,15c3c3abaec55415,15c3c3abaec55415
+2.30.422.490 I [tp-trace] graph=0x41e584b0 sub=29 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-14 shape=5120,1,1,1 hash=ff01e9196f2170e5,ff01e9196f2170e5,ff01e9196f2170e5
+2.30.422.588 I [tp-trace] graph=0x41e584b0 sub=29 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-14 shape=5120,1,1,1 hash=931e1280f53d0677,931e1280f53d0677,931e1280f53d0677
+2.30.422.679 I [tp-trace] graph=0x41e584b0 sub=29 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-14 shape=5120,1,1,1 hash=931e1280f53d0677,931e1280f53d0677,931e1280f53d0677
+2.30.424.294 I [tp-trace] graph=0x41e584b0 sub=31 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-15 shape=5120,1,1,1 hash=f6002ae4ca7070e2,f6002ae4ca7070e2,f6002ae4ca7070e2
+2.30.424.478 I [tp-trace] graph=0x41e584b0 sub=31 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-15 shape=5120,1,1,1 hash=ee346f477c2e91d4,ee346f477c2e91d4,ee346f477c2e91d4
+2.30.424.577 I [tp-trace] graph=0x41e584b0 sub=31 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-15 shape=5120,1,1,1 hash=a91ab9d1cd468b7f,a91ab9d1cd468b7f,a91ab9d1cd468b7f
+2.30.424.659 I [tp-trace] graph=0x41e584b0 sub=31 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-15 shape=5120,1,1,1 hash=a91ab9d1cd468b7f,a91ab9d1cd468b7f,a91ab9d1cd468b7f
+2.30.425.812 I [tp-trace] graph=0x41e584b0 sub=33 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-16 shape=5120,1,1,1 hash=332c485c05d85beb,332c485c05d85beb,332c485c05d85beb
+2.30.426.091 I [tp-trace] graph=0x41e584b0 sub=33 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-16 shape=5120,1,1,1 hash=09abea6490b661f9,09abea6490b661f9,09abea6490b661f9
+2.30.426.214 I [tp-trace] graph=0x41e584b0 sub=33 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-16 shape=5120,1,1,1 hash=f764d4cac8c9cd5f,f764d4cac8c9cd5f,f764d4cac8c9cd5f
+2.30.426.299 I [tp-trace] graph=0x41e584b0 sub=33 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-16 shape=5120,1,1,1 hash=f764d4cac8c9cd5f,f764d4cac8c9cd5f,f764d4cac8c9cd5f
+2.30.427.458 I [tp-trace] graph=0x41e584b0 sub=35 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-17 shape=5120,1,1,1 hash=3d00a8cdbc265df7,3d00a8cdbc265df7,3d00a8cdbc265df7
+2.30.427.673 I [tp-trace] graph=0x41e584b0 sub=35 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-17 shape=5120,1,1,1 hash=4d3716cab4e4ae45,4d3716cab4e4ae45,4d3716cab4e4ae45
+2.30.427.779 I [tp-trace] graph=0x41e584b0 sub=35 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-17 shape=5120,1,1,1 hash=ab2fc1c455afd39a,ab2fc1c455afd39a,ab2fc1c455afd39a
+2.30.427.872 I [tp-trace] graph=0x41e584b0 sub=35 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-17 shape=5120,1,1,1 hash=ab2fc1c455afd39a,ab2fc1c455afd39a,ab2fc1c455afd39a
+2.30.429.065 I [tp-trace] graph=0x41e584b0 sub=37 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-18 shape=5120,1,1,1 hash=05ddcbcff56ec777,05ddcbcff56ec777,05ddcbcff56ec777
+2.30.429.316 I [tp-trace] graph=0x41e584b0 sub=37 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-18 shape=5120,1,1,1 hash=6e245d21717cb5a5,6e245d21717cb5a5,6e245d21717cb5a5
+2.30.429.434 I [tp-trace] graph=0x41e584b0 sub=37 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-18 shape=5120,1,1,1 hash=87ac2cdc73bc71ec,87ac2cdc73bc71ec,87ac2cdc73bc71ec
+2.30.429.527 I [tp-trace] graph=0x41e584b0 sub=37 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-18 shape=5120,1,1,1 hash=87ac2cdc73bc71ec,87ac2cdc73bc71ec,87ac2cdc73bc71ec
+2.30.431.464 I [tp-trace] graph=0x41e584b0 sub=39 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-19 shape=5120,1,1,1 hash=cb891def069a457f,cb891def069a457f,cb891def069a457f
+2.30.431.724 I [tp-trace] graph=0x41e584b0 sub=39 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-19 shape=5120,1,1,1 hash=73c3cf7699912ab3,73c3cf7699912ab3,73c3cf7699912ab3
+2.30.431.843 I [tp-trace] graph=0x41e584b0 sub=39 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-19 shape=5120,1,1,1 hash=a8d51b867957e923,a8d51b867957e923,a8d51b867957e923
+2.30.431.932 I [tp-trace] graph=0x41e584b0 sub=39 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-19 shape=5120,1,1,1 hash=a8d51b867957e923,a8d51b867957e923,a8d51b867957e923
+=== results/ladder-speed3-21-d2/timing-first/server.log
+2.36.559.262 I [target-logits] index=3 row=0 outputs=1 hash=2a958049befd6b24
+2.36.603.604 I [tp-ubatch] kind=0 pos=49152 rows=3
+2.36.611.244 I [tp-trace] graph=0x2b343bb0 sub=0 dev=0 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=3200,3,1,1 hash=abf1f52efc69adbe,b8e68bd352a07283,f3a2c962358cb15f
+2.36.619.420 I [tp-trace] graph=0x2b343bb0 sub=0 dev=0 node=32 phase=op op=SSM_CONV name=conv_output_raw-0 shape=3200,3,1,1 hash=9c10fd885c5ad995,37f7d0feb6e05990,22afa9618b0caac0
+2.36.630.195 I [tp-trace] graph=0x2b343bb0 sub=0 dev=1 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=7040,3,1,1 hash=be3c616b8af8c387,2d177af9f6a642a1,63b089acc6d6c9b8
+2.36.630.571 I [tp-trace] graph=0x2b343bb0 sub=0 dev=1 node=32 phase=op op=SSM_CONV name=conv_output_raw-0 shape=7040,3,1,1 hash=a73ac7267e9a665e,3e9ec59c0ad014be,edc581e1754df7f4
+2.36.634.689 I [tp-trace] graph=0x2b343bb0 sub=3 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-1 shape=5120,3,1,1 hash=0f524b0df9b3248e,5d2eb10c8f48ed54,691889f2a90428b1
+2.36.634.920 I [tp-trace] graph=0x2b343bb0 sub=3 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-1 shape=5120,3,1,1 hash=9f9ec50081dc24f7,c685abb16d76ebf0,ece2ca33bed329bf
+2.36.635.037 I [tp-trace] graph=0x2b343bb0 sub=3 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-1 shape=5120,3,1,1 hash=6a302b09c2f77cca,c2298234010692ff,63a20c780fe075f6
+2.36.635.123 I [tp-trace] graph=0x2b343bb0 sub=3 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-1 shape=5120,3,1,1 hash=6a302b09c2f77cca,c2298234010692ff,63a20c780fe075f6
+2.36.652.388 I [tp-trace] graph=0x2b343bb0 sub=21 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-10 shape=5120,3,1,1 hash=4c52b0259030cc8e,b630d3a82595c174,ecc4c32b55e58996
+2.36.652.603 I [tp-trace] graph=0x2b343bb0 sub=21 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-10 shape=5120,3,1,1 hash=ef10b3dcc23c305a,2a8daf8e5f2aaace,5ecd5703452279be
+2.36.652.736 I [tp-trace] graph=0x2b343bb0 sub=21 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-10 shape=5120,3,1,1 hash=d35fcaabb1a39141,6b6eb40af66b4784,cf41073bf1c22ba3
+2.36.652.822 I [tp-trace] graph=0x2b343bb0 sub=21 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-10 shape=5120,3,1,1 hash=d35fcaabb1a39141,6b6eb40af66b4784,cf41073bf1c22ba3
+2.36.654.860 I [tp-trace] graph=0x2b343bb0 sub=23 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-11 shape=5120,3,1,1 hash=d92496c89882340f,c2e891fbd3f4458d,059de8b75d1d80c8
+2.36.655.204 I [tp-trace] graph=0x2b343bb0 sub=23 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-11 shape=5120,3,1,1 hash=1a8e7aefdaa4c5c8,540e2ca480a084aa,3855236ff6c7b020
+2.36.655.330 I [tp-trace] graph=0x2b343bb0 sub=23 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-11 shape=5120,3,1,1 hash=e7f31e194d5ddcd1,22faaeb5cf1bbbfd,43dee2c901914177
+2.36.655.413 I [tp-trace] graph=0x2b343bb0 sub=23 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-11 shape=5120,3,1,1 hash=e7f31e194d5ddcd1,22faaeb5cf1bbbfd,43dee2c901914177
+2.36.656.759 I [tp-trace] graph=0x2b343bb0 sub=25 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-12 shape=5120,3,1,1 hash=b312c0b5141c07da,786f2118061b66bb,d18094bf2ecb79b8
+2.36.657.006 I [tp-trace] graph=0x2b343bb0 sub=25 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-12 shape=5120,3,1,1 hash=1b6449cd46b22c79,3f099334e8ac4282,562884fdbdf13abc
+2.36.657.119 I [tp-trace] graph=0x2b343bb0 sub=25 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-12 shape=5120,3,1,1 hash=07d4c15f3f908bab,d4c96e681a53b245,c08ed675b6daeaf3
+2.36.657.202 I [tp-trace] graph=0x2b343bb0 sub=25 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-12 shape=5120,3,1,1 hash=07d4c15f3f908bab,d4c96e681a53b245,c08ed675b6daeaf3
+2.36.658.426 I [tp-trace] graph=0x2b343bb0 sub=27 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-13 shape=5120,3,1,1 hash=bc07859e7e5b8b0b,fb49435d48bc8130,03b6a9cb45bdeb78
+2.36.658.653 I [tp-trace] graph=0x2b343bb0 sub=27 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-13 shape=5120,3,1,1 hash=7e10e010b0f39111,9145153331136cbe,9c846ee6051b0f46
+2.36.658.783 I [tp-trace] graph=0x2b343bb0 sub=27 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-13 shape=5120,3,1,1 hash=1bffd54e9262cfb2,dc720b147e8b5bd4,f5e1fc58b5b7170c
+2.36.658.866 I [tp-trace] graph=0x2b343bb0 sub=27 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-13 shape=5120,3,1,1 hash=1bffd54e9262cfb2,dc720b147e8b5bd4,f5e1fc58b5b7170c
+2.36.660.157 I [tp-trace] graph=0x2b343bb0 sub=29 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-14 shape=5120,3,1,1 hash=f724eb4cf874d6c8,b14c89ca76c3429a,d90b61f7e063af57
+2.36.660.410 I [tp-trace] graph=0x2b343bb0 sub=29 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-14 shape=5120,3,1,1 hash=d4585bbb57452a73,f87f33b810f4f2d6,c9f70a775a4d49b1
+2.36.660.521 I [tp-trace] graph=0x2b343bb0 sub=29 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-14 shape=5120,3,1,1 hash=e1ad53dbfa9d8102,631da51ebe5666a9,8177fad29fcb83da
+2.36.660.602 I [tp-trace] graph=0x2b343bb0 sub=29 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-14 shape=5120,3,1,1 hash=e1ad53dbfa9d8102,631da51ebe5666a9,8177fad29fcb83da
+2.36.662.381 I [tp-trace] graph=0x2b343bb0 sub=31 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-15 shape=5120,3,1,1 hash=a356ea39833c5c58,03878f673102f5ea,ce43bf26e0edd0d1
+2.36.662.757 I [tp-trace] graph=0x2b343bb0 sub=31 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-15 shape=5120,3,1,1 hash=05eb332851a6d89c,bb78c7441017ef38,5630c36e83645b6d
+2.36.662.871 I [tp-trace] graph=0x2b343bb0 sub=31 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-15 shape=5120,3,1,1 hash=ab725aee260eec87,6e51395c04ccb685,c321f3a7f05b08b2
+2.36.662.953 I [tp-trace] graph=0x2b343bb0 sub=31 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-15 shape=5120,3,1,1 hash=ab725aee260eec87,6e51395c04ccb685,c321f3a7f05b08b2
+2.36.664.287 I [tp-trace] graph=0x2b343bb0 sub=33 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-16 shape=5120,3,1,1 hash=a1354417919cf919,648abe301d3f77b2,579cdc1ea9bc6bfa
+2.36.664.635 I [tp-trace] graph=0x2b343bb0 sub=33 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-16 shape=5120,3,1,1 hash=57846614ed7f96a3,d77a1a0c43ee90f3,3ad0caa730116a6e
+2.36.664.746 I [tp-trace] graph=0x2b343bb0 sub=33 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-16 shape=5120,3,1,1 hash=ca7cee223b47dfa2,31e755fbca5c576e,e4e54a96abce2af2
+2.36.664.828 I [tp-trace] graph=0x2b343bb0 sub=33 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-16 shape=5120,3,1,1 hash=ca7cee223b47dfa2,31e755fbca5c576e,e4e54a96abce2af2
+2.36.666.084 I [tp-trace] graph=0x2b343bb0 sub=35 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-17 shape=5120,3,1,1 hash=6e9b282780f9b7e7,1a0bff40e23038b3,fc3effaca31fb447
+2.36.666.260 I [tp-trace] graph=0x2b343bb0 sub=35 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-17 shape=5120,3,1,1 hash=27dddd9303195317,9602cfbee1bb5b15,c3316b15dc9f2262
+2.36.666.377 I [tp-trace] graph=0x2b343bb0 sub=35 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-17 shape=5120,3,1,1 hash=4df63f0d5a5ee774,4ffaba56ab168b39,860149c0a99e9b9b
+2.36.666.462 I [tp-trace] graph=0x2b343bb0 sub=35 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-17 shape=5120,3,1,1 hash=4df63f0d5a5ee774,4ffaba56ab168b39,860149c0a99e9b9b
+2.36.667.756 I [tp-trace] graph=0x2b343bb0 sub=37 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-18 shape=5120,3,1,1 hash=b6851eb479b79a4c,c0d61e845f1dfccd,a68819f0488b05c1
+2.36.668.089 I [tp-trace] graph=0x2b343bb0 sub=37 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-18 shape=5120,3,1,1 hash=5b31030f60bdce37,36ddd00dcabc03f8,c991fa54eac69967
+2.36.668.205 I [tp-trace] graph=0x2b343bb0 sub=37 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-18 shape=5120,3,1,1 hash=c3ffacac48c82b74,0085a0ff57b8ba25,2c61383b9a59e6dd
+2.36.668.287 I [tp-trace] graph=0x2b343bb0 sub=37 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-18 shape=5120,3,1,1 hash=c3ffacac48c82b74,0085a0ff57b8ba25,2c61383b9a59e6dd
+2.36.670.217 I [tp-trace] graph=0x2b343bb0 sub=39 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-19 shape=5120,3,1,1 hash=bc54f991704d07ab,7aad4d3c50215bbc,2453ac936c8d79bc
+2.36.670.543 I [tp-trace] graph=0x2b343bb0 sub=39 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-19 shape=5120,3,1,1 hash=f64a418485c5f77a,d9be529e1b411a45,2c1d1d59bbb25b12
+2.36.670.658 I [tp-trace] graph=0x2b343bb0 sub=39 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-19 shape=5120,3,1,1 hash=906e6d984e2e7de1,bf798cdac81f5df8,3407f3944bd35c5d
+2.36.670.742 I [tp-trace] graph=0x2b343bb0 sub=39 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-19 shape=5120,3,1,1 hash=906e6d984e2e7de1,bf798cdac81f5df8,3407f3944bd35c5d
+=== first verify row
+(0, 'op', 'CONCAT', 'conv_input-0', 0): sub,node,shape,hash left=(0, 16, (4, 3200, 1, 1), '83f42c84cf8e9139') right=(0, 16, (6, 3200, 1, 1), 'ef87824e67b83d60')
+(0, 'op', 'MUL', 'node_59', 0): sub,node,shape,hash left=(0, 57, (128, 15, 1, 1), 'b6b4d5c6858dde6c') right=(0, 57, (128, 15, 3, 1), 'a4659db7a5847997')
+(1, 'op', 'CONCAT', 'conv_input-0', 0): sub,node,shape,hash left=(0, 16, (4, 7040, 1, 1), 'd0ed386abaf4a70d') right=(0, 16, (6, 7040, 1, 1), 'c7a4c4eb33198ea7')
+(1, 'op', 'MUL', 'node_59', 0): sub,node,shape,hash left=(0, 57, (128, 33, 1, 1), 'f6d845ca0f973f9e') right=(0, 57, (128, 33, 3, 1), '7f59176fb432d354')
+(0, 'before', 'MUL_MAT', 'ffn_out-1', 0): sub,node,shape,hash left=(3, 6, (5120, 1, 1, 1), 'ce05e144da86a484') right=(3, 6, (5120, 3, 1, 1), '0f524b0df9b3248e')
+(0, 'after', 'MUL_MAT', 'ffn_out-1', 0): sub,node,shape,hash left=(3, 6, (5120, 1, 1, 1), '3085c8287188d997') right=(3, 6, (5120, 3, 1, 1), '6a302b09c2f77cca')
+(1, 'after', 'MUL_MAT', 'ffn_out-1', 0): sub,node,shape,hash left=(3, 6, (5120, 1, 1, 1), '3085c8287188d997') right=(3, 6, (5120, 3, 1, 1), '6a302b09c2f77cca')
+(0, 'before', 'MUL_MAT', 'linear_attn_out-2', 0): sub,node,shape,hash left=(4, 58, (5120, 1, 1, 1), 'c441d44e2504ab8e') right=(4, 62, (5120, 3, 1, 1), '08228ccf0daacf9b')
+(1, 'before', 'MUL_MAT', 'linear_attn_out-2', 0): sub,node,shape,hash left=(4, 58, (5120, 1, 1, 1), '2570b319ff49cbd9') right=(4, 62, (5120, 3, 1, 1), '71b7de2afd21394f')
+(0, 'after', 'MUL_MAT', 'linear_attn_out-2', 0): sub,node,shape,hash left=(4, 58, (5120, 1, 1, 1), '87511c26f14a547c') right=(4, 62, (5120, 3, 1, 1), '407e95ba53a6729a')
+(1, 'after', 'MUL_MAT', 'linear_attn_out-2', 0): sub,node,shape,hash left=(4, 58, (5120, 1, 1, 1), '87511c26f14a547c') right=(4, 62, (5120, 3, 1, 1), '407e95ba53a6729a')
+(0, 'before', 'MUL_MAT', 'ffn_out-2', 0): sub,node,shape,hash left=(5, 6, (5120, 1, 1, 1), '7e3780d1280537b2') right=(5, 6, (5120, 3, 1, 1), '9e0672b74aa169db')
+different=505 comparable=571 only_left=32 only_right=27
+49152-1: match e885ed03472195be018effb7dff7b3955c1c65a9e3cb5bf7aa68ec7d35848b2b
+1/1 equal. SHA-256 39b47c80c850f462aa385621d4f1208bb8efcfd575a96334968326731c4cd6d6 / 39b47c80c850f462aa385621d4f1208bb8efcfd575a96334968326731c4cd6d6

@@ -170,3 +170,39 @@ Flint stayed at the previous 45.7 / 43.9 / 40.6 tok/s at 1K / 4K / 14K. It twice
 3. Limit how much long prefill can run while another slot is decoding. Re-measure both slots' overlapped decode and cold end-to-end throughput before considering two slots as an opt-in default for an agent pool.
 
 All 52 round-two evalq jobs ended successfully. Production and held jobs stayed in place. The worktree is `wt/speed-ideas` on `speed-ideas-2`, git head `5991c5906c2be7375aff7d9498926e8edacf5bf1`. It has no configured remote. All engine runs used `autoengine-llama:5f60181-master`; no new image was built.
+
+## Round 3 — 2026-11-20
+
+The owner prioritized Qwen3.8-27B target-pass determinism and set a minimum of 49,152 native input token IDs. The measurements below use the V3.1 UD-Q4_K_XL model, two B50s with tensor split 8150:14255, one slot, and q8_0 K/V. Timings use 1,024-microbatch, 73,728 context, zero prompt-cache hits, and 96 emitted IDs. The full suite has three prompts at 49,152 and three at 65,536. Per-op traces use the same 49,152-ID prompt, 57,344 context, and a 512 microbatch. Tracing synchronizes device work and can split fused operations.
+
+### First divergence and engine changes
+
+1. **Plain repeat drift starts in oneDNN GEMM during target prefill.** In two plain and two MTP starts, the earliest sampled mismatch was GPU1 at the block-3 Q5_K value projection in the first 512-token block. The full quantized weight and activation fingerprints match in all four starts (`52ad167c3eaa053a` and `aaad6adcabe7d167`). The projection output differs before the collective and before full attention or K/V dequantization. The following Q4_K key projection also differed. oneDNN verbose identifies a SYCL `jit:gemm:any` matmul from F16 operands to F32, dimensions `1x768x5120:1x5120x512`. The unstable output reaches the first target logits before drafting. The traces localize the first unstable primitive and do not identify its internal reduction algorithm. See `round3/49152-operator-evidence.txt`.
+2. **Deterministic oneDNN matmul stabilizes that trace.** `GGML_SYCL_DNN_DETERMINISTIC=1` sets the oneDNN matmul primitive attribute (commit `386df038`, image `-c`). In two fresh plain launches, all 62,508 tensor/graph fingerprints, 1,696 full input fingerprints, 106 ubatch records and 16 full target-logit reads matched. oneDNN logged `attr-deterministic:1` for the affected shape. See `round3/49152-flag-on-evidence.txt`.
+3. **Plain and MTP still differed at the last prompt FFN.** With deterministic GEMM on, comparable named prefill fingerprints matched through layer 63 attention. The final four-token block went through a one-row layer-63 FFN in plain and a four-row FFN in MTP. Their last FFN outputs and first full logit rows differed. `LLAMA_QWEN35_ALIGN_PREFILL_FFN=1` moves the plain gather after the last FFN when only some output rows are requested (commit `8e1d8aa3`, image `-d`). In the paired 48K retest the full first logit row matched. See `round3/49152-flag-on-verify-evidence.txt` and `round3/49152-prefill-aligned-evidence.txt`.
+4. **The first verification row diverged at layer-0 Q5_K QKV even with aligned prefill.** The same first-row normalized activation (`eedbdc0b6ce8a949` on both cards) gave different projections at width 1 and width 3, before convolution and the recurrent update. `GGML_SYCL_XMX_FIXED_DECODE_TILE=1` lets eligible reordered types enter XMX at width 1 and runs the same masked four-column tile at widths 1–4 (commit `fb079a42`, image `-e`). In the paired trace with all three flags, the first QKV row matched on both cards, as did all 96 emitted IDs. The first remaining mismatch at a named reduction boundary is `ffn_out-1` on GPU0, before its reduction. See `round3/49152-fixed-tile-evidence.txt`.
+
+All three engine flags are opt-in. A tracing result covers the observed prompts, tensor rows and execution path. Use native IDs from the uninstrumented suite for the token-parity and speed decisions.
+
+### Timings
+
+Each cell lists 49,152 / 65,536 prompt IDs in tok/s. Full-suite rows use the per-size median for three prompts. Case-1 rows are one prompt per size.
+
+| Engine and arm | Prefill | Decode |
+|---|---:|---:|
+| Original SYCL, plain case 1 | 423.72 / 398.54 | 10.88 / 10.42 |
+| Original SYCL, MTP depth 2 case 1 | 408.55 / 379.92 | 21.21 / 18.12 |
+| Rebuilt SYCL, deterministic flag off, MTP depth 2 case 1 | 406.57 / 379.39 | 21.11 / 18.07 |
+| Deterministic GEMM, plain first | 424.31 / 402.05 | 10.84 / 10.43 |
+| Deterministic GEMM, plain repeat | 423.44 / 401.27 | 10.83 / 10.43 |
+| Deterministic GEMM, MTP depth 2 | 405.20 / 380.49 | 21.21 / 18.04 |
+
+The original case-1 plain and MTP arms matched 0/2. With deterministic GEMM alone, both plain launches matched all six full sequences. The first plain and MTP suites matched 2/6. First native-ID differences on 49,152-1, 49,152-2, 65,536-1 and 65,536-2 occurred at output tokens 76, 9, 91 and 9. The same-image deterministic flag off/on comparison for MTP kept both case-1 sequences identical. Decode changed by +0.49% at 49,152 and −0.16% at 65,536. Prefill changed by +0.47% and +0.29%. This pair showed a sub-0.5% cost or gain.
+
+The earlier 128K quality check used 116,878 input IDs. The 1,024 microbatch gave 325.58 prefill tok/s versus 285.31 for the 512 baseline (+14.1%), and 359.14 s versus 409.81 s to first visible output. Both scored 10/10, with byte-identical answers. Decode was 21.39 versus 21.42 tok/s. The 1,024 arm used 25,615 MiB total GPU memory and stayed within the GPU0 cap without offload. See jobs 0608 and 0900-speed3-01b.
+
+### Build and setup evidence
+
+Capped N5 builds and ABI checks passed for the copy-only overlays. Image suffixes `-b`, `-c`, `-d`, and `-e` are under `autoengine-llama:5f60181-speed-r3`. The code is in MS02 worktree `wt/speed-ideas-3`, branch `speed-ideas-3`. The trace tools and native captures are in `wt/speed-ideas-3/tools` and `round3/results`. The new capture command requires a corpus and at least 49,152 native IDs.
+
+The first P1 job hit ENOSPC during SDK staging. Moving the partial SDK out of the root filesystem reclaimed 4.4 GiB, and the owner’s relocated P1 retry completed all nine tasks. Another setup failure came from the runner's lock process-name check. The runner now verifies the inherited exclusive lock on the correct file descriptor, and the retried smokes and measurements completed. See `round3/CHECKPOINT.md` for job IDs and retry details.
