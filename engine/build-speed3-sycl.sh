@@ -64,4 +64,3 @@ source=$(readlink -f "$build/cmake-v4/bin/libggml-sycl.so")
 cp "$source" "$out/${source##*/}.next"
 mv "$out/${source##*/}.next" "$out/${source##*/}"
 sha256sum "$out/"*.so.*
-
