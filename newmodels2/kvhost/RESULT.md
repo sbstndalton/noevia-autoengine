@@ -1,20 +1,19 @@
 # Qwen3.8-27B with tensor-split weights and CPU KV
 
-Checkpoint as of 2026-11-20 17:05Z. Candidate E is built and queued. No mixed-placement context result has been measured yet.
+Checkpoint on 2026-11-20, 20:28 UTC. Candidate G (`4816ce65`, pushed on `kvhost-split`) starts a 57,344-token server with four target layers of q8_0 KV in RAM and depth-two MTP active. Long requests remain under investigation.
 
 | Configuration | Allocated context | Filled prompt | Needle recall | Prefill tok/s | Decode tok/s |
 |---|---:|---:|---:|---:|---:|
-| Stock, target q8_0 KV on both GPUs | 131072 | 116878 | 10/10 | 285.31 | 21.42 |
-| Stock, target q8_0 KV on both GPUs | 241664 | — | — | — | — |
+| Stock, target q8_0 KV on both GPUs | 57,344 | 49,152 | Parity control | 355.87 | 20.96 |
+| Stock, target q8_0 KV on both GPUs | 131,072 | 116,878 | 10/10 | 285.31 | 21.42 |
+| Stock, target q8_0 KV on both GPUs | 241,664 | — | — | — | — |
+| G, four target host layers, target and draft q8_0 | 131,072 | 116,878 requested | Request failed | — | — |
+| G, four target host layers, target and draft q8_0, UB256 | 262,144 | Load only | GPU1 scratch allocation failed | — | — |
 
-The stock 241664 run ran out of GPU1 memory. Its all-RAM retry aborted during graph allocation. The context allocation and the needle test's filled prompt are different quantities. The ladder normally fills about 90 percent of the context.
+The first fix prevented a sharded GPU multiply from overwriting a mirrored input. F kept the Qwen attention gate on the tensor backend after CPU attention and got target warmup through. G kept the built-in MTP cache on the GPUs after its separate CPU-placement path hit a split assertion. The host path uses tiled CPU prefill and grouped CPU decode. The N5 simulated split graph passes at 1, 3 and 64 query rows. See `FIXLOG.md`.
 
-Engine branch `kvhost-split` is pushed at `8f88278e`, and the E image is `autoengine-llama:5f60181-kvhost-e`. The host path gathers query heads to CPU attention and returns the result through the local GPU gate with a separate output allocation. E uses tiled CPU prefill and grouped CPU decode over q8_0 KV. The N5 simulated split graph matches bit for bit and the tiled CPU attention differs from the untiled numerical reference by at most 1.67e-6. See `FIXLOG.md` for details and the unsuccessful decode-chunking trial.
-
-The owner requires every model speed or parity prompt to use at least 49152 tokens. The only smaller cases are health-only server-load checks. No new low-length model measurements have been submitted.
+The 49,152-token G parity request and 131,072-context needle request both lost their connection during prefill. The kernel reported copy-engine page faults and the 48K container exited 139. The native UB256 smoke could allocate 2,176 MiB of target KV in RAM, then had 1,031 MiB of GPU1 free against a 1,208 MiB scratch request. The stock 241,664 run also ran out of GPU1 memory and its all-RAM retry aborted during graph allocation.
 
 ## Next action
 
-Wait for evalq jobs `1000-kvhost-00*` through `1000-kvhost-05-48k-e-h4`. Review the original crash diagnostic, then compare the E and control `tokens.json` files with `engine-token-check.py compare`. The comparison holds the 57344 context and the 49152-token input fixed. The 262144 capacity smoke uses four target host layers, UB256, 16 decode threads and q8_0 for the draft cache too. This is server load only. Subsequent context tests use the ladder at 131072 and 241664, with 262144 tested directly if the measured runtime and memory permit. Preserve the 10240 MiB GPU0 cap. At long depth consider lower microbatch sizes and 16 decode threads before changing the tensor weight split. Verify actual target and draft KV types, host buffer sizes, MTP statistics and filled prompt length from their logs.
-
-Start 15:52Z. Controller report due around 20:22Z at the latest if unfinished. Do not stop any running evalq job.
+Wait for `1000-kvhost-08b` (native UB128 and a modest GPU0 weight increase) and `1000-kvhost-09a/b` (load and a 49,152-token comparison with the chunked exchange disabled and a SIGSEGV stack capture). After a successful request, run the 131,072 and 241,664 context steps with mixed q8_0 placement, then direct native recall if capacity allows. Compare at least two host-layer counts where they fit. All speed and parity prompts use at least 49,152 tokens.

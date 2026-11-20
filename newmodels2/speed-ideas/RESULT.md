@@ -209,3 +209,14 @@ The uninstrumented MTP arm with all three flags emitted the same six sequences a
 Capped N5 builds and ABI checks passed for the copy-only overlays. Image suffixes `-b`, `-c`, `-d`, and `-e` are under `autoengine-llama:5f60181-speed-r3`. The code is in MS02 worktree `wt/speed-ideas-3`, branch `speed-ideas-3`. The trace tools and native captures are in `wt/speed-ideas-3/tools` and `round3/results`. The new capture command requires a corpus and at least 49,152 native IDs.
 
 The first P1 job hit ENOSPC during SDK staging. Moving the partial SDK out of the root filesystem reclaimed 4.4 GiB, and the owner’s relocated P1 retry completed all nine tasks. Another setup failure came from the runner's lock process-name check. The runner now verifies the inherited exclusive lock on the correct file descriptor, and the retried smokes and measurements completed. See `round3/CHECKPOINT.md` for job IDs and retry details.
+
+## Round 4 — 2026-11-20
+
+All model measurements use uncached native prompts of 49,152 or 65,536 IDs. Image a adds fused-FFN tracing. Image b adds fixed-width fused GLU and two plans that share q8_0 attention K blocks across verification rows. Image c adds overlapped relay uploads. Image d skips draft query attention and FFN during cache-only catch-up.
+
+- The image-a traced pair on 49,152-2 differed at token 9 (9238 versus 13987). The first width-1 versus width-3 mismatch in the comparable verification records was the input to layer 3's attention output projection. Current FFN trace alone did not establish exactness or a gain.
+- The six-image-a plain sequences matched the prior fixed-tile and aligned-prefill plain baseline 6/6 (round 3 job 22). They matched the prior deterministic-GEMM-only baseline 3/6 (round 3 job 18). Image-a plain medians were 429.47 and 401.35 prefill tok/s and 11.28 and 10.80 decode tok/s at 48K and 64K.
+- The earlier asynchronous KV-in-RAM trace submitted every split of the first large prefill graph. The final GPU split followed a 12 MiB CPU-to-meta attention activation copy. Split submission alone cannot identify the failing op. The new completion trace waits on each activation copy and compute split.
+- Separately, the native-context UB256 load sample is in a Level Zero event wait before KV allocation. The exact shipped SYCL image maps 0x32d2e6 to the return address of the quantized weight-padding memset wait in ggml_backend_sycl_buffer_init_tensor. A default-off compute-kernel alternative is building on N5 at 4e9a9abb. Both paths zero the same padding bytes.
+
+Image-a MTP control finished all six cases. Median prefill was 403.73/379.91 tok/s and decode 21.22/18.13 tok/s at 48K/64K. It matched 1/6 of the same-image plain sequences and 2/6 of the round-three deterministic-GEMM-only plain reference. Same-image first differing token numbers were 76, 9, 92, 9 and 66.
