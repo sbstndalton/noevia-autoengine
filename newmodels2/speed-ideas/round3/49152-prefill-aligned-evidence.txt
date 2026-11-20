@@ -1,0 +1,46 @@
+=== results/ladder-speed3-20-plain/timing-first/server.log
+2.30.632.162 I [target-logits] index=3 row=0 outputs=1 hash=1cd7a572b72d7878
+2.30.644.229 I [tp-ubatch] kind=0 pos=49152 rows=1
+2.30.650.523 I [tp-trace] graph=0x34f0d190 sub=0 dev=0 node=2 phase=op op=RMS_NORM name=norm-0 shape=5120,1,1,1 hash=42a7f56c87825561,42a7f56c87825561,42a7f56c87825561
+2.30.650.611 I [tp-trace] graph=0x34f0d190 sub=0 dev=0 node=3 phase=op op=MUL name=attn_norm-0 shape=5120,1,1,1 hash=eedbdc0b6ce8a949,eedbdc0b6ce8a949,eedbdc0b6ce8a949
+2.30.650.983 I [tp-trace] graph=0x34f0d190 sub=0 dev=0 node=8 phase=op op=VIEW name=conv_states-0 shape=9600,1,1,1 hash=ebf4cfbb98f4fd21,ebf4cfbb98f4fd21,ebf4cfbb98f4fd21
+2.30.651.220 I [tp-trace] graph=0x34f0d190 sub=0 dev=0 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=3200,1,1,1 hash=c2ea3cb2ba3f1587,c2ea3cb2ba3f1587,c2ea3cb2ba3f1587
+2.30.659.280 I [tp-trace] graph=0x34f0d190 sub=0 dev=0 node=28 phase=op op=SSM_CONV name=conv_output_raw-0 shape=3200,1,1,1 hash=3db7e28baa63e2bb,3db7e28baa63e2bb,3db7e28baa63e2bb
+2.30.665.018 I [tp-trace] graph=0x34f0d190 sub=0 dev=0 node=52 phase=op op=RMS_NORM name=norm-0 shape=128,15,1,1 hash=20b9697fdfbe8e43,3dc9bc3dfe0dec1f,c9fae22bb8583367
+2.30.666.095 I [tp-trace] graph=0x34f0d190 sub=0 dev=1 node=2 phase=op op=RMS_NORM name=norm-0 shape=5120,1,1,1 hash=42a7f56c87825561,42a7f56c87825561,42a7f56c87825561
+2.30.666.185 I [tp-trace] graph=0x34f0d190 sub=0 dev=1 node=3 phase=op op=MUL name=attn_norm-0 shape=5120,1,1,1 hash=eedbdc0b6ce8a949,eedbdc0b6ce8a949,eedbdc0b6ce8a949
+2.30.666.983 I [tp-trace] graph=0x34f0d190 sub=0 dev=1 node=8 phase=op op=VIEW name=conv_states-0 shape=21120,1,1,1 hash=0a8b93331c4c432d,0a8b93331c4c432d,0a8b93331c4c432d
+2.30.667.394 I [tp-trace] graph=0x34f0d190 sub=0 dev=1 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=7040,1,1,1 hash=317728aa8d74083f,317728aa8d74083f,317728aa8d74083f
+2.30.668.189 I [tp-trace] graph=0x34f0d190 sub=0 dev=1 node=28 phase=op op=SSM_CONV name=conv_output_raw-0 shape=7040,1,1,1 hash=590a29a7783b3f04,590a29a7783b3f04,590a29a7783b3f04
+2.30.669.003 I [tp-trace] graph=0x34f0d190 sub=0 dev=1 node=52 phase=op op=RMS_NORM name=norm-0 shape=128,33,1,1 hash=f3c4094bb5d3850f,f2212031092e473a,f2ab5ce837257d54
+=== results/ladder-speed3-20-d2/timing-first/server.log
+2.36.817.082 I [target-logits] index=3 row=0 outputs=1 hash=1cd7a572b72d7878
+2.36.859.583 I [tp-ubatch] kind=0 pos=49152 rows=3
+2.36.866.178 I [tp-trace] graph=0x2cd64690 sub=0 dev=0 node=2 phase=op op=RMS_NORM name=norm-0 shape=5120,3,1,1 hash=42a7f56c87825561,0efe6230ab702956,15998c3f1a10de50
+2.36.866.266 I [tp-trace] graph=0x2cd64690 sub=0 dev=0 node=3 phase=op op=MUL name=attn_norm-0 shape=5120,3,1,1 hash=eedbdc0b6ce8a949,99e1b7fc78b91f26,33609b04414af76d
+2.36.866.636 I [tp-trace] graph=0x2cd64690 sub=0 dev=0 node=8 phase=op op=VIEW name=conv_states-0 shape=9600,1,1,1 hash=ebf4cfbb98f4fd21,ebf4cfbb98f4fd21,ebf4cfbb98f4fd21
+2.36.866.871 I [tp-trace] graph=0x2cd64690 sub=0 dev=0 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=3200,3,1,1 hash=abf1f52efc69adbe,b8e68bd352a07283,f3a2c962358cb15f
+2.36.874.679 I [tp-trace] graph=0x2cd64690 sub=0 dev=0 node=32 phase=op op=SSM_CONV name=conv_output_raw-0 shape=3200,3,1,1 hash=9c10fd885c5ad995,37f7d0feb6e05990,22afa9618b0caac0
+2.36.882.677 I [tp-trace] graph=0x2cd64690 sub=0 dev=0 node=56 phase=op op=RMS_NORM name=norm-0 shape=128,15,3,1 hash=260127ca0841037e,4bf085737a0944ad,7a173af0bebf7814
+2.36.883.768 I [tp-trace] graph=0x2cd64690 sub=0 dev=1 node=2 phase=op op=RMS_NORM name=norm-0 shape=5120,3,1,1 hash=42a7f56c87825561,0efe6230ab702956,15998c3f1a10de50
+2.36.883.857 I [tp-trace] graph=0x2cd64690 sub=0 dev=1 node=3 phase=op op=MUL name=attn_norm-0 shape=5120,3,1,1 hash=eedbdc0b6ce8a949,99e1b7fc78b91f26,33609b04414af76d
+2.36.884.636 I [tp-trace] graph=0x2cd64690 sub=0 dev=1 node=8 phase=op op=VIEW name=conv_states-0 shape=21120,1,1,1 hash=0a8b93331c4c432d,0a8b93331c4c432d,0a8b93331c4c432d
+2.36.885.004 I [tp-trace] graph=0x2cd64690 sub=0 dev=1 node=14 phase=op op=RESHAPE name=linear_attn_qkv_mixed-0 shape=7040,3,1,1 hash=be3c616b8af8c387,2d177af9f6a642a1,63b089acc6d6c9b8
+2.36.885.348 I [tp-trace] graph=0x2cd64690 sub=0 dev=1 node=32 phase=op op=SSM_CONV name=conv_output_raw-0 shape=7040,3,1,1 hash=a73ac7267e9a665e,3e9ec59c0ad014be,edc581e1754df7f4
+2.36.886.083 I [tp-trace] graph=0x2cd64690 sub=0 dev=1 node=56 phase=op op=RMS_NORM name=norm-0 shape=128,33,3,1 hash=908d0135909b96d0,98af0f5abd41f958,ad221e3726076bdb
+=== first verify row
+(0, 'op', 'MUL_MAT', 'node_15', 0): sub,node,shape,hash left=(0, 13, (3200, 1, 1, 1), 'c2ea3cb2ba3f1587') right=(0, 13, (3200, 3, 1, 1), 'abf1f52efc69adbe')
+(0, 'op', 'RESHAPE', 'linear_attn_qkv_mixed-0', 0): sub,node,shape,hash left=(0, 14, (3200, 1, 1, 1), 'c2ea3cb2ba3f1587') right=(0, 14, (3200, 3, 1, 1), 'abf1f52efc69adbe')
+(0, 'op', 'CONCAT', 'conv_input-0', 0): sub,node,shape,hash left=(0, 16, (4, 3200, 1, 1), '392ac124da0698e2') right=(0, 16, (6, 3200, 1, 1), 'ef87824e67b83d60')
+(0, 'op', 'SSM_CONV', 'conv_output_raw-0', 0): sub,node,shape,hash left=(0, 28, (3200, 1, 1, 1), '3db7e28baa63e2bb') right=(0, 32, (3200, 3, 1, 1), '9c10fd885c5ad995')
+(0, 'op', 'UNARY', 'conv_output_silu-0', 0): sub,node,shape,hash left=(0, 29, (3200, 1, 1, 1), '63597bb83f0b94d6') right=(0, 33, (3200, 3, 1, 1), '87ac0724e66970f5')
+(0, 'op', 'SCALE', 'q_conv_predelta-0', 0): sub,node,shape,hash left=(0, 32, (128, 5, 1, 1), '809fa4c76e46a42c') right=(0, 36, (128, 5, 3, 1), '1e9534dd0fb3c2fe')
+(0, 'op', 'SCALE', 'k_conv_predelta-0', 0): sub,node,shape,hash left=(0, 35, (128, 5, 1, 1), '88f69e21bc0d4b44') right=(0, 39, (128, 5, 3, 1), '5b881c89e1a28365')
+(0, 'op', 'RESHAPE', 'alpha-0', 0): sub,node,shape,hash left=(0, 38, (15, 1, 1, 1), 'd5a83316bbb6d455') right=(0, 42, (15, 3, 1, 1), '8be20217addf8f9e')
+(0, 'op', 'UNARY', 'a_softplus-0', 0): sub,node,shape,hash left=(0, 40, (15, 1, 1, 1), 'edbe16314171b574') right=(0, 44, (15, 3, 1, 1), '094442494e68f985')
+(0, 'op', 'MUL', 'gate-0', 0): sub,node,shape,hash left=(0, 41, (15, 1, 1, 1), 'a0b09d9fac5bb406') right=(0, 45, (15, 3, 1, 1), '39a7698feab19a1c')
+(0, 'op', 'RESHAPE', 'gate-0 (reshaped)', 0): sub,node,shape,hash left=(0, 42, (1, 15, 1, 1), '0649ce6e8ff8c3c9') right=(0, 46, (1, 15, 3, 1), '0b8d2ee04e7e5a28')
+(0, 'op', 'RESHAPE', 'beta-0', 0): sub,node,shape,hash left=(0, 44, (1, 15, 1, 1), '8de195d216649e30') right=(0, 48, (1, 15, 3, 1), '9b3e445d1100b379')
+different=554 comparable=571 only_left=32 only_right=27
+49152-1: match c276669f8dcca1d6576daffb39e3e37a826d342f6de19def7492aaf5b7d89765
+1/1 equal. SHA-256 b517759897767b9298d3e776b1965afa8eff443d16e278d0987424b080aa2ba6 / b517759897767b9298d3e776b1965afa8eff443d16e278d0987424b080aa2ba6

@@ -9,8 +9,11 @@ STEP=${2:?smoke or timing}
 RUN=${3:?run label}
 [[ $CONF =~ ^ladder-speed3-[a-z0-9-]+$ && $RUN =~ ^[a-z0-9-]+$ ]]
 case $STEP in smoke|timing) ;; *) exit 2;; esac
-[[ ${EVALQ_LOCK_HELD:-0} == 1 ]]
-lslocks -o COMMAND,PATH --noheadings | awk -v path="$W/b50.lock" '$1 == "evalq" && $2 == path { held = 1 } END { exit !held }'
+if [[ ${EVALQ_LOCK_HELD:-0} != 1 || ! /proc/$$/fd/9 -ef $W/b50.lock ]] ||
+    ! awk '$1 == "lock:" && $3 == "FLOCK" && $5 == "WRITE" { held = 1 } END { exit !held }' "/proc/$$/fdinfo/9"; then
+    echo "evalq's inherited exclusive b50.lock is required" >&2
+    exit 1
+fi
 now=$((10#$(date -u +%H%M)))
 if (( now >= 905 && now < 925 )); then exit 75; fi
 mkdir -p "$DIR/results/$CONF"

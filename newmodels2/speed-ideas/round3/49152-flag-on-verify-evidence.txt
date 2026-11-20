@@ -1,0 +1,38 @@
+=== results/ladder-speed3-16-plain/timing-first/server.log
+3.32.260.295 I [tp-trace] graph=0x2181f550 sub=126 dev=0 node=43 phase=before op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=eeff12c55d31262d,269ba896370f4abe,629983a92cfd0cbc
+3.32.260.413 I [tp-trace] graph=0x2181f550 sub=126 dev=1 node=43 phase=before op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=b9f4b4d4c83e55cf,ef970f36adb94e79,66e6c8bae8275a10
+3.32.260.559 I [tp-trace] graph=0x2181f550 sub=126 dev=0 node=43 phase=after op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=040c1cc3c6e2b9f2,33a042462fc0bf52,8ba50b08a2d7445f
+3.32.260.647 I [tp-trace] graph=0x2181f550 sub=126 dev=1 node=43 phase=after op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=040c1cc3c6e2b9f2,33a042462fc0bf52,8ba50b08a2d7445f
+3.32.261.134 I [tp-trace] graph=0x2181f550 sub=127 dev=0 node=8 phase=before op=MUL_MAT name=ffn_out-63 shape=5120,1,1,1 hash=b7376dcb4997a8dc,b7376dcb4997a8dc,b7376dcb4997a8dc
+3.32.261.445 I [tp-trace] graph=0x2181f550 sub=127 dev=1 node=8 phase=before op=MUL_MAT name=ffn_out-63 shape=5120,1,1,1 hash=805e3096fe399116,805e3096fe399116,805e3096fe399116
+3.32.261.553 I [tp-trace] graph=0x2181f550 sub=127 dev=0 node=8 phase=after op=MUL_MAT name=ffn_out-63 shape=5120,1,1,1 hash=fffeb2d49bbccfe4,fffeb2d49bbccfe4,fffeb2d49bbccfe4
+3.32.261.640 I [tp-trace] graph=0x2181f550 sub=127 dev=1 node=8 phase=after op=MUL_MAT name=ffn_out-63 shape=5120,1,1,1 hash=fffeb2d49bbccfe4,fffeb2d49bbccfe4,fffeb2d49bbccfe4
+3.32.264.511 I [tp-trace] graph=0x2181f550 sub=128 dev=0 node=3 phase=before op=MUL_MAT name=result_output shape=90328,1,1,1 hash=0ea630bc8a2b044c,0ea630bc8a2b044c,0ea630bc8a2b044c
+3.32.266.752 I [tp-trace] graph=0x2181f550 sub=128 dev=1 node=3 phase=before op=MUL_MAT name=result_output shape=157992,1,1,1 hash=945b031f7d27ae0c,945b031f7d27ae0c,945b031f7d27ae0c
+3.32.267.934 I [target-logits] index=3 row=0 outputs=1 hash=7da97986e4e1d78d
+3.32.269.158 I [target-logits] index=3 row=0 outputs=1 hash=7da97986e4e1d78d
+=== results/ladder-speed3-19-d2/timing-lockretry/server.log
+3.39.813.207 I [tp-trace] graph=0x294d04b0 sub=126 dev=0 node=43 phase=before op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=eeff12c55d31262d,269ba896370f4abe,629983a92cfd0cbc
+3.39.813.289 I [tp-trace] graph=0x294d04b0 sub=126 dev=1 node=43 phase=before op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=b9f4b4d4c83e55cf,ef970f36adb94e79,66e6c8bae8275a10
+3.39.813.405 I [tp-trace] graph=0x294d04b0 sub=126 dev=0 node=43 phase=after op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=040c1cc3c6e2b9f2,33a042462fc0bf52,8ba50b08a2d7445f
+3.39.813.485 I [tp-trace] graph=0x294d04b0 sub=126 dev=1 node=43 phase=after op=MUL_MAT name=attn_output-63 shape=5120,4,1,1 hash=040c1cc3c6e2b9f2,33a042462fc0bf52,8ba50b08a2d7445f
+3.39.813.970 I [tp-trace] graph=0x294d04b0 sub=127 dev=0 node=6 phase=before op=MUL_MAT name=ffn_out-63 shape=5120,4,1,1 hash=1a38b4697d156af4,0a2d65839cb29d04,332cfbe623f2c6e9
+3.39.814.259 I [tp-trace] graph=0x294d04b0 sub=127 dev=1 node=6 phase=before op=MUL_MAT name=ffn_out-63 shape=5120,4,1,1 hash=04f66df436812c96,cc22db28ddb87181,2cb5aa74ea54dadb
+3.39.814.376 I [tp-trace] graph=0x294d04b0 sub=127 dev=0 node=6 phase=after op=MUL_MAT name=ffn_out-63 shape=5120,4,1,1 hash=396a95e733dd244e,ba6b06791c48abfd,4965ef699959bf3b
+3.39.814.455 I [tp-trace] graph=0x294d04b0 sub=127 dev=1 node=6 phase=after op=MUL_MAT name=ffn_out-63 shape=5120,4,1,1 hash=396a95e733dd244e,ba6b06791c48abfd,4965ef699959bf3b
+3.39.817.284 I [tp-trace] graph=0x294d04b0 sub=128 dev=0 node=4 phase=before op=MUL_MAT name=result_output shape=90328,1,1,1 hash=57153cab36edf011,57153cab36edf011,57153cab36edf011
+3.39.819.393 I [tp-trace] graph=0x294d04b0 sub=128 dev=1 node=4 phase=before op=MUL_MAT name=result_output shape=157992,1,1,1 hash=2b46fa9f5d8c58aa,2b46fa9f5d8c58aa,2b46fa9f5d8c58aa
+=== first shared post-prefill row, 49152
+(0, 'before', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), 'e8df34f0c5a64434') right=(0, 63, (5120, 3, 1, 1), '14e33777d01e2604')
+(1, 'before', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), '7ea33768c113d290') right=(0, 63, (5120, 3, 1, 1), '1def12be7e6503ea')
+(0, 'after', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), '509403fd02c01e42') right=(0, 63, (5120, 3, 1, 1), '35e49f6033bad1fa')
+(1, 'after', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), '509403fd02c01e42') right=(0, 63, (5120, 3, 1, 1), '35e49f6033bad1fa')
+(0, 'before', 'MUL_MAT', 'ffn_out-0', 0): sub,node,shape,hash left=(1, 6, (5120, 1, 1, 1), 'd3b4615ab7f466c7') right=(1, 6, (5120, 3, 1, 1), 'a8d0ed2386a8091c')
+(1, 'before', 'MUL_MAT', 'ffn_out-0', 0): sub,node,shape,hash left=(1, 6, (5120, 1, 1, 1), 'bc98a76ef280e073') right=(1, 6, (5120, 3, 1, 1), '3331c8e1097fe303')
+(0, 'after', 'MUL_MAT', 'ffn_out-0', 0): sub,node,shape,hash left=(1, 6, (5120, 1, 1, 1), 'e2ddb80682d5f1d9') right=(1, 6, (5120, 3, 1, 1), '5a509d5982790d9b')
+(1, 'after', 'MUL_MAT', 'ffn_out-0', 0): sub,node,shape,hash left=(1, 6, (5120, 1, 1, 1), 'e2ddb80682d5f1d9') right=(1, 6, (5120, 3, 1, 1), '5a509d5982790d9b')
+(0, 'before', 'MUL_MAT', 'linear_attn_out-1', 0): sub,node,shape,hash left=(2, 58, (5120, 1, 1, 1), '3d5428c950917da6') right=(2, 62, (5120, 3, 1, 1), 'fef18a18c34ec952')
+(1, 'before', 'MUL_MAT', 'linear_attn_out-1', 0): sub,node,shape,hash left=(2, 58, (5120, 1, 1, 1), '21affc2ed6ce3877') right=(2, 62, (5120, 3, 1, 1), '8dbb35f9cf3f96d3')
+(0, 'after', 'MUL_MAT', 'linear_attn_out-1', 0): sub,node,shape,hash left=(2, 58, (5120, 1, 1, 1), '2b8e5f8808c0afda') right=(2, 62, (5120, 3, 1, 1), '65c29c8c58970270')
+(1, 'after', 'MUL_MAT', 'linear_attn_out-1', 0): sub,node,shape,hash left=(2, 58, (5120, 1, 1, 1), '2b8e5f8808c0afda') right=(2, 62, (5120, 3, 1, 1), '65c29c8c58970270')
+different=574 comparable=584 only_left=12 only_right=10

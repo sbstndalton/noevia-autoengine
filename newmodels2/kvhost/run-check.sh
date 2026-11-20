@@ -6,7 +6,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 ladder=$work/agents/newmodels2/ladder
 conf=${1:?configuration}
 [[ $conf =~ ^ladder-kvhost-[a-z0-9-]+$ && ${EVALQ_LOCK_HELD:-0} == 1 ]]
-lslocks -o COMMAND,PATH --noheadings | awk -v path="$work/b50.lock" '$1 == "evalq" && $2 == path { held = 1 } END { exit !held }'
+# Evalq passes the locked file description as FD 9. lslocks can show any inheriting process.
+[[ /proc/$$/fd/9 -ef "$work/b50.lock" ]] || { echo "missing inherited evalq lock"; exit 93; }
+lslocks --notruncate --noheadings -o TYPE,MODE,PATH |
+    awk -v path="$work/b50.lock" '$1 == "FLOCK" && $2 == "WRITE" && $3 == path { held = 1 } END { exit !held }' ||
+    { echo "evalq lock is not held"; exit 93; }
 now=$((10#$(date -u +%H%M)))
 if (( now >= 905 && now < 925 )); then exit 75; fi
 . "$work/evals/models/$conf.conf"
