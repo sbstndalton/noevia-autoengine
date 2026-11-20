@@ -3253,7 +3253,17 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         const char * e = getenv("LLAMA_KV_HOST_CPU_MAX_TOKENS");
         return e ? (int64_t) atoll(e) : (int64_t) 32;
     }();
-    const bool kv_host_cpu = kv_in_host && n_tokens < kv_host_cpu_max;
+    const bool kv_host_tensor = kv_in_host && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && model.arch == LLM_ARCH_QWEN35;
+    const bool kv_host_cpu = kv_in_host && (kv_host_tensor || n_tokens < kv_host_cpu_max);
+
+    if (kv_host_tensor) {
+        // Gather complete query heads before permuting. Meta downloads require a contiguous source.
+        if (!ggml_is_contiguous(q)) {
+            q = ggml_cont(ctx0, q);
+        }
+        q = ggml_cont(ctx0, q);
+        ggml_backend_sched_set_tensor_backend(sched, q, backend_cpu);
+    }
 
     // split the batch into streams if needed
     const auto n_stream = kv_rows ? kv_rows->ne[1] : k->ne[3];
@@ -3619,6 +3629,11 @@ ggml_tensor * llm_graph_context::build_attn(
 
     if (inp->self_v_rot[il]) {
         cur = llama_mul_mat_hadamard(ctx0, cur, inp->self_v_rot[il]);
+        if (model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && arch == LLM_ARCH_QWEN35 &&
+                k->view_src && ggml_backend_buffer_is_host(k->view_src->buffer)) {
+            // Keep the inverse V rotation with the host attention result.
+            ggml_backend_sched_set_tensor_backend(sched, cur->src[0], backend_cpu);
+        }
     }
 
     if (wo) {

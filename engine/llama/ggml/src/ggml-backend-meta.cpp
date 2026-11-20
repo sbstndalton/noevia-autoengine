@@ -515,6 +515,15 @@ static int ggml_backend_meta_view_slab_dim(const struct ggml_tensor * view, cons
     return -1;
 }
 
+static bool ggml_backend_meta_mul_slice_rhs(
+        const ggml_tensor * tensor, const ggml_backend_meta_split_state & lhs, const ggml_backend_meta_split_state & rhs) {
+    // An elementwise gate can pair its local head shard with a mirrored activation of the same shape.
+    return tensor->op == GGML_OP_MUL && lhs.axis == GGML_BACKEND_SPLIT_AXIS_0 &&
+        lhs.n_segments == 1 && lhs.nr[0] == 1 && rhs.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED &&
+        tensor->src[0]->type == GGML_TYPE_F32 && tensor->src[1]->type == GGML_TYPE_F32 &&
+        ggml_are_same_shape(tensor->src[0], tensor->src[1]) && ggml_is_contiguous(tensor->src[1]);
+}
+
 static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(const struct ggml_tensor * tensor, bool assume_sync);
 
 static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
@@ -585,6 +594,9 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
             return src_ss[0]; // GGML_OP_ADD_ID
         }
         GGML_ASSERT(tensor->src[2] == nullptr || src_ss[2].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED);
+        if (ggml_backend_meta_mul_slice_rhs(tensor, src_ss[0], src_ss[1])) {
+            return src_ss[0];
+        }
         return handle_generic(src_ss, /*scalar_only =*/ false);
     };
 
@@ -1154,7 +1166,12 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
                         split_state.ne[j] *= tensor->ne[split_state.axis];
                         if (split_state.ne[j] != 0 || tensor->src[i]->ne[src_ss[i].axis] != 0) {
                             const int64_t div = tensor->src[i]->ne[src_ss[i].axis] * split_state.nr[0];
-                            GGML_ASSERT(split_state.ne[j] % div == 0);
+                            if (split_state.ne[j] % div != 0) {
+                                GGML_ABORT("non-integral split for %s (%s, dim %d) from %s (dim %d), device %zu: %lld / %lld",
+                                        tensor->name, ggml_op_name(tensor->op), int(split_state.axis),
+                                        tensor->src[i]->name, int(src_ss[i].axis), j,
+                                        (long long) split_state.ne[j], (long long) div);
+                            }
                             split_state.ne[j] /= div;
                         }
                     }
@@ -1364,6 +1381,23 @@ static enum ggml_status ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_m
                 t_ij->src[i] = t_ij;
             } else if (t_ij->src[i] != nullptr && ggml_backend_buffer_is_meta(t_ij->src[i]->buffer)) {
                 t_ij->src[i] = ggml_backend_meta_buffer_simple_tensor(tensor->src[i], j);
+            }
+        }
+
+        if (tensor->op == GGML_OP_MUL && split_dim == GGML_BACKEND_SPLIT_AXIS_0) {
+            const auto lhs = ggml_backend_meta_get_split_state(tensor->src[0], /*assume_sync =*/ true);
+            const auto rhs = ggml_backend_meta_get_split_state(tensor->src[1], /*assume_sync =*/ true);
+            if (ggml_backend_meta_mul_slice_rhs(tensor, lhs, rhs) && ne[0] != 0) {
+                auto * full = t_ij->src[1];
+                size_t offset = 0;
+                for (size_t i = 0; i < j; i++) {
+                    offset += lhs.ne[i] * full->nb[0];
+                }
+                auto * slice = ggml_view_4d(simple_ctx, full, ne[0], full->ne[1], full->ne[2], full->ne[3],
+                        full->nb[1], full->nb[2], full->nb[3], offset);
+                slice->buffer = full->buffer;
+                slice->extra = full->extra;
+                t_ij->src[1] = slice;
             }
         }
 
