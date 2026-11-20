@@ -10,8 +10,20 @@ lslocks -o COMMAND,PATH --noheadings | awk -v path="$work/b50.lock" '$1 == "eval
 now=$((10#$(date -u +%H%M)))
 if (( now >= 905 && now < 925 )); then exit 75; fi
 . "$work/evals/models/$conf.conf"
-[[ $GGUF == candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf && $DEV == both && ( $CTX == 32768 || $CTX == 57344 ) ]]
+[[ $GGUF == candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf && $DEV == both ]]
 [[ -f /srv/noevia-models/$GGUF ]]
+mem_args=()
+free_gib() { awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo; }
+if [[ -n ${KVHOST_SMOKE_CTX:-} ]]; then
+    [[ ${KVHOST_SMOKE_ONLY:-0} == 1 && $KVHOST_SMOKE_CTX =~ ^(131072|241664|262144)$ ]]
+    CTX=$KVHOST_SMOKE_CTX
+    free=$(free_gib)
+    (( free >= 14 )) || exit 4
+    cap=$((free - 12))
+    mem_args=(--memory="${cap}g" --memory-swap="${cap}g")
+else
+    [[ $CTX == 32768 || $CTX == 57344 ]]
+fi
 if docker ps --format '{{.Names}}' | grep -qx noevia-inference-llama-sycl-1; then exit 90; fi
 [[ -z $(docker ps -q --filter name=^eval-srv-) ]]
 name=eval-srv-$conf
@@ -20,6 +32,12 @@ GPU2_TAG="kvhost $CTX $conf"
 . "$ladder/gpu2.sh"
 gpu2_args
 out=$here/results/$conf/$CTX
+if [[ ${KVHOST_SMOKE_ONLY:-0} == 1 ]]; then
+    out="$out-smoke"
+else
+    smoke_job=${KVHOST_REQUIRE_SMOKE_JOB:?name the prior evalq smoke job}
+    [[ $smoke_job =~ ^1000-kvhost-[a-z0-9-]+$ && -f $work/evals/done/$smoke_job.job && -s $out-smoke/smoke.rc ]] || exit 91
+fi
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
 stop=$out/gpu2stop
@@ -36,7 +54,7 @@ trap cleanup EXIT
 gpu2_watch "$name" "$stop" $$ & watcher=$!
 render_group=$(getent group render | cut -d: -f3)
 echo "img=$IMG gguf=$GGUF ctx=$CTX cap=$GPU2_GPU0_BUDGET_MIB env=[$DENV] extra=[$EXTRA] split=[$X2]" | tee "$out/config"
-docker run -d --name "$name" $DENV $DEVA --group-add "$render_group" -p 127.0.0.1:$port:8080 \
+docker run -d --name "$name" "${mem_args[@]}" $DENV $DEVA --group-add "$render_group" -p 127.0.0.1:$port:8080 \
     -v /srv/noevia-models:/m:ro --entrypoint /app/llama-server "$IMG" \
     -m "/m/$GGUF" --alias "$conf" --n-gpu-layers auto -fa on -np 1 -c "$CTX" --jinja --reasoning off \
     --no-webui --host 0.0.0.0 --port 8080 --cache-ram 0 --no-context-shift $EXTRA $X2 >/dev/null
@@ -44,6 +62,7 @@ ready=0
 for ((i = 0; i < 90; i++)); do
     if curl -fsS --max-time 3 "http://127.0.0.1:$port/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
     [[ -n $(docker ps -q --filter "name=^$name\$") ]] || break
+    if [[ -n ${KVHOST_SMOKE_CTX:-} ]] && (( $(free_gib) < 12 )); then exit 4; fi
     sleep 2
 done
 if (( ready == 0 )); then
@@ -51,6 +70,7 @@ if (( ready == 0 )); then
     exit 6
 fi
 echo "ready GPU0 VRAM $(gpu2_mine_gpu0_mib "$name") MiB"
+curl -fsS --max-time 5 "http://127.0.0.1:$port/props" > "$out/props.json"
 echo "0" > "$out/smoke.rc"
 if [[ ${KVHOST_SMOKE_ONLY:-0} != 1 ]]; then
     [[ $CTX == 57344 ]]

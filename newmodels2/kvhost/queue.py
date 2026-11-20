@@ -32,6 +32,7 @@ def main():
     p.add_argument("--job")
     p.add_argument("--ctx", type=int, choices=(32768, 57344, 131072, 241664, 262144), default=57344)
     p.add_argument("--smoke-only", action="store_true")
+    p.add_argument("--smoke-job")
     p.add_argument("--draft-q8", action="store_true")
     p.add_argument("--est", type=int, default=10)
     p.add_argument("--timeout", type=int, default=2400)
@@ -64,11 +65,21 @@ def main():
     if a.job:
         if not re.fullmatch(r"[a-z0-9-]+", a.job) or not path.is_file():
             p.error("invalid job suffix or missing configuration")
-        if a.ctx in (32768, 57344):
+        if a.ctx in (32768, 57344) or a.smoke_only:
             smoke_only = a.smoke_only or a.ctx == 32768
-            cmd = ("KVHOST_SMOKE_ONLY=1 " if smoke_only else "") + f"bash {HERE}/run-check.sh {name}"
+            if smoke_only:
+                prefix = "KVHOST_SMOKE_ONLY=1"
+                if a.ctx > 57344:
+                    prefix += f" KVHOST_SMOKE_CTX={a.ctx}"
+            elif a.smoke_job and re.fullmatch(r"1000-kvhost-[a-z0-9-]+", a.smoke_job):
+                prefix = f"KVHOST_REQUIRE_SMOKE_JOB={a.smoke_job}"
+            else:
+                p.error("model measurement needs a prior smoke job ID")
+            cmd = f"{prefix} bash {HERE}/run-check.sh {name}"
         else:
-            cmd = f"CTX_DEADLINE={a.timeout-300} bash {LADDER}/run-step.sh ctx {name} {a.ctx}"
+            if a.timeout <= 600:
+                p.error("context jobs need time for model startup and cleanup")
+            cmd = f"CTX_DEADLINE={a.timeout-600} bash {LADDER}/run-step.sh ctx {name} {a.ctx}"
         # The queue watchdog participates in the deployment's backup-window guard.
         publish(EVAL / f"queue/1000-kvhost-{a.job}.job",
                 f"#!/bin/bash\n# evalq: timeout={a.timeout} est={a.est} idle={a.timeout} lock=yes containers=eval-srv-{name}\n{cmd}\n")
