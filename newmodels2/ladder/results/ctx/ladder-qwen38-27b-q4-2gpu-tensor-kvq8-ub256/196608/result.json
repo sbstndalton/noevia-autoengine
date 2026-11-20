@@ -1,0 +1,18 @@
+{
+ "conf": "ladder-qwen38-27b-q4-2gpu-tensor-kvq8-ub256",
+ "ctx": 196608,
+ "native_max": 262144,
+ "kv_location": "ram",
+ "kv_type": "q8_0",
+ "loaded": false,
+ "status": "fail",
+ "reason": "did not load (the server did not become healthy; see server-ram.log)",
+ "n_needles": 10,
+ "recalled": 0,
+ "mock": false,
+ "retried": "KV on the GPU did not load (out of GPU memory); retried once with the KV cache in system RAM",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf reasoning=off extra=[-b 512 -ub 256 -lv 4 --fit on --threads 8 --threads-batch 16 -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --spec-draft-n-max 2]",
+ "load_s": null,
+ "started": "2026-11-20T15:59:43Z",
+ "finished": "2026-11-20T15:59:43Z"
+}

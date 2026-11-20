@@ -6,3 +6,5 @@ ladder-gemma4-31b
 0619-ladder-flashnext-iq3xxs-2gpu-mtp-timing
 0617-ladder-gemma4-31b
 0620-ladder-gemma4-31b
+ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias-ctx-241664
+ladder-qwen38-27b-q4-2gpu-tensor-kvq4-ub256

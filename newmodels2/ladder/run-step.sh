@@ -105,7 +105,7 @@ case $STEP in
     # shellcheck disable=SC2086
     docker run -d --name "$NAME" $DENV $DEVA --group-add "$R" -p 127.0.0.1:$PORT:8080 \
       -v /srv/noevia-models:/m:ro --entrypoint /app/llama-server "$IMG" \
-      -m "/m/$GGUF" --alias "$MODEL" $NGL -fa on -ub 1024 -np 1 -c "$CTX" --jinja --reasoning "$REASONING" \
+      -m "/m/$GGUF" --alias "$MODEL" $NGL -fa on -ub 1024 -np 1 -c "${TIMING_CTX:-57344}" --jinja --reasoning "$REASONING" \
       --metrics --no-webui --host 0.0.0.0 --port 8080 $EXTRA $X2 >/dev/null || { log "docker run failed"; exit 5; }
     ok=0
     for i in $(seq 1 200); do
@@ -118,7 +118,7 @@ case $STEP in
     # one short warm-up so the first timed request does not pay first-request start-up cost
     curl -s -m 300 "localhost:$PORT/v1/chat/completions" -H 'Content-Type: application/json' \
       -d '{"model":"'"$MODEL"'","temperature":0,"max_tokens":16,"cache_prompt":false,"messages":[{"role":"user","content":"Say hi."}]}' >/dev/null
-    python3 "$LAD/stream-timing.py" --model "$MODEL" --out "$OUT" --note "img=$IMG gguf=$GGUF ctx=$CTX reasoning=$REASONING extra=[$EXTRA]"; rc=$?;;
+    python3 "$LAD/stream-timing.py" --model "$MODEL" --out "$OUT" --sizes "${TIMING_SIZES:-49152}" --note "img=$IMG gguf=$GGUF ctx=$CTX reasoning=$REASONING extra=[$EXTRA]"; rc=$?;;
   *) log "unknown step $STEP"; exit 2;;
 esac
 if [ -n "$G2STOP" ]; then

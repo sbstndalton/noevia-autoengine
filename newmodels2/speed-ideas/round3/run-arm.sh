@@ -21,6 +21,16 @@ if [[ $STEP == timing && ! -s "$DIR/results/$CONF/smoke-passed" ]]; then
     exit 91
 fi
 . "$W/evals/models/$CONF.conf"
+if [[ $STEP == timing ]]; then
+    read -ra sizes <<< "${TIMING_SIZES:-49152}"
+    [[ ${#sizes[@]} -gt 0 ]]
+    for size in "${sizes[@]}"; do
+        if [[ ! $size =~ ^[1-9][0-9]*$ ]] || (( size < 49152 || size + ${CAPTURE_TOKENS:-96} > CTX )); then
+            echo "Measured prompt $size needs at least 49152 tokens and must fit context $CTX" >&2
+            exit 2
+        fi
+    done
+fi
 test -f "/srv/noevia-models/$GGUF"
 if docker ps --format '{{.Names}}' | grep -qx noevia-inference-llama-sycl-1; then
     echo "GPU1 is in use by production" >&2
@@ -78,27 +88,18 @@ capture_memory() {
 capture_memory before
 echo "ready GPU0 VRAM $(gpu2_mine_gpu0_mib "$NAME") MiB"
 curl -fsS --max-time 5 "http://127.0.0.1:$PORT/props" > "$OUT/props.json"
-args=(--tokens "${CAPTURE_TOKENS:-96}")
 if [[ $STEP == timing ]]; then
-    read -ra sizes <<< "${SPEED2_SIZES:-4096 14336}"
-    args+=(--corpus "$LAD/timing-corpus.txt" --idle 1 --sizes "${sizes[@]}" --runs "${SPEED2_RUNS:-3}" --timeout "${SPEED2_REQUEST_TIMEOUT:-360}")
+    args=(--tokens "${CAPTURE_TOKENS:-96}")
+    args+=(--corpus "$LAD/ctx-corpus.txt" --idle 1 --sizes "${sizes[@]}" --runs "${SPEED3_RUNS:-3}" --timeout "${SPEED3_REQUEST_TIMEOUT:-1200}")
     if [[ -n ${SPEED3_CASES:-} ]]; then
         read -ra cases <<< "$SPEED3_CASES"
         for case_id in "${cases[@]}"; do args+=(--case "$case_id"); done
     fi
     if [[ -n ${SPEED3_PROBS:-} ]]; then args+=(--n-probs "$SPEED3_PROBS"); fi
-fi
-if [[ ${REQUIRE_DRAFT:-0} == 1 ]]; then args+=(--require-draft); fi
-CHECK=$W/wt/speed-ideas/tools/engine-token-check.py
-python3 -B "$CHECK" capture --port "$PORT" --label "$CONF/$RUN" \
-    --out "$OUT/tokens.json" "${args[@]}"
-if [[ $STEP == timing && ${SPEED3_FIRST_LOGPROBS:-0} == 1 ]]; then
-    # Keep probability readback out of the throughput measurements.
-    for repeat in a b; do
-        python3 -B "$CHECK" capture --port "$PORT" --label "$CONF/$RUN/first-$repeat" \
-            --out "$OUT/first-$repeat.json" --corpus "$LAD/timing-corpus.txt" \
-            --case 4096-3 --case 14336-3 --tokens 1 --n-probs 5
-    done
+    if [[ ${REQUIRE_DRAFT:-0} == 1 ]]; then args+=(--require-draft); fi
+    CHECK=$W/wt/speed-ideas-3/tools/engine-token-check.py
+    python3 -B "$CHECK" capture --port "$PORT" --label "$CONF/$RUN" \
+        --out "$OUT/tokens.json" "${args[@]}"
 fi
 capture_memory after
 m=$(gpu2_mine_gpu0_mib "$NAME")

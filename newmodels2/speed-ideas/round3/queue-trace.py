@@ -9,7 +9,7 @@ WORK = Path.home() / "noevia-work"
 EVAL = WORK / "evals"
 HERE = Path(__file__).resolve().parent
 BASE = "ladder-speed2-dense-q8-plain"
-CASES = "4096-3 14336-3"
+CASES = "49152-1"
 
 
 def create(path, body):
@@ -23,7 +23,7 @@ def create(path, body):
 
 def job(key, config, step, label, draft, arguments):
     basename = f"0900-speed3-{key}-{config.removeprefix('ladder-speed3-')}-{step}-{label}"
-    minutes, timeout = (4, 1000) if step == "smoke" else (12, 2400)
+    minutes, timeout = (4, 1000) if step == "smoke" else (30, 3500)
     prefix = "REQUIRE_DRAFT=1 " if draft else ""
     create(EVAL / "queue" / (basename + ".job"),
            f"#!/bin/bash\n# evalq: timeout={timeout} est={minutes} idle=1200 lock=yes containers=eval-srv-{config}\n"
@@ -41,6 +41,8 @@ def main():
     parser.add_argument("--measure", action="store_true", help="Disable trace and time the full 96-token suite")
     parser.add_argument("--draft", choices=("both", "plain", "d2"), default="both")
     parser.add_argument("--case", action="append", default=[])
+    parser.add_argument("--sizes", type=int, nargs="+")
+    parser.add_argument("--starts", type=int, choices=(1, 2), default=2)
     parser.add_argument("--zero-proposals", action="store_true", help="Initialize MTP and suppress all proposals")
     args = parser.parse_args()
 
@@ -48,11 +50,17 @@ def main():
     subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image], check=True)
     if any(not re.fullmatch(r"[A-Z][A-Z0-9_]*=[a-zA-Z0-9,._:-]+", value) for value in args.env):
         parser.error("invalid additional environment variable")
-    cases = args.case or CASES.split()
-    if any(not re.fullmatch(r"(4096|14336)-[1-3]", case) for case in cases):
+    cases = args.case or ([] if args.measure else CASES.split())
+    if any(not re.fullmatch(r"[0-9]+-[1-3]", case) for case in cases):
         parser.error("invalid case")
+    cases_sizes = {int(case.split("-", 1)[0]) for case in cases}
+    sizes = sorted(args.sizes or cases_sizes or {49152, 65536})
+    if not cases_sizes.issubset(sizes) or min(sizes) < 49152:
+        parser.error("every measured prompt must be at least 49152 tokens")
+    ctx = max(sizes) + 8192
     order = f"{args.order:02d}"
     base = (EVAL / "models" / (BASE + ".conf")).read_text().replace("autoengine-llama:5f60181-master", image)
+    base = re.sub(r"^CTX=\d+$", f"CTX={ctx}", base, flags=re.M)
     if args.wide:
         base = base.replace("-ub 512", "-ub 1024")
     if not args.measure:
@@ -79,11 +87,10 @@ def main():
         create(EVAL / "models" / f"{config}.conf", body)
         require_draft = draft and not args.zero_proposals
         job(order + "a", config, "smoke", "first", require_draft, "CAPTURE_TOKENS=16")
-        sizes = " ".join(sorted({case.split("-", 1)[0] for case in cases}, key=int))
-        timing = f"CAPTURE_TOKENS=8 SPEED3_PROBS=5 SPEED3_CASES='{' '.join(cases)}' SPEED2_SIZES='{sizes}'"
-        if args.measure:
-            timing = "CAPTURE_TOKENS=96 SPEED3_FIRST_LOGPROBS=1"
-        for index, label in (("b", "first"), ("c", "repeat")):
+        timing = f"TIMING_SIZES='{' '.join(map(str, sizes))}' SPEED3_CASES='{' '.join(cases)}' "
+        timing += "CAPTURE_TOKENS=96" if args.measure else "CAPTURE_TOKENS=8 SPEED3_PROBS=5"
+        starts = (("b", "first"), ("c", "repeat"))[:args.starts]
+        for index, label in starts:
             job(order + index, config, "timing", label, require_draft, timing)
 
 
