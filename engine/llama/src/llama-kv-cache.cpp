@@ -180,11 +180,15 @@ llama_kv_cache::llama_kv_cache(
                     kv_host_left, kv_host_from_last ? "last" : "first");
         }
     }
+    // Keep the built-in Qwen3.8 27B MTP head on the tensor backend. The host layer budget is for the trunk.
+    const bool keep_draft_on_device = model.arch == LLM_ARCH_QWEN35 && hparams.n_layer() == 64 &&
+        model.split_mode() == LLAMA_SPLIT_MODE_TENSOR;
     std::vector<bool> kv_host_layer(n_layer, false);
     if (kv_host_left > 0) {
         for (uint32_t i = 0; i < n_layer && kv_host_left > 0; i++) {
             const uint32_t il = kv_host_from_last ? n_layer - 1 - i : i;
-            if (!hparams.has_kv(il) || (filter && !filter(il))) {
+            if (!hparams.has_kv(il) || (filter && !filter(il)) ||
+                    (keep_draft_on_device && il >= hparams.n_layer())) {
                 continue;
             }
             if (share && other && share(il) >= 0) {
