@@ -1,0 +1,13 @@
+{
+ "exe": "/opt/xemaya/engine/strata",
+ "args": [
+  "--native",
+  "/m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "--max-context",
+  "32768"
+ ],
+ "cwd": "/xhome/configs/xemaya-qwen3.8-flash-next-gsq-rco-iq3-xxs",
+ "tokenizer": "/xhome/configs/xemaya-qwen3.8-flash-next-gsq-rco-iq3-xxs/tokenizer",
+ "model_name": "xemaya-qwen3.8-flash-next-gsq-rco-iq3-xxs",
+ "hybrid_file": "/xhome/configs/xemaya-qwen3.8-flash-next-gsq-rco-iq3-xxs.hybrid.json"
+}

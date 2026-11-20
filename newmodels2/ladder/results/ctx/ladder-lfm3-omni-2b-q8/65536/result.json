@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-lfm3-omni-2b-q8",
+ "ctx": 65536,
+ "native_max": 128000,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "needles missed (6 of 10 recalled, 9 needed)",
+ "n_needles": 10,
+ "recalled": 6,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/lfm3-omni-2b/LFM3-Omni-2B-Q8_0.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 3.0,
+ "started": "2026-11-17T10:41:42Z",
+ "server_n_ctx": 65536,
+ "target_tokens": 58982,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 58264,
+ "corpus_repeats": 0.11,
+ "prompt_sha256": "9db044102924369c9beb5a0e7700a71b5c97590a57c335183f7d129e63e1f783",
+ "depths": [
+  0.038,
+  0.152,
+  0.238,
+  0.331,
+  0.448,
+  0.545,
+  0.674,
+  0.766,
+  0.881,
+  0.966
+ ],
+ "prompt_tokens": 58275,
+ "completion_tokens": 123,
+ "first_answer_s": 14.677609956008382,
+ "first_reasoning_s": null,
+ "wall_s": 16.4,
+ "prefill_tps": 3980.5662301670977,
+ "decode_tps": 69.9822979203785,
+ "prompt_n": 58275,
+ "prompt_ms": 14639.877,
+ "cache_n": 0,
+ "predicted_n": 123,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.038,
+   true
+  ],
+  [
+   0.152,
+   true
+  ],
+  [
+   0.238,
+   true
+  ],
+  [
+   0.331,
+   false
+  ],
+  [
+   0.448,
+   true
+  ],
+  [
+   0.545,
+   false
+  ],
+  [
+   0.674,
+   true
+  ],
+  [
+   0.766,
+   false
+  ],
+  [
+   0.881,
+   false
+  ],
+  [
+   0.966,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 3027.90234375,
+ "gpu_vram_resident_mib": 3027.90234375,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 375.95703125,
+ "host_memavail_min_gb": 45.9,
+ "spilled": "no",
+ "answer": "[\n  {\"Project\": \"Project GoldenGranary\", \"Vault Code\": \"888598\"},\n  {\"Project\": \"Project NorthernWorkshop\", \"Vault Code\": \"123646\"},\n  {\"Project\": \"Project RuggedCompass\", \"Vault Code\": \"495185\"},\n  {\"Project\": \"Project RuggedRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberCompass\", \"Vault Code\": \"279267\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"681098\"}\n]",
+ "error": null,
+ "finished": "2026-11-17T10:41:58Z"
+}

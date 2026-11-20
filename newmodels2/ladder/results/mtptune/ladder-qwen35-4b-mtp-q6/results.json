@@ -1,0 +1,1616 @@
+{
+ "model": "ladder-qwen35-4b-mtp-q6",
+ "min_gain_pct": 3.0,
+ "min_tokens": 256,
+ "temps": [
+  "0",
+  "0.7"
+ ],
+ "problems": [],
+ "control": {
+  "compared": 6,
+  "mismatch": 0,
+  "prompt_differs": 0,
+  "missing": 0,
+  "details": []
+ },
+ "baseline_drift_pct": -1.19,
+ "best_at_sampling_temp": {
+  "0.7": {
+   "arm": "p3",
+   "gain_pct": 63.5
+  }
+ },
+ "verdict": "ladder-qwen35-4b-mtp-q6: no drafting (best was depth 3 at +61.4%: 6 of 6 texts differ); at temperature 0.7 the best is depth 3 probabilistic at +63.5%",
+ "winning_depth": 0,
+ "arms": {
+  "base": {
+   "arm": "base",
+   "depth": 0,
+   "mode": "none",
+   "status": "ok",
+   "draft_flags": "",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 36.868215478258726,
+       "wall_decode_tps": 36.86844445021559,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 35.93349207868215,
+       "wall_decode_tps": 35.935637674696395,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "85b40f8b294770d79c5c07660448edc6e546cc06887e336c1d01797726c3e39d",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "2e8a6503cfd94f05ef935058587ed062e8a09add3d6a5ee20c860d95e1af1e63",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "3be070fbb0f77b6f8ab905d1c0df87f698d7c8b496bf3aa444cda6475ec15372",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "d655718442bd38165bdedd5ef586a5297d0815807a85526badd2b8506f44f3d3",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "35ad83c4ab56a44f573612a96989072bb9591db30fabd7bc926927ed3503ed9a",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "d54a6439f1e8997454a7a7fdff34af6ea192061576906cf41f6ee7758f1dba4d",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 37.323952514966855,
+       "wall_decode_tps": 37.32269193521186,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 36.189449405401675,
+       "wall_decode_tps": 36.18924240579796,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "566d5891ed7a4e68e9ee547daeb9edbd78d151e96bcb21b0f77fef8ebc5eb2a3",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "6c9e65808c685537e6f25aa2a344a3e8db1097918663a6e2e87a94098cf91702",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "d4cd78878543455c77b29083054ee93e5f8e8da5a0c8640b784c0965da939e11",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "980167b80f5a93d60fd4195fe86f5ec5d1949101195eaa39571052835a4225b7",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "58b0367e12f373c66b7a8dedf183ebea5106245e48990020977d4d1f4abeb37e",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "445a61c278b300bec95d094ded27ba0cb426eae26f3996fd54359f9ec4253128",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": null,
+   "gain_t0": null,
+   "gain_sampling": {
+    "0.7": null
+   }
+  },
+  "base2": {
+   "arm": "base2",
+   "depth": 0,
+   "mode": "none",
+   "status": "ok",
+   "draft_flags": "",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 36.59386589351376,
+       "wall_decode_tps": 36.59493690245023,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 35.72826851388967,
+       "wall_decode_tps": 35.72777350525289,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "85b40f8b294770d79c5c07660448edc6e546cc06887e336c1d01797726c3e39d",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "2e8a6503cfd94f05ef935058587ed062e8a09add3d6a5ee20c860d95e1af1e63",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "3be070fbb0f77b6f8ab905d1c0df87f698d7c8b496bf3aa444cda6475ec15372",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "d655718442bd38165bdedd5ef586a5297d0815807a85526badd2b8506f44f3d3",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "35ad83c4ab56a44f573612a96989072bb9591db30fabd7bc926927ed3503ed9a",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "d54a6439f1e8997454a7a7fdff34af6ea192061576906cf41f6ee7758f1dba4d",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 36.775575180077894,
+       "wall_decode_tps": 36.775940883715535,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 35.86043940929336,
+       "wall_decode_tps": 35.86109300005598,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "566d5891ed7a4e68e9ee547daeb9edbd78d151e96bcb21b0f77fef8ebc5eb2a3",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "6c9e65808c685537e6f25aa2a344a3e8db1097918663a6e2e87a94098cf91702",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "d4cd78878543455c77b29083054ee93e5f8e8da5a0c8640b784c0965da939e11",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "980167b80f5a93d60fd4195fe86f5ec5d1949101195eaa39571052835a4225b7",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "58b0367e12f373c66b7a8dedf183ebea5106245e48990020977d4d1f4abeb37e",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "445a61c278b300bec95d094ded27ba0cb426eae26f3996fd54359f9ec4253128",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 0,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": []
+   },
+   "gain_t0": null,
+   "gain_sampling": {
+    "0.7": null
+   }
+  },
+  "g1": {
+   "arm": "g1",
+   "depth": 1,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 1",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 51.969783709358914,
+       "wall_decode_tps": 51.968669174151216,
+       "draft_n": 669,
+       "draft_n_accepted": 478,
+       "accept_rate": 0.7145
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 50.28721483669785,
+       "wall_decode_tps": 50.28294301298991,
+       "draft_n": 674,
+       "draft_n_accepted": 473,
+       "accept_rate": 0.7018
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 1343,
+     "draft_n_accepted": 951,
+     "accept_rate": 0.7081,
+     "per_pos": {
+      "verify_steps": 1343,
+      "accept_per_pos": [
+       0.7081
+      ],
+      "mean_accepted_per_step": 0.708
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "acae173e09e5f771b7355dbe5fb99b39c865ce8ee45b5db9a475f72581e59dbc",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "e0c6fd5f465d72eb742799b1d25f2f4486f45c3e4b9a292a494f82ae22890c96",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "573582e53bd9cf13c8197c27e0d2ac56a1af8c425c2588e3cbae0bb8cba6fed2",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "59d34cbafae95374f6218f4bfb481edd2edc525ebf28f5d92df8d6975538fc2d",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "2787a8ef3e7e21dddd8c6c3947d04382be3c2896cc59b8974b609f383a5ff410",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "1f17a1493797ceba42c012de48e38b77d5421527da1306f7c5ace8720441d506",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 53.89968438427632,
+       "wall_decode_tps": 53.897136164695866,
+       "draft_n": 643,
+       "draft_n_accepted": 505,
+       "accept_rate": 0.7854
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 51.96654711194897,
+       "wall_decode_tps": 51.96711818334656,
+       "draft_n": 648,
+       "draft_n_accepted": 499,
+       "accept_rate": 0.7701
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 1291,
+     "draft_n_accepted": 1004,
+     "accept_rate": 0.7777,
+     "per_pos": {
+      "verify_steps": 1291,
+      "accept_per_pos": [
+       0.7777
+      ],
+      "mean_accepted_per_step": 0.778
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "3162756c0e6bc85479bbc71348587e8edc85f4eec84464b45d4d8a56834886db",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "d5499820513ffb1823d9a51b207509be5008c5edd7d296ca7f5024658c63095a",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "1fceba15fc3b01552d9e076756e2ba21a32337488e1a5ca2687eb9dd48b64750",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "72bc3f9cd93e5f1224c578e14a08ed12fc5e260030af0fc317ded8c7996a9cf5",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "9788d6f1c5a5c2d42f92b150fe249089022eb946aebf2e8918cd1b423700d583",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "41b950e9baba62f7b7782025c551b04c01d61907f6e8e26f207f8ac9b02a9733",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 14,
+      "base_chars": 2095,
+      "arm_chars": 2103,
+      "base_at": "\u0000The provided material serves as a technical",
+      "arm_at": "\u0000The provided text serves as a technical doc"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 375,
+      "base_chars": 2136,
+      "arm_chars": 2121,
+      "base_at": "and how intellectual property rights are structured within o",
+      "arm_at": "and how intellectual property is governed in open-source env"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 318,
+      "base_chars": 2207,
+      "arm_chars": 2150,
+      "base_at": "`argparse` library in Python. To create a coherent report, o",
+      "arm_at": "`argparse` library in Python. Although the text is disjointe"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 160,
+      "base_chars": 1955,
+      "arm_chars": 1934,
+      "base_at": "cusing on syntax definitions, network service port assignmen",
+      "arm_at": "cusing on syntax definitions, utility classes, network servi"
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 207,
+      "base_chars": 2181,
+      "arm_chars": 2157,
+      "base_at": " programming constructs, and identifier management. The text",
+      "arm_at": " programming constructs, and internal identifier handling me"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 53,
+      "base_chars": 2169,
+      "arm_chars": 2072,
+      "base_at": "is a fragmented collection of excerpts from Python documenta",
+      "arm_at": "is a fragmented collection of documentation excerpts, primar"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.4441,
+     "4096": 1.436
+    },
+    "gain_pct": 44.0,
+    "min_ratio": 1.436
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.4096,
+      "4096": 1.3995
+     },
+     "gain_pct": 40.45,
+     "min_ratio": 1.3995
+    }
+   }
+  },
+  "g2": {
+   "arm": "g2",
+   "depth": 2,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 2",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 57.85148059762543,
+       "wall_decode_tps": 57.85172137548235,
+       "draft_n": 1041,
+       "draft_n_accepted": 625,
+       "accept_rate": 0.6004
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 53.63016720709913,
+       "wall_decode_tps": 53.62654258305118,
+       "draft_n": 1088,
+       "draft_n_accepted": 602,
+       "accept_rate": 0.5533
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2129,
+     "draft_n_accepted": 1227,
+     "accept_rate": 0.5763,
+     "per_pos": {
+      "verify_steps": 1066,
+      "accept_per_pos": [
+       0.7083,
+       0.4428
+      ],
+      "mean_accepted_per_step": 1.151
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "acae173e09e5f771b7355dbe5fb99b39c865ce8ee45b5db9a475f72581e59dbc",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "e0c6fd5f465d72eb742799b1d25f2f4486f45c3e4b9a292a494f82ae22890c96",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "573582e53bd9cf13c8197c27e0d2ac56a1af8c425c2588e3cbae0bb8cba6fed2",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "59d34cbafae95374f6218f4bfb481edd2edc525ebf28f5d92df8d6975538fc2d",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "2787a8ef3e7e21dddd8c6c3947d04382be3c2896cc59b8974b609f383a5ff410",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "1f17a1493797ceba42c012de48e38b77d5421527da1306f7c5ace8720441d506",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 58.77882464450321,
+       "wall_decode_tps": 58.77757411449929,
+       "draft_n": 1008,
+       "draft_n_accepted": 643,
+       "accept_rate": 0.6379
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 56.937059722664486,
+       "wall_decode_tps": 56.94106739610094,
+       "draft_n": 1018,
+       "draft_n_accepted": 639,
+       "accept_rate": 0.6277
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2026,
+     "draft_n_accepted": 1282,
+     "accept_rate": 0.6328,
+     "per_pos": {
+      "verify_steps": 1013,
+      "accept_per_pos": [
+       0.7601,
+       0.5054
+      ],
+      "mean_accepted_per_step": 1.266
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "3162756c0e6bc85479bbc71348587e8edc85f4eec84464b45d4d8a56834886db",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "d5499820513ffb1823d9a51b207509be5008c5edd7d296ca7f5024658c63095a",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "1fceba15fc3b01552d9e076756e2ba21a32337488e1a5ca2687eb9dd48b64750",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "72bc3f9cd93e5f1224c578e14a08ed12fc5e260030af0fc317ded8c7996a9cf5",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "9788d6f1c5a5c2d42f92b150fe249089022eb946aebf2e8918cd1b423700d583",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "41b950e9baba62f7b7782025c551b04c01d61907f6e8e26f207f8ac9b02a9733",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 14,
+      "base_chars": 2095,
+      "arm_chars": 2103,
+      "base_at": "\u0000The provided material serves as a technical",
+      "arm_at": "\u0000The provided text serves as a technical doc"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 375,
+      "base_chars": 2136,
+      "arm_chars": 2121,
+      "base_at": "and how intellectual property rights are structured within o",
+      "arm_at": "and how intellectual property is governed in open-source env"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 318,
+      "base_chars": 2207,
+      "arm_chars": 2150,
+      "base_at": "`argparse` library in Python. To create a coherent report, o",
+      "arm_at": "`argparse` library in Python. Although the text is disjointe"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 160,
+      "base_chars": 1955,
+      "arm_chars": 1934,
+      "base_at": "cusing on syntax definitions, network service port assignmen",
+      "arm_at": "cusing on syntax definitions, utility classes, network servi"
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 207,
+      "base_chars": 2181,
+      "arm_chars": 2157,
+      "base_at": " programming constructs, and identifier management. The text",
+      "arm_at": " programming constructs, and internal identifier handling me"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 53,
+      "base_chars": 2169,
+      "arm_chars": 2072,
+      "base_at": "is a fragmented collection of excerpts from Python documenta",
+      "arm_at": "is a fragmented collection of documentation excerpts, primar"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.5748,
+     "4096": 1.5733
+    },
+    "gain_pct": 57.41,
+    "min_ratio": 1.5733
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.5691,
+      "4096": 1.4925
+     },
+     "gain_pct": 53.03,
+     "min_ratio": 1.4925
+    }
+   }
+  },
+  "g3": {
+   "arm": "g3",
+   "depth": 3,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 3",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 55.79519811665712,
+       "wall_decode_tps": 55.79455139511748,
+       "draft_n": 1412,
+       "draft_n_accepted": 675,
+       "accept_rate": 0.478
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 52.34428599933852,
+       "wall_decode_tps": 52.34077999683051,
+       "draft_n": 1473,
+       "draft_n_accepted": 654,
+       "accept_rate": 0.444
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2885,
+     "draft_n_accepted": 1329,
+     "accept_rate": 0.4607,
+     "per_pos": {
+      "verify_steps": 965,
+      "accept_per_pos": [
+       0.6953,
+       0.4218,
+       0.2601
+      ],
+      "mean_accepted_per_step": 1.377
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "acae173e09e5f771b7355dbe5fb99b39c865ce8ee45b5db9a475f72581e59dbc",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "e0c6fd5f465d72eb742799b1d25f2f4486f45c3e4b9a292a494f82ae22890c96",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "573582e53bd9cf13c8197c27e0d2ac56a1af8c425c2588e3cbae0bb8cba6fed2",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "59d34cbafae95374f6218f4bfb481edd2edc525ebf28f5d92df8d6975538fc2d",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "2787a8ef3e7e21dddd8c6c3947d04382be3c2896cc59b8974b609f383a5ff410",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "1f17a1493797ceba42c012de48e38b77d5421527da1306f7c5ace8720441d506",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 61.16355437863178,
+       "wall_decode_tps": 61.16294421431587,
+       "draft_n": 1321,
+       "draft_n_accepted": 707,
+       "accept_rate": 0.5352
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 57.524946376386474,
+       "wall_decode_tps": 57.522111672393585,
+       "draft_n": 1326,
+       "draft_n_accepted": 705,
+       "accept_rate": 0.5317
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2647,
+     "draft_n_accepted": 1412,
+     "accept_rate": 0.5334,
+     "per_pos": {
+      "verify_steps": 884,
+      "accept_per_pos": [
+       0.7636,
+       0.5011,
+       0.3326
+      ],
+      "mean_accepted_per_step": 1.597
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "3162756c0e6bc85479bbc71348587e8edc85f4eec84464b45d4d8a56834886db",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "d5499820513ffb1823d9a51b207509be5008c5edd7d296ca7f5024658c63095a",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "1fceba15fc3b01552d9e076756e2ba21a32337488e1a5ca2687eb9dd48b64750",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "72bc3f9cd93e5f1224c578e14a08ed12fc5e260030af0fc317ded8c7996a9cf5",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "9788d6f1c5a5c2d42f92b150fe249089022eb946aebf2e8918cd1b423700d583",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "41b950e9baba62f7b7782025c551b04c01d61907f6e8e26f207f8ac9b02a9733",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 14,
+      "base_chars": 2095,
+      "arm_chars": 2103,
+      "base_at": "\u0000The provided material serves as a technical",
+      "arm_at": "\u0000The provided text serves as a technical doc"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 375,
+      "base_chars": 2136,
+      "arm_chars": 2121,
+      "base_at": "and how intellectual property rights are structured within o",
+      "arm_at": "and how intellectual property is governed in open-source env"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 318,
+      "base_chars": 2207,
+      "arm_chars": 2150,
+      "base_at": "`argparse` library in Python. To create a coherent report, o",
+      "arm_at": "`argparse` library in Python. Although the text is disjointe"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 160,
+      "base_chars": 1955,
+      "arm_chars": 1934,
+      "base_at": "cusing on syntax definitions, network service port assignmen",
+      "arm_at": "cusing on syntax definitions, utility classes, network servi"
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 207,
+      "base_chars": 2181,
+      "arm_chars": 2157,
+      "base_at": " programming constructs, and identifier management. The text",
+      "arm_at": " programming constructs, and internal identifier handling me"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 53,
+      "base_chars": 2169,
+      "arm_chars": 2072,
+      "base_at": "is a fragmented collection of excerpts from Python documenta",
+      "arm_at": "is a fragmented collection of documentation excerpts, primar"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.6387,
+     "4096": 1.5896
+    },
+    "gain_pct": 61.39,
+    "min_ratio": 1.5896
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.5134,
+      "4096": 1.4567
+     },
+     "gain_pct": 48.48,
+     "min_ratio": 1.4567
+    }
+   }
+  },
+  "g4": {
+   "arm": "g4",
+   "depth": 4,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 4",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 52.295192296795285,
+       "wall_decode_tps": 52.29550028708205,
+       "draft_n": 1775,
+       "draft_n_accepted": 701,
+       "accept_rate": 0.3949
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 50.08622546412472,
+       "wall_decode_tps": 50.07977352253996,
+       "draft_n": 1818,
+       "draft_n_accepted": 690,
+       "accept_rate": 0.3795
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 3593,
+     "draft_n_accepted": 1391,
+     "accept_rate": 0.3871,
+     "per_pos": {
+      "verify_steps": 903,
+      "accept_per_pos": [
+       0.6877,
+       0.4241,
+       0.2702,
+       0.1584
+      ],
+      "mean_accepted_per_step": 1.54
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "acae173e09e5f771b7355dbe5fb99b39c865ce8ee45b5db9a475f72581e59dbc",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "e0c6fd5f465d72eb742799b1d25f2f4486f45c3e4b9a292a494f82ae22890c96",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "573582e53bd9cf13c8197c27e0d2ac56a1af8c425c2588e3cbae0bb8cba6fed2",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "59d34cbafae95374f6218f4bfb481edd2edc525ebf28f5d92df8d6975538fc2d",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "2787a8ef3e7e21dddd8c6c3947d04382be3c2896cc59b8974b609f383a5ff410",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "1f17a1493797ceba42c012de48e38b77d5421527da1306f7c5ace8720441d506",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 57.29005476061657,
+       "wall_decode_tps": 57.28759920044091,
+       "draft_n": 1659,
+       "draft_n_accepted": 732,
+       "accept_rate": 0.4412
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 56.190762209350346,
+       "wall_decode_tps": 56.187378873465796,
+       "draft_n": 1628,
+       "draft_n_accepted": 739,
+       "accept_rate": 0.4539
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 3287,
+     "draft_n_accepted": 1471,
+     "accept_rate": 0.4475,
+     "per_pos": {
+      "verify_steps": 823,
+      "accept_per_pos": [
+       0.7533,
+       0.5018,
+       0.3256,
+       0.2066
+      ],
+      "mean_accepted_per_step": 1.787
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "3162756c0e6bc85479bbc71348587e8edc85f4eec84464b45d4d8a56834886db",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "d5499820513ffb1823d9a51b207509be5008c5edd7d296ca7f5024658c63095a",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "1fceba15fc3b01552d9e076756e2ba21a32337488e1a5ca2687eb9dd48b64750",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "72bc3f9cd93e5f1224c578e14a08ed12fc5e260030af0fc317ded8c7996a9cf5",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "9788d6f1c5a5c2d42f92b150fe249089022eb946aebf2e8918cd1b423700d583",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "41b950e9baba62f7b7782025c551b04c01d61907f6e8e26f207f8ac9b02a9733",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 14,
+      "base_chars": 2095,
+      "arm_chars": 2103,
+      "base_at": "\u0000The provided material serves as a technical",
+      "arm_at": "\u0000The provided text serves as a technical doc"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 375,
+      "base_chars": 2136,
+      "arm_chars": 2121,
+      "base_at": "and how intellectual property rights are structured within o",
+      "arm_at": "and how intellectual property is governed in open-source env"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 318,
+      "base_chars": 2207,
+      "arm_chars": 2150,
+      "base_at": "`argparse` library in Python. To create a coherent report, o",
+      "arm_at": "`argparse` library in Python. Although the text is disjointe"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 160,
+      "base_chars": 1955,
+      "arm_chars": 1934,
+      "base_at": "cusing on syntax definitions, network service port assignmen",
+      "arm_at": "cusing on syntax definitions, utility classes, network servi"
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 207,
+      "base_chars": 2181,
+      "arm_chars": 2157,
+      "base_at": " programming constructs, and identifier management. The text",
+      "arm_at": " programming constructs, and internal identifier handling me"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 53,
+      "base_chars": 2169,
+      "arm_chars": 2072,
+      "base_at": "is a fragmented collection of excerpts from Python documenta",
+      "arm_at": "is a fragmented collection of documentation excerpts, primar"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.5349,
+     "4096": 1.5527
+    },
+    "gain_pct": 54.38,
+    "min_ratio": 1.5349
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.4184,
+      "4096": 1.3939
+     },
+     "gain_pct": 40.61,
+     "min_ratio": 1.3939
+    }
+   }
+  },
+  "p1": {
+   "arm": "p1",
+   "depth": 1,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 53.17357381672138,
+       "wall_decode_tps": 53.17288124577586,
+       "draft_n": 651,
+       "draft_n_accepted": 495,
+       "accept_rate": 0.7604
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 51.83897757835638,
+       "wall_decode_tps": 51.837352414653786,
+       "draft_n": 654,
+       "draft_n_accepted": 493,
+       "accept_rate": 0.7538
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 1305,
+     "draft_n_accepted": 988,
+     "accept_rate": 0.7571,
+     "per_pos": {
+      "verify_steps": 1305,
+      "accept_per_pos": [
+       0.7571
+      ],
+      "mean_accepted_per_step": 0.757
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "d7059e13e72942a1a04fd391d71a9a711a5b9aa76d298b9f7fec381b72a1bb63",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "304f29347d6222bb64127c0e081c0e141d9f31523f93af8d4aa2056c3e592ad5",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "ef00e79e72259f32932d2558a22ae749ab9b61d0883172f5fc1b53e1760ebc05",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "cac6a586dcc7f427e1b7b7872a3a0057eb50e685cd3162687b0ea5b14ec201fa",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "4ef06855f3c9e6042d20de14caffb3ec1fe28b791a8c4748c9d2510630aa2aef",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "2b49ca8066b4aff9e480e9d6467701f7d0f5f08ba597e006b04bf4b160e38ed3",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.4423,
+      "4096": 1.4426
+     },
+     "gain_pct": 44.24,
+     "min_ratio": 1.4423
+    }
+   }
+  },
+  "p2": {
+   "arm": "p2",
+   "depth": 2,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 58.81445115598038,
+       "wall_decode_tps": 58.81873653834367,
+       "draft_n": 1013,
+       "draft_n_accepted": 641,
+       "accept_rate": 0.6328
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 57.54532671096304,
+       "wall_decode_tps": 57.54764436234423,
+       "draft_n": 1008,
+       "draft_n_accepted": 643,
+       "accept_rate": 0.6379
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2021,
+     "draft_n_accepted": 1284,
+     "accept_rate": 0.6353,
+     "per_pos": {
+      "verify_steps": 1012,
+      "accept_per_pos": [
+       0.7609,
+       0.5079
+      ],
+      "mean_accepted_per_step": 1.269
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "8fb3febd03b27b5d499ebe5c4cec0be9b85bc94c1e33a90b6ad2f9584343d1d0",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "c68771372abd0f69fb78eb28f06ca1347720a5937bd667be58acfc24f0157131",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "7a2d6be637fc186ffb0d888c43ba38c64e179c6e58fc302ce666249cedf5b802",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "179ade6ce1858dd4d0ea2f0a41831c17566a09d0315f902367ac104dc8ffee40",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "3199c07d5f135fbf879344c3e9daddf1e14b69d1a90392ad2035d6fc1815f151",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "ba03d922d5a5686524bd7bda0614b4aa3b4b4e99c2bcf1c483b597e82004a8b1",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.5953,
+      "4096": 1.6014
+     },
+     "gain_pct": 59.83,
+     "min_ratio": 1.5953
+    }
+   }
+  },
+  "p3": {
+   "arm": "p3",
+   "depth": 3,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 60.73556638294329,
+       "wall_decode_tps": 60.72993824396864,
+       "draft_n": 1315,
+       "draft_n_accepted": 710,
+       "accept_rate": 0.5399
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 58.308940252518816,
+       "wall_decode_tps": 58.311881129511164,
+       "draft_n": 1335,
+       "draft_n_accepted": 701,
+       "accept_rate": 0.5251
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2650,
+     "draft_n_accepted": 1411,
+     "accept_rate": 0.5325,
+     "per_pos": {
+      "verify_steps": 885,
+      "accept_per_pos": [
+       0.7729,
+       0.5153,
+       0.3062
+      ],
+      "mean_accepted_per_step": 1.594
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "d35404df9912c59038c7429e492c22ae08e1e8ba63509558ab55239865c84756",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "6bc4aa49e05e248e9743a8b43d0132e77dddce467df44366dc9a1d42b1c4715f",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "6a0c30a4accbe63c7dade41211a1190cfdf868d55bdcc8412b857fc76199b2b6",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "86176a3cfb7ed717768ce0d84780df3c2a1b466487e6750de3ea79292467e92e",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "dde6ffd2948cb00625f79057ff694ba3a77f55dbb026a20d04217100fc9d5a8a",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "934b3d77b919b12c2499f23ffca1a007fbd15bf55cc1a82a1b81daf7d84125ea",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.6474,
+      "4096": 1.6227
+     },
+     "gain_pct": 63.5,
+     "min_ratio": 1.6227
+    }
+   }
+  },
+  "p4": {
+   "arm": "p4",
+   "depth": 4,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1020,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 57.69481641449161,
+       "wall_decode_tps": 57.69356036909106,
+       "draft_n": 1667,
+       "draft_n_accepted": 731,
+       "accept_rate": 0.4385
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4116,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 53.71189891056001,
+       "wall_decode_tps": 53.71352412324218,
+       "draft_n": 1730,
+       "draft_n_accepted": 713,
+       "accept_rate": 0.4121
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 3397,
+     "draft_n_accepted": 1444,
+     "accept_rate": 0.4251,
+     "per_pos": {
+      "verify_steps": 853,
+      "accept_per_pos": [
+       0.7397,
+       0.4936,
+       0.2907,
+       0.1688
+      ],
+      "mean_accepted_per_step": 1.693
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+       "text": "ce0389be495c392d9b0c297ecca41090f3dbe530cf86ac0577e25050c5a00548",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "dca96118d505c551701830629906ab46c1024ae9688933dd65d82cf8fdcb3ee2",
+       "text": "fb58c03f38df8a9b7e950c6da989c6fb7ec44055e847f7f75072a187691acdd2",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "c802448f67a74c0deca40b1f13afd07caec107c4ff5180eb765fc08b9a4551a8",
+       "text": "5d5d606a0537163244d55727e5fc99feb42111c38ebbd7c7140de7fa8e56a4b5",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "eb38c1844db2cc3ce0e1935dfbd5e5951ece52fcbdc567748df94523be81f82f",
+       "text": "cebbf8b132297ea5558c31f6fbce77c3fe32df88a159ec8d7e3017ae6a9b2c9b",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "5e57a51b7cd0140abe41c9d88dcada552d21524d954a6f4a978074559147c938",
+       "text": "aa064e02b4ede83998490574f05b1068b33559d17daa55f8fba376ea6b6b267c",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "0dd423f51db1ce62b236a875dd6e6dcdb845077ad2c8dcd0a2538212f974eec3",
+       "text": "286f88c39176071fb146455304a9753ec751acbef6bdd3d33073138dca863102",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.5649,
+      "4096": 1.4948
+     },
+     "gain_pct": 52.94,
+     "min_ratio": 1.4948
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,4 @@
+# PARKED 2026-11-19 (owner): do this only AFTER the Noevia Rust port is finished.
+Owner: do not copy Basalt straight; adapt it to the owner design language (Noevia UI: see project ui-reference/ and "ui mockups/" folders on the Mac, and the Emil Kowalski design skills).
+State when stopped: first backend (engine_view.py, build_placement.py, placement.json) and a first page exist in this folder, built before the adoption decision. Reference material: reference/ (Basalt MIT dashboard source in basalt-src/, landing-page script in site-ref/, screenshots, SPEC.md, SPEC-ADOPT.md). SPEC-ADOPT.md says to copy their frontend as is; the owner has since said to restyle it to the Noevia design language instead, so treat SPEC-ADOPT.md step 1 (keep the look) as superseded.
+Resume: no agent running; no scheduled item starts it. The owner or the overseer says go.

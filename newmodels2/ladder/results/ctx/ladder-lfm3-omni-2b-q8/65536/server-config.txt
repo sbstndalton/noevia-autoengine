@@ -1,0 +1,1 @@
+2026-11-17T10:41:38Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/lfm3-omni-2b/LFM3-Omni-2B-Q8_0.gguf dev=1 ctx=65536 kv=gpu/f16 denv=[ --memory=34g --memory-swap=34g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 ]

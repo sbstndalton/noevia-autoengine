@@ -1,0 +1,43 @@
+{
+  "gpus": [
+    {
+      "render": "renderD128",
+      "index": 0,
+      "pci": "0000:04:00.0",
+      "device_id": "0xe212",
+      "name": "Arc Pro B50",
+      "vram_bytes": 17179869184,
+      "mem_bw_gbs": 224.0,
+      "fp16_tflops": 85.0,
+      "pcie_gts": 32.0,
+      "pcie_width": 8,
+      "pcie_gbs": 31.5,
+      "pcie_meas_gbs": 26.6,
+      "mem_bw_meas_gbs": null
+    },
+    {
+      "render": "renderD129",
+      "index": 1,
+      "pci": "0000:08:00.0",
+      "device_id": "0xe212",
+      "name": "Arc Pro B50",
+      "vram_bytes": 17179869184,
+      "mem_bw_gbs": 224.0,
+      "fp16_tflops": 85.0,
+      "pcie_gts": 16.0,
+      "pcie_width": 4,
+      "pcie_gbs": 7.88,
+      "pcie_meas_gbs": 6.9,
+      "mem_bw_meas_gbs": null
+    }
+  ],
+  "ram_total": 66005868544,
+  "ram_available": 37049253888,
+  "ram_bw_gbs": 76.8,
+  "ram_bw_measured": false,
+  "cpu_model": "Intel(R) Core(TM) Ultra 9 285HX",
+  "cpu_threads": 24,
+  "nvme_gbs": 1.1,
+  "nvme_measured": true,
+  "fingerprint": "2c93084e49ce3b76"
+}

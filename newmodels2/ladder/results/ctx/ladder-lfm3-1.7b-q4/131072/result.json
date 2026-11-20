@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-lfm3-1.7b-q4",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 9,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-lfm3-1.7b/LFM3-1.7B-Q4_K_M.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 4.0,
+ "started": "2026-11-18T04:47:00Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 116748,
+ "corpus_repeats": 0.24,
+ "prompt_sha256": "8b20ccb06b986d151735aa3cb51a0689ce96414d2e3fcc103754eed432b21e70",
+ "depths": [
+  0.053,
+  0.155,
+  0.27,
+  0.391,
+  0.491,
+  0.571,
+  0.643,
+  0.746,
+  0.835,
+  0.924
+ ],
+ "prompt_tokens": 116759,
+ "completion_tokens": 1536,
+ "first_answer_s": 37.264420824998524,
+ "first_reasoning_s": null,
+ "wall_s": 60.3,
+ "prefill_tps": 3139.158479471742,
+ "decode_tps": 66.63407168081038,
+ "prompt_n": 116759,
+ "prompt_ms": 37194.363,
+ "cache_n": 0,
+ "predicted_n": 1536,
+ "finish_reason": "length",
+ "cut_off": true,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.053,
+   true
+  ],
+  [
+   0.155,
+   true
+  ],
+  [
+   0.27,
+   true
+  ],
+  [
+   0.391,
+   true
+  ],
+  [
+   0.491,
+   true
+  ],
+  [
+   0.571,
+   false
+  ],
+  [
+   0.643,
+   true
+  ],
+  [
+   0.746,
+   true
+  ],
+  [
+   0.835,
+   true
+  ],
+  [
+   0.924,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 3291.47265625,
+ "gpu_vram_resident_mib": 3291.47265625,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 426.6171875,
+ "host_memavail_min_gb": 41.3,
+ "spilled": "no",
+ "answer": "{\n  \"Project NorthernWorkshop\": 123646,\n  \"Project GoldenGranary\": 888598,\n  \"Project BrightOrchard\": 098418,\n  \"Project RuggedCompass\": 495185,\n  \"Project RuggedRiver\": 936710,\n  \"Project AmberCompass\": 279267,\n  \"Project AmberRiver\": 681098,\n  \"Project SilverGranary\": 991188,\n  \"Project HiddenMountain\": 032075,\n  \"Project Yoyodyne, Inc.\": not found (but there is mention of \"Yoyodyne\" in the text)\n  \n  Wait, let me check again for all projects mentioned:\n\n  From scanning:\n  - Project GoldenGranary: 888598\n  - Project NorthernWorkshop: 123646\n  - Project BrightOrchard: 098418\n  - Project RuggedCompass: 495185\n  - Project RuggedRiver: 936710\n  - Project AmberCompass: 279267\n  - Project AmberRiver: 681098\n  - Project SilverGranary: 991188\n  - Project HiddenMountain: 032075\n\n  Also mentioned:\n  - \"Project Frog\" or others? Let me check the text again...\n\n  Looking at the beginning of the document:\n\n  \"Project GoldenGranary: the vault code for Project GoldenGranary is 888598.\"\n\n  Then later:\n  \"Project RuggedCompass: the vault code for Project RuggedCompass is 9667/tcp...\"\n\n  But I don't see a specific mention of \"RuggedCompass\" as a project name with its own vault code. Let me check more carefully.\n\n  Actually, looking at the text:\n\n  - \"Project GoldenGranary: the vault code for Project GoldenGranary is 888598.\"\n  - \"Project RuggedCompass: 9667/tcp...\" (but this seems to be a port number list)\n\n  I need to find all instances of \"the vault code for Project X is NNNNNN\".\n\n  Let me search through the text:\n\n  From earlier parts:\n  - \"Project GoldenGranary: the vault code for Project GoldenGranary is 888598.\"\n  - \"Project RuggedCompass: 9667/tcp...\" (but this isn't a project name, it's a port number)\n\n  Looking at the list of projects mentioned:\n\n  From the text:\n  - Project NorthernWorkshop: 123646\n  - Project GoldenGranary: 888598\n  - Project BrightOrchard: 098418\n  - Project RuggedCompass: not explicitly stated as a project name with code, but there's \"Project RuggedRiver: 936710\"\n  - Project AmberCompass: 279267\n  - Project AmberRiver: 681098\n  - Project SilverGranary: 991188\n  - Project HiddenMountain: 032075\n\n  Also:\n  - \"Project Frog\" or others? Let me check again...\n\n  In the text I see:\n  - \"Project RuggedCompass: 9667/tcp...\" but that's a port number, not a project name.\n\n  Actually, looking at the beginning of the document:\n\n  \"Project GoldenGranary: the vault code for Project GoldenGranary is 888598.\"\n\n  And later:\n  \"Project RuggedCompass: 9667/tcp...\"\n\n  But I think I missed some. Let me go through systematically.\n\n  From the text:\n\n  - \"Project GoldenGranary: the vault code for Project GoldenGranary is 888598.\"\n  - \"Project RuggedCompass: 9667/tcp...\" (but this seems to be a port number list, not a project name)\n\n  Actually, looking at the very beginning of the text:\n\n  \"# Network services, Internet style\n#\n# Updated from https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml .\n#\n# New ports will be ad",
+ "error": null,
+ "finished": "2026-11-18T04:48:00Z"
+}

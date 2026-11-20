@@ -1,0 +1,1 @@
+- 2026-11-20 04:08Z: added MTP flags (draft-mtp n-max 2) to ladder-flashnext-iq3xxs-2gpu conf after NO-MTP flag.

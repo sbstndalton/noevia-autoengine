@@ -1,0 +1,69 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.03.014.943 I srv          load: spawning server instance with name=gemma-4-E4B-it-qat-UD-Q4_K_XL on port 46603
+0.03.014.958 I srv          load: spawning server instance with args:
+0.03.014.960 I srv          load:   --mmproj-offload
+0.03.014.962 I srv          load:   --flash-attn
+0.03.014.962 I srv          load:   --fit
+0.03.014.962 I srv          load:   --fit-target
+0.03.014.962 I srv          load:   --kv-offload
+0.03.014.962 I srv          load:   --mmproj
+0.03.014.962 I srv          load:   /models/gemma-4-E4B-it-qat-UD-Q4_K_XL/mmproj-BF16.gguf
+[46603] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[46603] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[46603] 0.10.691.176 I srv    load_model: loaded multimodal model, '/models/gemma-4-E4B-it-qat-UD-Q4_K_XL/mmproj-BF16.gguf'
+[46603] 0.10.743.237 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 49152, kv_unified = 'false'
+[46603] 0.35.794.754 E srv    send_error: task id = 672, error: request (49655 tokens) exceeds the available context size (49152 tokens), try increasing it
+1.30.476.875 I srv          load: spawning server instance with name=Qwen3.5-4B-UD-Q8_K_XL on port 35131
+1.30.476.891 I srv          load: spawning server instance with args:
+1.30.476.893 I srv          load:   --mmproj-offload
+1.30.476.896 I srv          load:   --flash-attn
+1.30.476.896 I srv          load:   --fit
+1.30.476.896 I srv          load:   --fit-target
+1.30.476.896 I srv          load:   --kv-offload
+1.30.476.897 I srv          load:   --mmproj
+1.30.476.897 I srv          load:   /models/Qwen3.5-4B-UD-Q8_K_XL/mmproj-BF16.gguf
+[35131] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[35131] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[35131] 0.03.883.013 I srv    load_model: loaded multimodal model, '/models/Qwen3.5-4B-UD-Q8_K_XL/mmproj-BF16.gguf'
+[35131] 0.03.883.047 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'
+2.06.908.050 I srv          load: spawning server instance with name=Qwen3.5-9B-UD-Q4_K_XL on port 55845
+2.06.908.085 I srv          load: spawning server instance with args:
+2.06.908.088 I srv          load:   --mmproj-offload
+2.06.908.093 I srv          load:   --flash-attn
+2.06.908.094 I srv          load:   --fit
+2.06.908.097 I srv          load:   --fit-target
+2.06.908.097 I srv          load:   --kv-offload
+2.06.908.098 I srv          load:   --mmproj
+2.06.908.098 I srv          load:   /models/Qwen3.5-9B-UD-Q4_K_XL/mmproj-BF16.gguf
+[55845] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[55845] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[55845] 0.03.114.505 I srv    load_model: loaded multimodal model, '/models/Qwen3.5-9B-UD-Q4_K_XL/mmproj-BF16.gguf'
+[55845] 0.03.114.532 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 24576, kv_unified = 'false'
+3.15.725.502 I srv          load: spawning server instance with name=gemma-4-12b-it-qat-q4_0 on port 59073
+3.15.725.547 I srv          load: spawning server instance with args:
+3.15.725.555 I srv          load:   --flash-attn
+3.15.725.556 I srv          load:   --fit
+3.15.725.556 I srv          load:   --fit-target
+3.15.725.557 I srv          load:   --kv-offload
+3.15.725.557 I srv          load:   --mmproj
+3.15.725.558 I srv          load:   /models/gemma-4-12b-it-qat-q4_0/mmproj-gemma-4-12b-it-qat-q4_0.gguf
+[59073] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[59073] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[59073] 0.02.965.750 W srv    load_model: cap image_max_tokens (original=1120) to 512 (n_ubatch = 512) because model needs non-causal attention on image
+[59073] 0.02.965.753 W srv    load_model: increase n_ubatch (-ub) to increase vision token budget
+[59073] 0.03.167.100 I srv    load_model: loaded multimodal model, '/models/gemma-4-12b-it-qat-q4_0/mmproj-gemma-4-12b-it-qat-q4_0.gguf'
+[59073] 0.03.307.589 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 12288, kv_unified = 'false'
+3.26.357.617 I srv          load: spawning server instance with name=gemma-4-E4B-it-qat-UD-Q4_K_XL on port 56711
+3.26.357.645 I srv          load: spawning server instance with args:
+3.26.357.647 I srv          load:   --mmproj-offload
+3.26.357.651 I srv          load:   --flash-attn
+3.26.357.651 I srv          load:   --fit
+3.26.357.651 I srv          load:   --fit-target
+3.26.357.652 I srv          load:   --kv-offload
+3.26.357.652 I srv          load:   --mmproj
+3.26.357.652 I srv          load:   /models/gemma-4-E4B-it-qat-UD-Q4_K_XL/mmproj-BF16.gguf
+[56711] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[56711] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[56711] 0.02.424.749 I srv    load_model: loaded multimodal model, '/models/gemma-4-E4B-it-qat-UD-Q4_K_XL/mmproj-BF16.gguf'
+[56711] 0.02.472.113 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 49152, kv_unified = 'false'

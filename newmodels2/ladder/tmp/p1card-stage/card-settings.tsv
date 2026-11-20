@@ -1,0 +1,16 @@
+# ladder/card-settings.tsv: the model card's recommended settings for the p1card step (CARD-SETTINGS.md). Read by run-step.sh.
+# Columns: conf-name prefix | SAMPLE (inspect flags, sent per request) | EXTRA_SERVER (llama-server flags) | REASONING (on|off)
+# top_k, min_p and repeat penalty go in EXTRA_SERVER: inspect's OpenAI provider never sends them (CARD-SETTINGS.md, gap 1).
+# The first matching prefix wins. A conf with no row is refused by the step.
+ladder-lfm3-1.7b-    | --temperature 0.1 --top-p 1.0                         | --top-k 50 --min-p 0 --repeat-penalty 1.1 | on
+ladder-qwen35-       | --temperature 1.0 --top-p 0.95 --presence-penalty 1.5 | --top-k 20 --min-p 0 --repeat-penalty 1.0 | on
+ladder-qwen36-       | --temperature 1.0 --top-p 0.95 --presence-penalty 1.5 | --top-k 20 --min-p 0 --repeat-penalty 1.0 | on
+# Qwen3.8 cards: presence 0.0 in thinking mode (unlike 3.5 and 3.6); effort stays the template default (xhigh)
+ladder-qwen38-       | --temperature 1.0 --top-p 0.95 --presence-penalty 0   | --top-k 20 --min-p 0 --repeat-penalty 1.0 | on
+ladder-flashnext-    | --temperature 1.0 --top-p 0.95 --presence-penalty 0   | --top-k 20 --min-p 0 --repeat-penalty 1.0 | on
+# Gemma 4: one set for every mode; min_p is not on the card, 0 turns off llama.cpp's default 0.05
+ladder-gemma4-       | --temperature 1.0 --top-p 0.95                        | --top-k 64 --min-p 0 | on
+# Bolt-74B: the card names no top_k or min_p; 0 turns both filters off
+ladder-bolt74b-      | --temperature 1.0 --top-p 0.95                        | --top-k 0 --min-p 0 | on
+# Flint always thinks (no switch in its template)
+ladder-flint-        | --temperature 1.0 --top-p 0.95                        | --top-k 20 --min-p 0 | on

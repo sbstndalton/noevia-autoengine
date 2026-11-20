@@ -1,0 +1,2 @@
+2026-11-17T12:14:56Z kind=xemaya img=ladder-xemaya:0.1.0-beta.1 imgid=sha256:ad10426018cda71d097af2653ad65c6bd71f7fc5da23db9373ccf05b68e96953 devs=01 mem=30g cfg=q36mtp-both-spec0.json gguf= ctx=32768 envx=[XEMAYA_SLOW_LINK_GPUS=1] llama_args=[] sizes=1024,4096,14336 runs=3 note=[stage 2, both cards, layer split auto, slow-link card allowed, --spec 0]
+load_to_end_s=1

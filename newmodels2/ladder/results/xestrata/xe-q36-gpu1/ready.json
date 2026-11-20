@@ -1,0 +1,1 @@
+{"ready": true, "waited_s": 39.0, "health": "{\"status\": \"ok\", \"max_context\": 32768, \"model\": \"q36\", \"images\": false, \"api_key\": false, \"image_generation\": false, \"image_note\": null, \"image_defaults\": null, \"image_models\": null, \"thinking\": {\"levels\": [\"none\", \"on\"], \"default\": \"on\"}, \"loaded\": true, \"service\": \"strata\"}"}

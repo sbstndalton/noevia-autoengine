@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-bolt-e4b-q4",
+ "ctx": 131072,
+ "native_max": 131072,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "needles missed (8 of 10 recalled, 9 needed)",
+ "n_needles": 10,
+ "recalled": 8,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 6.0,
+ "started": "2026-11-17T20:34:22Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 117754,
+ "corpus_repeats": 0.23,
+ "prompt_sha256": "ef297f6db4c7cf5cc12459398c05da05ccefc4d87dabb5c29a9f7be0584a1478",
+ "depths": [
+  0.054,
+  0.152,
+  0.272,
+  0.395,
+  0.501,
+  0.571,
+  0.652,
+  0.751,
+  0.843,
+  0.933
+ ],
+ "prompt_tokens": 117763,
+ "completion_tokens": 100,
+ "first_answer_s": 55.965591999993194,
+ "first_reasoning_s": null,
+ "wall_s": 59.9,
+ "prefill_tps": 2112.8720760674855,
+ "decode_tps": 25.024373487004894,
+ "prompt_n": 117763,
+ "prompt_ms": 55735.982,
+ "cache_n": 0,
+ "predicted_n": 100,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.054,
+   false
+  ],
+  [
+   0.152,
+   false
+  ],
+  [
+   0.272,
+   true
+  ],
+  [
+   0.395,
+   true
+  ],
+  [
+   0.501,
+   true
+  ],
+  [
+   0.571,
+   true
+  ],
+  [
+   0.652,
+   true
+  ],
+  [
+   0.751,
+   true
+  ],
+  [
+   0.843,
+   true
+  ],
+  [
+   0.933,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 6314.82421875,
+ "gpu_vram_resident_mib": 6314.82421875,
+ "gpu_system_peak_mib": 574.9609375,
+ "container_anon_peak_mib": 533.2421875,
+ "host_memavail_min_gb": 44.1,
+ "spilled": "no",
+ "answer": "{\"BrightOrchard\": 98418, \"AmberCompass\": 279267, \"AmberRiver\": 681098, \"HiddenMountain\": 32075, \"RuggedCompass\": 495185, \"RuggedRiver\": 936710, \"SilverGranary\": 991188, \"BrightKettle\": 636944}",
+ "error": null,
+ "finished": "2026-11-17T20:35:23Z"
+}

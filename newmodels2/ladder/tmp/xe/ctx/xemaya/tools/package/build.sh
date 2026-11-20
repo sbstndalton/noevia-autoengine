@@ -1,0 +1,83 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 MistVVK and the XeStrata contributors
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# tools/package/build.sh - the deb and rpm packages, each time in a clean rootless Podman container (docs/BUILD.md).
+#
+#   tools/package/build.sh ubuntu26.04 free|cuda13.1|cuda12.4 [COMMIT]
+#   tools/package/build.sh fedora44    free|cuda13.4          [COMMIT]
+#   tools/package/build.sh windows     cuda12.4               [COMMIT]
+#
+# XESTRATA_JOBS=N compiles N files at once in every build in the container (default: as many as the threads;
+# intel/llvm's links as many as the free RAM allows).
+#
+# The input is the commit alone (git archive; HEAD unless named, and then the work tree must be clean): nothing of
+# the work tree's builds goes in.  The container starts from the distribution's image (its digest below), installs
+# the build tools, builds intel/llvm, the image encoders and the engine, and runs CPack (tools/package/container.sh);
+# it gets no GPU and nothing of this PC's, and is removed afterwards.  Only build/pkg/<distro>-<variant>/ comes out:
+# the packages and BUILDINFO (the commit, the image, the packages the build had).  Rootless, the container's root is
+# this user, so what it writes to the mounted folders is this user's.
+#
+# windows builds the Windows 7z in the same way, in Ubuntu 26.04's image (tools/package/windows.sh): all of it
+# cross-built on Linux, intel/llvm's SYCL runtime for Windows included.  Its downloads that do not change between builds
+# (the MSVC CRT and Windows SDK xwin fetches, NuGet's packages) are kept in build/pkg-cache/windows/; it shares the
+# Ubuntu packages' compiler cache.
+#
+# The one thing kept between builds is the compiler cache, build/pkg-ccache/<distro>/ (ccache, one per distribution
+# as their compilers differ; at most XESTRATA_CCACHE_MAX, default 30G): a package built after another of the same
+# distribution takes most of intel/llvm's and the engine's objects from it.  Deleting the folder makes the next
+# build compile everything again.
+set -eu
+
+usage() {
+  echo "usage: $0 ubuntu26.04 free|cuda13.1|cuda12.4 [COMMIT]" >&2
+  echo "       $0 fedora44 free|cuda13.4 [COMMIT]" >&2
+  echo "       $0 windows cuda12.4 [COMMIT]" >&2
+  exit 2
+}
+
+[ $# -ge 2 ] || usage
+distro=$1
+variant=$2
+commit=${3:-HEAD}
+case "$distro/$variant" in
+  ubuntu26.04/free | ubuntu26.04/cuda13.1 | ubuntu26.04/cuda12.4) ;;
+  fedora44/free | fedora44/cuda13.4) ;;
+  windows/cuda12.4) ;;
+  *) usage ;;
+esac
+# the images as pulled on 2026-10-06: a newer one is taken by changing these lines
+case "$distro" in
+  ubuntu26.04 | windows) image=docker.io/library/ubuntu@sha256:f144425ff09be612d6d9ad965196e9cdc23dae1f42110a8a11a3e9a8198759f7 ;;
+  fedora44) image=docker.io/library/fedora@sha256:43b29f65a41eb9c35e1cd5323e3bdf3b655c2357a9f4f1ff2f9c2798e5045d80 ;;
+esac
+
+cd "$(git rev-parse --show-toplevel)"
+if [ "$commit" = HEAD ] && [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+  echo "the work tree has changes that are not committed: the packages are built from a commit (commit them, or" >&2
+  echo "name a commit as the third argument)" >&2
+  exit 1
+fi
+rev=$(git rev-parse --verify "$commit^{commit}")
+out=build/pkg/$distro-$variant
+rm -rf "$out"
+mkdir -p "$out"
+
+cache=build/pkg-ccache/$distro
+script=container.sh
+downloads=build/pkg-cache/$distro
+if [ "$distro" = windows ]; then
+  # built in Ubuntu 26.04 with the same compilers as its packages: their cache
+  cache=build/pkg-ccache/ubuntu26.04
+  script=windows.sh
+fi
+mkdir -p "$cache" "$downloads"
+
+echo "building $distro $variant from $rev in $image ..."
+git archive --format=tar "$rev" | podman run --rm -i --pull=missing \
+  -v "$PWD/$out:/out:Z" -v "$PWD/$cache:/ccache:Z" -v "$PWD/$downloads:/cache:Z" -e CCACHE_DIR=/ccache \
+  -e CCACHE_MAXSIZE="${XESTRATA_CCACHE_MAX:-30G}" \
+  -e XESTRATA_DISTRO="$distro" -e XESTRATA_VARIANT="$variant" -e XESTRATA_COMMIT="$rev" \
+  -e XESTRATA_IMAGE="$image" -e XESTRATA_JOBS="${XESTRATA_JOBS:-}" \
+  "$image" sh -c "mkdir -p /src && tar -x -C /src && exec sh /src/tools/package/$script"
+echo "built in $out:"
+ls -l "$out"

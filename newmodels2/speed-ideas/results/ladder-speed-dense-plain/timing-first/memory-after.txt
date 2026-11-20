@@ -1,0 +1,4 @@
+anon 3305484288
+file 112607232
+workingset_refault_file 0
+pgmajfault 892

@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-gemma4-e2b-q8",
+ "ctx": 65536,
+ "native_max": 131072,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "needles missed (6 of 10 recalled, 9 needed)",
+ "n_needles": 10,
+ "recalled": 6,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/gemma4-e2b/gemma-4-E2B-it-UD-Q8_K_XL.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 6.0,
+ "started": "2026-11-17T10:43:10Z",
+ "server_n_ctx": 65536,
+ "target_tokens": 58982,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 58194,
+ "corpus_repeats": 0.1,
+ "prompt_sha256": "783ccd24730ba6a62abf22d76d6a99f580083bf34adab02358cebd2f3730277c",
+ "depths": [
+  0.037,
+  0.138,
+  0.227,
+  0.317,
+  0.439,
+  0.531,
+  0.657,
+  0.757,
+  0.87,
+  0.961
+ ],
+ "prompt_tokens": 58203,
+ "completion_tokens": 102,
+ "first_answer_s": 11.742050213972107,
+ "first_reasoning_s": null,
+ "wall_s": 14.2,
+ "prefill_tps": 5003.3525892304515,
+ "decode_tps": 41.53650524182471,
+ "prompt_n": 58203,
+ "prompt_ms": 11632.800000000001,
+ "cache_n": 0,
+ "predicted_n": 102,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.037,
+   true
+  ],
+  [
+   0.138,
+   true
+  ],
+  [
+   0.227,
+   true
+  ],
+  [
+   0.317,
+   true
+  ],
+  [
+   0.439,
+   false
+  ],
+  [
+   0.531,
+   false
+  ],
+  [
+   0.657,
+   true
+  ],
+  [
+   0.757,
+   false
+  ],
+  [
+   0.87,
+   true
+  ],
+  [
+   0.961,
+   false
+  ]
+ ],
+ "gpu_vram_peak_mib": 3596.734375,
+ "gpu_vram_resident_mib": 3596.734375,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 487.44921875,
+ "host_memavail_min_gb": 45.9,
+ "spilled": "no",
+ "answer": "```json\n{\n  \"Project GoldenGranary\": \"888598\",\n  \"Project NorthernWorkshop\": \"123646\",\n  \"Project RuggedCompass\": \"495185\",\n  \"Project BrightOrchard\": \"098418\",\n  \"Project AmberCompass\": \"279267\",\n  \"Project HiddenMountain\": \"032075\"\n}\n```",
+ "error": null,
+ "finished": "2026-11-17T10:43:25Z"
+}

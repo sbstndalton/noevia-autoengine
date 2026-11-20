@@ -1,0 +1,1 @@
+2026-11-18T12:34:15Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf dev=both ctx=32768 denv=[] reasoning=off ngl=[--n-gpu-layers auto] extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16] two-gpu=[--device /dev/dri/renderD128 --device /dev/dri/renderD129 -sm layer --fit-target 11852,1024]

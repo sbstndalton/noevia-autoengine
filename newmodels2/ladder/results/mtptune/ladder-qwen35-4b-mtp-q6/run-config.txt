@@ -1,0 +1,1 @@
+2026-11-18T05:18:56Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-qwen35-4b-mtp/Qwen3.5-4B-UD-Q6_K_XL.gguf head=builtin dev=1 ctx=32768 denv=[] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16] depths=[1 2 3 4] modes=[greedy probabilistic] temp2=[0.7] sizes=1024,4096 runs=3 max_tokens=384 mock=0

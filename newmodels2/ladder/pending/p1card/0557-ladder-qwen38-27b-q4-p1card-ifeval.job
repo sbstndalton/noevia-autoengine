@@ -1,0 +1,4 @@
+#!/bin/bash
+# evalq: timeout=8640 est=72 idle=7200 lock=yes containers=eval-srv-ladder-qwen38-27b-q4
+# enqueued 2026-11-18T02:13:58Z by ladder/queue-model.sh
+bash /home/sebastian/noevia-work/agents/newmodels2/ladder/run-step.sh p1card ladder-qwen38-27b-q4 ifeval

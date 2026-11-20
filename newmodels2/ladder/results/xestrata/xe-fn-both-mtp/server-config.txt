@@ -1,0 +1,2 @@
+2026-11-17T14:00:28Z kind=xemaya img=ladder-xemaya:0.1.0-beta.1 imgid=sha256:ad10426018cda71d097af2653ad65c6bd71f7fc5da23db9373ccf05b68e96953 devs=01 mem=28g cfg=fn-both-mtp.json gguf= ctx=32768 envx=[] llama_args=[] sizes=3600,12800,24000 runs=2 note=[stage 2, both cards, layer split auto, mmap experts + 12 GiB RAM copy, MTP drafting --spec 4]
+load_to_end_s=247

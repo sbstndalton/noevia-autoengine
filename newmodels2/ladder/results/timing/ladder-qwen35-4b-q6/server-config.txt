@@ -1,0 +1,1 @@
+2026-11-17T20:32:55Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-qwen35-4b/Qwen3.5-4B-UD-Q6_K_XL.gguf dev=1 ctx=32768 denv=[] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16]

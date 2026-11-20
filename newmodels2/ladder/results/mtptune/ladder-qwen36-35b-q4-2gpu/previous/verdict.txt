@@ -1,0 +1,1 @@
+ladder-qwen36-35b-q4-2gpu: no drafting (best was depth 3 at +8.6%: 6 of 6 texts differ); at temperature 0.7 the best is depth 3 probabilistic at +7.8%

@@ -1,0 +1,1 @@
+2026-11-17T11:31:46Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-lfm3-omni-2b/LFM3-Omni-2B-Q4_K_M.gguf dev=1 ctx=32768 denv=[] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16]

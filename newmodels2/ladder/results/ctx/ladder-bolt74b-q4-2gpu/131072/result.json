@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-bolt74b-q4-2gpu",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/nemotron-bolt-74b/UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf reasoning=off extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16]",
+ "load_s": 31.0,
+ "started": "2026-11-19T11:00:02Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 116723,
+ "corpus_repeats": 0.24,
+ "prompt_sha256": "0996f51e070377a0ed7841dd26624574e59ab02c351e197a17ba370be28bf2fd",
+ "depths": [
+  0.053,
+  0.155,
+  0.271,
+  0.392,
+  0.491,
+  0.57,
+  0.644,
+  0.745,
+  0.834,
+  0.929
+ ],
+ "prompt_tokens": 116739,
+ "completion_tokens": 142,
+ "first_answer_s": 574.0943145159981,
+ "first_reasoning_s": null,
+ "wall_s": 583.9,
+ "prefill_tps": 203.39378451425557,
+ "decode_tps": 14.376623487854507,
+ "prompt_n": 116739,
+ "prompt_ms": 573955.5920000001,
+ "cache_n": 0,
+ "predicted_n": 142,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.053,
+   true
+  ],
+  [
+   0.155,
+   true
+  ],
+  [
+   0.271,
+   true
+  ],
+  [
+   0.392,
+   true
+  ],
+  [
+   0.491,
+   true
+  ],
+  [
+   0.57,
+   true
+  ],
+  [
+   0.644,
+   true
+  ],
+  [
+   0.745,
+   true
+  ],
+  [
+   0.834,
+   true
+  ],
+  [
+   0.929,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 18925.91796875,
+ "gpu_vram_resident_mib": 18925.91796875,
+ "gpu_system_peak_mib": 449.09375,
+ "container_anon_peak_mib": 1010.671875,
+ "host_memavail_min_gb": 43.7,
+ "spilled": "no",
+ "answer": "{\"Project GoldenGranary\": \"888598\", \"Project NorthernWorkshop\": \"123646\", \"Project RuggedCompass\": \"495185\", \"Project BrightOrchard\": \"098418\", \"Project RuggedRiver\": \"936710\", \"Project BrightKettle\": \"636944\", \"Project AmberCompass\": \"279267\", \"Project SilverGranary\": \"991188\", \"Project HiddenMountain\": \"032075\", \"Project AmberRiver\": \"681098\"}",
+ "error": null,
+ "finished": "2026-11-19T11:09:46Z"
+}

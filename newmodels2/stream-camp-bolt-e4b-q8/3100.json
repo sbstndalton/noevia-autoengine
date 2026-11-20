@@ -1,0 +1,27 @@
+{
+ "n": 1,
+ "prompt_words": 3100,
+ "max_tokens": 512,
+ "streams": [
+  {
+   "i": 0,
+   "tg": 33.34649707877134,
+   "tg_server": 33.34557091859021,
+   "ttft_s": 1.79121994972229,
+   "prompt_tokens": 3553,
+   "completion_tokens": 512,
+   "wall_s": 17.115328311920166,
+   "text_sha256": "cad6fa8d393a1b4cfe1095a9301a5ff303d055470a0b1cf6e274eb9fe3a956ce"
+  }
+ ],
+ "aggregate_tg": 29.914554716686393,
+ "min_stream_tg": 33.34649707877134,
+ "stream0_sha256": "cad6fa8d393a1b4cfe1095a9301a5ff303d055470a0b1cf6e274eb9fe3a956ce",
+ "draft_metrics_delta": {},
+ "complete": true,
+ "arm": "3100",
+ "mode": "parallel",
+ "base": "http://127.0.0.1:18085",
+ "started_utc": "20261116T094636Z",
+ "ended_utc": "20261116T094653Z"
+}

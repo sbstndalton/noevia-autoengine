@@ -1,0 +1,1 @@
+2026-11-17T10:59:12Z img=autoengine-llama:5f60181-master gguf=models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf dev=1 ctx=131072 kv=gpu/f16 denv=[ --memory=34g --memory-swap=34g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 ]

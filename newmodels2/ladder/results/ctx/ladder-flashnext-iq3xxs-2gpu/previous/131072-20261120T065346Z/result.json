@@ -1,0 +1,18 @@
+{
+ "conf": "ladder-flashnext-iq3xxs-2gpu",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": false,
+ "status": "fail",
+ "reason": "did not load (the server did not become healthy; see server-gpu.log)",
+ "n_needles": 10,
+ "recalled": 0,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf reasoning=off extra=[-b 1024 --fit on -t 16 --no-warmup -ctk f16 -ctv f16 -lm mmap --spec-type draft-mtp --spec-draft-n-max 2]",
+ "load_s": null,
+ "started": "2026-11-20T04:00:42Z",
+ "finished": "2026-11-20T04:00:42Z"
+}

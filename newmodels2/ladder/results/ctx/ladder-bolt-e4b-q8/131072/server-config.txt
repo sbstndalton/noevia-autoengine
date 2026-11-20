@@ -1,0 +1,1 @@
+2026-11-17T10:53:51Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf dev=1 ctx=131072 kv=gpu/f16 denv=[ --memory=34g --memory-swap=34g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 ]

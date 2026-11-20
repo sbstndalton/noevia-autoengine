@@ -1,0 +1,18 @@
+# ladder/mtp-heads.tsv: which MTP draft head goes with which ladder conf. Read by mtp-tune.sh.
+# Columns: conf-name prefix | head file under /srv/noevia-models, or "builtin" when the head is inside the model file.
+# The first matching prefix wins. A conf can also set MTP_HEAD itself. Models not listed: mtp-tune.sh looks for a
+# head inside the model file (GGUF key <arch>.nextn_predict_layers) and stops if there is none.
+ladder-gemma4-e2b-   | candidates/hf-downloads/gemma4-e2b/mtp-gemma-4-E2B-it.gguf
+ladder-gemma4-12b-   | candidates/hf-downloads/ladder-gemma4-12b-qatud/mtp-gemma-4-12B-it.gguf
+ladder-gemma4-e4b-qat- | candidates/hf-downloads/ladder-gemma4-e4b-qat/mtp-gemma-4-E4B-it.gguf
+ladder-gemma4-e4b-   | candidates/hf-downloads/gemma4-e4b/mtp-gemma-4-E4B-it.gguf
+# Bolt E4B is a finetune of Gemma 4 E4B. The Gemma head was not trained against Bolt's weights, so expect lower acceptance.
+ladder-bolt-e4b-     | candidates/hf-downloads/gemma4-e4b/mtp-gemma-4-E4B-it.gguf
+# Two-card twins (<conf>-2gpu, 2026-11-18) match the same prefixes as their originals, so they get the same head.
+# The three below have no ladder conf yet. The prefixes are the names such confs are expected to get.
+ladder-gemma4-26b-qatud- | models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf
+ladder-gemma4-26b-qat- | models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf
+ladder-gemma4-26b-   | candidates/hf-downloads/gemma4-26b-a4b-ud/mtp-gemma-4-26B-A4B-it.gguf
+ladder-gemma4-31b-   | candidates/hf-downloads/gemma4-31b-mtp/mtp-gemma-4-31B-it.gguf
+ladder-qwen38-27b-   | candidates/hf-downloads/qwen3.8-27b/MTP/mtp-Qwen3.8-27B-Q4_0.gguf
+ladder-flashnext-iq3xxs-2gpu-mtphead | candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf
