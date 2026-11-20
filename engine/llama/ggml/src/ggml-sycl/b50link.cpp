@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstring>
 #include <dlfcn.h>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -340,6 +341,9 @@ struct ggml_sycl_b50link_xchg {
     void * x = nullptr;
     uint32_t slots = 0;
     sycl::context ctx[2];
+    std::unique_ptr<sycl::queue> upload[2];
+    sycl::event last_consume[2];
+    bool has_consumer = false;
     std::vector<sycl::event> d2h[2], h2d[2];   // per slot: keeps the D2H native events alive; H2D = reuse guard
     std::vector<bool> used[2];
     uint64_t guard_waits = 0;
@@ -425,13 +429,24 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
         xchg_disable(x, "the D2H copies have no native Level Zero events");
         return false;
     }
+    x->d2h[0][s] = e0;
+    x->d2h[1][s] = e1;
     x->api.post(x->x, s, nbytes, n0, n1);
     using s1::ext::oneapi::level_zero::ownership;
     sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
     sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
-    sycl::event h0 = q0->submit([&](sycl::handler & h) { h.depends_on(g0); h.memcpy(dst0, sl.inp[0], nbytes); });
-    sycl::event h1 = q1->submit([&](sycl::handler & h) { h.depends_on(g1); h.memcpy(dst1, sl.inp[1], nbytes); });
-    x->d2h[0][s] = e0; x->d2h[1][s] = e1;
+    // The peer upload waits for the last consumer of the shared scratch buffer, while
+    // the current producer can still run. The caller depends on the new upload event.
+    auto enqueue_upload = [&](int card, sycl::queue * compute, const sycl::event & signal, void * dst) {
+        sycl::queue * queue = x->upload[card] ? x->upload[card].get() : compute;
+        return queue->submit([&](sycl::handler & h) {
+            h.depends_on(signal);
+            if (x->has_consumer) h.depends_on(x->last_consume[card]);
+            h.memcpy(dst, sl.inp[card], nbytes);
+        });
+    };
+    sycl::event h0 = enqueue_upload(0, q0, g0, dst0);
+    sycl::event h1 = enqueue_upload(1, q1, g1, dst1);
     x->h2d[0][s] = h0; x->h2d[1][s] = h1;
     x->used[0][s] = x->used[1][s] = true;
     out[0] = h0;
@@ -441,7 +456,8 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
 
 ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::queue * q1) {
     const char * on = std::getenv("GGML_SYCL_B50LINK");
-    if (!on || std::strcmp(on, "2") != 0) return nullptr;
+    const bool overlap = on && std::strcmp(on, "3") == 0;
+    if (!overlap && (!on || std::strcmp(on, "2") != 0)) return nullptr;
     std::string why;
     auto * x = new ggml_sycl_b50link_xchg(q0->get_context(), q1->get_context());
     do {
@@ -462,6 +478,19 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
         x->api.take_failure = (decltype(x->api.take_failure)) sym("b50l_xchg_take_failure");
         x->api.free_     = (decltype(x->api.free_)) sym("b50l_xchg_free");
         if (miss) break;
+        if (overlap) {
+            try {
+                sycl::queue * queues[] = { q0, q1 };
+                for (int card = 0; card < 2; ++card) {
+                    x->upload[card] = std::make_unique<sycl::queue>(
+                        queues[card]->get_context(), queues[card]->get_device(),
+                        sycl::property_list{ sycl::property::queue::in_order() });
+                }
+            } catch (const sycl::exception & e) {
+                why = std::string("overlap upload queue: ") + e.what();
+                break;
+            }
+        }
         x->slots = env_u32("GGML_SYCL_B50LINK_SLOTS", 192);
         const size_t bytes = env_u32("GGML_SYCL_B50LINK_SLOT_BYTES", 128 * 1024);
         namespace s1 = sycl;
@@ -497,11 +526,15 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
             why = "self-test did not complete (relay error " + std::to_string(x->api.err(x->x)) + ")";
         }
         q0->wait(); q1->wait();
+        for (const auto & upload : x->upload) {
+            if (upload) upload->wait();
+        }
         sycl::free(s0, *q0); sycl::free(s1d, *q1); sycl::free(d0, *q0); sycl::free(d1, *q1);
         if (!ok) break;
         if (x->api.timeouts(x->x) != 0 || x->api.err(x->x) != 0) { why = "relay error during the self-test"; break; }
         x->owner = std::thread::id();   // the compute thread claims the exchange at its first call
-        std::fprintf(stderr, "b50link xchg: active (event-ordered exchange, %u slots x %zu bytes, self-test passed)\n", x->slots, bytes);
+        std::fprintf(stderr, "b50link xchg: active (%s, %u slots x %zu bytes, self-test passed)\n",
+                     overlap ? "overlapped upload queues" : "event-ordered exchange", x->slots, bytes);
         return x;
     } while (false);
     std::fprintf(stderr, "b50link xchg: OFF, legacy exchange (%s)\n", why.c_str());
@@ -510,9 +543,33 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
     return nullptr;
 }
 
+void ggml_sycl_b50link_xchg_note_consumer(ggml_sycl_b50link_xchg * x, const sycl::event & consume0,
+                                          const sycl::event & consume1) {
+    if (x && x->upload[0]) {
+        x->last_consume[0] = consume0;
+        x->last_consume[1] = consume1;
+        x->has_consumer = true;
+    }
+}
+
+void ggml_sycl_b50link_xchg_abort_overlap(ggml_sycl_b50link_xchg * x) {
+    if (!x || !x->upload[0]) return;
+    xchg_disable(x, "overlap submission failed");
+    for (const auto & upload : x->upload) {
+        try {
+            upload->wait();
+        } catch (const sycl::exception &) {
+            // The compute path reports the submission failure.
+        }
+    }
+}
+
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x) {
     if (!x) return;
     std::fprintf(stderr, "b50link xchg: guard_waits=%llu\n", (unsigned long long) x->guard_waits);
+    for (const auto & upload : x->upload) {
+        if (upload) upload->wait();
+    }
     if (x->x) x->api.free_(x->x);
     delete x;
 }

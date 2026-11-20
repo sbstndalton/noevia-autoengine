@@ -9,7 +9,8 @@
 //!   card i: D2H out_i[slot] <- src_i; `post(slot, native D2H events)`; H2D dst_i <- in_i[slot] that waits
 //!   device-side on go_i[slot] (an event of card i's OWN context: no cross-device GPU wait).
 //! A relay thread polls the two D2H events, cross-copies out_1 -> in_0 and out_0 -> in_1 in pinned host memory,
-//! and host-signals both go events.
+//! and host-signals both go events. With GGML_SYCL_B50LINK=3, each destination's copy queue can start as
+//! soon as its peer's D2H completes. Reading the destination scratch remains ordered on each compute queue.
 //!
 //! Stalls (b50-linkstall): a D2H that is merely LATE (a GPU stall, a busy shared card) is waited for: the relay
 //! logs a WARN after `warn` (3 s) and keeps polling until the data is there, so the exchange stays exact. The
@@ -134,6 +135,7 @@ struct Shared {
     stop: AtomicBool,
     stats: XStats,
     limits: Limits,
+    overlap: bool,
     // relay failures already reported by take_failure (each one fails exactly one graph compute / request)
     reported: AtomicU64,
     // test hook (GGML_SYCL_B50LINK_FAULT_AT=N): the relay treats its N-th job (1-based) as failed; jobs 1-3 are the
@@ -171,22 +173,33 @@ enum Wait {
     Hung,   // still running at the hang limit
 }
 
-/// Wait for a native D2H event. Only NOT_READY keeps polling; `hold_until` makes it look running until then (the
-/// stall test hook). Calls `on_stall` once when the wait passes `warn`.
-fn wait_d2h(ze: &Ze, ev: Handle, t0: Instant, lim: Limits, hold_until: Option<Instant>, on_stall: &mut dyn FnMut()) -> Wait {
+/// Query an event kept alive by the C++ slot until both H2D copies complete.
+fn poll_d2h(ze: &Ze, ev: Handle) -> Option<Wait> {
     if ev.is_null() {
-        return Wait::Failed;
+        return Some(Wait::Failed);
     }
+    match unsafe { (ze.event_query_status)(ev) } {
+        ZE_RESULT_SUCCESS => Some(Wait::Done),
+        ZE_RESULT_NOT_READY => None,
+        _ => Some(Wait::Failed),
+    }
+}
+
+/// Give polls the same bounded wait and backoff in both exchange modes.
+fn wait_d2h_until(
+    t0: Instant,
+    lim: Limits,
+    hold_until: Option<Instant>,
+    mut poll: impl FnMut() -> Option<Wait>,
+    on_stall: &mut dyn FnMut(),
+) -> Wait {
     let mut spins = 0u32;
     let mut warned = false;
     loop {
         let now = Instant::now();
         if hold_until.is_none_or(|h| now >= h) {
-            // SAFETY: a live native event of the engine's D2H copy (kept alive by the C++ side until its H2D completes).
-            match unsafe { (ze.event_query_status)(ev) } {
-                ZE_RESULT_SUCCESS => return Wait::Done,
-                ZE_RESULT_NOT_READY => {}
-                _ => return Wait::Failed,
+            if let Some(done) = poll() {
+                return done;
             }
         }
         let waited = now - t0;
@@ -206,6 +219,29 @@ fn wait_d2h(ze: &Ze, ev: Handle, t0: Instant, lim: Limits, hold_until: Option<In
             std::thread::sleep(Duration::from_micros(200));
         }
     }
+}
+
+fn wait_d2h(ze: &Ze, ev: Handle, t0: Instant, lim: Limits, hold_until: Option<Instant>, on_stall: &mut dyn FnMut()) -> Wait {
+    if ev.is_null() {
+        return Wait::Failed;
+    }
+    wait_d2h_until(t0, lim, hold_until, || poll_d2h(ze, ev), on_stall)
+}
+
+fn relay_copy(sh: &Shared, job: &Job, card: usize) {
+    // The source D2H completed and the previous H2D reader of this slot has finished.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            sh.out[1 - card][job.slot] as *const u8,
+            sh.inp[card][job.slot] as *mut u8,
+            job.nbytes,
+        );
+    }
+}
+
+fn relay_signal(sh: &Shared, job: &Job, card: usize) {
+    // Each go event belongs to the destination's own context.
+    unsafe { (sh.ze.event_host_signal)(sh.go[card][job.slot] as Handle) };
 }
 
 fn relay_loop(sh: Arc<Shared>) {
@@ -232,16 +268,44 @@ fn relay_loop(sh: Arc<Shared>) {
         // give each of them the full hang limit (a dead card would hold the pass for N x hang): one query, real data
         // if it is there, else zeros at once
         let lim = if sh.err.load(SeqCst) == ERR_RELAY { Limits { hang: Duration::ZERO, ..sh.limits } } else { sh.limits };
-        for card in 0..2 {
-            if wait != Wait::Done {
-                break;
-            }
-            wait = wait_d2h(&sh.ze, job.d2h[card], t0, lim, hold, &mut || {
+        let mut delivered = [false; 2];
+        let mut early_copy_ns = 0;
+        if sh.overlap && wait == Wait::Done && !lim.hang.is_zero() {
+            wait = wait_d2h_until(t0, lim, hold, || {
+                for (dest, done) in delivered.iter_mut().enumerate() {
+                    if *done {
+                        continue;
+                    }
+                    match poll_d2h(&sh.ze, job.d2h[1 - dest]) {
+                        Some(Wait::Done) => {
+                            let copy_start = Instant::now();
+                            relay_copy(&sh, &job, dest);
+                            relay_signal(&sh, &job, dest);
+                            *done = true;
+                            early_copy_ns += copy_start.elapsed().as_nanos() as u64;
+                        }
+                        Some(failure) => return Some(failure),
+                        None => {}
+                    }
+                }
+                delivered.iter().all(|done| *done).then_some(Wait::Done)
+            }, &mut || {
                 stalled = true;
-                eprintln!("b50link xchg WARN: relay {} exchange {nth} (slot {}): card {card} D2H not complete after {} ms \
-                           (GPU stall?): still waiting for the real data (hang limit {} ms)",
-                          sh.id, job.slot, lim.warn.as_millis(), lim.hang.as_millis());
+                eprintln!("b50link xchg WARN: relay {} exchange {nth} (slot {}): D2H still pending after {} ms",
+                          sh.id, job.slot, lim.warn.as_millis());
             });
+        } else {
+            for card in 0..2 {
+                if wait != Wait::Done {
+                    break;
+                }
+                wait = wait_d2h(&sh.ze, job.d2h[card], t0, lim, hold, &mut || {
+                    stalled = true;
+                    eprintln!("b50link xchg WARN: relay {} exchange {nth} (slot {}): card {card} D2H not complete after {} ms \
+                               (GPU stall?): still waiting for the real data (hang limit {} ms)",
+                              sh.id, job.slot, lim.warn.as_millis(), lim.hang.as_millis());
+                });
+            }
         }
         let t1 = Instant::now();
         let waited = (t1 - t0).as_nanos() as u64;
@@ -252,24 +316,22 @@ fn relay_loop(sh: Arc<Shared>) {
                 eprintln!("b50link xchg: relay {} exchange {nth} (slot {}) completed after {} ms: data exact",
                           sh.id, job.slot, waited / 1_000_000);
             }
-            // SAFETY: slot buffers are `bytes` long, nbytes <= bytes (checked in arm); the D2H writes are complete and
-            // the previous H2D readers of in_* finished before arm (C++ guard).
-            unsafe {
-                std::ptr::copy_nonoverlapping(sh.out[1][job.slot] as *const u8, sh.inp[0][job.slot] as *mut u8, job.nbytes);
-                std::ptr::copy_nonoverlapping(sh.out[0][job.slot] as *const u8, sh.inp[1][job.slot] as *mut u8, job.nbytes);
+            for (card, sent) in delivered.iter().enumerate() {
+                if !sent {
+                    relay_copy(&sh, &job, card);
+                }
             }
         } else {
-            // never upload stale staging data: zeros. The error flag is set BEFORE the go events below, so the pass
-            // that consumes this exchange cannot complete before take_failure can see it.
-            // SAFETY: as above; the uploads of this slot wait on the go events signalled below, and a late D2H
-            // writes out_*, not in_*.
-            unsafe {
-                std::ptr::write_bytes(sh.inp[0][job.slot] as *mut u8, 0, job.nbytes);
-                std::ptr::write_bytes(sh.inp[1][job.slot] as *mut u8, 0, job.nbytes);
+            // Unreleased destinations receive zeros only after the failure is recorded below.
+            // A released destination already has the exact data, and its GPU's partner still observes the failure.
+            for (card, sent) in delivered.iter().enumerate() {
+                if !sent {
+                    unsafe { std::ptr::write_bytes(sh.inp[card][job.slot] as *mut u8, 0, job.nbytes) };
+                }
             }
             let n = sh.stats.timeouts.fetch_add(1, SeqCst) + 1;
             sh.err.store(ERR_RELAY, SeqCst);
-            eprintln!("b50link xchg ERROR: relay {} exchange {nth} (slot {}) has no data ({}), its uploads carry zeros: \
+            eprintln!("b50link xchg ERROR: relay {} exchange {nth} (slot {}) has missing data ({}), filling pending uploads with zeros: \
                        failing the graph compute that used it, legacy exchange from now on (relay failures: {n})",
                       sh.id, job.slot,
                       if nth == fault_at { "injected by GGML_SYCL_B50LINK_FAULT_AT".to_string() }
@@ -278,21 +340,22 @@ fn relay_loop(sh: Arc<Shared>) {
                       else if wait == Wait::Hung { format!("D2H not complete within the {} ms hang limit", lim.hang.as_millis()) }
                       else { "event query error".to_string() });
         }
-        // SAFETY: go events of this slot, created in new().
-        unsafe {
-            (sh.ze.event_host_signal)(sh.go[0][job.slot] as Handle);
-            (sh.ze.event_host_signal)(sh.go[1][job.slot] as Handle);
+        for (card, sent) in delivered.iter().enumerate() {
+            if !sent {
+                relay_signal(&sh, &job, card);
+            }
         }
         sh.done[job.slot].store(true, Release);
         sh.stats.relayed.fetch_add(1, Relaxed);
-        sh.stats.relay_wait_ns.fetch_add(waited, Relaxed);
-        sh.stats.copy_ns.fetch_add(t1.elapsed().as_nanos() as u64, Relaxed);
+        sh.stats.relay_wait_ns.fetch_add(waited - early_copy_ns, Relaxed);
+        sh.stats.copy_ns.fetch_add(early_copy_ns + t1.elapsed().as_nanos() as u64, Relaxed);
     }
 }
 
 impl Xchg {
     pub fn new(ze: Ze, ctx: [Handle; 2], slots: usize, bytes: usize) -> Result<Box<Xchg>, &'static str> {
-        let x = Self::with_limits(ze, ctx, slots, bytes, Limits::from_env())?;
+        let overlap = std::env::var("GGML_SYCL_B50LINK").as_deref() == Ok("3");
+        let x = Self::with_options(ze, ctx, slots, bytes, Limits::from_env(), overlap)?;
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok());
         // test hooks apply to every relay, or only to relay GGML_SYCL_B50LINK_HOOK_RELAY=k (1 = the target context)
         if hooks_apply(env("GGML_SYCL_B50LINK_HOOK_RELAY"), x.sh.id) {
@@ -303,7 +366,19 @@ impl Xchg {
         Ok(x)
     }
 
+    #[cfg(test)]
     pub fn with_limits(ze: Ze, ctx: [Handle; 2], slots: usize, bytes: usize, limits: Limits) -> Result<Box<Xchg>, &'static str> {
+        Self::with_options(ze, ctx, slots, bytes, limits, false)
+    }
+
+    fn with_options(
+        ze: Ze,
+        ctx: [Handle; 2],
+        slots: usize,
+        bytes: usize,
+        limits: Limits,
+        overlap: bool,
+    ) -> Result<Box<Xchg>, &'static str> {
         if slots < 2 || bytes == 0 {
             return Err("b50link xchg: need slots >= 2 and bytes > 0");
         }
@@ -350,6 +425,7 @@ impl Xchg {
             stop: AtomicBool::new(false),
             stats: XStats::default(),
             limits,
+            overlap,
             reported: AtomicU64::new(0),
             fault_at: AtomicU64::new(0),
             stall_at: AtomicU64::new(0),
@@ -675,6 +751,47 @@ pub(crate) mod tests {
         let st = x.stats();
         assert_eq!((st.posted, st.relayed, st.timeouts), (10, 10, 0));
         assert_eq!(x.err(), 0);
+    }
+
+    #[test]
+    fn overlap_releases_ready_copy_in_either_direction() {
+        let mut x = Xchg::with_options(mock(), [0x1 as Handle, 0x2 as Handle], 2, 16, Limits::default(), true).unwrap();
+        for ready in 0..2 {
+            let (s, sl) = x.arm(16).unwrap();
+            let d2h = [new_cell(0), new_cell(0)];
+            unsafe {
+                std::ptr::write_bytes(sl.out[0] as *mut u8, 0x12, 16);
+                std::ptr::write_bytes(sl.out[1] as *mut u8, 0x34, 16);
+                signal(d2h[ready]);
+            }
+            x.post(s, 16, d2h);
+            assert!(wait_signalled(sl.go[1 - ready]));
+            assert_eq!(cell(sl.go[ready]).load(Acquire), 0);
+            unsafe {
+                assert_eq!(*(sl.inp[1 - ready] as *const u8).add(15), [0x12, 0x34][ready]);
+                signal(d2h[1 - ready]);
+            }
+            assert!(wait_signalled(sl.go[ready]));
+            unsafe {
+                assert_eq!(*(sl.inp[ready] as *const u8).add(15), [0x34, 0x12][ready]);
+            }
+        }
+        assert_eq!(x.err(), 0);
+    }
+
+    #[test]
+    fn overlap_reports_timeout_before_releasing_the_remaining_copy() {
+        let mut x = Xchg::with_options(mock(), [0x1 as Handle, 0x2 as Handle], 2, 16, short(), true).unwrap();
+        let (s, sl) = x.arm(16).unwrap();
+        unsafe { std::ptr::write_bytes(sl.out[0] as *mut u8, 0x12, 16) };
+        x.post(s, 16, [new_cell(1), new_cell(0)]);
+        assert!(wait_signalled(sl.go[1]));
+        assert!(wait_signalled(sl.go[0]));
+        assert_eq!(x.err(), ERR_RELAY);
+        unsafe {
+            assert_eq!(*(sl.inp[0] as *const u8).add(15), 0);
+            assert_eq!(*(sl.inp[1] as *const u8).add(15), 0x12);
+        }
     }
 
     #[test]

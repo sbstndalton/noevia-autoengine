@@ -8504,18 +8504,19 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 
         ggml_sycl_comm_xchg x = comm_ctx->comm_exchange(comm_ctx, q0, q1, f16_tmp0, tensors[1]->data, f16_tmp1, tensors[0]->data, nbytes);
 
-        q0->submit([&](sycl::handler & h) {
+        const sycl::event consume0 = q0->submit([&](sycl::handler & h) {
             if (x.fast) { h.depends_on(x.e[0]); }
             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
                 f16_out0[i] = (sycl::half) ((float) f16_out0[i] + (float) f16_tmp0[i]);
             });
         });
-        q1->submit([&](sycl::handler & h) {
+        const sycl::event consume1 = q1->submit([&](sycl::handler & h) {
             if (x.fast) { h.depends_on(x.e[1]); }
             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
                 f16_out1[i] = (sycl::half) ((float) f16_out1[i] + (float) f16_tmp1[i]);
             });
         });
+        ggml_sycl_b50link_xchg_note_consumer(comm_ctx->xrelay, consume0, consume1);
         return true;
     }
 
@@ -8539,18 +8540,19 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
 
         ggml_sycl_comm_xchg x = comm_ctx->comm_exchange(comm_ctx, q0, q1, tmp0, tensors[1]->data, tmp1, tensors[0]->data, nbytes);
 
-        q0->submit([&](sycl::handler & h) {
+        const sycl::event consume0 = q0->submit([&](sycl::handler & h) {
             if (x.fast) { h.depends_on(x.e[0]); }
             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
                 out0[i] += tmp0[i];
             });
         });
-        q1->submit([&](sycl::handler & h) {
+        const sycl::event consume1 = q1->submit([&](sycl::handler & h) {
             if (x.fast) { h.depends_on(x.e[1]); }
             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
                 out1[i] += tmp1[i];
             });
         });
+        ggml_sycl_b50link_xchg_note_consumer(comm_ctx->xrelay, consume0, consume1);
         return true;
     }
 
@@ -8576,26 +8578,33 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     ggml_sycl_comm_xchg x = comm_ctx->comm_exchange(comm_ctx, q0, q1, inbox0, outbox1, inbox1, outbox0, bf16_bytes);
 
     // Phase C: decompress + add into local FP32 partial.
-    q0->submit([&](sycl::handler & h) {
+    const sycl::event consume0 = q0->submit([&](sycl::handler & h) {
         if (x.fast) { h.depends_on(x.e[0]); }
         h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
             out0[i] += sycl::bit_cast<float>(((uint32_t) inbox0[i]) << 16);
         });
     });
 
-    q1->submit([&](sycl::handler & h) {
+    const sycl::event consume1 = q1->submit([&](sycl::handler & h) {
         if (x.fast) { h.depends_on(x.e[1]); }
         h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
             out1[i] += sycl::bit_cast<float>(((uint32_t) inbox1[i]) << 16);
         });
     });
 
+    ggml_sycl_b50link_xchg_note_consumer(comm_ctx->xrelay, consume0, consume1);
     return true;
 }
-// a throw after a chunked exchange may have skipped the add kernels that order its second-queue uploads: drain them
-// (no-op unless GGML_SYCL_XCHG_CHUNKS is on)
-catch (const sycl::exception &) { if (comm_ctx_v) ggml_sycl_b50link_xpipe_drain(static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v)->xpipe); return false; }
-catch (...)                     { if (comm_ctx_v) ggml_sycl_b50link_xpipe_drain(static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v)->xpipe); return false; }
+// The add kernels normally order second-queue uploads. Drain them before the meta backend falls back
+// if an exception interrupted submissions.
+catch (...) {
+    if (comm_ctx_v) {
+        auto * comm_ctx = static_cast<ggml_backend_sycl_comm_context *>(comm_ctx_v);
+        ggml_sycl_b50link_xpipe_drain(comm_ctx->xpipe);
+        ggml_sycl_b50link_xchg_abort_overlap(comm_ctx->xrelay);
+    }
+    return false;
+}
 
 #ifdef GGML_SYCL_SSD_TIER
 namespace ssd { namespace gpu { struct provider_v1; } }

@@ -93,6 +93,10 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
 // before its output is read) and the start of the next graph compute (a backstop).
 bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x);
 // caller has drained both queues
+// In overlap mode every user of the shared scratch buffer publishes its final read.
+void ggml_sycl_b50link_xchg_note_consumer(ggml_sycl_b50link_xchg * x, const sycl::event & consume0,
+                                          const sycl::event & consume1);
+void ggml_sycl_b50link_xchg_abort_overlap(ggml_sycl_b50link_xchg * x);
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);
 
 // ---- council r1 item 5: chunked large-message exchange (GGML_SYCL_XCHG_CHUNKS=N, default off; rust/b50-link xpipe.rs) --
