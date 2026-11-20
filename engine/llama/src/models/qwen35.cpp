@@ -496,6 +496,15 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     GGML_ASSERT(hparams.n_layer_nextn > 0 && "QWEN35 MTP requires n_layer_nextn > 0");
     GGML_ASSERT(hparams.n_layer_nextn == 1 && "QWEN35 MTP currently only supports a single MTP block");
 
+    static const bool cache_only_catchup = [] {
+        const char * env = std::getenv("LLAMA_QWEN35_MTP_KV_ONLY");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    // Catch-up batches consume target embeddings to populate this single draft layer's KV.
+    // Only batches that request an output need the query, attention, FFN, or output head.
+    const bool kv_only = cache_only_catchup && n_outputs == 0 && cparams.embeddings_nextn_masked &&
+        !cparams.embeddings && !cparams.training;
+
     const int64_t n_embd_head = hparams.n_embd_head_v();
     GGML_ASSERT(n_embd_head == hparams.n_embd_head_k());
 
@@ -608,7 +617,11 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
 
     cur = build_attn(inp_attn,
             nullptr, nullptr, nullptr,
-            Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
+            Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il, kv_only);
+    if (kv_only) {
+        LLAMA_LOG_DEBUG("%s: MTP KV-only catch-up graph, %u tokens\n", __func__, ubatch.n_tokens);
+        return;
+    }
     cb(cur, "mtp_attn_pregate", il);
 
     cur = ggml_mul(ctx0, cur, ggml_sigmoid(ctx0, gate));
