@@ -11,13 +11,6 @@ import urllib.request
 from pathlib import Path
 
 
-PROMPTS = (
-    "Give a concise explanation of why a glass of ice water collects droplets.",
-    "Write Python code to merge overlapping intervals. Include one example.",
-    "All the blue boxes are empty. This box contains a coin. Can it be blue? Explain.",
-)
-
-
 def canonical(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
 
@@ -47,22 +40,20 @@ def client(port, timeout):
 
 
 def build_prompts(request, corpus_path, sizes, runs):
-    prompts = [(f"short-{index}", prompt) for index, prompt in enumerate(PROMPTS, 1)]
-    if corpus_path:
-        corpus = corpus_path.read_text(encoding="utf-8")
-        prompts = []
-        for size in sizes:
-            for run in range(runs):
-                offset = run * 65_536
-                source = corpus[offset : offset + size * 12]
-                ids = request("tokenize", {"content": source, "add_special": True})["tokens"]
-                suffix = request("tokenize", {
-                    "content": "\n\nSummarize the text above, with examples.\n\nSummary:",
-                    "add_special": False,
-                })["tokens"]
-                if len(ids) < size or size <= len(suffix):
-                    raise ValueError(f"corpus cannot supply {size} tokens at offset {offset}")
-                prompts.append((f"{size}-{run+1}", ids[:size-len(suffix)] + suffix))
+    corpus = corpus_path.read_text(encoding="utf-8")
+    suffix = request("tokenize", {
+        "content": "\n\nSummarize the text above, with examples.\n\nSummary:",
+        "add_special": False,
+    })["tokens"]
+    prompts = []
+    for size in sizes:
+        for run in range(runs):
+            offset = run * 65_536
+            source = corpus[offset : offset + size * 12]
+            ids = request("tokenize", {"content": source, "add_special": True})["tokens"]
+            if len(ids) < size or size <= len(suffix):
+                raise ValueError(f"corpus cannot supply {size} tokens at offset {offset}")
+            prompts.append((f"{size}-{run+1}", ids[:size-len(suffix)] + suffix))
 
     return prompts
 
@@ -92,7 +83,7 @@ def capture(args):
 
     rows = []
     for name, prompt in prompts:
-        if args.corpus and len(prompt) < 49152:
+        if len(prompt) < 49152:
             raise ValueError(f"{name}: measured prompts must contain at least 49152 native token IDs")
         response = complete(prompt, args.tokens)
         tokens = response["tokens"]
@@ -100,7 +91,7 @@ def capture(args):
         if (not isinstance(tokens, list) or len(tokens) != args.tokens
                 or any(type(token) is not int or token < 0 for token in tokens)
                 or response.get("truncated") is True
-                or (isinstance(prompt, list) and timings["prompt_n"] != len(prompt))):
+                or timings["prompt_n"] != len(prompt)):
             raise ValueError(f"{name}: expected a full, uncached completion with native token IDs")
         row = {
             "case": name,
@@ -133,12 +124,13 @@ def capture(args):
     with args.out.open("x", encoding="utf-8") as output:
         json.dump(result, output, indent=2)
         output.write("\n")
-    if args.corpus:
-        for size in args.sizes:
-            group = [row["timings"] for row in rows if row["case"].startswith(f"{size}-")]
-            pp = statistics.median(row["prompt_per_second"] for row in group)
-            tg = statistics.median(row["predicted_per_second"] for row in group)
-            print(f"median {size}: pp={pp:.2f} tg={tg:.2f}")
+    for size in args.sizes:
+        group = [row["timings"] for row in rows if row["case"].startswith(f"{size}-")]
+        if not group:
+            continue
+        pp = statistics.median(row["prompt_per_second"] for row in group)
+        tg = statistics.median(row["predicted_per_second"] for row in group)
+        print(f"median {size}: pp={pp:.2f} tg={tg:.2f}")
     print(f"suite sha256={result['sha256']}")
 
 
@@ -185,7 +177,7 @@ def main():
     run.add_argument("--tokens", type=int, default=96)
     run.add_argument("--timeout", type=int, default=300)
     run.add_argument("--require-draft", action="store_true")
-    run.add_argument("--corpus", type=Path)
+    run.add_argument("--corpus", type=Path, required=True)
     run.add_argument("--sizes", type=int, nargs="+", default=[49152])
     run.add_argument("--runs", type=int, default=3)
     run.add_argument("--case", action="append", help="Only capture this named prompt case. Repeat to select multiple.")
