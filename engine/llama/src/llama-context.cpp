@@ -3557,7 +3557,7 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
 
     // autoengine (HOTX.md): the hot pass and the merge of each pinned layer
     if (model.hot_experts) {
-        res += 64u*model.hot_experts->n_layers();
+        res += (model.hot_experts->peer_experts.empty() ? 64u : 128u)*model.hot_experts->n_layers();
     }
 
     if (cparams.training) {

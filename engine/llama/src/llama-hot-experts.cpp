@@ -495,14 +495,14 @@ std::shared_ptr<llama_hot_experts> hot_create(
     return res;
 }
 
-// Fixed SYCL expert placement for Qwen3.5/3.6 MoE. The original CPU-mapped weights
-// remain available to other graph paths. Each device owns a disjoint range of expert IDs.
+// Flash-Next keeps its full expert bank on the host. Copy a disjoint subset to each
+// GPU at startup, then send each route to its assigned device or the host.
 std::shared_ptr<llama_hot_experts> split_create(
         const llama_model & model,
         const std::vector<ggml_backend_t> & backends,
         const std::map<ggml_backend_buffer_type_t, size_t> & used) {
-    if (model.no_alloc() || model.arch != LLM_ARCH_QWEN35MOE) {
-        throw std::runtime_error("static expert split needs a loaded Qwen3.5/3.6 MoE model");
+    if (model.no_alloc() || model.arch != LLM_ARCH_QWEN4EXP) {
+        throw std::runtime_error("static expert split needs a loaded Qwen3.8 Flash-Next model");
     }
 
     std::array<hot_gpu, 2> gpus{};
@@ -567,18 +567,78 @@ std::shared_ptr<llama_hot_experts> split_create(
         capacity[d] = (int32_t) std::min<size_t>(n_expert, budget[d] / bytes_per_expert);
     }
 
-    const int32_t low = std::max(1, n_expert - capacity[1]);
-    const int32_t high = std::min(n_expert - 1, capacity[0]);
-    if (low > high) {
-        throw std::runtime_error("static expert split cannot fit all experts within the two device budgets (" +
-                std::to_string(capacity[0]) + "+" + std::to_string(capacity[1]) + "/" + std::to_string(n_expert) + ")");
+    // Allow per-tensor alignment, padding and the slot maps in each fixed allocation.
+    for (int d = 0; d < 2; ++d) {
+        capacity[d] = std::max(0, capacity[d] - 1);
     }
-    const int32_t cut = std::clamp(n_expert / 2, low, high);
-    const std::array<int32_t, 2> begin = { 0, cut };
-    const std::array<int32_t, 2> count = { cut, n_expert - cut };
+    const int32_t total_slots = std::min(n_expert, capacity[0] + capacity[1]);
+    const int32_t low = std::max(1, total_slots - capacity[1]);
+    const int32_t high = std::min(total_slots - 1, capacity[0]);
+    if (low > high) {
+        throw std::runtime_error("static expert split needs room for expert slots on both devices");
+    }
+    const int32_t cut = std::clamp(total_slots / 2, low, high);
+    const std::array<int32_t, 2> count = { cut, total_slots - cut };
+
+    const char * path = getenv("AE_HOT_EXPERTS");
+    if (path == nullptr || *path == '\0') {
+        throw std::runtime_error("static expert split requires AE_HOT_EXPERTS with a route ranking");
+    }
+    std::vector<std::vector<int32_t>> rank(n_layer);
+    std::vector<std::vector<bool>> seen(n_layer, std::vector<bool>(n_expert));
+    for (const auto & entry : llama_hot_experts_parse(hot_read_file(path))) {
+        if (entry.layer >= 0 && entry.layer < n_layer && entry.expert >= 0 && entry.expert < n_expert &&
+                !seen[entry.layer][entry.expert]) {
+            rank[entry.layer].push_back(entry.expert);
+            seen[entry.layer][entry.expert] = true;
+        }
+    }
+
+    std::vector<std::array<std::vector<int32_t>, 2>> assignments(n_layer);
+    std::vector<std::vector<int32_t>> cold(n_layer, std::vector<int32_t>(n_expert));
+    for (int32_t il = 0; il < n_layer; ++il) {
+        if (rank[il].empty()) {
+            throw std::runtime_error("missing route ranking for trunk layer " + std::to_string(il));
+        }
+        for (int32_t e = 0; e < n_expert; ++e) {
+            cold[il][e] = e;
+            if (!seen[il][e]) {
+                rank[il].push_back(e);
+            }
+        }
+        // Alternate the high-ranked routes in proportion to each card's capacity.
+        for (int32_t i = 0; i < total_slots; ++i) {
+            const int d = ((i + 1) * count[0] / total_slots > i * count[0] / total_slots) ? 0 : 1;
+            const int32_t expert = rank[il][i];
+            assignments[il][d].push_back(expert);
+            cold[il][expert] = -1;
+        }
+    }
 
     auto res = std::make_shared<llama_hot_experts>();
     res->layers.resize(n_layer);
+    if (total_slots < n_expert) {
+        ggml_context_ptr ctx(ggml_init({ n_layer*ggml_tensor_overhead(), nullptr, true }));
+        if (!ctx) {
+            throw std::runtime_error("could not create the CPU expert map context");
+        }
+        for (int32_t il = 0; il < n_layer; ++il) {
+            auto * map = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_I32, 1, n_expert);
+            ggml_format_name(map, "speed.cold_map-%d", il);
+            res->layers[il].cold_map = map;
+        }
+        ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), ggml_backend_cpu_buffer_type()));
+        if (!buf) {
+            throw std::runtime_error("could not allocate CPU expert maps");
+        }
+        ggml_backend_buffer_set_usage(buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+        for (int32_t il = 0; il < n_layer; ++il) {
+            auto * map = res->layers[il].cold_map;
+            ggml_backend_tensor_set(map, cold[il].data(), 0, ggml_nbytes(map));
+        }
+        res->pimpl->ctxs.emplace_back(std::move(ctx));
+        res->pimpl->bufs.emplace_back(std::move(buf));
+    }
     for (int d = 0; d < 2; ++d) {
         ggml_context_ptr ctx(ggml_init({ (n_matrices + n_layer)*ggml_tensor_overhead(), nullptr, true }));
         if (!ctx) {
@@ -610,15 +670,16 @@ std::shared_ptr<llama_hot_experts> split_create(
             throw std::runtime_error("could not allocate static experts on SYCL" + std::to_string(d));
         }
         ggml_backend_buffer_set_usage(buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-        std::vector<int32_t> remap(n_expert, -1);
-        for (int32_t s = 0; s < count[d]; ++s) {
-            remap[begin[d] + s] = s;
-        }
-
+        std::vector<int32_t> remap(n_expert);
         std::vector<uint8_t> staging;
         for (int32_t il = 0; il < n_layer; ++il) {
             const auto & layer = res->layers[il];
             auto * map = d == 0 ? layer.hot_map : layer.peer_map;
+            const auto & assigned = assignments[il][d];
+            std::fill(remap.begin(), remap.end(), -1);
+            for (int32_t s = 0; s < count[d]; ++s) {
+                remap[assigned[s]] = s;
+            }
             ggml_backend_tensor_set(map, remap.data(), 0, ggml_nbytes(map));
             for (const auto * t : weights[il]) {
                 auto * copy = copies.at(t);
@@ -628,7 +689,7 @@ std::shared_ptr<llama_hot_experts> split_create(
                 const size_t stride = t->nb[2];
                 staging.resize(count[d] * stride);
                 for (int32_t s = 0; s < count[d]; ++s) {
-                    hot_read_expert(model, t, begin[d] + s, staging.data() + s * stride);
+                    hot_read_expert(model, t, assigned[s], staging.data() + s * stride);
                 }
                 ggml_backend_tensor_set(copy, staging.data(), 0, staging.size());
             }
@@ -636,11 +697,11 @@ std::shared_ptr<llama_hot_experts> split_create(
 
         res->pimpl->ctxs.emplace_back(std::move(ctx));
         res->pimpl->bufs.emplace_back(std::move(buf));
-        LLAMA_LOG_WARN("llama_expert_split: SYCL%d experts [%d,%d), %.1f MiB\n",
-                d, begin[d], begin[d] + count[d], mib(bytes));
+        LLAMA_LOG_WARN("llama_expert_split: SYCL%d %d slots per trunk layer, %.1f MiB\n", d, count[d], mib(bytes));
     }
     res->n_layers_hot = n_layer;
-    LLAMA_LOG_WARN("llama_expert_split: active on %d trunk layers, partition %d/%d\n", n_layer, count[0], count[1]);
+    LLAMA_LOG_WARN("llama_expert_split: active on %d trunk layers, partition GPU0/GPU1/CPU %d/%d/%d\n",
+            n_layer, count[0], count[1], n_expert-total_slots);
     return res;
 }
 

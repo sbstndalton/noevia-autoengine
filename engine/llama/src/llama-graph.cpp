@@ -2771,7 +2771,15 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         experts = build_experts(cur, selected_experts, hot_ids, false, 1);
         cb(experts, "ffn_moe_down_hot", il);
         ggml_build_forward_expand(gf, experts);
-        experts = ggml_add(ctx0, experts, build_experts(cur, selected_experts, other_ids, false, hot->peer_map ? 2 : 0));
+        auto * other = build_experts(cur, selected_experts, other_ids, false, hot->peer_map ? 2 : 0);
+        experts = ggml_add(ctx0, experts, other);
+        if (hot->peer_map != nullptr && hot->cold_map != nullptr) {
+            ggml_build_forward_expand(gf, other);
+            auto * cold_ids = ggml_get_rows(ctx0, hot->cold_map, ids);
+            cold_ids = ggml_reshape_2d(ctx0, cold_ids, selected_experts->ne[0], selected_experts->ne[1]);
+            cb(cold_ids, "ffn_moe_cold_ids", il);
+            experts = ggml_add(ctx0, experts, build_experts(cur, selected_experts, cold_ids, false));
+        }
         cb(experts, "ffn_moe_down_merged", il);
     } else {
         experts = build_experts(cur, selected_experts, cache.slots, true);
