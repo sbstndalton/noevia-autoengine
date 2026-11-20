@@ -2051,6 +2051,33 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     //     across disjoint ranges of a file (see get_mapping_ranges)
     pimpl->ctxs_bufs.reserve(ml.ctx_map.size() * ml.files.size());
 
+    // Give the 27B output projection its own early SYCL allocation. The original
+    // tensor metadata and its GGUF source stay in the loader's original context.
+    ggml_context * output_ctx = nullptr;
+    ggml_backend_buffer_ptr output_buffer;
+    const char * head_first = getenv("LLAMA_OUTPUT_HEAD_FIRST");
+    if (!ml.no_alloc && arch == LLM_ARCH_QWEN35 && output != nullptr && output->view_src == nullptr &&
+            head_first != nullptr && strcmp(head_first, "1") == 0) {
+        for (auto & [key, ctx] : ml.ctx_map) {
+            if (key.lazy || ggml_get_tensor(ctx.get(), output->name) != output) {
+                continue;
+            }
+            const std::string name = ggml_backend_buft_name(key.buft);
+            if (ggml_backend_buft_is_host(key.buft) ||
+                    (name.rfind("SYCL", 0) != 0 && name.rfind("Meta(SYCL", 0) != 0)) {
+                break;
+            }
+            output_ctx = ctx.get();
+            output_buffer.reset(ggml_backend_buft_alloc_buffer_n(key.buft, &output, 1));
+            if (!output_buffer) {
+                throw std::runtime_error("cannot allocate the early SYCL output head");
+            }
+            LLAMA_LOG_WARN("%s: early SYCL output head active (%s, %.2f MiB)\n", __func__,
+                    output->name, ggml_backend_buffer_get_size(output_buffer.get()) / 1048576.0);
+            break;
+        }
+    }
+
     for (auto & [ctx_key, ctx_ptr] : ml.ctx_map) {
         ggml_backend_buffer_type_t buft = ctx_key.buft;
         ggml_context * ctx = ctx_ptr.get();
@@ -2107,10 +2134,26 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
                 for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
                     t->buffer = buf; // set dummy buffer for weights so that the backend scheduler won't try to allocate them
                 }
+            } else if (ctx == output_ctx) {
+                bufs.emplace_back(std::move(output_buffer));
+                std::vector<ggml_tensor *> trunk;
+                for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+                    if (t != output) {
+                        trunk.push_back(t);
+                    }
+                }
+                if (!trunk.empty()) {
+                    buf = ggml_backend_buft_alloc_buffer_n(buft, trunk.data(), trunk.size());
+                } else {
+                    buf = nullptr;
+                }
+                if (!trunk.empty() && buf == nullptr) {
+                    throw std::runtime_error(format("unable to allocate %s trunk buffer", ggml_backend_buft_name(buft)));
+                }
             } else {
                 buf = ggml_backend_alloc_ctx_tensors_from_buft(ctx, buft); // real buffer
             }
-            if (buf == nullptr) {
+            if (ctx != output_ctx && buf == nullptr) {
                 throw std::runtime_error(format("unable to allocate %s buffer", ggml_backend_buft_name(buft)));
             }
             // lock the buffers that hold the tensors: a multi_buffer has no base, and its parts are pageable memory when pinning fails
@@ -2128,7 +2171,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
                     mlock_buf->grow_to(ggml_backend_buffer_get_size(lock_buf));
                 }
             }
-            bufs.emplace_back(buf);
+            if (buf != nullptr) {
+                bufs.emplace_back(buf);
+            }
         }
 
         std::vector<ggml_backend_buffer_t> buf_ptrs;
