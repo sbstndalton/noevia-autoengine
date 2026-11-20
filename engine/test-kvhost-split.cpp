@@ -65,6 +65,7 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     auto * k = ggml_new_tensor_2d(cache, GGML_TYPE_Q8_0, width * kv_heads, kv_rows);
     auto * v = ggml_new_tensor_2d(cache, GGML_TYPE_Q8_0, width * kv_heads, kv_rows);
     auto * rows = ggml_new_tensor_1d(cache, GGML_TYPE_I64, tokens);
+    auto * mask = ggml_new_tensor_2d(cache, GGML_TYPE_F16, kv_rows, tokens);
     auto * cache_buf = ggml_backend_alloc_ctx_tensors(cache, cpu);
     check(cache_buf);
     store_q8(k, 50);
@@ -72,6 +73,14 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     std::vector<int64_t> offsets(tokens);
     for (int i = 0; i < tokens; i++) offsets[i] = i;
     ggml_backend_tensor_set(rows, offsets.data(), 0, offsets.size() * sizeof(int64_t));
+    std::vector<ggml_fp16_t> mask_data(kv_rows * tokens);
+    for (int token = 0; token < tokens; token++) {
+        const int valid = kv_rows - std::min(kv_rows / 2, (token + 1) * 17);
+        for (int key = 0; key < kv_rows; key++) {
+            mask_data[key + token * kv_rows] = ggml_fp32_to_fp16(key < valid ? 0.0f : -INFINITY);
+        }
+    }
+    ggml_backend_tensor_set(mask, mask_data.data(), 0, mask_data.size() * sizeof(ggml_fp16_t));
 
     auto * ctx = context();
     ggml_backend_t backends[] = {distributed ? meta : cpu, cpu};
@@ -84,7 +93,7 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     q = ggml_permute(ctx, q, 0, 2, 1, 3);
     auto * k_heads = ggml_view_3d(ctx, k, width, kv_rows, kv_heads, k->nb[1], ggml_row_size(k->type, width), 0);
     auto * v_heads = ggml_view_3d(ctx, v, width, kv_rows, kv_heads, v->nb[1], ggml_row_size(v->type, width), 0);
-    auto * attn = ggml_flash_attn_ext(ctx, q, k_heads, v_heads, nullptr, 0.0625f, 0.0f, 0.0f);
+    auto * attn = ggml_flash_attn_ext(ctx, q, k_heads, v_heads, mask, 0.0625f, 0.0f, 0.0f);
     ggml_backend_sched_set_tensor_backend(sched, attn, cpu);
     auto * out = ggml_mul(ctx, gate, ggml_reshape_2d(ctx, attn, width * heads, tokens));
     if (distributed) out->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
@@ -128,17 +137,19 @@ int main() {
         std::printf("Qwen geometry with %d query rows: max error %.9g\n", tokens, max_diff);
         check(max_diff < 1e-6f);
     }
-    ggml_backend_cpu_set_use_ref(cpu, true);
-    const auto reference = run(meta, cpu, 64, false);
-    ggml_backend_cpu_set_use_ref(cpu, false);
-    const auto candidate = run(meta, cpu, 64, false);
-    float max_error = 0.0f;
-    for (size_t i = 0; i < candidate.size(); i++) {
-        check(std::isfinite(candidate[i]));
-        max_error = std::max(max_error, std::abs(reference[i] - candidate[i]));
+    for (int tokens : {1, 2, 3, 64}) {
+        ggml_backend_cpu_set_use_ref(cpu, true);
+        const auto reference = run(meta, cpu, tokens, false);
+        ggml_backend_cpu_set_use_ref(cpu, false);
+        const auto candidate = run(meta, cpu, tokens, false);
+        float max_error = 0.0f;
+        for (size_t i = 0; i < candidate.size(); i++) {
+            check(std::isfinite(candidate[i]));
+            max_error = std::max(max_error, std::abs(reference[i] - candidate[i]));
+        }
+        std::printf("CPU attention with %d query rows versus untiled reference: max error %.9g\n", tokens, max_error);
+        check(max_error < 1e-5f);
     }
-    std::printf("CPU prefill versus untiled reference: max error %.9g\n", max_error);
-    check(max_error < 1e-5f);
 
     ggml_backend_free(meta);
     ggml_backend_free(cpu);
