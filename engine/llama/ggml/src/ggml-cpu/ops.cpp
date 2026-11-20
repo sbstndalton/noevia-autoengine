@@ -9115,6 +9115,14 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
     const ggml_to_float_t kv_to_float =
         kv_type == GGML_TYPE_Q8_0 ? ggml_get_type_traits(kv_type)->to_float : nullptr;
     GGML_ASSERT(!kv_to_float || DK == DV);
+#if defined(__GNUC__) || defined(__clang__)
+    static const bool prefetch_q8 = [] {
+        const char * flag = getenv("GGML_CPU_FA_Q8_PREFETCH");
+        return flag && flag[0] == '1' && flag[1] == '\0';
+    }();
+    constexpr int prefetch_lead_rows = 8;
+    const bool prefetch = prefetch_q8 && group_q_heads && kv_to_float;
+#endif
     const ggml_from_float_t q_to_q8 = kv_to_float ? ggml_get_type_traits_cpu(kv_type)->from_float : nullptr;
 
     // broadcast factors
@@ -9263,6 +9271,11 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
             // Zero-pad the last tile so the GEMM always operates on KV_TILE_SZ columns
             for (int tk = 0; tk < kv_tile; tk++) {
                 const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;
+#if defined(__GNUC__) || defined(__clang__)
+                if (prefetch && !rows && tk + prefetch_lead_rows < kv_tile) {
+                    __builtin_prefetch(k_data + prefetch_lead_rows * nbk1, 0, 1);
+                }
+#endif
                 if (kv_to_float) {
                     // V packing follows QK. Use its first row as scratch to dequantize K once per tile.
                     kv_to_float(k_data, V32, DK);
@@ -9334,6 +9347,11 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
             // Pack V tile to contiguous F32, zero-padded
             for (int tk = 0; tk < kv_tile; tk++) {
                 const char * v_data = (const char *)v->data + kv_row(ic + tk)*nbv1 + iv2*nbv2 + iv3*nbv3;
+#if defined(__GNUC__) || defined(__clang__)
+                if (prefetch && !rows && tk + prefetch_lead_rows < kv_tile) {
+                    __builtin_prefetch(v_data + prefetch_lead_rows * nbv1, 0, 1);
+                }
+#endif
                 if (kv_to_float) {
                     kv_to_float(v_data, V32 + tk * DV, DV);
                 } else if (kv_type == GGML_TYPE_F16) {
