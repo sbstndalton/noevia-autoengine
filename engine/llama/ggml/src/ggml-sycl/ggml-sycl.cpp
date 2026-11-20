@@ -5548,6 +5548,31 @@ static bool ggml_sycl_mul_mat_glu_dmmv_esimd(ggml_backend_sycl_context & ctx, gg
 }
 #endif
 
+static bool ggml_sycl_trace_ffn_node(const ggml_tensor * node, const char * stage) {
+    static const int layer = ggml_sycl_get_env("GGML_SYCL_TRACE_FFN_LAYER", -1);
+    if (layer < 0 || node->ne[1] < 1 || node->ne[1] > 4) {
+        return false;
+    }
+    char name[GGML_MAX_NAME];
+    snprintf(name, sizeof(name), "ffn_%s-%d", stage, layer);
+    return std::strcmp(node->name, name) == 0;
+}
+
+static uint64_t ggml_sycl_trace_ffn_hash(queue_ptr stream, const ggml_tensor * node) {
+    // The fingerprint covers the whole leading token row, with a fixed diagnostic size bound.
+    if (node->type != GGML_TYPE_F32 || node->ne[0] <= 0 || node->ne[0] > 65536 ||
+        node->nb[0] != sizeof(float)) {
+        return 0;
+    }
+    std::vector<uint8_t> bytes(node->ne[0] * sizeof(float));
+    stream->memcpy(bytes.data(), node->data, bytes.size()).wait_and_throw();
+    uint64_t hash = 14695981039346656037ULL;
+    for (uint8_t byte : bytes) {
+        hash = (hash ^ byte) * 1099511628211ULL;
+    }
+    return hash;
+}
+
 // Fused dense-FFN mat-vec for the {mul_mat(gate), mul_mat(up), GLU} subgraph at node_idx.
 // Returns false if it declined, in which case the caller runs the three nodes normally.
 static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cgraph * cgraph, int node_idx) {
@@ -5568,30 +5593,50 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
         return false;
     }
 
+    const bool trace = ggml_sycl_trace_ffn_node(glu, "swiglu") || ggml_sycl_trace_ffn_node(glu, "geglu");
+    const uint64_t input_hash = trace ? ggml_sycl_trace_ffn_hash(ctx.stream(), act) : 0;
+    const auto finish = [&](const char * path, bool ok) {
+        if (trace && ok) {
+            const uint64_t output_hash = ggml_sycl_trace_ffn_hash(ctx.stream(), glu);
+            GGML_LOG_INFO("[sycl-ffn] dev=%d %s path=%s rows=%" PRId64 " gate=%s up=%s input=%016" PRIx64
+                          " output=%016" PRIx64 "\n", ctx.device, glu->name, path, act->ne[1],
+                          ggml_type_name(wg->type), ggml_type_name(wu->type), input_hash, output_hash);
+        }
+        return ok;
+    };
+
+    // Both widths can use the same masked XMX tile. Preserve the usual ESIMD preference
+    // for single-row decode unless alignment is requested for an XMX-eligible pair.
+    static const bool align_ffn = ggml_sycl_get_env("GGML_SYCL_ALIGN_FFN_DECODE", 0) == 1;
+    const auto try_xmx = [&]() {
+        if (g_ggml_sycl_prioritize_dmmv || wg->type != wu->type || !ggml_sycl_xmx_supports_type(wu->type) ||
+            gate->src[1] != act || act->ne[1] < ggml_sycl_xmx_min_cols(wu->type) ||
+            act->ne[1] > g_ggml_sycl_xmx_glu_max_cols) {
+            return false;
+        }
+        opt_for_reorder(&ctx, wu, act, up, mul_mat_algo::MMVQ);
+        opt_for_reorder(&ctx, wg, act, gate, mul_mat_algo::MMVQ);
+        return can_use_xmx_batch(ctx.device, wu, act) && can_use_xmx_batch(ctx.device, wg, act) &&
+            ggml_sycl_mul_mat_glu_xmx(ctx, glu, up, wu, wg, act);
+    };
+    const bool xmx_first = align_ffn && g_ggml_sycl_xmx_fixed_decode_tile && act->ne[1] == 1;
+    if (xmx_first && try_xmx()) {
+        return finish("xmx", true);
+    }
+
 #ifdef GGML_SYCL_DMMV_HAS_ESIMD
-    // single-column same-type K-quant or Q8_0 pairs take the ESIMD kernel, as the unfused mul-mats
-    // would via DMMV; if the reorder layout could not be installed, fall through to mmvq
     if (g_ggml_sycl_enable_esimd && wu->type == wg->type && act->ne[1] == 1 &&
         ggml_sycl_supports_reorder_esimd(wu->type) &&
         ggml_sycl_mul_mat_glu_dmmv_esimd(ctx, glu, gate, up, wu, wg, act)) {
-        return true;
+        return finish("esimd", true);
     }
 #endif
 
-    // with DMMV prioritised the unfused path would not have gone through mmvq at all
     if (g_ggml_sycl_prioritize_dmmv) {
         return false;
     }
-
-    // gate and up of one type the XMX kernel handles, it needs the reorder layout like the unfused mmvq path
-    if (wg->type == wu->type && ggml_sycl_xmx_supports_type(wu->type) && gate->src[1] == act &&
-        act->ne[1] >= ggml_sycl_xmx_min_cols(wu->type) && act->ne[1] <= g_ggml_sycl_xmx_glu_max_cols) {
-        opt_for_reorder(&ctx, wu, act, up, mul_mat_algo::MMVQ);
-        opt_for_reorder(&ctx, wg, act, gate, mul_mat_algo::MMVQ);
-        if (can_use_xmx_batch(ctx.device, wu, act) && can_use_xmx_batch(ctx.device, wg, act) &&
-            ggml_sycl_mul_mat_glu_xmx(ctx, glu, up, wu, wg, act)) {
-            return true;
-        }
+    if (!xmx_first && try_xmx()) {
+        return finish("xmx", true);
     }
 
     // the kernels below take up to MMVQ_MAX_BATCH_SIZE columns, a wider batch got here for the XMX kernel
@@ -5610,7 +5655,7 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
         if (!is_plain_type(wu->type) || !is_plain_type(wg->type)) {
             return false;
         }
-        return ggml_sycl_mul_mat_glu_mmvq_plain(ctx, glu, gate, up, wu, wg, act);
+        return finish("mmvq-plain", ggml_sycl_mul_mat_glu_mmvq_plain(ctx, glu, gate, up, wu, wg, act));
     }
 
     // past 5 columns the two unfused q5_K GEMVs are faster than the fused kernel
@@ -5647,11 +5692,11 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
     quantize_row_q8_1_sycl<quantize_and_reorder_q8_1_soa>((const float *) act->data, src1_ddq, (int) ne00, (int) ne11,
                                                           src1_padded_cols, stream);
 
-    return ggml_sycl_mul_mat_vec_q_glu_reorder(wu->type, ggml_get_glu_op(glu), wu->data, wg->data, src1_ddq,
+    return finish("mmvq-reorder", ggml_sycl_mul_mat_vec_q_glu_reorder(wu->type, ggml_get_glu_op(glu), wu->data, wg->data, src1_ddq,
                                                (float *) glu->data, (int) ne00, (int) wu->ne[1], (int) ne11,
                                                /*stride_col_y_bytes=*/src1_padded_cols * (int) sizeof(block_q8_1) /
                                                    QK8_1,
-                                               /*stride_col_dst=*/(int) glu->ne[0], stream);
+                                               /*stride_col_dst=*/(int) glu->ne[0], stream));
 }
 
 // Batch the run of consecutive L2_NORM siblings starting at node_idx into one launch.
@@ -7003,7 +7048,15 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
             continue;
         }
 
+        const bool trace_down = node->op == GGML_OP_MUL_MAT && ggml_sycl_trace_ffn_node(node, "out");
+        const uint64_t trace_input = trace_down ? ggml_sycl_trace_ffn_hash(sycl_ctx->stream(), node->src[1]) : 0;
         bool ok = ggml_sycl_compute_forward(*sycl_ctx, node);
+        if (trace_down && ok) {
+            const uint64_t trace_output = ggml_sycl_trace_ffn_hash(sycl_ctx->stream(), node);
+            GGML_LOG_INFO("[sycl-ffn] dev=%d %s rows=%" PRId64 " weight=%s input=%016" PRIx64
+                          " output=%016" PRIx64 "\n", sycl_ctx->device, node->name, node->ne[1],
+                          ggml_type_name(node->src[0]->type), trace_input, trace_output);
+        }
         if (!ok) {
             GGML_LOG_ERROR("%s: error: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
         }
