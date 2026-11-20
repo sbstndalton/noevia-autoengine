@@ -16,7 +16,7 @@ cmake --build "$build" -j 8 --target llama ggml-base test-hot-experts
     "$here/test-kvhost-split.cpp" -L "$build/bin" -Wl,-rpath,"$build/bin" \
     -lggml -lggml-base -lggml-cpu -o "$build/bin/test-kvhost-split"
 "$build/bin/test-kvhost-split"
-for lib in libllama libggml-base; do
+for lib in libllama libggml-base libggml-cpu; do
     source=$(readlink -f "$build/bin/$lib.so")
     cp "$source" "$out/${source##*/}.next"
     mv "$out/${source##*/}.next" "$out/${source##*/}"
