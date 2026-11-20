@@ -17,6 +17,9 @@
 
 #if GGML_SYCL_DNNL
 
+#include <cstdlib>
+#include <cstring>
+
 #include "dnnl.hpp"
 #include "dnnl_sycl.hpp"
 
@@ -56,6 +59,17 @@ public:
         const auto c_md    = dnnl::memory::desc(c_dims, ct, c_strides);
         dnnl::primitive_attr primitive_attr;
         primitive_attr.set_scratchpad_mode(dnnl::scratchpad_mode::user);
+        static const bool deterministic = [] {
+            const char * env = std::getenv("GGML_SYCL_DNN_DETERMINISTIC");
+            const bool enabled = env && std::strcmp(env, "1") == 0;
+            if (enabled) {
+                GGML_LOG_INFO("SYCL oneDNN matmul: deterministic primitive attribute enabled\n");
+            }
+            return enabled;
+        }();
+        if (deterministic) {
+            primitive_attr.set_deterministic(true);
+        }
 
 #ifdef GGML_SYCL_F16
         primitive_attr.set_fpmath_mode(dnnl::fpmath_mode::f16);
