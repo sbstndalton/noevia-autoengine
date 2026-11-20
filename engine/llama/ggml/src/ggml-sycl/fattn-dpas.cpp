@@ -565,7 +565,7 @@ static void fattn_dpas_kernel(const fa_dpas_params p, const int nkvh, const int 
 }
 
 template <int D, int NR16, int KG, int TC, int ST, bool Q8>
-static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst, bool single_query_tiles = false) {
     constexpr int TK = 16 * KG;
 
     const ggml_tensor * Q    = dst->src[0];
@@ -587,7 +587,7 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst) 
     p.dst  = (float *) dst->data;
     memcpy(&p.scale, (const float *) dst->op_params + 0, sizeof(float));
     p.G    = Q->ne[2] / K->ne[2];
-    p.nq   = std::max(1, std::min(ne01, 16 * NR16 / p.G));
+    p.nq   = single_query_tiles ? 1 : std::max(1, std::min(ne01, 16 * NR16 / p.G));
     p.nqc  = (ne01 + p.nq - 1) / p.nq;
     p.ne01 = ne01;
     p.ne02 = Q->ne[2];
@@ -610,7 +610,8 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst) 
     const int xe_cores = std::max(1, ggml_sycl_info().devices[ctx.device].nsm * 2);
     const int wave     = xe_cores * (NR16 == 1 ? 4 : 2);
     const int ntiles   = (ne11 + TK - 1) / TK;
-    int nsplit = std::max(1, std::min(wave / (nkvh * ne03 * p.nqc), ntiles));
+    const int query_tiles_per_wave = single_query_tiles ? 1 : p.nqc;
+    int nsplit = std::max(1, std::min(wave / (nkvh * ne03 * query_tiles_per_wave), ntiles));
     p.chunk    = ((ntiles + nsplit - 1) / nsplit) * TK;
     nsplit     = (ne11 + p.chunk - 1) / p.chunk;
     p.nsplit   = nsplit;
@@ -675,6 +676,15 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
         }
         if (verify_plan == 2) {
             fattn_dpas_case<256, 2, 8, 3, 0, Q8>(ctx, dst);
+            return;
+        }
+        if (verify_plan == 3) {
+            // Keep each row's split-K reduction identical to a single-query launch.
+            if (aligned16) {
+                fattn_dpas_case<256, 1, 8, 1, 1, Q8>(ctx, dst, true);
+            } else {
+                fattn_dpas_case<256, 1, 16, 1, 0, Q8>(ctx, dst, true);
+            }
             return;
         }
     }
