@@ -2573,7 +2573,9 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         for (ggml_tensor * w : exps) {
             // the device copy has no Hadamard transform or precision policy entry of its own: such layers stay single-pass
             if (hot != nullptr && w != nullptr &&
-                    (model.hot_experts->get_experts(w) == nullptr || (hdmd != nullptr && hdmd->rot.count(w) > 0) ||
+                    (model.hot_experts->get_experts(w) == nullptr ||
+                     (hot->peer_map != nullptr && model.hot_experts->get_experts(w, true) == nullptr) ||
+                     (hdmd != nullptr && hdmd->rot.count(w) > 0) ||
                      (prec_policy != nullptr && prec_policy->prec_src1.count(w) > 0))) {
                 hot = nullptr;
             }
@@ -2582,11 +2584,11 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
 
     // the experts selected by mm_ids, up to the down projection, from the MoE cache if cached
     // ids are the selected experts, for the biases and scales
-    // hot_pass: read the device copies of the hot experts (mm_ids are their slots)
-    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached, bool hot_pass = false) {
+    // device_copy is zero for the original weights, one for the first copy, and two for its peer.
+    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached, int device_copy = 0) {
         auto build_lora_mm_id = [&](ggml_tensor * w, ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * w_s, ggml_tensor * mm_ids, bool cached) {
-            if (hot_pass) {
-                return this->build_lora_mm_id(model.hot_experts->get_experts(w), cur, ids, w_s, mm_ids, false);
+            if (device_copy != 0) {
+                return this->build_lora_mm_id(model.hot_experts->get_experts(w, device_copy == 2), cur, ids, w_s, mm_ids, false);
             }
             return this->build_lora_mm_id(w, cur, ids, w_s, mm_ids, cached);
         };
@@ -2761,15 +2763,15 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         ggml_tensor * hot_ids = ggml_get_rows(ctx0, hot->hot_map, ids); // [1, n_expert_used*n_tokens]
         hot_ids = ggml_reshape_2d(ctx0, hot_ids, selected_experts->ne[0], selected_experts->ne[1]);
         cb(hot_ids, "ffn_moe_hot_ids", il);
-        ggml_tensor * cold_ids = ggml_get_rows(ctx0, hot->cold_map, ids);
-        cold_ids = ggml_reshape_2d(ctx0, cold_ids, selected_experts->ne[0], selected_experts->ne[1]);
-        cb(cold_ids, "ffn_moe_cold_ids", il);
+        ggml_tensor * other_ids = ggml_get_rows(ctx0, hot->peer_map ? hot->peer_map : hot->cold_map, ids);
+        other_ids = ggml_reshape_2d(ctx0, other_ids, selected_experts->ne[0], selected_experts->ne[1]);
+        cb(other_ids, hot->peer_map ? "ffn_moe_peer_ids" : "ffn_moe_cold_ids", il);
 
-        // the hot pass first, so that the device computes it while the host computes the cold one
-        experts = build_experts(cur, selected_experts, hot_ids, false, true);
+        // Preserve the original route indices so the weighted expert outputs sum in the original order.
+        experts = build_experts(cur, selected_experts, hot_ids, false, 1);
         cb(experts, "ffn_moe_down_hot", il);
         ggml_build_forward_expand(gf, experts);
-        experts = ggml_add(ctx0, experts, build_experts(cur, selected_experts, cold_ids, false));
+        experts = ggml_add(ctx0, experts, build_experts(cur, selected_experts, other_ids, false, hot->peer_map ? 2 : 0));
         cb(experts, "ffn_moe_down_merged", il);
     } else {
         experts = build_experts(cur, selected_experts, cache.slots, true);

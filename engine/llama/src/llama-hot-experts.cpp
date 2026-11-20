@@ -46,9 +46,10 @@ const llama_hot_experts::layer * llama_hot_experts::get_layer(int32_t il) const 
     return &layers[il];
 }
 
-ggml_tensor * llama_hot_experts::get_experts(const ggml_tensor * w) const {
-    const auto it = experts.find(w);
-    return it == experts.end() ? nullptr : it->second;
+ggml_tensor * llama_hot_experts::get_experts(const ggml_tensor * w, bool peer) const {
+    const auto & copies = peer ? peer_experts : experts;
+    const auto it = copies.find(w);
+    return it == copies.end() ? nullptr : it->second;
 }
 
 std::map<ggml_backend_buffer_type_t, size_t> llama_hot_experts::memory_breakdown() const {
@@ -494,11 +495,161 @@ std::shared_ptr<llama_hot_experts> hot_create(
     return res;
 }
 
+// Fixed SYCL expert placement for Qwen3.5/3.6 MoE. The original CPU-mapped weights
+// remain available to other graph paths. Each device owns a disjoint range of expert IDs.
+std::shared_ptr<llama_hot_experts> split_create(
+        const llama_model & model,
+        const std::vector<ggml_backend_t> & backends,
+        const std::map<ggml_backend_buffer_type_t, size_t> & used) {
+    if (model.no_alloc() || model.arch != LLM_ARCH_QWEN35MOE) {
+        throw std::runtime_error("static expert split needs a loaded Qwen3.5/3.6 MoE model");
+    }
+
+    std::array<hot_gpu, 2> gpus{};
+    for (auto backend : backends) {
+        auto dev = ggml_backend_get_device(backend);
+        if (!dev) {
+            continue;
+        }
+        const std::string name = ggml_backend_dev_name(dev);
+        for (int d = 0; d < 2; ++d) {
+            if (name == "SYCL" + std::to_string(d)) {
+                gpus[d] = { dev, backend, ggml_backend_dev_buffer_type(dev) };
+            }
+        }
+    }
+    if (!gpus[0].dev || !gpus[1].dev) {
+        throw std::runtime_error("static expert split requires SYCL0 and SYCL1");
+    }
+    const size_t cap_mib = hot_env_mib("AE_STATIC_EXPERT_GPU0_MIB", 0);
+    if (cap_mib == 0 || cap_mib > 10240) {
+        throw std::runtime_error("set AE_STATIC_EXPERT_GPU0_MIB to the GPU0 process budget (1..10240 MiB)");
+    }
+
+    const int32_t n_layer = model.hparams.n_layer();
+    const int32_t n_expert = model.hparams.n_expert;
+    size_t bytes_per_expert = 0;
+    size_t n_matrices = 0;
+    std::vector<std::vector<ggml_tensor *>> weights;
+    for (int32_t il = 0; il < n_layer; ++il) {
+        auto tensors = hot_layer_experts(model.layers[il]);
+        if (tensors.empty()) {
+            throw std::runtime_error("static expert split needs routed expert weights at every trunk layer");
+        }
+        for (const auto * t : tensors) {
+            if (t->ne[2] != n_expert || t->ne[3] != 1 || !ggml_is_contiguous(t) ||
+                    !hot_is_cpu_resident(t) || !hot_readable(model, t) ||
+                    model.hdmd.rot.count(t) > 0 || model.prec_policy.prec_src1.count(t) > 0) {
+                throw std::runtime_error(std::string("static expert split requires ordinary CPU experts: ") + t->name);
+            }
+            bytes_per_expert += t->nb[2];
+        }
+        n_matrices += tensors.size();
+        weights.push_back(std::move(tensors));
+    }
+    if (n_expert < 2 || bytes_per_expert == 0) {
+        throw std::runtime_error("static expert split needs at least two experts");
+    }
+
+    constexpr size_t MiB = 1024 * 1024;
+    std::array<size_t, 2> budget{};
+    std::array<int32_t, 2> capacity{};
+    for (int d = 0; d < 2; ++d) {
+        size_t free = 0, total = 0;
+        ggml_backend_dev_memory(gpus[d].dev, &free, &total);
+        const auto it = used.find(gpus[d].buft);
+        const size_t ours = it == used.end() ? 0 : it->second;
+        const size_t cap = d == 0 ? cap_mib * MiB : total;
+        const size_t available = std::min(free, cap > ours ? cap - ours : 0);
+        // Extra graph inputs, scratch, driver allocations and potential draft context.
+        const size_t reserve = 1024 * MiB;
+        budget[d] = available > reserve ? available - reserve : 0;
+        capacity[d] = (int32_t) std::min<size_t>(n_expert, budget[d] / bytes_per_expert);
+    }
+
+    const int32_t low = std::max(1, n_expert - capacity[1]);
+    const int32_t high = std::min(n_expert - 1, capacity[0]);
+    if (low > high) {
+        throw std::runtime_error("static expert split cannot fit all experts within the two device budgets (" +
+                std::to_string(capacity[0]) + "+" + std::to_string(capacity[1]) + "/" + std::to_string(n_expert) + ")");
+    }
+    const int32_t cut = std::clamp(n_expert / 2, low, high);
+    const std::array<int32_t, 2> begin = { 0, cut };
+    const std::array<int32_t, 2> count = { cut, n_expert - cut };
+
+    auto res = std::make_shared<llama_hot_experts>();
+    res->layers.resize(n_layer);
+    for (int d = 0; d < 2; ++d) {
+        ggml_context_ptr ctx(ggml_init({ (n_matrices + n_layer)*ggml_tensor_overhead(), nullptr, true }));
+        if (!ctx) {
+            throw std::runtime_error("could not create static expert metadata context");
+        }
+        auto & copies = d == 0 ? res->experts : res->peer_experts;
+        for (int32_t il = 0; il < n_layer; ++il) {
+            auto & layer = res->layers[il];
+            auto * map = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_I32, 1, n_expert);
+            ggml_format_name(map, "speed.expert_map%d-%d", d, il);
+            if (d == 0) {
+                layer.n_hot = count[d];
+                layer.hot_map = map;
+            } else {
+                layer.peer_map = map;
+            }
+            for (const auto * t : weights[il]) {
+                auto * copy = ggml_new_tensor_3d(ctx.get(), t->type, t->ne[0], t->ne[1], count[d]);
+                ggml_format_name(copy, "speed%d.%s", d, t->name);
+                copies.emplace(t, copy);
+            }
+        }
+        const size_t bytes = ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), gpus[d].buft);
+        if (bytes > budget[d]) {
+            throw std::runtime_error("static expert split exceeds the aligned buffer budget on SYCL" + std::to_string(d));
+        }
+        ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), gpus[d].buft));
+        if (!buf) {
+            throw std::runtime_error("could not allocate static experts on SYCL" + std::to_string(d));
+        }
+        ggml_backend_buffer_set_usage(buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+        std::vector<int32_t> remap(n_expert, -1);
+        for (int32_t s = 0; s < count[d]; ++s) {
+            remap[begin[d] + s] = s;
+        }
+
+        std::vector<uint8_t> staging;
+        for (int32_t il = 0; il < n_layer; ++il) {
+            const auto & layer = res->layers[il];
+            auto * map = d == 0 ? layer.hot_map : layer.peer_map;
+            ggml_backend_tensor_set(map, remap.data(), 0, ggml_nbytes(map));
+            for (const auto * t : weights[il]) {
+                auto * copy = copies.at(t);
+                if (!hot_supported(gpus[d].backend, copy, map, model.hparams.n_expert_used_max())) {
+                    throw std::runtime_error(std::string("static split backend does not support ") + t->name);
+                }
+                const size_t stride = t->nb[2];
+                staging.resize(count[d] * stride);
+                for (int32_t s = 0; s < count[d]; ++s) {
+                    hot_read_expert(model, t, begin[d] + s, staging.data() + s * stride);
+                }
+                ggml_backend_tensor_set(copy, staging.data(), 0, staging.size());
+            }
+        }
+
+        res->pimpl->ctxs.emplace_back(std::move(ctx));
+        res->pimpl->bufs.emplace_back(std::move(buf));
+        LLAMA_LOG_WARN("llama_expert_split: SYCL%d experts [%d,%d), %.1f MiB\n",
+                d, begin[d], begin[d] + count[d], mib(bytes));
+    }
+    res->n_layers_hot = n_layer;
+    LLAMA_LOG_WARN("llama_expert_split: active on %d trunk layers, partition %d/%d\n", n_layer, count[0], count[1]);
+    return res;
+}
+
 } // namespace
 
 bool llama_hot_experts_enabled() {
     const char * path = getenv("AE_HOT_EXPERTS");
-    return path != nullptr && *path != '\0';
+    const char * split = getenv("AE_STATIC_EXPERT_SPLIT");
+    return (path != nullptr && *path != '\0') || (split != nullptr && strcmp(split, "1") == 0);
 }
 
 bool llama_hot_experts_init(
@@ -513,7 +664,12 @@ bool llama_hot_experts_init(
         return false; // another context of the model made it (or failed to)
     }
     try {
-        model.hot_experts = hot_create(model, backends, used, getenv("AE_HOT_EXPERTS"));
+        const char * split = getenv("AE_STATIC_EXPERT_SPLIT");
+        if (split != nullptr && strcmp(split, "1") == 0) {
+            model.hot_experts = split_create(model, backends, used);
+        } else {
+            model.hot_experts = hot_create(model, backends, used, getenv("AE_HOT_EXPERTS"));
+        }
     } catch (const std::exception & err) {
         LLAMA_LOG_ERROR("llama_hot_experts: %s; hot-expert pin disabled\n", err.what());
         model.hot_experts = std::make_shared<llama_hot_experts>();
