@@ -2143,7 +2143,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
                     }
                 }
                 if (!trunk.empty()) {
-                    buf = ggml_backend_buft_alloc_buffer_n(buft, trunk.data(), trunk.size());
+                    buf = ggml_backend_buft_alloc_buffer_n(buft, trunk.data(), (int) trunk.size());
                 } else {
                     buf = nullptr;
                 }
@@ -2157,7 +2157,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
                 throw std::runtime_error(format("unable to allocate %s buffer", ggml_backend_buft_name(buft)));
             }
             // lock the buffers that hold the tensors: a multi_buffer has no base, and its parts are pageable memory when pinning fails
-            if (use_mlock && !ml.no_alloc && ggml_backend_buffer_is_host(buf)) {
+            if (buf != nullptr && use_mlock && !ml.no_alloc && ggml_backend_buffer_is_host(buf)) {
                 std::vector<ggml_backend_buffer_t> lock_bufs;
                 for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
                     if (t->buffer != nullptr && std::find(lock_bufs.begin(), lock_bufs.end(), t->buffer) == lock_bufs.end()) {
