@@ -663,6 +663,22 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
                     (uintptr_t) t->data % 16 == 0;
     }
 
+
+    // Use one launch plan for small decode and verification batches. With six queries per KV
+    // head the three tokens occupy three score tiles. A three-tile job loads each K block
+    // once and shares it across those score tiles, while V is already shared by the kernel.
+    static const int verify_plan = ggml_sycl_get_env("GGML_SYCL_FA_DPAS_VERIFY_PLAN", 0);
+    if (Q8 && D == 256 && G == 6 && ne01 <= 3 && K->ne[1] >= 49152) {
+        if (verify_plan == 1) {
+            fattn_dpas_case<256, 2, 8, 2, 0, Q8>(ctx, dst);
+            return;
+        }
+        if (verify_plan == 2) {
+            fattn_dpas_case<256, 2, 8, 3, 0, Q8>(ctx, dst);
+            return;
+        }
+    }
+
     // single token decode: staged K/V tiles are faster at long context
     if (D == 256 && ne01 == 1 && G <= 16 && aligned16) {
         fattn_dpas_case<256, 1, 8, 1, 1, Q8>(ctx, dst);

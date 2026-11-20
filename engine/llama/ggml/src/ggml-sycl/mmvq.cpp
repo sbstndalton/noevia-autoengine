@@ -3190,10 +3190,10 @@ static void launch_mul_mat_vec_q_reorder_glu(const void * vx, const void * vgate
 // nodes separately.
 // ---------------------------------------------------------------------------
 template <int qi_g, typename block_g_t, int vdr_g, vec_dot_q_sycl_t vec_dot_g,
-          int qi_u, typename block_u_t, int vdr_u, vec_dot_q_sycl_t vec_dot_u, int ncols_dst>
+          int qi_u, typename block_u_t, int vdr_u, vec_dot_q_sycl_t vec_dot_u, int ncols_dst, bool masked>
 static void mul_mat_vec_q_glu(const void * __restrict__ vxg, const void * __restrict__ vxu,
                               const void * __restrict__ vy, float * __restrict__ dst, const int ncols,
-                              const int nrows, const int stride_col_y, const int stride_col_dst,
+                              const int nrows, const int stride_col_y, const int stride_col_dst, const int active_cols,
                               const ggml_glu_op glu_op, const sycl::nd_item<3> & item_ct1) {
     static_assert(QK_K % QK8_1 == 0);
     const int row = item_ct1.get_group(2) * item_ct1.get_local_range(1) + item_ct1.get_local_id(1);
@@ -3216,6 +3216,9 @@ static void mul_mat_vec_q_glu(const void * __restrict__ vxg, const void * __rest
             const int iqs = elem + vdr_g * (item_ct1.get_local_id(2) % (qi_g / vdr_g));
 #pragma unroll
             for (int j = 0; j < ncols_dst; ++j) {
+                if (masked && j >= active_cols) {
+                    continue;
+                }
                 tmpg[j] += vec_dot_g(&xg[ibx], &y[j * stride_col_y + iby], iqs);
             }
         }
@@ -3227,6 +3230,9 @@ static void mul_mat_vec_q_glu(const void * __restrict__ vxg, const void * __rest
             const int iqs = elem + vdr_u * (item_ct1.get_local_id(2) % (qi_u / vdr_u));
 #pragma unroll
             for (int j = 0; j < ncols_dst; ++j) {
+                if (masked && j >= active_cols) {
+                    continue;
+                }
                 tmpu[j] += vec_dot_u(&xu[ibx], &y[j * stride_col_y + iby], iqs);
             }
         }
@@ -3243,6 +3249,9 @@ static void mul_mat_vec_q_glu(const void * __restrict__ vxg, const void * __rest
     if (item_ct1.get_local_id(2) == 0) {
 #pragma unroll
         for (int j = 0; j < ncols_dst; ++j) {
+            if (masked && j >= active_cols) {
+                continue;
+            }
             // uniform across the launch; the dispatcher only accepts SWIGLU and GEGLU
             const float gate = glu_op == GGML_GLU_OP_SWIGLU ? op_silu(tmpg[j]) : op_gelu(tmpg[j]);
             dst[j * stride_col_dst + row] = gate * tmpu[j];
@@ -3251,11 +3260,11 @@ static void mul_mat_vec_q_glu(const void * __restrict__ vxg, const void * __rest
 }
 
 template <int qi_g, typename block_g_t, int vdr_g, vec_dot_q_sycl_t vec_dot_g,
-          int qi_u, typename block_u_t, int vdr_u, vec_dot_q_sycl_t vec_dot_u, int ncols_dst>
+          int qi_u, typename block_u_t, int vdr_u, vec_dot_q_sycl_t vec_dot_u, int ncols_dst, bool masked = false>
 static void launch_mul_mat_vec_q_glu(const void * vxg, const void * vxu, const void * vy, float * dst,
                                      const int ncols, const int nrows, const int stride_col_y,
                                      const int stride_col_dst, const ggml_glu_op glu_op,
-                                     dpct::queue_ptr stream) {
+                                     dpct::queue_ptr stream, const int active_cols = ncols_dst) {
     GGML_ASSERT(ncols % QK_K == 0);
     const int            block_num_y = (nrows + GGML_SYCL_MMV_Y - 1) / GGML_SYCL_MMV_Y;
     const sycl::range<3> block_nums(1, 1, block_num_y);
@@ -3264,9 +3273,9 @@ static void launch_mul_mat_vec_q_glu(const void * vxg, const void * vxu, const v
         cgh.parallel_for(sycl::nd_range<3>(block_nums * block_dims, block_dims),
                          [=](sycl::nd_item<3> nd_item) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
                              mul_mat_vec_q_glu<qi_g, block_g_t, vdr_g, vec_dot_g,
-                                               qi_u, block_u_t, vdr_u, vec_dot_u, ncols_dst>(
+                                               qi_u, block_u_t, vdr_u, vec_dot_u, ncols_dst, masked>(
                                  vxg, vxu, vy, dst, ncols, nrows, stride_col_y, stride_col_dst,
-                                 glu_op, nd_item);
+                                 active_cols, glu_op, nd_item);
                          });
     });
 }
@@ -3281,6 +3290,13 @@ static bool dispatch_mul_mat_vec_q_glu_plain(const void * vgate, const void * vu
                                              const int stride_col_y, const int stride_col_dst,
                                              const ggml_glu_op glu_op, dpct::queue_ptr stream,
                                              const int ncols_dst) {
+    static const bool align_plain_glu = ggml_sycl_get_env("GGML_SYCL_ALIGN_PLAIN_GLU", 0) == 1;
+    if (align_plain_glu && ncols_dst >= 1 && ncols_dst <= 3) {
+        launch_mul_mat_vec_q_glu<qi_g, block_g_t, vdr_g, vec_dot_g,
+                                 qi_u, block_u_t, vdr_u, vec_dot_u, 3, true>(
+            vgate, vup, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, glu_op, stream, ncols_dst);
+        return true;
+    }
     switch (ncols_dst) {
         case 1:
             launch_mul_mat_vec_q_glu<qi_g, block_g_t, vdr_g, vec_dot_g,
