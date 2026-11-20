@@ -1,0 +1,253 @@
+# B50 inference speed: every idea the owner gave, with status (2026-11-21)
+GOAL (owner): speed up inference using EVERYTHING the owner has given. Rules: real engine code with a measured gain; every test prompt >= 48K tokens (49152); scope Qwen3.8-27B, Qwen3.8 Flash-Next IQ3_XXS, Flint; one uncached 49152-token request for screening; builds on N5; push branches often.
+
+## Source 1: inferzero (Intel Arc engine, Apache 2.0, ideas only; full note at speed-ideas/IDEAS-inferzero.md)
+1. Expert-parallel split of an MoE across two cards: TRIED round 1 on Flash-Next (ranked split): slower, tokens changed -> dropped. (Their 35B-A3B gain was a different setup; revisit only with dynamic residency.)
+2. GEMV weight layout regroup + output head allocated first: head-first no repeatable gain; our GEMV defaults already 249 vs 148 GB/s Q4_K, 285 vs 70 Q8_0 -> dropped.
+3. Layer-major prefill with decode-once (dequantize each matrix once per prompt, int8 requant of Q4_K/Q5_K): OPEN, not tried (prefill 285-326 tok/s on the 27B is the weak spot at 48K+).
+4. Recorded command lists / batched submission (kernel launch overhead): measured ~2,093 launches and 5.5 ms launch-call time per token on the 27B; device exchange/waits dominate; event-ordered relay gave +2% (22.1 -> 22.8 tok/s). OPEN: more overlap.
+5. Batched multi-slot decoding: TRIED round 2: 2 and 4 slots fit 128K but little cold-throughput gain and tokens changed -> keep one slot.
+6. MTP/speculative verification exactness (bit-identical verify rows): IN PROGRESS (round-4 Sol agent, branch speed-ideas-4).
+7. CPU computes RAM-resident weights/KV so only activations cross PCIe: IN PROGRESS for KV (kvhost-split agent).
+8. XMX prompt GEMM with integer-sum self-check vs DP4a: OPEN, high effort.
+Test habits to keep: logit/token hashes before and after every change, KL vs f32 reference, startup kernel self-check, speculative output equals plain greedy, alternated A/B runs.
+
+## Source 2: Basalt (NVIDIA engine, MIT; ideas only; UI reference parked until after the Rust port; source at engine-view/reference/basalt-src, SPEC-ADOPT.md)
+1. Expert cache in VRAM with resident-experts and prefetch (hit-rate and PCIe-share log fields): OPEN for Flash-Next (hot-expert table speed-ideas/flashnext-0300-hot.tsv; earlier XeMaya engine reached 27.3 tok/s at 14K with residency vs our 18.0). HIGH expected gain.
+2. int8 KV cache: DONE (q8_0 KV; 4-bit rejected by owner).
+3. MTP / DSpark / DFlash drafting: MTP done; DFlash files exist (candidates/hf-downloads/qwen3.8-27b-dflash2): OPEN, untested in our engine.
+4. Prefix/checkpoint reuse (cache prompts across requests): OPEN; matters for Noevia agents reusing 48K+ prefixes (prefill is 285-326 tok/s, so reuse saves minutes).
+5. Parallel slots: see inferzero 5.
+6. Idle-sleep: OPEN (power/latency, low priority).
+
+## Source 3: owner design rules
+- Tiered spill: dense on cards + hot/cold KV; MoE experts GPU -> RAM (memory tiered_spill_policy).
+- KV offload to CPU RAM rather than quantizing KV below 8 bit (kvhost-split agent, 262144 context).
+- Dense models fully on the cards with tensor split; MTP on every timing run.
+
+## Measured baselines at a 49152-token prompt (decode tok/s unless noted)
+27B Q4 tensor split + MTP depth 2 + q8_0 KV: ~21.3 -> 22.83 (event-ordered relay), plain 10.8; prefill 285-326 tok/s. Flash-Next IQ3_XXS 2-card + external MTP head: 20.57/18.01 at 4K/14K (48K not yet measured). Flint 2-card: 45.7/43.9/40.6 at 1K/4K/14K, fails 128K.
+
+## Working order for the goal owner (Neon agent), by expected gain / cost
+A. (assigned first) shared long q8 KV reads across verify rows. B. Basalt expert residency + prefetch for Flash-Next. C. prefix/checkpoint reuse for repeated 48K+ prompts. D. layer-major decode-once prefill for the 27B. E. DFlash drafting test. F. more cross-GPU overlap (coordinate with the speed-ideas-4 Sol agent, it owns exactness and overlap).
+
+## LINKS (all of them)
+### Directly given for this goal
+- inferzero repo https://github.com/rizagp/inferzero ; latest release https://github.com/rizagp/inferzero/releases/latest ; all results https://rizagp.github.io/inferzero/results.html ; how to help https://github.com/rizagp/inferzero/blob/main/CONTRIBUTING.md ; docs read: docs/architecture.md, docs/lessons-intel-arc-igpu.md, docs/before-after.md, docs/xe2-tuning.md, docs/multi-gpu.md (https://github.com/rizagp/inferzero/tree/main/docs); B50 tester issue #59 (https://github.com/rizagp/inferzero/issues/59)
+- Basalt repo https://github.com/jesdga95/basalt ; Basalt site https://basalt.jgulfo.com/
+### Inference-relevant links from the owner's master list (IDEA-SOURCES.md, 210 links total, full copy at speed-ideas/idea-sources/IDEA-SOURCES.md with notes/)
+- XeMaya https://github.com/Jumbomuffin777/XeMaya ; XeStrata https://github.com/MistVVK/XeStrata ; Strata https://github.com/Niko1221/Strata ; strata performance setup https://github.com/bramvanoploo/strata-performance-setup ; OpenArc https://github.com/SearchSavior/OpenArc ; SenseNova-Loop https://github.com/OpenSenseNova/SenseNova-Loop
+- MoE / sparsity / spill: MoE-Infinity https://github.com/EfficientMoE/MoE-Infinity ; PowerInfer https://github.com/Tiiny-AI/PowerInfer ; flash-moe https://github.com/danveloper/flash-moe ; momoe https://github.com/aflin/momoe ; TEAL https://github.com/FasterDecoding/TEAL ; CATS https://github.com/ScalingIntelligence/CATS ; R-Sparse https://github.com/VITA-Group/R-Sparse ; ShadowKV https://github.com/bytedance/ShadowKV ; MagicPIG https://github.com/Infini-AI-Lab/MagicPIG ; Sequoia https://github.com/Infini-AI-Lab/Sequoia ; adaptive KV streaming for llama.cpp https://github.com/RaymondHuang210129/llama.cpp-adaptive-kv-streaming ; papers https://arxiv.org/pdf/2303.06865.pdf and https://arxiv.org/pdf/2406.06608
+- Other engines: koboldcpp https://github.com/LostRuins/koboldcpp ; llamafile https://github.com/Mozilla-Ocho/llamafile ; DeepSeek deepinfer https://github.com/deepseek-ai/deepinfer ; GPU-direct / NCCL https://github.com/NVIDIA/nccl , https://developer.nvidia.com/gpudirect , https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+### Everything else
+See the full list below (all 210 unique links from IDEA-SOURCES.md), and read IDEA-SOURCES.md plus notes/ (XEMAYA-XESTRATA-NOTES.md, MTPLX-NOTES.md, OMLX-NOTES.md, OPENARC-NOTES.md, HALOGEN-NOTES.md, FLINT-SPEED-COUNCIL-CHECK.md) for what the owner said about each.
+- https://aethercss.lovable.app
+- https://agentclientprotocol.com/overview/introduction
+- https://agentskills.io/
+- https://arxiv.org/pdf/2303.06865.pdf
+- https://arxiv.org/pdf/2406.06608
+- https://build.nvidia.com/
+- https://code.claude.com/docs/en/skills
+- https://codepen.io/editor/jaredcwhite/pen/019f9caf-09be-707b-89f7-b1964b77a003
+- https://developer.apple.com/design/human-interface-guidelines
+- https://developer.nvidia.com/gpudirect
+- https://developers.redhat.com/articles/2026/01/08/building-effective-ai-agents-mcp
+- https://devops.stackexchange.com/questions/5940/should-developer-wait-for-ci-pipeline-to-complete-or-start-next-task-after-pushi
+- https://docs.moodiary.net/guide/
+- https://docs.nvidia.com/cuda/gpudirect-rdma/index.html
+- https://docs.tavily.com/
+- https://docs.tavily.com/documentation/agent-skills
+- https://drive.google.com/file/d/1Zug4adZkacYwT-tu9Cqt7HmSYKJZNWst/view?usp=drivesdk
+- https://freefrontend.com/css-liquid-glass/
+- https://github.com/0xPlaygrounds/rig
+- https://github.com/64bit/async-openai
+- https://github.com/Appllama/appllama-skills
+- https://github.com/Avinash64/local-llm-wikipedia
+- https://github.com/CodebuffAI/freebuff
+- https://github.com/CopilotKit
+- https://github.com/CopilotKit/OpenDots
+- https://github.com/CopilotKit/OpenDuet
+- https://github.com/EfficientMoE/MoE-Infinity
+- https://github.com/EvanZhouDev/openai-oauth
+- https://github.com/FasterDecoding/TEAL
+- https://github.com/HexRaysSA/ida-mcp
+- https://github.com/Infini-AI-Lab/MagicPIG
+- https://github.com/Infini-AI-Lab/Sequoia
+- https://github.com/Jumbomuffin777/XeMaya
+- https://github.com/LostRuins/koboldcpp
+- https://github.com/MistVVK/XeStrata
+- https://github.com/Mozilla-Ocho/llamafile
+- https://github.com/NVIDIA/nccl
+- https://github.com/Niko1221/Strata
+- https://github.com/OpenSenseNova/SenseNova-Loop
+- https://github.com/Orchestra-Research/AI-Research-SKILLs
+- https://github.com/RaymondHuang210129/llama.cpp-adaptive-kv-streaming
+- https://github.com/Rello/nextcloud-dynamic-mcp-server
+- https://github.com/SamboyCoding/Cpp2IL
+- https://github.com/ScalingIntelligence/CATS
+- https://github.com/SearchSavior/OpenArc
+- https://github.com/TheoLeeCJ/SemIf
+- https://github.com/Tiiny-AI/PowerInfer
+- https://github.com/VITA-Group/R-Sparse
+- https://github.com/aaif-goose/goose
+- https://github.com/addyosmani/agent-skills
+- https://github.com/aflin/momoe
+- https://github.com/ag-ui-protocol/ag-ui
+- https://github.com/agent0ai/dox
+- https://github.com/agentclientprotocol/codex-acp
+- https://github.com/aka-kika/akakika-skills
+- https://github.com/alceal/reddit-cli
+- https://github.com/anthropics/claude-code
+- https://github.com/anthropics/skills
+- https://github.com/apache/burr
+- https://github.com/apache/opendal
+- https://github.com/asg017/sqlite-vec
+- https://github.com/ayghri/i-have-adhd
+- https://github.com/benbrandt/text-splitter
+- https://github.com/bespokelabsai/nimble
+- https://github.com/bethington/ghidra-mcp
+- https://github.com/boinkor-net/governor
+- https://github.com/bramvanoploo/strata-performance-setup
+- https://github.com/browser-use/browser-use
+- https://github.com/bytedance/ShadowKV
+- https://github.com/cbcoutinho/nextcloud-mcp-server
+- https://github.com/crit-labs/crit
+- https://github.com/danveloper/flash-moe
+- https://github.com/deepseek-ai/deepinfer
+- https://github.com/deepseek-ai/deepseek-harness
+- https://github.com/dinglebear-ai/unraid
+- https://github.com/dkyazzentwatwa/chatgpt-skills
+- https://github.com/docling-project/docling
+- https://github.com/earendil-works/pi
+- https://github.com/emilkowalski/skills
+- https://github.com/ezyang/codemcp
+- https://github.com/fstandhartinger/jevbench
+- https://github.com/getfounded/mcp-tool-kit
+- https://github.com/ggml-org/llama.cpp
+- https://github.com/ggml-org/llama.cpp/pull/29357
+- https://github.com/huggingface/skills
+- https://github.com/icsharpcode/ilspy
+- https://github.com/jaredpalmer/kev
+- https://github.com/johnfink8/sfnx
+- https://github.com/jundot/omlx
+- https://github.com/justinwetch/HIGAgentSkills
+- https://github.com/kanidm/webauthn-rs
+- https://github.com/lemonade-sdk/lemonade
+- https://github.com/leonickson1/Swiftlet
+- https://github.com/lfnovo/open-notebook
+- https://github.com/logseq/logseq
+- https://github.com/mattsse/chromiumoxide
+- https://github.com/meirm/reverse-engineering-skill
+- https://github.com/microsoft/playwright-mcp
+- https://github.com/midudev/canirun.ai
+- https://github.com/mit-han-lab/Quest
+- https://github.com/mitsuhiko/minijinja
+- https://github.com/mmastrac/djev-spark
+- https://github.com/modelcontextprotocol/rust-sdk
+- https://github.com/modelcontextprotocol/servers
+- https://github.com/morluto/rea
+- https://github.com/mostlygeek/llama-swap
+- https://github.com/msitarzewski/agency-agents
+- https://github.com/mufasadb/ai-lego-bricks
+- https://github.com/nextcloud/all-in-one
+- https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+- https://github.com/nickclyde/duckduckgo-mcp-server
+- https://github.com/nikdelvin/liquid-glass
+- https://github.com/niklak/dom_smoothie
+- https://github.com/odysseus-dev
+- https://github.com/ollama/ollama
+- https://github.com/omnigent-ai/omnigent
+- https://github.com/oneapi-src/SYCLomatic
+- https://github.com/openai/codex
+- https://github.com/opencloud-eu/opencloud
+- https://github.com/osaurus-ai/osaurus
+- https://github.com/pbakaus/impeccable
+- https://github.com/peonist-ai/halogen-flash-server
+- https://github.com/pingdotgg
+- https://github.com/pingdotgg/t3code
+- https://github.com/pingdotgg/ts-rust
+- https://github.com/plgonzalezrx8/openai-oauth
+- https://github.com/ramosbugs/oauth2-rs
+- https://github.com/ramosbugs/openidconnect-rs
+- https://github.com/receptron/laya
+- https://github.com/rehan-remade/universal-modder
+- https://github.com/runmyai/tokenwing
+- https://github.com/rusqlite/rusqlite
+- https://github.com/scratchhax/model-loader
+- https://github.com/sgl-project/sglang
+- https://github.com/siddsachar/row-bot
+- https://github.com/svkozak/pi-acp
+- https://github.com/t3dotgg/tstack
+- https://github.com/tower-rs/tower
+- https://github.com/trycua/cua
+- https://github.com/unslothai/llama.cpp
+- https://github.com/unslothai/notebooks
+- https://github.com/unslothai/unsloth
+- https://github.com/uxlfoundation/oneCCL
+- https://github.com/vllm-project/vllm
+- https://github.com/wici-ai/inferssd
+- https://github.com/youssofal/MTPLX
+- https://github.com/zed-industries/claude-agent-acp
+- https://github.com/zoxilsi/studio
+- https://help.openai.com/en/articles/20001410-sign-in-with-chatgpt
+- https://huggingface.co/AtomicChat/Ripple-65B-Preview-GGUF
+- https://huggingface.co/ISTA-DASLab
+- https://huggingface.co/LiquidAI/LFM3-Omni-2B
+- https://huggingface.co/Qwen/Qwen3-Coder-Next
+- https://huggingface.co/convaiinnovations/laya
+- https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF
+- https://huggingface.co/jinaai/jina-reranker-v3.5
+- https://huggingface.co/lapadatbogdan/GLM-5.3-Flash-Coder-RCO-152E-GGUF
+- https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF
+- https://huggingface.co/openbmb/MiniCPM5-2B-GGUF
+- https://huggingface.co/sensenova/SenseNova-Loop-9B-AWQ
+- https://huggingface.co/sensenova/SenseNova-Loop-9B-GGUF
+- https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF
+- https://huggingface.co/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
+- https://huggingface.co/unsloth/Qwen3.8-27B
+- https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF
+- https://huggingface.co/unsloth/flint-GGUF
+- https://huggingface.co/xtools-at/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic
+- https://icon-sets.iconify.design/
+- https://kiwix.org
+- https://lemonade-server.ai/docs/
+- https://llm-tracker.info/howto/AMD-GPUs
+- https://lmsys.org/blog/2025-10-22-KTransformers
+- https://lucide.dev
+- https://m3.material.io
+- https://mcpservers.org/agent-skills/emilkowalski/apple-design
+- https://modelcontextprotocol.io
+- https://mtplx.com/how-it-works/
+- https://ocrmypdf.readthedocs.io/en/stable/cookbook.html
+- https://opencode.ai
+- https://proceedings.mlsys.org/paper_files/paper/2025/hash/66a026c0d17040889b50f0dfa650e5e0-Abstract-Conference.html
+- https://research.nvidia.com/labs/nemotron/Nemotron-3.5-Bolt-24GB/
+- https://runmyai.org/
+- https://search.brave.com/search?q=ai+llm+tool+call+that+lists+all+tools&source=web
+- https://search.brave.com/search?q=can+reverse+engineering+agent+reverse+engineer+a+website+for+animations%2C+and+how+it+makes+the+ui%3F&source=web
+- https://search.brave.com/search?q=chatgpt+skills+library&source=web
+- https://search.brave.com/search?q=conductor+ai+harness&source=desktop
+- https://search.brave.com/search?q=how+to+set+up+a+proper+smb+server+on+unraid&source=desktop
+- https://search.brave.com/search?q=skill+md+library&source=web
+- https://search.brave.com/search?q=tool+interpreter+model+for+models+that+hallucinate+tool+calls&source=desktop
+- https://stackoverflow.com/questions/38619762/how-to-prevent-ios-keyboard-from-pushing-the-view-off-screen-with-css-or-js
+- https://studio.zoxilsi.cc/
+- https://tech-insider.org/vllm-vs-ollama-2026/
+- https://typesafe.ai/blog/introducing-system-one-models-and-jev
+- https://unsloth.ai/blog/dynamic-v2
+- https://unsloth.ai/docs/basics/dynamic-3.0-ggufs
+- https://unsloth.ai/docs/models/qwen3.5/gguf-benchmarks
+- https://unsloth.ai/docs/models/qwen3.8
+- https://wici.ai/
+- https://wici.ai/article/running-800b-models-with-inferssd
+- https://wici.ai/wici-infer
+- https://www.browseros.com/
+- https://www.copilotkit.ai/blog/introducing-openduet
+- https://www.intel.com/content/www/us/en/docs/oneapi/optimization-guide-gpu/2025-2/overview.html
+- https://www.ramps.studio/
+- https://www.reddit.com/r/AI_Agents/comments/1lwxh4r/what_is_the_maximum_number_of_tools_that_can_be/
+- https://www.reddit.com/r/LocalLLaMA/comments/1lbj978/how_does_everyone_do_tool_calling/
+- https://www.usenix.org/conference/osdi24/presentation/lee
+- https://youtu.be/KyAhyos5Vd8
+- https://youtu.be/cFdoXn6yvE4
+- https://youtu.be/sf2xEo8DfOU

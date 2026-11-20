@@ -1,11 +1,13 @@
 # Qwen3.8-27B with tensor-split weights and CPU KV
 
-Checkpoint on 2026-11-20, 22:14 UTC. Candidate G (`4816ce65`, pushed on `kvhost-split`) loaded the native 262,144 context with ten target layers in RAM and depth-two MTP. Mixed-placement recall, speed and token parity still require a successful long request.
+Checkpoint on 2026-11-20, 23:02 UTC. Candidate I completed the uncached 49,152-token request with four target KV layers in RAM and depth-two MTP. The first 36 of 64 greedy token IDs match stock. The native 262,144 context has loaded with ten target layers in RAM and q8_0 target and draft caches. At context 131,072, I recalled all ten needles from 116,878 uncached tokens at 63.71 prefill and 10.16 decode tok/s, with q8_0 target and draft caches and MTP depth two. J/eight-host-layer 241,664 capacity smoke is next.
 
 | Configuration | Allocated context | Filled prompt | Needle recall | Prefill tok/s | Decode tok/s |
 |---|---:|---:|---:|---:|---:|
 | Stock, target q8_0 KV on both GPUs | 57,344 | 49,152 | Parity control | 355.87 | 20.96 |
+| I, four target host layers, target q8_0 | 57,344 | 49,152 | Greedy parity differs at output token 37 | 142.20 | 12.14 |
 | Stock, target q8_0 KV on both GPUs | 131,072 | 116,878 | 10/10 | 285.31 | 21.42 |
+| I, four target host layers, target and draft q8_0 | 131,072 | 116,878 | 10/10 | 63.71 | 10.16 |
 | Stock, target q8_0 KV on both GPUs | 241,664 | — | — | — | — |
 | G, four target host layers, target and draft q8_0 | 131,072 | 116,878 requested | Request failed | — | — |
 | G, four target host layers, target and draft q8_0, UB256 | 262,144 | Load only | GPU1 scratch allocation failed | — | — |
@@ -20,6 +22,10 @@ Native load evidence is `1000-kvhost-14e`. Kernel-based SYCL padding cleared the
 
 With four target host layers, the first 512-row microbatch and its MTP hidden-state read now trace through completion. The next microbatch reaches graph allocation and then crashes. Disabling chunked exchange and async memory ops or synchronizing each split did not resolve the failure. The local mock verified identical single uncached 49,152-token requests and 64-token parity capture end to end. The tensor trace stops at allocation of `attn_gated-15` in the second microbatch. H (`30d57c3e`) passed N5, then reproduced the live request failure after a successful server smoke. The narrower gate trace locates it in split-state resolution before shard construction. A synthetic N5 A/B reproduced G's stack overflow on graph two at 8 MiB, while the same G test passed with 64 MiB. I clears the cache at buffer reset and passes with 8 MiB. Runtime fix `2fbe3b5e`, tracked regression `bd8162a9`.
 
+The stock and I parity runs used the same prompt token IDs, target q8_0, default f16 draft caches, UB512 and 8 decode threads. Both returned 64 tokens with MTP enabled. Stock accepted 37 of 51 draft tokens, I accepted 37 of 52. I's first differing token was 27718 (stock 321). This one comparison does not identify whether CPU/GPU arithmetic, stock run-to-run drift or MTP caused the divergence. Prefill throughput dropped 60% and decode throughput dropped 42%. Candidate GPU0 usage ended at 7,482 MiB. Evidence: job 20b and `parity-vs-stock.txt`.
+
 ## Next action
 
-Wait for I (`1000-kvhost-20a/b`) and compare its single uncached 49,152-token result against the stock capture. After a successful request, run recall and throughput at 131,072, then 241,664. Use the 262,144 smoke as capacity evidence and exclude the over-budget balanced split.
+Read 23a J/eight-host-layer 241,664 capacity smoke. If it fits the 10,240 MiB GPU0 guard and GPU1, queue staged 23b recall. Nine and ten host layers are staged capacity fallbacks only.
+
+Job 21b completed at 23:00Z with 161 answer tokens and no cached prompt tokens. Minimum free host RAM was 43.8 GB; GPU0 heartbeat stayed at 8,800 MiB. Native 262,144 remains load-only evidence. The completed 131K model test used I, while J adds whole-query-tile scheduling and decode prefetch with N5 numerical checks. The unshipped VNNI trial is preserved as vnni-trial.patch after its 1.7464e-5 numerical-gate failure.

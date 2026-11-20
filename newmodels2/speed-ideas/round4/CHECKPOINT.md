@@ -96,3 +96,14 @@ The earlier worker quiesced and moved speed jobs 08–13 into held. This worker 
 - 17 event-ordered mode 2 activated on both contexts. Two exact repeats matched 16, including draft acceptance (61/66). Decode 22.74 and 22.45 tok/s, same-case median 22.60. Queued only the corresponding mode 3 arm 18.
 
 - Prepared image f combining image c relay and image d KV-only catch-up library. No GPU jobs staged for f pending the active mode-3 result. Loader and version verified without devices.
+
+- Mode-3 18 activated both contexts and matched mode 2 on all IDs and draft counts. 22.93 and 22.73 tok/s, median 22.83 versus 22.60 (+1.0%). Queued image-f catch-up-off arm 19 as the only next speed test.
+
+- With the 16/17/18 screens complete, runner head 8d433180 allows final multi-case validation to skip a second full-suite pass while retaining the in-job readiness check. Image f control 19 is staged and awaits the active KV peer test.
+
+- KV peer's I engine 2fbe3b5e invalidates stale split-state entries before graph allocation. Its 20b first completed an uncached 49,152-ID mixed-KV request with depth-two MTP: 142.20 prefill, 12.14 decode tok/s, 37/52 draft acceptance, 7,482 MiB GPU0 at finish. Comparing 64 IDs to GPU-only control differs first at token 37. This clears the measured prefill crash. The peer owns further parity and native-length testing.
+
+- Image f catch-up-off control repeated exactly, 23.08 and 22.79 tok/s. Activation of the overlapped relay was confirmed. Queued only catch-up-on arm 20 on the same image and input. Check the MTP KV-only catch-up log after it runs.
+
+## Resume 22:40Z, Sol 6.1
+Router b50 codex YES; usage 12%, L4 for new launches. No new agents. Accepted exclusive speed-ideas-4 writer assignment; KV peer unchanged. Active KV recall 21b retained. Queued combined six-case MTP validation 21 with image f, plan2, relay3, catch-up off, comparing image-b plain and both prior plain references. Queue 20 remains catch-up-only screen. Queued 22 plan3 one-case/two-request screen against existing references; no redundant held suites released.

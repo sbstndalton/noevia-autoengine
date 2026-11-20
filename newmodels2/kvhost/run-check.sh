@@ -1,5 +1,5 @@
 #!/bin/bash
-# A guarded server-load smoke or 48K greedy parity capture on Qwen3.8-27B.
+# Guarded load, 48K greedy parity, and long-context recall on Qwen3.8-27B.
 set -euo pipefail
 work=$HOME/noevia-work
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,15 +19,25 @@ if (( now >= 905 && now < 925 )); then exit 75; fi
 mem_args=()
 free_gib() { awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo; }
 if [[ -n ${KVHOST_SMOKE_CTX:-} ]]; then
-    [[ ${KVHOST_SMOKE_ONLY:-0} == 1 && $KVHOST_SMOKE_CTX =~ ^(131072|241664|262144)$ ]]
+    [[ ${KVHOST_SMOKE_ONLY:-0} == 1 && $KVHOST_SMOKE_CTX =~ ^(57344|131072|241664|262144)$ ]]
     CTX=$KVHOST_SMOKE_CTX
-    free=$(free_gib)
-    (( free >= 14 )) || exit 4
-    cap=$((free - 12))
-    mem_args=(--memory="${cap}g" --memory-swap="${cap}g")
-else
-    [[ $CTX == 32768 || $CTX == 57344 ]]
 fi
+if [[ ${KVHOST_RECALL:-0} == 1 ]]; then
+    [[ ${KVHOST_SMOKE_ONLY:-0} != 1 && $CTX =~ ^(57344|131072|241664|262144)$ ]]
+    [[ ${KVHOST_DEADLINE:?recall deadline} =~ ^[1-9][0-9]*$ ]]
+    [[ " $EXTRA " == *" -ctk q8_0 -ctv q8_0 -ctkd q8_0 -ctvd q8_0 "* ]]
+fi
+case "$CTX" in
+    32768|57344) ;;
+    131072|241664|262144)
+        [[ ${KVHOST_SMOKE_ONLY:-0} == 1 || ${KVHOST_RECALL:-0} == 1 ]]
+        free=$(free_gib)
+        (( free >= 14 )) || exit 4
+        cap=$((free - 12))
+        mem_args=(--memory="${cap}g" --memory-swap="${cap}g")
+        ;;
+    *) exit 2 ;;
+esac
 if docker ps --format '{{.Names}}' | grep -qx noevia-inference-llama-sycl-1; then exit 90; fi
 [[ -z $(docker ps -q --filter name=^eval-srv-) ]]
 name=eval-srv-$conf
@@ -66,7 +76,7 @@ ready=0
 for ((i = 0; i < 90; i++)); do
     if curl -fsS --max-time 3 "http://127.0.0.1:$port/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
     [[ -n $(docker ps -q --filter "name=^$name\$") ]] || break
-    if [[ -n ${KVHOST_SMOKE_CTX:-} ]] && (( $(free_gib) < 12 )); then exit 4; fi
+    if (( ${#mem_args[@]} > 0 && $(free_gib) < 12 )); then exit 4; fi
     sleep 2
 done
 if (( ready == 0 )); then
@@ -77,7 +87,32 @@ gpu0_mib=$(gpu2_mine_gpu0_mib "$name")
 echo "ready GPU0 VRAM $gpu0_mib MiB"
 if (( gpu0_mib > GPU2_GPU0_BUDGET_MIB )); then exit 96; fi
 curl -fsS --max-time 5 "http://127.0.0.1:$port/props" > "$out/props.json"
-if [[ ${KVHOST_SMOKE_ONLY:-0} != 1 ]]; then
+python3 -B - "$out/props.json" "$conf" "$CTX" <<'VALIDATE_PROPS'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as file:
+    props = json.load(file)
+actual = (props.get("model_alias"), props.get("default_generation_settings", {}).get("n_ctx"))
+expected = (sys.argv[2], int(sys.argv[3]))
+if actual != expected:
+    raise SystemExit(f"server identity/context {actual!r} != {expected!r}")
+VALIDATE_PROPS
+
+if [[ ${KVHOST_RECALL:-0} == 1 && ${KVHOST_SCREEN48:-0} == 1 ]]; then
+    # Same allocated context and host count as the depth test; each request is uncached.
+    python3 -B "$here/engine-token-check.py" capture --port "$port" --label "$conf/49152" --out "$out/tokens48.json" \
+        --corpus "$ladder/ctx-corpus.txt" --sizes 49152 --runs 1 --tokens 64 --timeout 2400 --require-draft
+fi
+
+if [[ ${KVHOST_RECALL:-0} == 1 ]]; then
+    native=$(python3 -B "$ladder/ctx-plan.py" native "/srv/noevia-models/$GGUF")
+    (( CTX <= native ))
+    python3 -B "$ladder/ctx-test.py" --base "http://127.0.0.1:$port" --model "$conf" --conf "$conf" \
+        --ctx "$CTX" --native "$native" --out "$out" --kv-location mixed --kv-type q8_0 \
+        --deadline "$KVHOST_DEADLINE" --container "$name" --min-free-gb 12 \
+        --note "q8_0 target and draft KV, depth-two MTP; exact launch in config"
+elif [[ ${KVHOST_SMOKE_ONLY:-0} != 1 ]]; then
     [[ $CTX == 57344 ]]
     python3 -B "$here/engine-token-check.py" capture --port "$port" --label "$conf/49152" --out "$out/tokens.json" \
         --corpus "$ladder/ctx-corpus.txt" --sizes 49152 --runs 1 --tokens 64 --timeout 1800 --require-draft
