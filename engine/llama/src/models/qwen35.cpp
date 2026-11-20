@@ -2,6 +2,25 @@
 #include "llama-kv-cache.h"
 #include "llama-memory-recurrent.h"
 
+static ggml_tensor * qwen35_host_attn_gate(
+        ggml_context * ctx, ggml_backend_sched_t sched, ggml_backend_dev_t device,
+        ggml_tensor * gate, ggml_tensor * sigmoid, ggml_tensor * attn) {
+    auto * gated = ggml_mul(ctx, sigmoid, attn);
+    gated->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+
+    // Keep the gate sharded when the preceding attention runs on the CPU.
+    for (int i = 0; i < ggml_backend_sched_get_n_backends(sched); ++i) {
+        auto * backend = ggml_backend_sched_get_backend(sched, i);
+        if (ggml_backend_get_device(backend) == device) {
+            ggml_backend_sched_set_tensor_backend(sched, gate, backend);
+            ggml_backend_sched_set_tensor_backend(sched, sigmoid, backend);
+            ggml_backend_sched_set_tensor_backend(sched, gated, backend);
+            break;
+        }
+    }
+    return gated;
+}
+
 void llama_model_qwen35::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS,       hparams.f_norm_rms_eps);
     ml.get_key_or_arr(LLM_KV_ROPE_DIMENSION_SECTIONS,    hparams.rope_sections, 4, true);
@@ -325,9 +344,7 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn(
 
     if (!cparams.training && cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR &&
             inp->mctx->is_host_layer(il)) {
-        // The split gate selects the matching local heads from the full CPU result.
-        cur = ggml_mul(ctx0, gate_sigmoid, cur);
-        cur->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+        cur = qwen35_host_attn_gate(ctx0, sched, model.dev_layer(il), gate, gate_sigmoid, cur);
     } else {
         cur = ggml_mul(ctx0, cur, gate_sigmoid);
     }
@@ -609,8 +626,7 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
 
     ggml_tensor * gate_sigmoid = ggml_sigmoid(ctx0, gate);
     if (cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && inp_attn->mctx->is_host_layer(il)) {
-        cur = ggml_mul(ctx0, gate_sigmoid, cur);
-        cur->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+        cur = qwen35_host_attn_gate(ctx0, sched, model.dev_layer(il), gate, gate_sigmoid, cur);
     } else {
         cur = ggml_mul(ctx0, cur, gate_sigmoid);
     }

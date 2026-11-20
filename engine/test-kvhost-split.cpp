@@ -13,6 +13,7 @@ constexpr int width = 256;
 constexpr int heads = 24;
 constexpr int kv_heads = 4;
 constexpr int kv_rows = 512;
+constexpr int output_width = 32;
 
 static void check(bool ok) {
     if (!ok) std::abort();
@@ -54,8 +55,11 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     auto * gate = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * heads, tokens);
     auto * k_new = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
     auto * v_new = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
+    auto * output_weight = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * heads, output_width);
     auto * projection_buf = ggml_backend_alloc_ctx_tensors(projections, distributed ? meta : cpu);
     check(projection_buf);
+    ggml_backend_buffer_set_usage(projection_buf, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    store(output_weight, pattern(width * heads * output_width, 70));
     store(q, pattern(width * heads * tokens, 10));
     store(gate, pattern(width * heads * tokens, 20));
     store(k_new, pattern(width * kv_heads * tokens, 30));
@@ -95,14 +99,22 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     auto * v_heads = ggml_view_3d(ctx, v, width, kv_rows, kv_heads, v->nb[1], ggml_row_size(v->type, width), 0);
     auto * attn = ggml_flash_attn_ext(ctx, q, k_heads, v_heads, mask, 0.0625f, 0.0f, 0.0f);
     ggml_backend_sched_set_tensor_backend(sched, attn, cpu);
-    auto * out = ggml_mul(ctx, gate, ggml_reshape_2d(ctx, attn, width * heads, tokens));
-    if (distributed) out->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
-    ggml_backend_sched_set_tensor_backend(sched, out, distributed ? meta : cpu);
+    gate = ggml_cont(ctx, gate);
+    auto * sigmoid = ggml_sigmoid(ctx, gate);
+    auto * gated = ggml_mul(ctx, sigmoid, ggml_reshape_2d(ctx, attn, width * heads, tokens));
+    if (distributed) {
+        gated->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+        ggml_backend_sched_set_tensor_backend(sched, gate, meta);
+        ggml_backend_sched_set_tensor_backend(sched, sigmoid, meta);
+        ggml_backend_sched_set_tensor_backend(sched, gated, meta);
+    }
+    auto * out = ggml_mul_mat(ctx, output_weight, gated);
+    ggml_set_output(gated);
     ggml_build_forward_expand(graph, out);
     check(ggml_backend_sched_alloc_graph(sched, graph));
     check(ggml_backend_sched_graph_compute(sched, graph) == GGML_STATUS_SUCCESS);
     std::vector<float> values(width * heads * tokens);
-    ggml_backend_tensor_get(out, values.data(), 0, values.size() * sizeof(float));
+    ggml_backend_tensor_get(gated, values.data(), 0, values.size() * sizeof(float));
 
     ggml_backend_sched_free(sched);
     ggml_free(ctx);
