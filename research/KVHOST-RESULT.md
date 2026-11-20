@@ -1,6 +1,6 @@
 # Qwen3.8-27B with tensor-split weights and CPU KV
 
-Checkpoint on 2026-11-20, 23:02 UTC. Candidate I completed the uncached 49,152-token request with four target KV layers in RAM and depth-two MTP. The first 36 of 64 greedy token IDs match stock. The native 262,144 context has loaded with ten target layers in RAM and q8_0 target and draft caches. At context 131,072, I recalled all ten needles from 116,878 uncached tokens at 63.71 prefill and 10.16 decode tok/s, with q8_0 target and draft caches and MTP depth two. J/eight-host-layer 241,664 capacity smoke is next.
+Checkpoint on 2026-11-20, 23:38 UTC. Candidate I completed the uncached 49,152-token request with four target KV layers in RAM and depth-two MTP. The first 36 of 64 greedy token IDs match stock. The native 262,144 context has loaded with ten target layers in RAM and q8_0 target and draft caches. At context 131,072, I recalled all ten needles from 116,878 uncached tokens at 63.71 prefill and 10.16 decode tok/s, with q8_0 target and draft caches and MTP depth two. J/eight-host-layer 241,664 capacity smoke is next.
 
 | Configuration | Allocated context | Filled prompt | Needle recall | Prefill tok/s | Decode tok/s |
 |---|---:|---:|---:|---:|---:|
@@ -8,6 +8,7 @@ Checkpoint on 2026-11-20, 23:02 UTC. Candidate I completed the uncached 49,152-t
 | I, four target host layers, target q8_0 | 57,344 | 49,152 | Greedy parity differs at output token 37 | 142.20 | 12.14 |
 | Stock, target q8_0 KV on both GPUs | 131,072 | 116,878 | 10/10 | 285.31 | 21.42 |
 | I, four target host layers, target and draft q8_0 | 131,072 | 116,878 | 10/10 | 63.71 | 10.16 |
+| J, eight target host layers, target and draft q8_0 | 241,664 | 49,152 | Throughput screen | 70.28 | 8.89 |
 | Stock, target q8_0 KV on both GPUs | 241,664 | — | — | — | — |
 | G, four target host layers, target and draft q8_0 | 131,072 | 116,878 requested | Request failed | — | — |
 | G, four target host layers, target and draft q8_0, UB256 | 262,144 | Load only | GPU1 scratch allocation failed | — | — |
@@ -26,6 +27,6 @@ The stock and I parity runs used the same prompt token IDs, target q8_0, default
 
 ## Next action
 
-Read 23a J/eight-host-layer 241,664 capacity smoke. If it fits the 10,240 MiB GPU0 guard and GPU1, queue staged 23b recall. Nine and ten host layers are staged capacity fallbacks only.
+Wait for running evalq job 1000-kvhost-23b-j-h8-241-recall. It completed the uncached 49,152-token/64-output screen at 70.2782 prefill / 8.8866 decode tok/s, 37/52 accepted draft tokens. It then began the separate uncached full-depth needle prompt (214,559 tokens before chat-template additions) at 23:36Z. Target and draft KV are q8_0; depth-two MTP is enabled. Eight target host layers allocate 4,012 MiB CPU KV, all 66/66 model layers are GPU-offloaded. Smoke GPU0 was 9,762 MiB; measurement heartbeat is 9,849 MiB, under 10,240. Do not kill or resubmit the running job.
 
-Job 21b completed at 23:00Z with 161 answer tokens and no cached prompt tokens. Minimum free host RAM was 43.8 GB; GPU0 heartbeat stayed at 8,800 MiB. Native 262,144 remains load-only evidence. The completed 131K model test used I, while J adds whole-query-tile scheduling and decode prefetch with N5 numerical checks. The unshipped VNNI trial is preserved as vnni-trial.patch after its 1.7464e-5 numerical-gate failure.
+Job 21b completed at 23:00Z with all ten needles, 161 answer tokens, no cached prompt tokens and 43.8 GB minimum free host RAM. Native 262,144 remains load-only evidence. Nine/ten-host fallback arms stay staged. The unshipped VNNI trial is preserved as vnni-trial.patch after its 1.7464e-5 numerical-gate failure.
