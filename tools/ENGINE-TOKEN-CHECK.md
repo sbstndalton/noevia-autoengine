@@ -20,3 +20,5 @@ The default capture uses three 49,152-token prompts. For timings set the same `-
 Use `GGML_META_TRACE=1` for sampled rows around each two-GPU reduction and `GGML_META_TRACE_SUBGRAPH=N` to capture individual operations inside a chosen subgraph. `LLAMA_TRACE_TARGET_LOGITS=1` hashes full target logit rows when the server reads them. These traces synchronize GPU work and can split fused operations, so turn them off for timing.
 
 `GGML_SYCL_DNN_DETERMINISTIC=1` requests deterministic oneDNN matmul primitives. `LLAMA_QWEN35_ALIGN_PREFILL_FFN=1` makes plain Qwen35 evaluate the final FFN at full microbatch width before gathering the requested output rows. Both are opt-in. Verify greedy token IDs across fresh starts and across plain and MTP runs before relying on a configuration.
+
+`GGML_SYCL_XMX_FIXED_DECODE_TILE=1` requests a shared four-column XMX tile for small decode batches on eligible quantized weights. Treat this as a probe of batch-width effects.
