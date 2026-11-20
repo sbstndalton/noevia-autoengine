@@ -1617,6 +1617,20 @@ float * llama_context::get_logits_ith(int32_t i) {
 
         const int64_t j = output_resolve_row(i);
         float * result = logits.data + j*model.vocab.n_tokens();
+        static const bool trace_logits = [] {
+            const char * env = std::getenv("LLAMA_TRACE_TARGET_LOGITS");
+            return env && std::strcmp(env, "1") == 0;
+        }();
+        if (trace_logits && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
+            const auto * bytes = reinterpret_cast<const uint8_t *>(result);
+            const size_t count = (size_t) model.vocab.n_tokens() * sizeof(float);
+            uint64_t hash = UINT64_C(14695981039346656037);
+            for (size_t k = 0; k < count; ++k) {
+                hash = (hash ^ bytes[k]) * UINT64_C(1099511628211);
+            }
+            LLAMA_LOG_INFO("[target-logits] index=%d row=%" PRId64 " outputs=%u hash=%016" PRIx64 "\n",
+                    i, j, n_outputs, hash);
+        }
         // InferSSD port (SSD-PORT.md): SSD context telemetry of the sampled logits
         if (ssd_runtime) {
             const auto published = ssd_runtime->diagnostics.logits(result, model.vocab.n_tokens(), i);

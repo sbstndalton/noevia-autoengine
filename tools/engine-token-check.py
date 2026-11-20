@@ -90,10 +90,10 @@ def capture(args):
             "n_predict": n_predict,
         })
 
-    if args.corpus:
-        complete("Write a sentence about how rain forms.", 16)
     rows = []
     for name, prompt in prompts:
+        if args.corpus and len(prompt) < 49152:
+            raise ValueError(f"{name}: measured prompts must contain at least 49152 native token IDs")
         response = complete(prompt, args.tokens)
         tokens = response["tokens"]
         timings = response["timings"]
@@ -186,7 +186,7 @@ def main():
     run.add_argument("--timeout", type=int, default=300)
     run.add_argument("--require-draft", action="store_true")
     run.add_argument("--corpus", type=Path)
-    run.add_argument("--sizes", type=int, nargs="+", default=[4096, 14336])
+    run.add_argument("--sizes", type=int, nargs="+", default=[49152])
     run.add_argument("--runs", type=int, default=3)
     run.add_argument("--case", action="append", help="Only capture this named prompt case. Repeat to select multiple.")
     run.add_argument("--n-probs", type=int, choices=range(11), default=0,
@@ -199,8 +199,8 @@ def main():
     args = parser.parse_args()
     if args.action == "capture" and (not 0 < args.port <= 65535 or args.tokens < 1
             or args.timeout < 1 or args.idle < 0 or args.runs < 1
-            or any(size < 1 for size in args.sizes) or len(set(args.sizes)) != len(args.sizes)):
-        parser.error("invalid port, token count, timing sizes, run count, timeout or idle")
+            or any(size < 49152 for size in args.sizes) or len(set(args.sizes)) != len(args.sizes)):
+        parser.error("invalid capture options; measured prompt sizes must be at least 49152")
     try:
         if args.action == "capture":
             capture(args)

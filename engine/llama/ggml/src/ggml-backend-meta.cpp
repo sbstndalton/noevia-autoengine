@@ -2061,6 +2061,42 @@ static void ggml_backend_meta_synchronize(ggml_backend_t backend) {
     }
 }
 
+// Hash logical inputs, excluding padding and holes in permuted KV views.
+static void ggml_meta_trace_inputs(ggml_backend_t backend, const ggml_tensor * dst,
+        size_t subgraph, size_t device, int node) {
+    constexpr size_t byte_limit = 64 * 1024 * 1024;
+    ggml_backend_synchronize(backend);
+    for (int input = 0; input < 4; ++input) {
+        const auto * src = dst->src[input];
+        if (!src || !src->buffer || !src->data || ggml_is_empty(src)) {
+            continue;
+        }
+        const size_t bytes = ggml_nbytes(src);
+        if (bytes > byte_limit || src->nb[0] != ggml_type_size(src->type)) {
+            GGML_LOG_INFO("[tp-input] sub=%zu dev=%zu node=%d name=%s src=%d skipped\n", subgraph, device, node, dst->name, input);
+            continue;
+        }
+        std::vector<uint8_t> data(bytes);
+        ggml_backend_tensor_get(src, data.data(), 0, bytes);
+        const size_t row_size = ggml_row_size(src->type, src->ne[0]);
+        uint64_t hash = UINT64_C(14695981039346656037);
+        for (int64_t i3 = 0; i3 < src->ne[3]; ++i3) {
+            for (int64_t i2 = 0; i2 < src->ne[2]; ++i2) {
+                for (int64_t i1 = 0; i1 < src->ne[1]; ++i1) {
+                    const size_t offset = i3 * src->nb[3] + i2 * src->nb[2] + i1 * src->nb[1];
+                    GGML_ASSERT(offset <= bytes && row_size <= bytes - offset);
+                    for (size_t k = offset; k < offset + row_size; ++k) {
+                        hash = (hash ^ data[k]) * UINT64_C(1099511628211);
+                    }
+                }
+            }
+        }
+        GGML_LOG_INFO("[tp-input] sub=%zu dev=%zu node=%d name=%s src=%d type=%s shape=%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 " hash=%016" PRIx64 "\n",
+                subgraph, device, node, dst->name, input, ggml_type_name(src->type),
+                src->ne[0], src->ne[1], src->ne[2], src->ne[3], hash);
+    }
+}
+
 // Read representative complete rows while the original allocation is live.
 // Synchronization is diagnostic only: it can hide an ordering bug.
 static void ggml_meta_trace_tensor(ggml_backend_t backend, const ggml_tensor * t,
@@ -2581,6 +2617,10 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend, 
         const long value = std::strtol(env, &end, 10);
         return *end == '\0' && value >= 0 ? value : -1L;
     }();
+    static const bool trace_inputs = [] {
+        const char * env = std::getenv("GGML_META_TRACE_INPUTS");
+        return env && std::strcmp(env, "1") == 0;
+    }();
     const bool trace_graph = trace && n_backends == 2;
     if (trace_graph) {
         GGML_LOG_INFO("[tp-trace] graph=%p subs=%zu\n", (const void *) cgraph, backend_ctx->n_subgraphs);
@@ -2592,6 +2632,13 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend, 
             auto * graph = bcj.cgraphs[i].cgraph_main;
             if (trace_graph && trace_sub >= 0 && i == (size_t) trace_sub) {
                 for (int k = 0; k < graph->n_nodes; ++k) {
+                    const auto * node = graph->nodes[k];
+                    if (trace_inputs && (node->flags & GGML_TENSOR_FLAG_COMPUTE) != 0 &&
+                            (node->op == GGML_OP_FLASH_ATTN_EXT ||
+                             (node->op == GGML_OP_MUL_MAT &&
+                              (std::strncmp(node->name, "Vcur-", 5) == 0 || std::strncmp(node->name, "Kcur-", 5) == 0)))) {
+                        ggml_meta_trace_inputs(bcj.backend, node, i, j, k);
+                    }
                     auto part = ggml_graph_view(graph, k, k + 1);
                     const ggml_status status = ggml_backend_graph_compute_async(bcj.backend, &part);
                     if (status != GGML_STATUS_SUCCESS) {
