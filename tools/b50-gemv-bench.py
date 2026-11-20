@@ -62,8 +62,6 @@ def benchmark(g, backend, args, quant):
         buf = g.alloc(ctx, backend)
         if not buf:
             raise RuntimeError("ggml device allocation failed")
-        if args.ballast_mib and not args.late:
-            ballast = allocate_ballast(g, backend, args.ballast_mib)
 
         # Quantize one deterministic nonzero row, then tile it over a cache-cold matrix.
         row_type = C.c_float * args.cols
@@ -76,6 +74,8 @@ def benchmark(g, backend, args, quant):
         w_data = quantized.raw * args.rows
         g.set(w, C.c_char_p(w_data), 0, weight_bytes)
         g.set(x, input_row, 0, C.sizeof(input_row))
+        if args.ballast_mib and not args.late:
+            ballast = allocate_ballast(g, backend, args.ballast_mib)
 
         def timed(op):
             start = time.perf_counter_ns()
