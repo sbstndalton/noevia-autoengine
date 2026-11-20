@@ -9594,14 +9594,6 @@ static void ggml_compute_forward_flash_attn_ext_f16(
             nchunk = nth;
         }
 
-        if (ith == 0) {
-            ggml_threadpool_chunk_set(params->threadpool, nth);
-        }
-
-        ggml_barrier(params->threadpool);
-
-        const int64_t dr = (nr + nchunk - 1) / nchunk;
-
         static constexpr int64_t Q_TILE_SZ  = ggml_fa_tile_config::Q;
         static const bool q8_tiled = [] {
             const char * flag = getenv("GGML_CPU_FA_Q8_TILED");
@@ -9621,11 +9613,34 @@ static void ggml_compute_forward_flash_attn_ext_f16(
 #endif
         use_tiled &= (DV % f32_epr == 0);
 #endif
+        // Keep each q8 query tile within its head and give it to one worker.
+        // Splitting an aligned tile at a worker boundary would pack the same KV twice.
+        const bool aligned_tiles = use_tiled && q8_tile_supported && !disable_chunking;
+        const int64_t tiles_per_head = (neq1 + Q_TILE_SZ - 1) / Q_TILE_SZ;
+        if (aligned_tiles) {
+            nchunk = tiles_per_head * neq2 * neq3;
+        }
+        const int64_t dr = (nr + nchunk - 1) / nchunk;
+
+        if (ith == 0) {
+            ggml_threadpool_chunk_set(params->threadpool, nth);
+        }
+
+        ggml_barrier(params->threadpool);
+
         int current_chunk = ith;
 
         while (current_chunk < nchunk) {
-            const int64_t ir0 = dr * current_chunk;
-            const int64_t ir1 = MIN(ir0 + dr, nr);
+            int64_t ir0;
+            int64_t ir1;
+            if (aligned_tiles) {
+                const int64_t head_start = (current_chunk / tiles_per_head) * neq1;
+                ir0 = head_start + (current_chunk % tiles_per_head) * Q_TILE_SZ;
+                ir1 = std::min(ir0 + Q_TILE_SZ, head_start + neq1);
+            } else {
+                ir0 = dr * current_chunk;
+                ir1 = std::min(ir0 + dr, nr);
+            }
 
             if (use_tiled) {
                 ggml_compute_forward_flash_attn_ext_tiled(params, dst, ir0, ir1);
