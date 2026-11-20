@@ -2,7 +2,7 @@
 # Run with n5run from the isolated worktree. Only libllama is copied into the image.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-build=$here/../build-n5
+build=${TMPDIR:-/tmp}/noevia-speed-ideas-lib
 out=$here/../out
 test -s "$here/llama/build-ae-rust/libverify_batch.a"
 mkdir -p "$out"
