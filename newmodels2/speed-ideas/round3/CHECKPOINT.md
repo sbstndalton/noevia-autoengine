@@ -77,3 +77,11 @@ Initial flag-on 18 suite passed both arms (6 x 96 outputs each). Plain 10.84 / 1
 N5 fixed four-column XMX build passed. Copy-only -e manifest 4e13d30c37a70d1a09000e884702670a062f7f35ba476ac9164ac6124ef9cafa with SYCL lib hash 953f7b49d718f41621d2785750a2cb8842f5a830f28832a6445f80710e07b9c1; ABI passed. Stage 21 paired trace used identical plain/MTP first logits, then matched first Q5_K QKV row at 49,152 on the two GPUs (abf1f52efc69adbe and be3c616b8af8c387). First comparable named tensor-parallel boundary still differing was ffn_out-1 on GPU0 before its reduction. Raw first verifier logits need not be identical. Whole 96-token sequence matches between -e plain and MTP, and to the -c plain 49152-1 control. Drafting exercised. Evidence in 49152-fixed-tile-evidence.txt.
 
 Preserved the queued old -c MTP repeat as a file in round3 and replaced it with -e 22 MTP uninstrumented full six-prompt measurement, same 73,728 context and UB1024, all three opt-in flags. It follows the -c plain repeat. Verify using native token IDs against both -c plain launches and capture exact throughput. No relation to the original stage 18 flag-on timing beyond same suite and method. The old until-loop remains session 70798 for plain repeat; it times out at 19:30Z, then monitor the new stage 22 if needed. Parent update still owed once, around 19:30Z after the long-arm evidence. Do not pass the 20:00Z stop.
+
+## 19:37Z update
+
+The -c plain repeat passed and matched all six 96-token sequences from the first plain launch. Repeat prefill/decode medians were 423.44/10.83 and 401.27/10.43 at 49,152 and 65,536. Scorecard updated.
+
+The uninstrumented -e MTP run with all three flags finished rc=0 at 19:36:18Z. Prefill 404.71 / 380.80, decode 21.32 / 18.19 tok/s. It matched all six -c MTP outputs and both size-specific draft counts, and matched two of six -c plain outputs. The uninstrumented -e plain run started 19:36:38Z. Use its tokens.json against -e MTP and -c plain. The old MTP repeat remains preserved in round3.
+
+Sent the one requested controller message (message ID message:mcp:51ce07a8-97a8-4cc0-85a3-7a1f30df27a0:thread-send:b50-speed-round3-2026-11-20-final). Do not send another controller message. Finish RESULT.md, ladder LAST ITEM and scorecard after the final arm, and stop before 20:00Z.

@@ -196,10 +196,13 @@ Each cell lists 49,152 / 65,536 prompt IDs in tok/s. Full-suite rows use the per
 | Deterministic GEMM, plain first | 424.31 / 402.05 | 10.84 / 10.43 |
 | Deterministic GEMM, plain repeat | 423.44 / 401.27 | 10.83 / 10.43 |
 | Deterministic GEMM, MTP depth 2 | 405.20 / 380.49 | 21.21 / 18.04 |
+| All three flags, MTP depth 2 | 404.71 / 380.80 | 21.32 / 18.19 |
 
 The original case-1 plain and MTP arms matched 0/2. With deterministic GEMM alone, both plain launches matched all six full sequences. The first plain and MTP suites matched 2/6. First native-ID differences on 49,152-1, 49,152-2, 65,536-1 and 65,536-2 occurred at output tokens 76, 9, 91 and 9. The same-image deterministic flag off/on comparison for MTP kept both case-1 sequences identical. Decode changed by +0.49% at 49,152 and −0.16% at 65,536. Prefill changed by +0.47% and +0.29%. This pair showed a sub-0.5% cost or gain.
 
 The earlier 128K quality check used 116,878 input IDs. The 1,024 microbatch gave 325.58 prefill tok/s versus 285.31 for the 512 baseline (+14.1%), and 359.14 s versus 409.81 s to first visible output. Both scored 10/10, with byte-identical answers. Decode was 21.39 versus 21.42 tok/s. The 1,024 arm used 25,615 MiB total GPU memory and stayed within the GPU0 cap without offload. See jobs 0608 and 0900-speed3-01b.
+
+The uninstrumented MTP arm with all three flags emitted the same six sequences and accepted the same draft counts as MTP with deterministic GEMM alone (167/233 and 161/242). It matched two of the six sequences from the repeated plain reference. The one-prompt improvement in the traced graph did not carry to that uninstrumented MTP comparison.
 
 ### Build and setup evidence
 
