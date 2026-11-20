@@ -894,9 +894,16 @@ ggml_backend_sycl_buffer_init_tensor(ggml_backend_buffer_t buffer,
         size_t padded_size = ggml_backend_buft_get_alloc_size(buffer->buft, tensor);
 
         if (padded_size > original_size && tensor->view_src == nullptr) {
-            SYCL_CHECK(CHECK_TRY_ERROR(ctx->stream->memset(
-                (char *)tensor->data + original_size, 0,
-                padded_size - original_size).wait()));
+            static const bool use_padding_kernel = ggml_sycl_get_env("GGML_SYCL_ZERO_PADDING_KERNEL", 0) != 0;
+            auto * padding = static_cast<uint8_t *>(tensor->data) + original_size;
+            const size_t padding_size = padded_size - original_size;
+            if (use_padding_kernel) {
+                SYCL_CHECK(CHECK_TRY_ERROR(ctx->stream->parallel_for(sycl::range<1>(padding_size), [=](sycl::id<1> i) {
+                    padding[i[0]] = 0;
+                }).wait_and_throw()));
+            } else {
+                SYCL_CHECK(CHECK_TRY_ERROR(ctx->stream->memset(padding, 0, padding_size).wait()));
+            }
         }
     }
     return GGML_STATUS_SUCCESS;
