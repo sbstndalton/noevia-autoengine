@@ -6,6 +6,9 @@
 #include "ggml-cpp.h"
 
 #include <algorithm>
+#include <array>
+#include <cinttypes>
+#include <cstdlib>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -2058,6 +2061,39 @@ static void ggml_backend_meta_synchronize(ggml_backend_t backend) {
     }
 }
 
+// Read representative complete rows while the original allocation is live.
+// Synchronization is diagnostic only: it can hide an ordering bug.
+static void ggml_meta_trace_tensor(ggml_backend_t backend, const ggml_tensor * t,
+        const void * graph, size_t subgraph, size_t device, int node, const char * phase) {
+    if (!t->buffer || !t->data || !ggml_is_contiguous(t) || ggml_is_empty(t) ||
+            (t->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
+        return;
+    }
+
+    const size_t rows = ggml_nrows(t);
+    const size_t row_bytes = ggml_row_size(t->type, t->ne[0]);
+    if (row_bytes > 1024 * 1024) {
+        return;
+    }
+
+    ggml_backend_synchronize(backend);
+    std::vector<uint8_t> row(row_bytes);
+    std::array<uint64_t, 3> hashes{};
+    const std::array<size_t, 3> sample = {0, rows / 2, rows - 1};
+    for (size_t i = 0; i < sample.size(); ++i) {
+        ggml_backend_tensor_get(t, row.data(), sample[i] * row_bytes, row_bytes);
+        uint64_t hash = UINT64_C(14695981039346656037);
+        for (uint8_t byte : row) {
+            hash = (hash ^ byte) * UINT64_C(1099511628211);
+        }
+        hashes[i] = hash;
+    }
+
+    GGML_LOG_INFO("[tp-trace] graph=%p sub=%zu dev=%zu node=%d phase=%s op=%s name=%s shape=%" PRId64 ",%" PRId64 ",%" PRId64 ",%" PRId64 " hash=%016" PRIx64 ",%016" PRIx64 ",%016" PRIx64 "\n",
+            graph, subgraph, device, node, phase, ggml_op_name(t->op), t->name,
+            t->ne[0], t->ne[1], t->ne[2], t->ne[3], hashes[0], hashes[1], hashes[2]);
+}
+
 static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend, struct ggml_cgraph * cgraph) {
     GGML_ASSERT(cgraph->grads == nullptr);
     const size_t n_backends = ggml_backend_meta_n_backends(backend);
@@ -2532,12 +2568,53 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend, 
     };
 
 
+    static const bool trace = [] {
+        const char * env = std::getenv("GGML_META_TRACE");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    static const long trace_sub = [] {
+        const char * env = std::getenv("GGML_META_TRACE_SUBGRAPH");
+        if (!env || !*env) {
+            return -1L;
+        }
+        char * end = nullptr;
+        const long value = std::strtol(env, &end, 10);
+        return *end == '\0' && value >= 0 ? value : -1L;
+    }();
+    const bool trace_graph = trace && n_backends == 2;
+    if (trace_graph) {
+        GGML_LOG_INFO("[tp-trace] graph=%p subs=%zu\n", (const void *) cgraph, backend_ctx->n_subgraphs);
+    }
+
     for (size_t i = 0; i < backend_ctx->n_subgraphs; i++) {
         for (size_t j = 0; j < n_backends; j++) {
             auto & bcj = backend_ctx->backend_configs[j];
-            const ggml_status status = ggml_backend_graph_compute_async(bcj.backend, bcj.cgraphs[i].cgraph_main);
-            if (status != GGML_STATUS_SUCCESS) {
-                return status;
+            auto * graph = bcj.cgraphs[i].cgraph_main;
+            if (trace_graph && trace_sub >= 0 && i == (size_t) trace_sub) {
+                for (int k = 0; k < graph->n_nodes; ++k) {
+                    auto part = ggml_graph_view(graph, k, k + 1);
+                    const ggml_status status = ggml_backend_graph_compute_async(bcj.backend, &part);
+                    if (status != GGML_STATUS_SUCCESS) {
+                        return status;
+                    }
+                    ggml_meta_trace_tensor(bcj.backend, graph->nodes[k], cgraph, i, j, k, "op");
+                }
+            } else {
+                const ggml_status status = ggml_backend_graph_compute_async(bcj.backend, graph);
+                if (status != GGML_STATUS_SUCCESS) {
+                    return status;
+                }
+            }
+        }
+
+        if (trace_graph) {
+            for (size_t j = 0; j < n_backends; ++j) {
+                const auto & bcj = backend_ctx->backend_configs[j];
+                const auto * graph = bcj.cgraphs[i].cgraph_main;
+                const int k = graph->n_nodes - 1;
+                if (k >= 0) {
+                    ggml_meta_trace_tensor(bcj.backend, graph->nodes[k], cgraph, i, j, k, "before");
+                }
             }
         }
 
@@ -2558,6 +2635,14 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend, 
                 const ggml_status status = allreduce_fallback(i);
                 if (status != GGML_STATUS_SUCCESS) {
                     return status;
+                }
+            }
+            if (trace_graph) {
+                for (size_t j = 0; j < n_backends; ++j) {
+                    const auto & bcj = backend_ctx->backend_configs[j];
+                    const auto * graph = bcj.cgraphs[i].cgraph_main;
+                    const int k = graph->n_nodes - 1;
+                    ggml_meta_trace_tensor(bcj.backend, graph->nodes[k], cgraph, i, j, k, "after");
                 }
             }
         }

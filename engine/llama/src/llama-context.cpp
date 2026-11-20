@@ -2431,6 +2431,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
 #endif
     }
 
+    static const bool trace_tp = [] {
+        const char * env = std::getenv("GGML_META_TRACE");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    if (trace_tp) {
+        LLAMA_LOG_INFO("[tp-ubatch] kind=%d pos=%d rows=%u\n", int(gtype), int(ubatch.pos[0]), ubatch.n_tokens);
+    }
     ggml_backend_sched_set_timeline_rows(sched.get(), ubatch.n_tokens);
     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
     if (status != GGML_STATUS_SUCCESS) {
