@@ -12,6 +12,10 @@ cmake -S "$here/llama" -B "$build" -DGGML_SYCL=OFF -DGGML_NATIVE=OFF -DGGML_BACK
     -DLLAMA_OPENSSL=OFF -DCMAKE_BUILD_TYPE=Release -DLLAMA_SSD_STORE=ON -DLLAMA_AE_VERIFY_BATCH=ON
 cmake --build "$build" -j 8 --target llama ggml-base test-hot-experts
 "$build/bin/test-hot-experts"
+"${CXX:-c++}" -std=c++17 -O2 -I "$here/llama/ggml/include" -I "$here/llama/ggml/src" \
+    "$here/test-kvhost-split.cpp" -L "$build/bin" -Wl,-rpath,"$build/bin" \
+    -lggml -lggml-base -lggml-cpu -o "$build/bin/test-kvhost-split"
+"$build/bin/test-kvhost-split"
 for lib in libllama libggml-base; do
     source=$(readlink -f "$build/bin/$lib.so")
     cp "$source" "$out/${source##*/}.next"

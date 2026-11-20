@@ -1,0 +1,133 @@
+#include "ggml.h"
+#include "ggml-backend.h"
+#include "ggml-cpu.h"
+#include "ggml-backend-impl.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+constexpr int width = 256;
+constexpr int heads = 24;
+constexpr int kv_heads = 4;
+constexpr int kv_rows = 512;
+
+static void check(bool ok) {
+    if (!ok) std::abort();
+}
+
+static ggml_backend_meta_split_state split(const ggml_tensor * tensor, void *) {
+    if (tensor->ne[1] == heads) {
+        return {GGML_BACKEND_SPLIT_AXIS_1, {6, 18}, {1}, 1};
+    }
+    return {GGML_BACKEND_SPLIT_AXIS_0, {tensor->ne[0] / 4, tensor->ne[0] * 3 / 4}, {1}, 1};
+}
+
+static ggml_context * context() {
+    return ggml_init({1 << 20, nullptr, true});
+}
+
+static std::vector<float> pattern(int size, int seed) {
+    std::vector<float> data(size);
+    for (int i = 0; i < size; i++) {
+        data[i] = std::sin(float((i + seed) % 257) * 0.17f);
+    }
+    return data;
+}
+
+static void store(ggml_tensor * tensor, const std::vector<float>& data) {
+    ggml_backend_tensor_set(tensor, data.data(), 0, data.size() * sizeof(float));
+}
+
+static void store_q8(ggml_tensor * tensor, int seed) {
+    auto data = pattern(width * kv_heads * kv_rows, seed);
+    std::vector<unsigned char> bytes(ggml_nbytes(tensor));
+    check(ggml_quantize_chunk(GGML_TYPE_Q8_0, data.data(), bytes.data(), 0, kv_rows, width * kv_heads, nullptr) == bytes.size());
+    ggml_backend_tensor_set(tensor, bytes.data(), 0, bytes.size());
+}
+
+static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int tokens, bool distributed) {
+    auto * projections = context();
+    auto * q = ggml_new_tensor_3d(projections, GGML_TYPE_F32, width, heads, tokens);
+    auto * gate = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * heads, tokens);
+    auto * k_new = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
+    auto * v_new = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
+    auto * projection_buf = ggml_backend_alloc_ctx_tensors(projections, distributed ? meta : cpu);
+    check(projection_buf);
+    store(q, pattern(width * heads * tokens, 10));
+    store(gate, pattern(width * heads * tokens, 20));
+    store(k_new, pattern(width * kv_heads * tokens, 30));
+    store(v_new, pattern(width * kv_heads * tokens, 40));
+
+    auto * cache = context();
+    auto * k = ggml_new_tensor_2d(cache, GGML_TYPE_Q8_0, width * kv_heads, kv_rows);
+    auto * v = ggml_new_tensor_2d(cache, GGML_TYPE_Q8_0, width * kv_heads, kv_rows);
+    auto * rows = ggml_new_tensor_1d(cache, GGML_TYPE_I64, tokens);
+    auto * cache_buf = ggml_backend_alloc_ctx_tensors(cache, cpu);
+    check(cache_buf);
+    store_q8(k, 50);
+    store_q8(v, 60);
+    std::vector<int64_t> offsets(tokens);
+    for (int i = 0; i < tokens; i++) offsets[i] = i;
+    ggml_backend_tensor_set(rows, offsets.data(), 0, offsets.size() * sizeof(int64_t));
+
+    auto * ctx = context();
+    ggml_backend_t backends[] = {distributed ? meta : cpu, cpu};
+    auto * sched = ggml_backend_sched_new(backends, nullptr, distributed ? 2 : 1, 1024, false, false);
+    auto * graph = ggml_new_graph(ctx);
+    ggml_build_forward_expand(graph, ggml_set_rows(ctx, k, k_new, rows));
+    ggml_build_forward_expand(graph, ggml_set_rows(ctx, v, v_new, rows));
+    q = ggml_cont(ctx, q);
+    ggml_backend_sched_set_tensor_backend(sched, q, cpu);
+    q = ggml_permute(ctx, q, 0, 2, 1, 3);
+    auto * k_heads = ggml_view_3d(ctx, k, width, kv_rows, kv_heads, k->nb[1], ggml_row_size(k->type, width), 0);
+    auto * v_heads = ggml_view_3d(ctx, v, width, kv_rows, kv_heads, v->nb[1], ggml_row_size(v->type, width), 0);
+    auto * attn = ggml_flash_attn_ext(ctx, q, k_heads, v_heads, nullptr, 0.0625f, 0.0f, 0.0f);
+    ggml_backend_sched_set_tensor_backend(sched, attn, cpu);
+    auto * out = ggml_mul(ctx, gate, ggml_reshape_2d(ctx, attn, width * heads, tokens));
+    if (distributed) out->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+    ggml_backend_sched_set_tensor_backend(sched, out, distributed ? meta : cpu);
+    ggml_build_forward_expand(graph, out);
+    check(ggml_backend_sched_alloc_graph(sched, graph));
+    check(ggml_backend_sched_graph_compute(sched, graph) == GGML_STATUS_SUCCESS);
+    std::vector<float> values(width * heads * tokens);
+    ggml_backend_tensor_get(out, values.data(), 0, values.size() * sizeof(float));
+
+    ggml_backend_sched_free(sched);
+    ggml_free(ctx);
+    ggml_backend_buffer_free(cache_buf);
+    ggml_free(cache);
+    ggml_backend_buffer_free(projection_buf);
+    ggml_free(projections);
+    return values;
+}
+
+int main() {
+    auto * cpu = ggml_backend_cpu_init();
+    // Simulate device-only buffers backed by CPU allocations.
+    struct ggml_backend_buffer_type device_buft = *ggml_backend_cpu_buffer_type();
+    struct ggml_backend_device device = *ggml_backend_get_device(cpu);
+    device_buft.iface.is_host = [](ggml_backend_buffer_type_t) { return false; };
+    device_buft.device = &device;
+    device.context = &device_buft;
+    device.iface.get_buffer_type = [](ggml_backend_dev_t dev) {
+        return static_cast<ggml_backend_buffer_type_t>(dev->context);
+    };
+    ggml_backend_dev_t devs[] = {&device, &device};
+    auto * meta = ggml_backend_dev_init(ggml_backend_meta_device(devs, 2, split, nullptr), nullptr);
+    for (int tokens : {1, 3, 64}) {
+        const auto want = run(meta, cpu, tokens, false);
+        const auto actual = run(meta, cpu, tokens, true);
+        float max_diff = 0.0f;
+        for (size_t i = 0; i < actual.size(); i++) {
+            check(std::isfinite(actual[i]));
+            max_diff = std::max(max_diff, std::abs(want[i] - actual[i]));
+        }
+        std::printf("Qwen geometry with %d query rows: max error %.9g\n", tokens, max_diff);
+        check(max_diff < 1e-6f);
+    }
+    ggml_backend_free(meta);
+    ggml_backend_free(cpu);
+}
