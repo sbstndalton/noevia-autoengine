@@ -27,6 +27,7 @@
 
 #include "ggml.h"
 #include "ggml-cpp.h"
+#include "ggml-backend-impl.h"
 
 #include <algorithm>
 #ifndef _WIN32
@@ -2064,7 +2065,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             }
             const std::string name = ggml_backend_buft_name(key.buft);
             if (ggml_backend_buft_is_host(key.buft) ||
-                    (name.rfind("SYCL", 0) != 0 && name.rfind("Meta(SYCL", 0) != 0)) {
+                    (name.rfind("SYCL", 0) != 0 && !ggml_backend_buft_is_meta(key.buft))) {
                 break;
             }
             output_ctx = ctx.get();
