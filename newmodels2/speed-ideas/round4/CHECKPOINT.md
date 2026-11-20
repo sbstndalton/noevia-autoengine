@@ -42,3 +42,57 @@ Next: once each pair finishes, use tools/engine-token-check.py compare and tools
 - Padding kernel compiled and linked on N5 and the overlay passed the no-device ABI. Staged 1000-kvhost-14a against the prior G 262144-context UB256 sampling configuration with the zero-padding kernel on. Copied the prior scoped config because the queue helper rejects a slash in LD_PRELOAD. Compare the exact startup phase and allocator logs against 12a before any verdict. The evalq service has a 09:00–09:30Z start guard.
 
 - Image-a full MTP control 04 completed rc=0. Same-image greedy parity 1/6 (token 9 first difference), round-three deterministic-only parity 2/6. MTP medians 21.22 and 18.13 tok/s decode at 48K and 64K. KV host completion trace next in queue.
+
+- KV 13a loaded. 13b still exited on a 49,152-ID request, but all final split 33 copies and the entire 3,146-node final GPU split completed. The fault window is after target graph compute. MTP logs explicitly say h_nextn rows are copied to ordinary CPU output memory (meta has no events). Instrument output extraction before choosing a transfer fix.
+- KV native 14a with padding kernel got past model tensor init, six host layers (3,264 MiB host KV), and target compute buffer (1,208 MiB). GPU1 then refused 1,198 MiB for draft scratch with 58 MiB usable. Staged 14b using UB128, independent draft UB64, and 9100:13305 split to reduce GPU1 peak while keeping the guard. No capacity verdict yet.
+
+- Added output-trace.patch atop the completion trace to mark h_nextn submit and completion. N5 build in progress. This diagnostic isolates the post-compute failure without changing activation bytes.
+
+- Output-trace image passed N5 graph checks and no-device ABI. Queued KV 15a/b with the same 48K input and the post-graph hidden-state read trace.
+
+- Native 14b hit rc=96 with 10,271 MiB versus a 10,240 MiB cap. Kept target UB128 and draft UB64, shifted the split back to 8650:13755, and queued 14c. Guard and production reserve are unchanged.
+
+- Native 14c got through target UB128 and draft KV with the revised split. Draft UB64 requested 1,067 MiB with 975 MiB usable on GPU1. 14d moves one more full-attention cache to RAM to cover that 92 MiB gap. Same engine, guard and 262144 capacity target.
+
+- Native 14d allocated both contexts and reached health, but reported 11,169 MiB on GPU0. Excluded it because it exceeds the 10,240 MiB cap. Added explicit cap checks at ready and completion to the KV harness, so short smokes cannot mark an over-budget load as passed between watchdog polls. Queued 14e with ten host layers and the original split to reduce both GPU peaks.
+
+- 15b confirmed the 10 MiB h_nextn read completed after the first 512-token target microbatch. The crash still happened before the next scheduler split. Added transition trace from entry through memory context, graph build/allocation and input staging for the next microbatch. Building on N5.
+
+- Native 14e passed rc=0 with 262,144 allocated context, GPU0 9,659 MiB at ready and finish, 5,440 MiB target KV in CPU RAM, target UB128, draft UB64, q8_0 K/V in both contexts, and the original 8150:14255 split. The server listened after 11.9 s. This is a capacity smoke only. Full-length requests still depend on fixing the prefill crash.
+
+- Ubatch-transition trace passed N5 split graph tests and no-device ABI. Queued 16a/b to locate the last step before the next target scheduler split.
+
+- 16b completed target ubatch at pos 0 and its h_nextn read. At pos 512 it applied memory state and built the graph, then faulted during allocation before input staging. The host kernel recorded BCS copy-engine page faults on both cards in the same window. Building allocator markers and will overlay the already built padding kernel to exercise the newly isolated path.
+
+- Allocator-trace overlay passed N5 graph checks and no-device ABI. Staged KV 17a/b with padding-kernel on and stage traces through split graph and allocator reservation.
+
+- Image-b 05/06 traced pair finished rc=0 on 49152-2. All 24 output IDs match. At the first width-3 verification batch, compare each row against sequential plain at pos 49152, 49153 and 49154. All 514 comparable operation samples matched per row, including the previously differing layer-3 attention projection input. Tracing slows decode (17.31 MTP tok/s), so use uninstrumented 07/08 for the speed and full-suite decision.
+
+- 17b still reproduced the prefill crash with padding-kernel on. Graph placement was unchanged. It entered ggml_gallocr_alloc_graph on the reused reservation and never reached a new reservation. Added markers around the reuse check, buffer reset, and individual tensor initialization. Building the next diagnostic on N5.
+
+- Tensor-allocation trace passed N5 and no-device ABI and is queued as 18a/b. If it isolates a reuse/reset failure, try a minimal allocator fix before another capacity run.
+
+- First uninstrumented image-b plain sequence (49152-1) differs from image-a plain. Added verify plan 3 at b55c409b, which retains the single-query staging, tile size and split-K reduction for each verifier row. This is a separate candidate for parity against the earlier greedy path. N5 build in progress.
+
+- N5 CPU-backed meta tests reused one mixed-placement scheduler at 256, 512, 512 and 256 visible keys with 64 query rows each. They matched the CPU reference exactly. The synthetic check does not reproduce the device-specific failure. Source is in wt/kvhost-split/out/kvhost-split/test-scheduler-reuse.cpp and output is in scratch kvhost/n5-scheduler-reuse.log.
+
+- Plan 3 built and passed no-device ABI. Staged 1100-speed4-14/15 pairs on four prompts, including 49,407 IDs immediately before a 256-key boundary. Check same-image parity and compare overlapping cases against the fixed-tile and deterministic-only greedy baselines.
+
+## Efficiency order
+The earlier worker quiesced and moved speed jobs 08–13 into held. This worker held 14/15 before they started and left running 07 alone. Job 16 is a new screen of the image-b alignment candidate using one guarded launch, two repeats of the same 49,152 native IDs, and 96 output IDs. Use the existing 07 plain result for that case. No other speed arm is queued pending this result. Held jobs stay held. KV 18a/b is the existing new diagnostic configuration with a smoke dependency.
+
+- Image-b 07 plain full suite completed. Medians at 48K/64K were 427.35/400.81 prefill and 11.30/10.79 decode. It matched image-a plain 1/6 and round-three deterministic-only plain 3/6. The 96-token 49152-2 sequence matches the deterministic-only reference and is the baseline for screen 16.
+
+- 18b locates the second-microbatch failure to initializing attn_gated-15 after allocating its CPU-to-meta activation copy. Added a narrow gate trace and a check for missing mirrored RHS shard mapping. Building on N5 and staging no alternate gate path until this result identifies the failed boundary.
+
+- Gate trace passed N5 checks and ABI. Staged KV 19 as one launch with its own GPU guard and health check followed by one 49,152-ID diagnostic.
+
+- The controller reawakened the KV peer. I transferred sole KV ownership back to that peer. Its H engine change 30d57c3e binds each gate shard to the mirrored buffer offsets and its 19a/b live comparison is queued. Held my own pending diagnostic 19 to let H run first. This round continues as the sole speed-ideas-4 writer.
+
+- Combined 16 screen, image b, 49,152-2, no cache hits. MTP decode 22.20 and 21.99 tok/s versus 20.08 image-a control on the same input (+10.0% at 22.10 tok/s median). Both repetitions matched all 96 IDs against same-image greedy and the round-three deterministic-only greedy reference. Next single speed arm is 17, image c relay mode 2 control. Read before mode 3.
+
+- KV peer reports H (30d57c3e) loaded but 49,152-token prefill still disconnected. It controls next KV experiments and will report their results independently.
+
+- 17 event-ordered mode 2 activated on both contexts. Two exact repeats matched 16, including draft acceptance (61/66). Decode 22.74 and 22.45 tok/s, same-case median 22.60. Queued only the corresponding mode 3 arm 18.
+
+- Prepared image f combining image c relay and image d KV-only catch-up library. No GPU jobs staged for f pending the active mode-3 result. Loader and version verified without devices.

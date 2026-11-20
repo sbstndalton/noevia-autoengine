@@ -38,7 +38,7 @@ gpu2_args
 out=$here/results/$conf/$CTX
 if [[ ${KVHOST_SMOKE_ONLY:-0} == 1 ]]; then
     out="$out-smoke"
-else
+elif [[ ${KVHOST_COMBINED:-0} != 1 ]]; then
     smoke_job=${KVHOST_REQUIRE_SMOKE_JOB:?name the prior evalq smoke job}
     [[ $smoke_job =~ ^1000-kvhost-[a-z0-9-]+$ && -f $work/evals/done/$smoke_job.job && -s $out-smoke/smoke.rc ]] || exit 91
 fi
@@ -73,12 +73,16 @@ if (( ready == 0 )); then
     docker logs --tail 45 "$name" >&2 || true
     exit 6
 fi
-echo "ready GPU0 VRAM $(gpu2_mine_gpu0_mib "$name") MiB"
+gpu0_mib=$(gpu2_mine_gpu0_mib "$name")
+echo "ready GPU0 VRAM $gpu0_mib MiB"
+if (( gpu0_mib > GPU2_GPU0_BUDGET_MIB )); then exit 96; fi
 curl -fsS --max-time 5 "http://127.0.0.1:$port/props" > "$out/props.json"
-echo "0" > "$out/smoke.rc"
 if [[ ${KVHOST_SMOKE_ONLY:-0} != 1 ]]; then
     [[ $CTX == 57344 ]]
     python3 -B "$here/engine-token-check.py" capture --port "$port" --label "$conf/49152" --out "$out/tokens.json" \
         --corpus "$ladder/ctx-corpus.txt" --sizes 49152 --runs 1 --tokens 64 --timeout 1800 --require-draft
 fi
-echo "final GPU0 VRAM $(gpu2_mine_gpu0_mib "$name") MiB"
+gpu0_mib=$(gpu2_mine_gpu0_mib "$name")
+echo "final GPU0 VRAM $gpu0_mib MiB"
+if (( gpu0_mib > GPU2_GPU0_BUDGET_MIB )) || [[ -s $stop ]]; then exit 96; fi
+echo "0" > "$out/smoke.rc"
