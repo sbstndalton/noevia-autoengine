@@ -31,24 +31,28 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def capture(args):
+def client(port, timeout):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def request(path, payload):
         req = urllib.request.Request(
-            f"http://127.0.0.1:{args.port}/{path}",
+            f"http://127.0.0.1:{port}/{path}",
             data=canonical(payload),
             headers={"Content-Type": "application/json"},
         )
-        with opener.open(req, timeout=args.timeout) as response:
+        with opener.open(req, timeout=timeout) as response:
             return json.load(response)
 
+    return request
+
+
+def build_prompts(request, corpus_path, sizes, runs):
     prompts = [(f"short-{index}", prompt) for index, prompt in enumerate(PROMPTS, 1)]
-    if args.corpus:
-        corpus = args.corpus.read_text(encoding="utf-8")
+    if corpus_path:
+        corpus = corpus_path.read_text(encoding="utf-8")
         prompts = []
-        for size in args.sizes:
-            for run in range(args.runs):
+        for size in sizes:
+            for run in range(runs):
                 offset = run * 65_536
                 source = corpus[offset : offset + size * 12]
                 ids = request("tokenize", {"content": source, "add_special": True})["tokens"]
@@ -60,6 +64,17 @@ def capture(args):
                     raise ValueError(f"corpus cannot supply {size} tokens at offset {offset}")
                 prompts.append((f"{size}-{run+1}", ids[:size-len(suffix)] + suffix))
 
+    return prompts
+
+
+def capture(args):
+    request = client(args.port, args.timeout)
+    prompts = build_prompts(request, args.corpus, args.sizes, args.runs)
+    if args.case:
+        prompts = [row for row in prompts if row[0] in args.case]
+        if len(prompts) != len(set(args.case)):
+            raise ValueError('unknown prompt case')
+
     def complete(prompt, n_predict):
         return request("completion", {
             "prompt": prompt,
@@ -70,6 +85,8 @@ def capture(args):
             "temperature": 0,
             "top_k": 1,
             "ignore_eos": True,
+            "n_probs": args.n_probs,
+            "post_sampling_probs": False,
             "n_predict": n_predict,
         })
 
@@ -92,6 +109,14 @@ def capture(args):
             "sha256": digest(tokens),
             "timings": timings,
         }
+        if args.n_probs:
+            probs = response["completion_probabilities"]
+            if len(probs) != len(tokens) or any(stat["id"] != token or not stat["top_logprobs"]
+                                                for stat, token in zip(probs, tokens)):
+                raise ValueError(f"{name}: expected ranked target probabilities for every token")
+            row["top_logprobs"] = [
+                [[entry["id"], entry["logprob"]] for entry in stat["top_logprobs"]] for stat in probs
+            ]
         rows.append(row)
         print(f"{name}: pp={timings['prompt_per_second']:.2f} tg={timings['predicted_per_second']:.2f} "
               f"sha256={row['sha256']} drafted={timings.get('draft_n', 0)}", flush=True)
@@ -142,6 +167,10 @@ def compare(args):
         index = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
         print(f"{left_row['case']}: differ at token {index + 1}, "
               f"{x[index:index+1]} vs {y[index:index+1]} (lengths {len(x)}/{len(y)})")
+        if "top_logprobs" in left_row and "top_logprobs" in right_row and index < min(len(x), len(y)):
+            left_probs = left_row["top_logprobs"][index]
+            right_probs = right_row["top_logprobs"][index]
+            print(f"  target top logprobs: {left_probs} / {right_probs}")
     print(f"{len(a)-mismatches}/{len(a)} equal. SHA-256 {left['sha256']} / {right['sha256']}")
     return int(mismatches > 0)
 
@@ -159,6 +188,9 @@ def main():
     run.add_argument("--corpus", type=Path)
     run.add_argument("--sizes", type=int, nargs="+", default=[4096, 14336])
     run.add_argument("--runs", type=int, default=3)
+    run.add_argument("--case", action="append", help="Only capture this named prompt case. Repeat to select multiple.")
+    run.add_argument("--n-probs", type=int, choices=range(11), default=0,
+                     help="Capture pre-sampling target probabilities for diagnosis. Use 0 for timing.")
     run.add_argument("--idle", type=float, default=0)
     check = sub.add_parser("compare")
     check.add_argument("baseline", type=Path)
