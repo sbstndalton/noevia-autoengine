@@ -7,6 +7,13 @@
 #include "ggml-cpp.h"
 
 #include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <sstream>
+#ifdef __linux__
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,7 +48,9 @@ struct moe_cache_lru {
     int32_t head[n_class];
     int32_t tail[n_class];
     std::vector<int8_t>  list_of; // [n_slots] class list of the slot
+    std::vector<uint8_t> pinned;  // [n_slots] 1 if resident-pinned (never evicted)
     int32_t n_filled = 0;         // slots that hold an expert
+    int32_t n_pinned = 0;         // slots pinned at warm-seed
 
     std::vector<float>   crf;      // [n_layer*n_expert]
     std::vector<int64_t> last_use; // [n_layer*n_expert] layer clock at the last use, -1 if not used
@@ -73,6 +82,9 @@ struct moe_cache_lru {
         head[0] = 0;
         tail[0] = n_slots - 1;
         list_of.assign(n_slots, 0);
+        pinned.assign(n_slots, 0);
+        n_filled = 0;
+        n_pinned = 0;
         crf.assign((size_t) n_layer*n_expert, 0.0f);
         last_use.assign((size_t) n_layer*n_expert, -1);
         clock.assign(n_layer, 0);
@@ -139,10 +151,37 @@ struct moe_cache_lru {
         return seen[key_expert(key)] == seen_gen;
     }
 
+    // warm-seed one expert into the next empty slot, optionally pinning it resident
+    bool seed_slot(int32_t il, int32_t e, float init_crf, bool pin, int32_t & out_slot) {
+        if (il < 0 || il >= (int32_t) slot_map.size() || slot_map[il] == nullptr) {
+            return false;
+        }
+        if (e < 0 || e >= n_expert || slot_map[il][e] < n_slots || n_filled >= n_slots) {
+            return false;
+        }
+        const int32_t s = head[0];
+        if (s < 0 || key_of[s] >= 0) {
+            return false;
+        }
+        const int32_t key = make_key(il, e);
+        key_of[s]       = key;
+        slot_map[il][e] = s;
+        crf[key]        = std::max(1.0f, init_crf);
+        last_use[key]   = 0;
+        n_filled++;
+        if (pin) {
+            pinned[s] = 1;
+            n_pinned++;
+        }
+        move(s, class_of(key));
+        out_slot = s;
+        return true;
+    }
+
     // the least recently used slot of list c that this plan() does not select, -1 if none
     int32_t candidate(int c, int32_t il) const {
         for (int32_t s = head[c]; s >= 0; s = next[s]) {
-            if (!is_selected(il, key_of[s])) {
+            if (!pinned[s] && !is_selected(il, key_of[s])) {
                 return s;
             }
         }
@@ -390,6 +429,14 @@ struct llama_moe_cache::impl {
     // LLAMA_MOE_CACHE_TRACE: the selected experts of each slot lookup, for a simulator of the cache
     FILE * trace = nullptr;
 
+    // Basalt-style resident warm-seeding, host prefetch, and periodic telemetry
+    bool   prefetch_enabled = false;
+    int32_t telemetry_layer = -1;
+    size_t  telemetry_calls = 0;
+    size_t  total_seeded    = 0;
+    size_t  total_pinned    = 0;
+    std::vector<std::vector<int32_t>> prefetch_candidates; // [n_layer] top uncached hot experts
+
     // slot maps in host memory
     ggml_context_ptr ctx_host;
     ggml_backend_buffer_ptr buf_host;
@@ -500,10 +547,23 @@ struct llama_moe_cache::impl {
         }
         std::vector<size_t> n_tensors(devices.size(), 0);
         size_t n_tensors_host = 0;
+        std::vector<int64_t> dev_mib_override(devices.size(), -1);
+        if (const char * dm = getenv("LLAMA_MOE_CACHE_DEV_MIB"); dm != nullptr && *dm != '\0') {
+            std::stringstream ss(dm);
+            std::string tok;
+            size_t idx = 0;
+            while (std::getline(ss, tok, ',') && idx < devices.size()) {
+                dev_mib_override[idx++] = std::max<int64_t>(0, std::atoll(tok.c_str()));
+            }
+            LLAMA_LOG_INFO("llama_moe_cache: per-device MiB override [%s]\n", dm);
+        }
         for (group & g : groups) {
             const device & d = devices[g.id];
             const int32_t n_expert  = g.ref[0]->ne[2];
-            const size_t  budget    = (size_t) ((double) size*d.split/split_sum*g.host_bytes/d.host_bytes);
+            const size_t  dev_budget = dev_mib_override[g.id] >= 0
+                ? (size_t) dev_mib_override[g.id] * 1024ULL * 1024ULL
+                : (size_t) ((double) size*d.split/split_sum);
+            const size_t  budget    = (size_t) ((double) dev_budget*g.host_bytes/d.host_bytes);
             const int32_t max_slots = g.layers.size()*n_expert;
             while (g.n_slots < max_slots && alloc_size(g, g.n_slots + 1) <= budget) {
                 g.n_slots++;
@@ -605,7 +665,95 @@ struct llama_moe_cache::impl {
                         int32_t * slots = (int32_t *) layers[il].slot_map->data;
                         std::fill(slots, slots + layers[il].slot_map->ne[1], g.lru.empty);
                         g.lru.slot_map[il] = slots;
+                        if (telemetry_layer < 0) {
+                            telemetry_layer = il;
+                        }
                     }
+                }
+            }
+            if (const char * pf = getenv("LLAMA_MOE_CACHE_PREFETCH"); pf != nullptr && std::atoi(pf) != 0) {
+                prefetch_enabled = true;
+            }
+            prefetch_candidates.resize(layers.size());
+            if (const char * seed_path = getenv("LLAMA_MOE_CACHE_SEED"); seed_path != nullptr && *seed_path != '\0') {
+                const auto t_seed0 = std::chrono::steady_clock::now();
+                double pin_frac = 0.0;
+                if (const char * pf = getenv("LLAMA_MOE_CACHE_PIN_FRAC"); pf != nullptr && *pf != '\0') {
+                    pin_frac = std::clamp(std::atof(pf), 0.0, 0.9);
+                }
+                struct seed_item { int32_t il; int32_t expert; int32_t slot; };
+                std::vector<std::vector<seed_item>> group_seeds(groups.size());
+                std::vector<int32_t> group_pin_cap(groups.size(), 0);
+                std::vector<int32_t> group_pinned(groups.size(), 0);
+                for (size_t ig = 0; ig < groups.size(); ++ig) {
+                    const int32_t dyn_reserve = std::max<int32_t>(n_expert_used * 8, 64);
+                    const int32_t max_pin = std::max<int32_t>(0, groups[ig].n_slots - dyn_reserve);
+                    group_pin_cap[ig] = std::min<int32_t>(max_pin, (int32_t) std::lround(groups[ig].n_slots * pin_frac));
+                }
+                std::ifstream in(seed_path);
+                if (!in) {
+                    LLAMA_LOG_WARN("llama_moe_cache: could not open seed file %s\n", seed_path);
+                } else {
+                    std::string line;
+                    while (std::getline(in, line)) {
+                        if (line.empty() || line[0] == '#') {
+                            continue;
+                        }
+                        int32_t il = -1, ex = -1;
+                        long long cnt = 0;
+                        double prob = 0.0;
+                        std::istringstream ls(line);
+                        if (!(ls >> il >> ex)) {
+                            continue;
+                        }
+                        ls >> cnt >> prob;
+                        if (il < 0 || il >= (int32_t) layers.size() || layers[il].ig < 0) {
+                            continue;
+                        }
+                        const int32_t ig = layers[il].ig;
+                        group & g = groups[ig];
+                        int32_t slot = -1;
+                        const bool want_pin = group_pinned[ig] < group_pin_cap[ig];
+                        const float init_crf = 1.0f + (float) std::clamp(prob * 64.0, 0.0, 64.0);
+                        if (g.lru.seed_slot(il, ex, init_crf, want_pin, slot)) {
+                            group_seeds[ig].push_back({ il, ex, slot });
+                            if (want_pin) {
+                                group_pinned[ig]++;
+                            }
+                        } else if (prefetch_enabled && prefetch_candidates[il].size() < 16 &&
+                                   ex >= 0 && ex < g.lru.n_expert && g.lru.slot_map[il][ex] >= g.n_slots) {
+                            prefetch_candidates[il].push_back(ex);
+                        }
+                    }
+                    size_t seed_bytes = 0;
+                    for (size_t ig = 0; ig < groups.size(); ++ig) {
+                        if (group_seeds[ig].empty()) {
+                            continue;
+                        }
+                        group & g = groups[ig];
+                        device & d = devices[g.id];
+                        for (const auto & item : group_seeds[ig]) {
+                            const layer & l = layers[item.il];
+                            for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+                                const ggml_tensor * w = l.experts[ip];
+                                ggml_tensor * bank = g.banks[ip];
+                                const size_t esz = w->nb[2];
+                                const uint8_t * hptr = (const uint8_t *) w->data + (size_t) item.expert * esz;
+                                ggml_backend_tensor_set_async(d.backend, bank, hptr, (size_t) item.slot * esz, esz);
+                                seed_bytes += esz;
+                            }
+                        }
+                        total_seeded += group_seeds[ig].size();
+                        total_pinned += (size_t) group_pinned[ig];
+                    }
+                    for (device & d : devices) {
+                        if (d.buf) {
+                            ggml_backend_synchronize(d.backend);
+                        }
+                    }
+                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_seed0).count();
+                    LLAMA_LOG_INFO("llama_moe_cache: seeded %zu experts (%zu pinned, pin_frac=%.2f, prefetch=%d) across %zu groups (%.2f MiB) in %.1f ms\n",
+                                   total_seeded, total_pinned, pin_frac, prefetch_enabled ? 1 : 0, groups.size(), seed_bytes / 1024.0 / 1024.0, ms);
                 }
             }
         }
@@ -832,6 +980,16 @@ struct llama_moe_cache::impl {
             const ggml_tensor * w    = l.experts[ip];
             ggml_tensor       * bank = g.banks[ip];
             const size_t expert_size = w->nb[2];
+            if (prefetch_enabled && ip + 1 < l.experts.size()) {
+                const ggml_tensor * wn = l.experts[ip + 1];
+                const size_t nsz = wn->nb[2];
+                for (const auto & f : fills) {
+                    const uint8_t * hp = (const uint8_t *) wn->data + (size_t) f.expert * nsz;
+                    for (size_t off = 0; off < nsz; off += 4096) {
+                        __builtin_prefetch(hp + off, 0, 1);
+                    }
+                }
+            }
             for (size_t i = 0; i < fills.size();) {
                 size_t n = 1;
                 while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
@@ -840,6 +998,20 @@ struct llama_moe_cache::impl {
                 ggml_backend_tensor_set_async(backend, bank, (const uint8_t *) w->data + fills[i].expert*expert_size, fills[i].slot*expert_size, n*expert_size);
                 bytes += n*expert_size;
                 i += n;
+            }
+        }
+        if (prefetch_enabled && il + 1 < (int32_t) layers.size() && !prefetch_candidates[il + 1].empty()) {
+            const layer & ln = layers[il + 1];
+            if (!ln.experts.empty()) {
+                const ggml_tensor * w0 = ln.experts[0];
+                const size_t esz = w0->nb[2];
+                for (int32_t ex : prefetch_candidates[il + 1]) {
+                    const uint8_t * hp = (const uint8_t *) w0->data + (size_t) ex * esz;
+                    __builtin_prefetch(hp, 0, 1);
+                    if (esz > 4096) {
+                        __builtin_prefetch(hp + 4096, 0, 1);
+                    }
+                }
             }
         }
 
@@ -852,6 +1024,13 @@ struct llama_moe_cache::impl {
         // the next copy synchronizes the backend before it changes the slot map again
         ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
 
+        if (il == telemetry_layer && ids.size() <= (size_t) 8*n_expert_used) {
+            telemetry_calls++;
+            if (telemetry_calls == 32 || telemetry_calls % 64 == 0) {
+                log_stats();
+            }
+        }
+
         return true;
     }
 
@@ -861,8 +1040,9 @@ struct llama_moe_cache::impl {
             if (n == 0) {
                 return;
             }
-            LLAMA_LOG_INFO("llama_moe_cache: %s: hits = %zu, misses = %zu (%zu on the CPU), hit rate = %.2f%%, uploaded = %.2f MiB\n",
-                name, st.hits, st.misses, st.cpu, 100.0*st.hits/n, st.bytes/1024.0/1024.0);
+            const size_t pcie_uploads = st.misses >= st.cpu ? (st.misses - st.cpu) : 0;
+            LLAMA_LOG_INFO("llama_moe_cache: %s: hits = %zu, misses = %zu (%zu on the CPU), hit_rate = %.2f%%, pcie_share = %.2f%%, uploaded = %.2f MiB\n",
+                name, st.hits, st.misses, st.cpu, 100.0*st.hits/n, 100.0*pcie_uploads/n, st.bytes/1024.0/1024.0);
         };
         log("ubatch <= 8", stats_small);
         log("ubatch  > 8", stats_large);
