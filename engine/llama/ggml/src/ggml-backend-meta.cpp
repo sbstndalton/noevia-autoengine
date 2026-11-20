@@ -1390,15 +1390,23 @@ static enum ggml_status ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_m
             const auto lhs = ggml_backend_meta_get_split_state(tensor->src[0], /*assume_sync =*/ true);
             const auto rhs = ggml_backend_meta_get_split_state(tensor->src[1], /*assume_sync =*/ true);
             if (ggml_backend_meta_mul_slice_rhs(tensor, lhs, rhs) && ne[0] != 0) {
-                auto * full = t_ij->src[1];
-                size_t offset = 0;
+                // Mirror copies share their byte offset across all simple buffers.
+                // The logical RHS owns the lifetime of this local head slice.
+                const auto * full = tensor->src[1];
+                GGML_ASSERT(ggml_backend_buffer_is_meta(full->buffer) && full->view_src == nullptr);
+                auto * full_buf = ggml_backend_meta_buffer_simple_buffer(full->buffer, j);
+                size_t offset = size_t(full->data) - size_t(ggml_backend_buffer_get_base(full->buffer));
                 for (size_t i = 0; i < j; i++) {
                     offset += lhs.ne[i] * full->nb[0];
                 }
-                auto * slice = ggml_view_4d(simple_ctx, full, ne[0], full->ne[1], full->ne[2], full->ne[3],
-                        full->nb[1], full->nb[2], full->nb[3], offset);
-                slice->buffer = full->buffer;
-                slice->extra = full->extra;
+                auto * slice = ggml_new_tensor_4d(simple_ctx, full->type, ne[0], full->ne[1], full->ne[2], full->ne[3]);
+                for (int dim = 1; dim < GGML_MAX_DIMS; ++dim) {
+                    slice->nb[dim] = full->nb[dim];
+                }
+                const size_t buffer_size = ggml_backend_buffer_get_size(full_buf);
+                GGML_ASSERT(offset <= buffer_size && ggml_nbytes(slice) <= buffer_size - offset);
+                slice->buffer = full_buf;
+                slice->data = static_cast<char *>(ggml_backend_buffer_get_base(full_buf)) + offset;
                 t_ij->src[1] = slice;
             }
         }
