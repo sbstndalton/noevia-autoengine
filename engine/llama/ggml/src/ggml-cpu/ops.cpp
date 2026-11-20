@@ -9106,6 +9106,7 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
     const ggml_to_float_t kv_to_float =
         kv_type == GGML_TYPE_Q8_0 ? ggml_get_type_traits(kv_type)->to_float : nullptr;
     GGML_ASSERT(!kv_to_float || DK == DV);
+    const ggml_from_float_t q_to_q8 = kv_to_float ? ggml_get_type_traits_cpu(kv_type)->from_float : nullptr;
 
     // broadcast factors
     const int64_t rk2 = neq2/nek2;
@@ -9201,7 +9202,13 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
             float * Q_f32 = (float *)Q_q;
             for (int tq = 0; tq < tile_rows; tq++) {
                 const float * pq = (const float *) ((char *) q->data + ((iq1 + tq)*nbq1 + iq2*nbq2 + iq3*nbq3));
-                memcpy(Q_f32 + tq * DK, pq, DK * sizeof(float));
+                if (q_to_q8) {
+                    // Match the untiled CPU kernel's query quantization before GEMM.
+                    q_to_q8(pq, K_f32, DK);
+                    kv_to_float(K_f32, Q_f32 + tq * DK, DK);
+                } else {
+                    memcpy(Q_f32 + tq * DK, pq, DK * sizeof(float));
+                }
             }
             for (int tq = tile_rows; tq < Q_TILE_SZ; tq++) {
                 memset(Q_f32 + tq * DK, 0, DK * sizeof(float));

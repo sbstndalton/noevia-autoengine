@@ -128,6 +128,18 @@ int main() {
         std::printf("Qwen geometry with %d query rows: max error %.9g\n", tokens, max_diff);
         check(max_diff < 1e-6f);
     }
+    ggml_backend_cpu_set_use_ref(cpu, true);
+    const auto reference = run(meta, cpu, 64, false);
+    ggml_backend_cpu_set_use_ref(cpu, false);
+    const auto candidate = run(meta, cpu, 64, false);
+    float max_error = 0.0f;
+    for (size_t i = 0; i < candidate.size(); i++) {
+        check(std::isfinite(candidate[i]));
+        max_error = std::max(max_error, std::abs(reference[i] - candidate[i]));
+    }
+    std::printf("CPU prefill versus untiled reference: max error %.9g\n", max_error);
+    check(max_error < 1e-5f);
+
     ggml_backend_free(meta);
     ggml_backend_free(cpu);
 }
