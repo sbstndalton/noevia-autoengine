@@ -1149,7 +1149,7 @@ template <int N> ESIMD_INLINE simd<float, N> xmx_glu_act(const simd<float, N> & 
 // weights instead, zeros in B drop the other half of K.
 // KS is the most threads that split K for one tile, the launch may use fewer.
 // FUSED computes up * act(gate) from the weights vx (up) and vg (gate), reading the activations once.
-template <typename T, int NC, int KS, bool FUSED>
+template <typename T, int NC, int KS, bool FUSED, bool MASK_COLS>
 ESIMD_INLINE void xmx_mul_mat(const void * vx,
                               const void * vg,
                               const char * vy,
@@ -1282,7 +1282,7 @@ ESIMD_INLINE void xmx_mul_mat(const void * vx,
     if (row0 + NT <= nrows && ldd % 4 == 0 && (uintptr_t) dst % 16 == 0) {
 #pragma unroll
         for (int m = 0; m < NC; ++m) {
-            if (NC <= 8 || m < ncv) {
+            if ((!MASK_COLS && NC <= 8) || m < ncv) {
                 block_store<float, NT>(dst + (size_t) m * ldd + row0, Cf.template select<NT, 1>(m * NT));
             }
         }
@@ -1292,7 +1292,7 @@ ESIMD_INLINE void xmx_mul_mat(const void * vx,
         simd_mask<NT>      in_rows = (lane + row0) < (uint32_t) nrows;
 #pragma unroll
         for (int m = 0; m < NC; ++m) {
-            if (NC <= 8 || m < ncv) {
+            if ((!MASK_COLS && NC <= 8) || m < ncv) {
                 scatter<float, NT>(dst + (size_t) m * ldd + row0, lane * (uint32_t) sizeof(float),
                                    Cf.template select<NT, 1>(m * NT), in_rows);
             }
@@ -1302,7 +1302,7 @@ ESIMD_INLINE void xmx_mul_mat(const void * vx,
 
 // KS_MAX bounds the threads that split K for one tile, the launch uses as few as keep every thread to the same
 // number of super-blocks as the busiest one
-template <typename T, int NC, int KS_MAX, bool FUSED>
+template <typename T, int NC, int KS_MAX, bool FUSED, bool MASK_COLS>
 static void xmx_mul_mat_launch_ks(const void *    vx,
                                   const void *    vg,
                                   const char *    vy,
@@ -1324,14 +1324,14 @@ static void xmx_mul_mat_launch_ks(const void *    vx,
                          sycl::ext::oneapi::experimental::properties{
                              sycl::ext::intel::experimental::grf_size<xmx_grf<T, NC, FUSED>()> },
                          [=](sycl::nd_item<1> it) [[intel::sycl_explicit_simd]] {
-                             xmx_mul_mat<T, NC, KS_MAX, FUSED>(vx, vg, vy, dst, ncols, nrows, ncv, stride_y_bytes, ldd,
+                             xmx_mul_mat<T, NC, KS_MAX, FUSED, MASK_COLS>(vx, vg, vy, dst, ncols, nrows, ncv, stride_y_bytes, ldd,
                                                                glu_op, (int) it.get_group(0), (int) it.get_local_id(0),
                                                                ks);
                          });
     });
 }
 
-template <typename T, int NC, bool FUSED>
+template <typename T, int NC, bool FUSED, bool MASK_COLS = false>
 static void xmx_mul_mat_launch(const void *    vx,
                                const void *    vg,
                                const char *    vy,
@@ -1345,7 +1345,7 @@ static void xmx_mul_mat_launch(const void *    vx,
                                dpct::queue_ptr stream) {
     // the fused kernel keeps two sets of accumulators in shared memory, half the threads for the same size
     constexpr int ks_max = xmx_n_split<NC>() / (FUSED ? 2 : 1);
-    xmx_mul_mat_launch_ks<T, NC, ks_max, FUSED>(vx, vg, vy, dst, ncols, nrows, ncv, stride_y_bytes, ldd, glu_op,
+    xmx_mul_mat_launch_ks<T, NC, ks_max, FUSED, MASK_COLS>(vx, vg, vy, dst, ncols, nrows, ncv, stride_y_bytes, ldd, glu_op,
                                                 stream);
 }
 
@@ -1362,6 +1362,15 @@ static void xmx_mul_mat_ncols(const void *    vx,
                               const int       ldd,
                               const int       glu_op,
                               dpct::queue_ptr stream) {
+    // The DPAS and split-K reduction order should be the same for a
+    // single greedy row and the leading row of a small verify batch.
+    // The 2D loads mask surplus rows by the supplied activation height.
+    constexpr int decode_cols = 4;
+    if (g_ggml_sycl_xmx_fixed_decode_tile && ncols_dst <= decode_cols) {
+        xmx_mul_mat_launch<T, decode_cols, FUSED, true>(vx, vg, vy, dst, ncols, nrows, ncols_dst,
+                                                       stride_y_bytes, ldd, glu_op, stream);
+        return;
+    }
     constexpr int chunk_max = FUSED ? XMX_FUSED_CHUNK : XMX_CHUNK;
     for (int c0 = 0; c0 < ncols_dst; c0 += chunk_max) {
         const int    n  = std::min(chunk_max, ncols_dst - c0);
