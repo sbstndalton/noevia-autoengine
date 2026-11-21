@@ -1,6 +1,7 @@
 #include "models.h"
 
 #include "llama-impl.h"
+#include <cstring>
 #include "llama-kv-cache.h"
 #include "llama-kv-cache-iswa.h"
 
@@ -683,10 +684,43 @@ static void build_dflash2_selector(llm_graph_context & g, const llama_model & mo
     const int64_t block_size = std::min<int64_t>(tokens_per_block, hparams.dflash_block_size);
     const int64_t row_used   = top_k + top_k * top_k;
 
-    ggml_tensor * candidates  = ggml_top_k(ctx0, res->t_logits, top_k);
-    ggml_tensor * logits_rows = ggml_reshape_3d(ctx0, res->t_logits, 1, res->t_logits->ne[0], n_tokens);
-    ggml_tensor * unary       = ggml_reshape_2d(ctx0,
-            ggml_get_rows(ctx0, logits_rows, candidates), top_k, n_tokens);
+    ggml_tensor * logits = res->t_logits;
+    ggml_backend_t b_sel = nullptr;
+    if (g.sched != nullptr && model.output == nullptr && g.cparams.ctx_other != nullptr) {
+        const auto * model_other = llama_get_model(g.cparams.ctx_other);
+        if (model_other && model_other->output && model_other->output->buffer &&
+                std::strncmp(ggml_backend_buffer_name(model_other->output->buffer), "Meta", 4) == 0) {
+            ggml_backend_dev_t d_sel = model.dev_layer(0);
+            if (d_sel && std::strncmp(ggml_backend_dev_name(d_sel), "Meta", 4) != 0) {
+                const int n_b = ggml_backend_sched_get_n_backends(g.sched);
+                for (int i = 0; i < n_b; ++i) {
+                    ggml_backend_t b = ggml_backend_sched_get_backend(g.sched, i);
+                    if (ggml_backend_get_device(b) == d_sel) {
+                        b_sel = b;
+                        break;
+                    }
+                }
+            }
+            if (b_sel == nullptr) {
+                b_sel = g.backend_cpu;
+            }
+            logits = ggml_cont(ctx0, logits);
+            ggml_backend_sched_set_tensor_backend(g.sched, logits, b_sel);
+        }
+    }
+
+    ggml_tensor * candidates  = ggml_top_k(ctx0, logits, top_k);
+    if (b_sel != nullptr) {
+        ggml_backend_sched_set_tensor_backend(g.sched, candidates,
+                ggml_backend_supports_op(b_sel, candidates) ? b_sel : g.backend_cpu);
+    }
+    ggml_tensor * logits_rows = ggml_reshape_3d(ctx0, logits, 1, logits->ne[0], n_tokens);
+    ggml_tensor * unary_get   = ggml_get_rows(ctx0, logits_rows, candidates);
+    if (b_sel != nullptr) {
+        ggml_backend_sched_set_tensor_backend(g.sched, unary_get,
+                ggml_backend_supports_op(b_sel, unary_get) ? b_sel : g.backend_cpu);
+    }
+    ggml_tensor * unary       = ggml_reshape_2d(ctx0, unary_get, top_k, n_tokens);
     ggml_tensor * gate        = g.build_lora_mm(model.dflash_selector_hidden, res->t_embd);
 
     // Everything below indexes [.., tokens_per_block, n_blocks]: the block
