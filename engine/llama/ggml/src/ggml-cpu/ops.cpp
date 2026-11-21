@@ -9095,7 +9095,115 @@ static inline float fa_hsum_f32x8(__m256 v) {
     return _mm_cvtss_f32(_mm_add_ss(s, sh));
 }
 
+__attribute__((target("avx2,fma")))
+static inline __m256 fa_exp_f32x8(__m256 x) {
+    // Fast accurate AVX2 exp(x) for x <= 0 (max rel err < 2e-7, flushes x < -88.37 to 0)
+    const __m256 min_x   = _mm256_set1_ps(-88.3762626647949f);
+    const __m256 log2e   = _mm256_set1_ps(1.44269504088896341f);
+    const __m256 ln2_hi  = _mm256_set1_ps(0.693359375f);
+    const __m256 ln2_lo  = _mm256_set1_ps(-2.12194440e-4f);
+    const __m256 c1      = _mm256_set1_ps(1.9875691500E-4f);
+    const __m256 c2      = _mm256_set1_ps(1.3981999507E-3f);
+    const __m256 c3      = _mm256_set1_ps(8.3334519073E-3f);
+    const __m256 c4      = _mm256_set1_ps(4.1665795894E-2f);
+    const __m256 c5      = _mm256_set1_ps(1.6666665459E-1f);
+    const __m256 c6      = _mm256_set1_ps(5.0000001201E-1f);
+    const __m256 one     = _mm256_set1_ps(1.0f);
+
+    __m256 under = _mm256_cmp_ps(x, min_x, _CMP_LT_OQ);
+    x = _mm256_max_ps(x, min_x);
+    __m256 fx = _mm256_round_ps(_mm256_mul_ps(x, log2e), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    x = _mm256_fnmadd_ps(fx, ln2_hi, x);
+    x = _mm256_fnmadd_ps(fx, ln2_lo, x);
+    __m256 z = _mm256_mul_ps(x, x);
+    __m256 y = c1;
+    y = _mm256_fmadd_ps(y, x, c2);
+    y = _mm256_fmadd_ps(y, x, c3);
+    y = _mm256_fmadd_ps(y, x, c4);
+    y = _mm256_fmadd_ps(y, x, c5);
+    y = _mm256_fmadd_ps(y, x, c6);
+    y = _mm256_fmadd_ps(y, z, x);
+    y = _mm256_add_ps(y, one);
+
+    __m256i emm0 = _mm256_add_epi32(_mm256_cvttps_epi32(fx), _mm256_set1_epi32(0x7f));
+    emm0 = _mm256_slli_epi32(emm0, 23);
+    __m256 pow2n = _mm256_castsi256_ps(emm0);
+    __m256 res = _mm256_mul_ps(y, pow2n);
+    return _mm256_andnot_ps(under, res);
+}
+
 #if defined(GGML_CPU_FA_AVXVNNI)
+// Zero-spill VNNI decode scorer: converts K to unsigned via 1-cycle XOR 0x80 and uses precomputed q_off = -128*sum(q_i8)*q_d.
+// Eliminates per-key koff dpbusd/slli/sub_epi32 (~160 instructions/key) and keeps 6 row accumulators in YMM registers.
+__attribute__((target("avxvnni,avx2,fma")))
+static void fa_q8_scores_vnni_fast(
+        float * GGML_RESTRICT scores, int scores_stride,
+        const int8_t * GGML_RESTRICT q_i8, const float * GGML_RESTRICT q_d, const float * GGML_RESTRICT q_off,
+        int n_q_rows,
+        const char * GGML_RESTRICT k_base, size_t k_stride, int n_keys, bool prefetch_k) {
+    const __m256i sign_bit = _mm256_set1_epi8((char)0x80);
+    const __m256i zero_i   = _mm256_setzero_si256();
+    for (int tk = 0; tk < n_keys; ++tk) {
+        const char * k_ptr = k_base + (size_t)tk * k_stride;
+        if (prefetch_k) {
+            const char * pf = k_ptr + 16 * k_stride;
+            _mm_prefetch(pf,       _MM_HINT_T1);
+            _mm_prefetch(pf + 128, _MM_HINT_T1);
+        }
+        const block_q8_0 * kb = reinterpret_cast<const block_q8_0 *>(k_ptr);
+        __m256i ku[fa_q8_nb];
+        float   kd[fa_q8_nb];
+        for (int b = 0; b < fa_q8_nb; ++b) {
+            ku[b] = _mm256_xor_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs)), sign_bit);
+            kd[b] = GGML_CPU_FP16_TO_FP32(kb[b].d);
+        }
+        int r = 0;
+        for (; r + 6 <= n_q_rows; r += 6) {
+            __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps(), a2 = _mm256_setzero_ps();
+            __m256 a3 = _mm256_setzero_ps(), a4 = _mm256_setzero_ps(), a5 = _mm256_setzero_ps();
+            float  o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, o3 = 0.0f, o4 = 0.0f, o5 = 0.0f;
+            for (int b = 0; b < fa_q8_nb; ++b) {
+                const __m256i kub = ku[b];
+                const float   kdb = kd[b];
+                const __m256i p0 = _mm256_dpbusd_avx_epi32(zero_i, kub, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)(r+0)*fa_q8_dk + b*32)));
+                const __m256i p1 = _mm256_dpbusd_avx_epi32(zero_i, kub, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)(r+1)*fa_q8_dk + b*32)));
+                const __m256i p2 = _mm256_dpbusd_avx_epi32(zero_i, kub, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)(r+2)*fa_q8_dk + b*32)));
+                const __m256i p3 = _mm256_dpbusd_avx_epi32(zero_i, kub, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)(r+3)*fa_q8_dk + b*32)));
+                const __m256i p4 = _mm256_dpbusd_avx_epi32(zero_i, kub, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)(r+4)*fa_q8_dk + b*32)));
+                const __m256i p5 = _mm256_dpbusd_avx_epi32(zero_i, kub, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)(r+5)*fa_q8_dk + b*32)));
+                a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p0), _mm256_set1_ps(q_d[(size_t)(r+0)*fa_q8_nb + b] * kdb), a0);
+                a1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p1), _mm256_set1_ps(q_d[(size_t)(r+1)*fa_q8_nb + b] * kdb), a1);
+                a2 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p2), _mm256_set1_ps(q_d[(size_t)(r+2)*fa_q8_nb + b] * kdb), a2);
+                a3 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p3), _mm256_set1_ps(q_d[(size_t)(r+3)*fa_q8_nb + b] * kdb), a3);
+                a4 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p4), _mm256_set1_ps(q_d[(size_t)(r+4)*fa_q8_nb + b] * kdb), a4);
+                a5 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p5), _mm256_set1_ps(q_d[(size_t)(r+5)*fa_q8_nb + b] * kdb), a5);
+                o0 += q_off[(size_t)(r+0)*fa_q8_nb + b] * kdb;
+                o1 += q_off[(size_t)(r+1)*fa_q8_nb + b] * kdb;
+                o2 += q_off[(size_t)(r+2)*fa_q8_nb + b] * kdb;
+                o3 += q_off[(size_t)(r+3)*fa_q8_nb + b] * kdb;
+                o4 += q_off[(size_t)(r+4)*fa_q8_nb + b] * kdb;
+                o5 += q_off[(size_t)(r+5)*fa_q8_nb + b] * kdb;
+            }
+            scores[(r + 0) * scores_stride + tk] = fa_hsum_f32x8(a0) + o0;
+            scores[(r + 1) * scores_stride + tk] = fa_hsum_f32x8(a1) + o1;
+            scores[(r + 2) * scores_stride + tk] = fa_hsum_f32x8(a2) + o2;
+            scores[(r + 3) * scores_stride + tk] = fa_hsum_f32x8(a3) + o3;
+            scores[(r + 4) * scores_stride + tk] = fa_hsum_f32x8(a4) + o4;
+            scores[(r + 5) * scores_stride + tk] = fa_hsum_f32x8(a5) + o5;
+        }
+        for (; r < n_q_rows; ++r) {
+            __m256 acc = _mm256_setzero_ps();
+            float  off = 0.0f;
+            for (int b = 0; b < fa_q8_nb; ++b) {
+                const __m256i p = _mm256_dpbusd_avx_epi32(zero_i, ku[b], _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_i8 + (size_t)r*fa_q8_dk + b*32)));
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(q_d[(size_t)r*fa_q8_nb + b] * kd[b]), acc);
+                off += q_off[(size_t)r*fa_q8_nb + b] * kd[b];
+            }
+            scores[r * scores_stride + tk] = fa_hsum_f32x8(acc) + off;
+        }
+    }
+}
+
 __attribute__((target("avxvnni,avx2,fma")))
 static void fa_q8_scores_vnni(
         float * GGML_RESTRICT scores, int scores_stride,
@@ -9111,63 +9219,23 @@ static void fa_q8_scores_vnni(
             _mm_prefetch(pf + 128, _MM_HINT_T1);
         }
         const block_q8_0 * kb = reinterpret_cast<const block_q8_0 *>(k_ptr);
-        if (n_q_rows == 18) {
-            // Qwen3.8-27B MTP depth 2 (6 Q heads x 3 verify tokens): 3 passes of 6 rows, zero spills.
-            __m256 acc[18];
-            for (int r = 0; r < 18; ++r) acc[r] = _mm256_setzero_ps();
+        __m256i kv[fa_q8_nb];
+        __m256i koff[fa_q8_nb];
+        float   kd[fa_q8_nb];
+        for (int b = 0; b < fa_q8_nb; ++b) {
+            kv[b]   = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
+            koff[b] = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kv[b]), 7);
+            kd[b]   = GGML_CPU_FP16_TO_FP32(kb[b].d);
+        }
+        for (int r = 0; r < n_q_rows; ++r) {
+            __m256 acc = _mm256_setzero_ps();
+            const uint8_t * qr = q_u8 + (size_t)r * fa_q8_dk;
+            const float   * dr = q_d  + (size_t)r * fa_q8_nb;
             for (int b = 0; b < fa_q8_nb; ++b) {
-                const __m256i kbv = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
-                const __m256i off = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kbv), 7);
-                const float   kdb = GGML_CPU_FP16_TO_FP32(kb[b].d);
-                for (int r = 0; r < 18; ++r) {
-                    const __m256i qv = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)r * fa_q8_dk + b * 32));
-                    const __m256i p  = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, qv, kbv), off);
-                    acc[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(q_d[(size_t)r * fa_q8_nb + b] * kdb), acc[r]);
-                }
+                __m256i p = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(qr + b * 32)), kv[b]), koff[b]);
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(dr[b] * kd[b]), acc);
             }
-            for (int r = 0; r < 18; ++r) {
-                scores[r * scores_stride + tk] = fa_hsum_f32x8(acc[r]);
-            }
-        } else {
-            __m256i kv[fa_q8_nb];
-            __m256i koff[fa_q8_nb];
-            float   kd[fa_q8_nb];
-            for (int b = 0; b < fa_q8_nb; ++b) {
-                kv[b]   = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
-                koff[b] = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kv[b]), 7);
-                kd[b]   = GGML_CPU_FP16_TO_FP32(kb[b].d);
-            }
-            int r = 0;
-            for (; r + 6 <= n_q_rows; r += 6) {
-                __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps(), a2 = _mm256_setzero_ps();
-                __m256 a3 = _mm256_setzero_ps(), a4 = _mm256_setzero_ps(), a5 = _mm256_setzero_ps();
-                for (int b = 0; b < fa_q8_nb; ++b) {
-                    const __m256i kbv = kv[b], off = koff[b];
-                    const float   kdb = kd[b];
-                    a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+0)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+0)*fa_q8_nb+b]*kdb), a0);
-                    a1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+1)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+1)*fa_q8_nb+b]*kdb), a1);
-                    a2 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+2)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+2)*fa_q8_nb+b]*kdb), a2);
-                    a3 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+3)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+3)*fa_q8_nb+b]*kdb), a3);
-                    a4 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+4)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+4)*fa_q8_nb+b]*kdb), a4);
-                    a5 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+5)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+5)*fa_q8_nb+b]*kdb), a5);
-                }
-                scores[(r + 0) * scores_stride + tk] = fa_hsum_f32x8(a0);
-                scores[(r + 1) * scores_stride + tk] = fa_hsum_f32x8(a1);
-                scores[(r + 2) * scores_stride + tk] = fa_hsum_f32x8(a2);
-                scores[(r + 3) * scores_stride + tk] = fa_hsum_f32x8(a3);
-                scores[(r + 4) * scores_stride + tk] = fa_hsum_f32x8(a4);
-                scores[(r + 5) * scores_stride + tk] = fa_hsum_f32x8(a5);
-            }
-            for (; r < n_q_rows; ++r) {
-                __m256 acc = _mm256_setzero_ps();
-                const uint8_t * qr = q_u8 + (size_t)r * fa_q8_dk;
-                const float   * dr = q_d  + (size_t)r * fa_q8_nb;
-                for (int b = 0; b < fa_q8_nb; ++b) {
-                    __m256i p = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(qr + b * 32)), kv[b]), koff[b]);
-                    acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(dr[b] * kd[b]), acc);
-                }
-                scores[r * scores_stride + tk] = fa_hsum_f32x8(acc);
-            }
+            scores[r * scores_stride + tk] = fa_hsum_f32x8(acc);
         }
     }
 }
@@ -9424,9 +9492,9 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
     const ggml_from_float_t q_to_q8 = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->from_float;
 
     bool group_ready[4] = {false, false, false, false};
-    alignas(32) uint8_t q_u8_g[4][18][fa_q8_dk];
     alignas(32) int8_t  q_i8_g[4][18][fa_q8_dk];
     alignas(32) float   q_d_g[4][18][fa_q8_nb];
+    alignas(32) float   q_off_g[4][18][fa_q8_nb];
 
     alignas(32) float scores[18 * fa_q8_mini_kv];
     alignas(32) float vf[fa_q8_dk];
@@ -9442,12 +9510,15 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
             const float * pq = reinterpret_cast<const float *>(reinterpret_cast<const char *>(q->data) + token * nbq1 + head * nbq2);
             q_to_q8(pq, qb, fa_q8_dk);
             for (int b = 0; b < fa_q8_nb; ++b) {
-                q_d_g[group][r][b] = GGML_CPU_FP16_TO_FP32(qb[b].d) * scale;
+                const float qdb = GGML_CPU_FP16_TO_FP32(qb[b].d) * scale;
+                q_d_g[group][r][b] = qdb;
+                int32_t qsum = 0;
                 for (int j = 0; j < QK8_0; ++j) {
                     const int8_t val = qb[b].qs[j];
                     q_i8_g[group][r][b * QK8_0 + j] = val;
-                    q_u8_g[group][r][b * QK8_0 + j] = (uint8_t)(val ^ (int8_t)0x80);
+                    qsum += val;
                 }
+                q_off_g[group][r][b] = -128.0f * (float)qsum * qdb;
             }
             memset(my_partials + (qr0 + r) * partial_size + 2, 0, fa_q8_dk * sizeof(float));
         }
@@ -9470,8 +9541,8 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
                     const int n_keys = (int)std::min<int64_t>(fa_q8_mini_kv, spans[sp][1] - ic);
 #if defined(GGML_CPU_FA_AVXVNNI)
                     if (use_vnni) {
-                        fa_q8_scores_vnni(scores, fa_q8_mini_kv,
-                                &q_u8_g[group][0][0], &q_d_g[group][0][0], (int)group_rows,
+                        fa_q8_scores_vnni_fast(scores, fa_q8_mini_kv,
+                                &q_i8_g[group][0][0], &q_d_g[group][0][0], &q_off_g[group][0][0], (int)group_rows,
                                 k_head_base + ic * nbk1, nbk1, n_keys, false);
                     } else
 #endif
@@ -9540,8 +9611,8 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
 
 #if defined(GGML_CPU_FA_AVXVNNI)
             if (use_vnni) {
-                fa_q8_scores_vnni(scores, fa_q8_mini_kv,
-                        &q_u8_g[group][0][0], &q_d_g[group][0][0], (int)group_rows,
+                fa_q8_scores_vnni_fast(scores, fa_q8_mini_kv,
+                        &q_i8_g[group][0][0], &q_d_g[group][0][0], &q_off_g[group][0][0], (int)group_rows,
                         k_head_base + ic * nbk1, nbk1, n_keys, prefetch_k);
             } else
 #endif
@@ -9576,14 +9647,10 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
                     continue;
                 }
                 const float gmax = global_max[qr0 + r];
-                if (logit_skip > 0.0f && gmax > -INFINITY) {
-                    if (tmax < gmax - logit_skip) {
-                        for (int tk = 0; tk < n_keys; ++tk) sr[tk] = 0.0f;
-                        continue;
-                    }
-                    if (tmax > gmax) {
-                        global_max[qr0 + r] = tmax;
-                    }
+                const float ref_max = fmaxf(gmax, part[0]);
+                if (logit_skip > 0.0f && ref_max > -INFINITY && tmax < ref_max - logit_skip) {
+                    for (int tk = 0; tk < n_keys; ++tk) sr[tk] = 0.0f;
+                    continue;
                 }
                 const float Mold = part[0];
                 const float Mnew = fmaxf(Mold, tmax);
@@ -9598,18 +9665,48 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
                     }
                     part[0] = Mnew;
                 }
-                const float cutoff = (logit_skip > 0.0f && gmax > -INFINITY) ? (fmaxf(gmax, Mnew) - logit_skip) : -INFINITY;
+                const float cutoff = (logit_skip > 0.0f && ref_max > -INFINITY) ? (fmaxf(ref_max, Mnew) - logit_skip) : -INFINITY;
                 float ssum = 0.0f;
-                for (int tk = 0; tk < n_keys; ++tk) {
-                    const float s = sr[tk];
-                    if (s == -INFINITY || s < cutoff) {
-                        sr[tk] = 0.0f;
-                        continue;
+                if (n_keys == fa_q8_mini_kv && cutoff == -INFINITY && !has_nonzero_mask) {
+                    const __m256 vm = _mm256_set1_ps(Mnew);
+                    __m256 vsum = _mm256_setzero_ps();
+                    for (int tk = 0; tk < fa_q8_mini_kv; tk += 8) {
+                        __m256 vp = fa_exp_f32x8(_mm256_sub_ps(_mm256_loadu_ps(sr + tk), vm));
+                        _mm256_storeu_ps(sr + tk, vp);
+                        vsum = _mm256_add_ps(vsum, vp);
                     }
-                    const float p = expf(s - Mnew);
-                    sr[tk] = p;
-                    ssum += p;
-                    active_keys |= (uint32_t(1) << tk);
+                    ssum = fa_hsum_f32x8(vsum);
+                    active_keys = 0xFFFFFFFFu;
+                } else if (n_keys == fa_q8_mini_kv && !has_nonzero_mask) {
+                    const __m256 vm = _mm256_set1_ps(Mnew);
+                    const __m256 vc = _mm256_set1_ps(cutoff);
+                    __m256 vsum = _mm256_setzero_ps();
+                    for (int tk = 0; tk < fa_q8_mini_kv; tk += 8) {
+                        __m256 vs = _mm256_loadu_ps(sr + tk);
+                        __m256 keep = _mm256_cmp_ps(vs, vc, _CMP_GE_OQ);
+                        int km = _mm256_movemask_ps(keep);
+                        if (km == 0) {
+                            _mm256_storeu_ps(sr + tk, _mm256_setzero_ps());
+                        } else {
+                            __m256 vp = _mm256_and_ps(keep, fa_exp_f32x8(_mm256_sub_ps(vs, vm)));
+                            _mm256_storeu_ps(sr + tk, vp);
+                            vsum = _mm256_add_ps(vsum, vp);
+                            active_keys |= ((uint32_t)km << tk);
+                        }
+                    }
+                    ssum = fa_hsum_f32x8(vsum);
+                } else {
+                    for (int tk = 0; tk < n_keys; ++tk) {
+                        const float s = sr[tk];
+                        if (s == -INFINITY || s < cutoff) {
+                            sr[tk] = 0.0f;
+                            continue;
+                        }
+                        const float p = expf(s - Mnew);
+                        sr[tk] = p;
+                        ssum += p;
+                        active_keys |= (uint32_t(1) << tk);
+                    }
                 }
                 part[1] += ssum;
                 if (part[1] < min_S) min_S = part[1];

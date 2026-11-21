@@ -948,6 +948,25 @@ void ggml_backend_tensor_copy_async(ggml_backend_t backend_src, ggml_backend_t b
         }
     }
 
+    // Fast path for persistent host KV cache tiles streamed to GPU: enqueue async H2D without stalling backend_dst.
+    static const bool async_host_kv = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL");
+        const char * a = getenv("LLAMA_KV_HOST_GPU_ASYNC_H2D");
+        return e && e[0] == '1' && e[1] == '\0' && !(a && a[0] == '0' && a[1] == '\0');
+    }();
+    if (async_host_kv && backend_dst->iface.set_tensor_async != NULL &&
+            src->buffer != NULL && ggml_backend_buffer_is_host(src->buffer)) {
+        const struct ggml_tensor * root = src;
+        while (root->view_src != NULL) {
+            root = root->view_src;
+        }
+        if (root->op == GGML_OP_NONE && root->buffer != NULL && ggml_backend_buffer_is_host(root->buffer)) {
+            ggml_backend_synchronize(backend_src);
+            backend_dst->iface.set_tensor_async(backend_dst, dst, src->data, 0, ggml_nbytes(src));
+            return;
+        }
+    }
+
     // an async copy would normally happen after all the queued operations on both backends are completed
     // to simulate the same behavior, we need to synchronize both backends first, and do a blocking copy
     ggml_backend_synchronize(backend_src);
@@ -2026,10 +2045,9 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                     while (src_root->view_src != NULL) {
                         src_root = src_root->view_src;
                     }
-                    const bool is_offload_src =
-                        (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) ||
-                        (split_host_kv_tiles && src_root->buffer != NULL && ggml_backend_buffer_is_host(src_root->buffer));
-                    if (is_offload_src) {
+                    const bool is_weight_offload = (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+                    const bool is_host_kv_tile   = (split_host_kv_tiles && split->n_inputs >= 2 && src_root->buffer != NULL && ggml_backend_buffer_is_host(src_root->buffer));
+                    if (is_weight_offload || is_host_kv_tile) {
                         int src_backend_id = tensor_backend_id(src);
                         if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {
                             need_new_split = true;

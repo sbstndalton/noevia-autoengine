@@ -3320,8 +3320,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
 
             ggml_tensor * k_raw = ggml_view_3d(ctx0, k, D, HKV, t_len, k->nb[1], k->nb[2], (size_t) t0 * k->nb[2]);
             ggml_tensor * k_f32 = on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F32));
-            ggml_tensor * k_f16 = on_gpu(ggml_cast(ctx0, k_f32, GGML_TYPE_F16));
-            ggml_tensor * k_t   = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
+            ggml_tensor * k_t   = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, k_f32, 0, 2, 1, 3), GGML_TYPE_F16));
             ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_scaled));
 
             if (mstate > 0 && kq_mask != nullptr) {
@@ -3346,8 +3345,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
 
             ggml_tensor * v_raw  = ggml_view_3d(ctx0, v, D, HKV, t_len, v->nb[1], v->nb[2], (size_t) t0 * v->nb[2]);
             ggml_tensor * v_f32  = on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F32));
-            ggml_tensor * v_f16  = on_gpu(ggml_cast(ctx0, v_f32, GGML_TYPE_F16));
-            ggml_tensor * v_T    = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
+            ggml_tensor * v_T    = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, v_f32, 1, 2, 0, 3), GGML_TYPE_F16));
             ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
 
             if (m_acc == nullptr) {
