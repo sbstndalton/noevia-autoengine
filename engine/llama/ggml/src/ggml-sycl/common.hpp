@@ -626,6 +626,73 @@ struct ggml_backend_sycl_context {
     }
 
     ggml_sycl_pool & host_pool() { return host_pool(device); }
+
+    struct q8_1_cache_entry {
+        void *        buf         = nullptr;
+        size_t        buf_bytes   = 0;
+        const void *  src1_ptr    = nullptr;
+        size_t        src1_bytes  = 0;
+        int64_t       ne10        = 0;
+        int64_t       nrows1      = 0;
+        int64_t       padded_cols = 0;
+        int           quant_kind  = 0; // 1 = plain Q8_1, 2 = SoA reordered Q8_1
+        queue_ptr     stream      = nullptr;
+        bool          valid       = false;
+        uint64_t      hits        = 0;
+        uint64_t      misses      = 0;
+        bool          logged      = false;
+    };
+    q8_1_cache_entry q8_1_cache[GGML_SYCL_MAX_DEVICES];
+
+    void q8_1_cache_reset() {
+        for (int i = 0; i < GGML_SYCL_MAX_DEVICES; ++i) {
+            q8_1_cache[i].valid = false;
+        }
+    }
+
+    void q8_1_cache_invalidate_write(const ggml_tensor * t) {
+        if (t == nullptr || t->data == nullptr) {
+            return;
+        }
+        auto & c = q8_1_cache[device];
+        if (!c.valid) {
+            return;
+        }
+        const uintptr_t t0 = (uintptr_t) t->data;
+        const uintptr_t t1 = t0 + ggml_nbytes(t);
+        const uintptr_t s0 = (uintptr_t) c.src1_ptr;
+        const uintptr_t s1 = s0 + c.src1_bytes;
+        if (t0 < s1 && s0 < t1) {
+            c.valid = false;
+        }
+    }
+
+    char * q8_1_cache_ensure(int dev_id, queue_ptr q, size_t need) {
+        auto & c = q8_1_cache[dev_id];
+        if (c.buf == nullptr || c.buf_bytes < need || c.stream != q) {
+            if (c.buf != nullptr && c.stream != nullptr) {
+                sycl::free(c.buf, *c.stream);
+                c.buf = nullptr;
+                c.buf_bytes = 0;
+            }
+            const size_t alloc_sz = std::max<size_t>(need, 65536);
+            c.buf = sycl::malloc_device(alloc_sz, *q);
+            c.buf_bytes = alloc_sz;
+            c.stream = q;
+            c.valid = false;
+        }
+        return (char *) c.buf;
+    }
+
+    ~ggml_backend_sycl_context() {
+        for (int i = 0; i < GGML_SYCL_MAX_DEVICES; ++i) {
+            if (q8_1_cache[i].buf != nullptr && q8_1_cache[i].stream != nullptr) {
+                sycl::free(q8_1_cache[i].buf, *q8_1_cache[i].stream);
+                q8_1_cache[i].buf = nullptr;
+                q8_1_cache[i].buf_bytes = 0;
+            }
+        }
+    }
 };
 
 // common device functions

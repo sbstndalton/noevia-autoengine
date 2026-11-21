@@ -172,6 +172,7 @@ int g_ggml_sycl_get_mem_api = MEMORY_API_TYPE_LEVEL_ZERO;
 int g_ggml_sycl_enable_sparse_fa = 0;
 int g_ggml_sycl_top_k_mask = 0;
 int g_ggml_sycl_int8_prefill = 0;
+int g_ggml_sycl_q8_1_cache = 0;
 int g_ggml_sycl_reorder_iq4_glu = 0;    // GGML_SYCL_REORDER_IQ4_GLU: 1=fused reordered IQ4_XS+IQ4_XS & unfused reordered mixed; 2=unfused reordered all       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
@@ -531,6 +532,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_top_k_mask = ggml_sycl_get_env("GGML_SYCL_TOP_K_MASK", 0);
         g_ggml_sycl_int8_prefill = ggml_sycl_get_env("GGML_SYCL_INT8_PREFILL", 0);
         g_ggml_sycl_reorder_iq4_glu = ggml_sycl_get_env("GGML_SYCL_REORDER_IQ4_GLU", 0);
+        g_ggml_sycl_q8_1_cache = ggml_sycl_get_env("GGML_SYCL_Q8_1_CACHE", 0);
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
 
@@ -4007,17 +4009,54 @@ static void ggml_sycl_op_mul_mat(ggml_backend_sycl_context & ctx, const ggml_ten
         }
 
         if constexpr(quantize_enabled) {
-            dev[i].src1_ddq = dev[i].src1_ddq_alloc.alloc(ctx.pool(i), nrows1*src1_padded_col_size*q8_1_ts/q8_1_bs);
+            const size_t q8_bytes = (size_t) nrows1 * src1_padded_col_size * q8_1_ts / q8_1_bs;
+            const int qkind = (quantize_f == quantize_and_reorder_q8_1_soa) ? 2 : 1;
+            const bool can_cache = g_ggml_sycl_q8_1_cache > 0 && !split && src1_on_device && src1_is_contiguous && nrows1 <= 16;
+            if (can_cache) {
+                auto & c = ctx.q8_1_cache[i];
+                const bool hit = c.valid && c.src1_ptr == src1->data && c.ne10 == ne10 && c.nrows1 == nrows1 &&
+                                 c.padded_cols == src1_padded_col_size && c.quant_kind == qkind && c.stream == stream;
+                if (hit) {
+                    dev[i].src1_ddq = (char *) c.buf;
+                    c.hits++;
+                    if (!c.logged && c.hits == 128) {
+                        c.logged = true;
+                        GGML_LOG_INFO("[sycl-q8-cache] active dev=%d hits=%llu misses=%llu\n",
+                                      i, (unsigned long long) c.hits, (unsigned long long) c.misses);
+                    }
+                } else {
+                    dev[i].src1_ddq = ctx.q8_1_cache_ensure(i, stream, q8_bytes);
+                    scope_op_debug_print scope_dbg_print(__func__, "/quantize_row_q8_1_sycl", dst,
+                                                         /*num_src=*/2, " : converting src1 to Q8_1 (cached)");
+                    try {
+                        quantize_row_q8_1_sycl<quantize_f>(dev[i].src1_ddf, dev[i].src1_ddq, ne10, nrows1, src1_padded_col_size, stream);
+                    } catch (sycl::exception const &exc) {
+                        std::cerr << "Quantize_row_q8_1_sycl error" << exc.what() << "Exception caught at file:" << __FILE__
+                                  << ", line:" << __LINE__ << std::endl;
+                        std::exit(1);
+                    }
+                    c.src1_ptr    = src1->data;
+                    c.src1_bytes  = ggml_nbytes(src1);
+                    c.ne10        = ne10;
+                    c.nrows1      = nrows1;
+                    c.padded_cols = src1_padded_col_size;
+                    c.quant_kind  = qkind;
+                    c.valid       = true;
+                    c.misses++;
+                }
+            } else {
+                dev[i].src1_ddq = dev[i].src1_ddq_alloc.alloc(ctx.pool(i), q8_bytes);
 
-            if (src1_on_device && src1_is_contiguous) {
-                scope_op_debug_print scope_dbg_print(__func__, "/quantize_row_q8_1_sycl", dst,
-                                                     /*num_src=*/2, " : converting src1 to Q8_1");
-                try {
-                    quantize_row_q8_1_sycl<quantize_f>(dev[i].src1_ddf, dev[i].src1_ddq, ne10, nrows1, src1_padded_col_size, stream);
-                } catch (sycl::exception const &exc) {
-                    std::cerr << "Quantize_row_q8_1_sycl error" << exc.what() << "Exception caught at file:" << __FILE__
-                              << ", line:" << __LINE__ << std::endl;
-                    std::exit(1);
+                if (src1_on_device && src1_is_contiguous) {
+                    scope_op_debug_print scope_dbg_print(__func__, "/quantize_row_q8_1_sycl", dst,
+                                                         /*num_src=*/2, " : converting src1 to Q8_1");
+                    try {
+                        quantize_row_q8_1_sycl<quantize_f>(dev[i].src1_ddf, dev[i].src1_ddq, ne10, nrows1, src1_padded_col_size, stream);
+                    } catch (sycl::exception const &exc) {
+                        std::cerr << "Quantize_row_q8_1_sycl error" << exc.what() << "Exception caught at file:" << __FILE__
+                                  << ", line:" << __LINE__ << std::endl;
+                        std::exit(1);
+                    }
                 }
             }
         }
@@ -7100,6 +7139,7 @@ static int ggml_sycl_try_gdn_cache_fusion(const ggml_cgraph * cgraph, int node_i
 }
 
 static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * sycl_ctx, ggml_cgraph * cgraph) {
+    sycl_ctx->q8_1_cache_reset();
     for (int i = 0; i < cgraph->n_nodes; i++) {
         ggml_tensor * node = cgraph->nodes[i];
         if (ggml_sycl_is_view_or_noop(node)) {
@@ -7145,12 +7185,14 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         if (node->op == GGML_OP_RMS_NORM &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_ADD }, {})) {
             ggml_sycl_op_rms_norm_fused_add(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
+            sycl_ctx->q8_1_cache_reset();
             i += 2;
             continue;
         }
         if (node->op == GGML_OP_RMS_NORM &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_MUL }, {})) {
             ggml_sycl_op_rms_norm_fused(*sycl_ctx, node, cgraph->nodes[i + 1]);
+            sycl_ctx->q8_1_cache_reset();
             i++;
             continue;
         }
@@ -7159,18 +7201,21 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         if (node->op == GGML_OP_RMS_NORM &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_SCALE }, {})) {
             ggml_sycl_op_rms_norm_scale_fused(*sycl_ctx, node, cgraph->nodes[i + 1]);
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 1]);
             i++;
             continue;
         }
         if (node->op == GGML_OP_ADD &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_ADD, GGML_OP_ADD }, {})) {
             ggml_sycl_op_add_add_fused(*sycl_ctx, node, cgraph->nodes[i + 1]);
+            sycl_ctx->q8_1_cache_invalidate_write(node); sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 1]);
             i++;
             continue;
         }
         if (node->op == GGML_OP_UNARY &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_UNARY, GGML_OP_MUL }, { ggml_get_unary_op(node) })) {
             ggml_sycl_op_unary_mul_fused(*sycl_ctx, node, cgraph->nodes[i + 1]);
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 1]);
             i++;
             continue;
         }
@@ -7181,6 +7226,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_ADD, GGML_OP_UNARY, GGML_OP_MUL },
                                { ggml_get_unary_op(cgraph->nodes[i + 1]) })) {
             ggml_sycl_op_add_unary_mul_fused(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 2]);
             i += 2;
             continue;
         }
@@ -7191,6 +7237,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         if (node->op == GGML_OP_L2_NORM) {
             const int l2_batch_skip = ggml_sycl_l2_norm_batch_fused(*sycl_ctx, cgraph, i);
             if (l2_batch_skip > 0) {
+                sycl_ctx->q8_1_cache_reset();
                 i += l2_batch_skip;
                 continue;
             }
@@ -7199,6 +7246,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         if (node->op == GGML_OP_SSM_CONV &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_SSM_CONV, GGML_OP_ADD, GGML_OP_UNARY }, { GGML_UNARY_OP_SILU })) {
             ggml_sycl_ssm_conv_fused(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 2]);
             i += 2;
             continue;
         }
@@ -7206,11 +7254,13 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         if (node->op == GGML_OP_SSM_CONV &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_SSM_CONV, GGML_OP_UNARY }, { GGML_UNARY_OP_SILU })) {
             ggml_sycl_ssm_conv_fused(*sycl_ctx, node, nullptr, cgraph->nodes[i + 1]);
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 1]);
             i++;
             continue;
         }
 
         if (node->op == GGML_OP_MUL_MAT && ggml_sycl_mul_mat_glu_fused(*sycl_ctx, cgraph, i)) {
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 2]);
             i += 2;
             continue;
         }
@@ -7218,6 +7268,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         const bool trace_down = node->op == GGML_OP_MUL_MAT && ggml_sycl_trace_ffn_node(node, "out");
         const uint64_t trace_input = trace_down ? ggml_sycl_trace_ffn_hash(sycl_ctx->stream(), node->src[1]) : 0;
         bool ok = ggml_sycl_compute_forward(*sycl_ctx, node);
+        if (ok && !ggml_op_is_empty(node->op)) { sycl_ctx->q8_1_cache_invalidate_write(node); }
         if (trace_down && ok) {
             const uint64_t trace_output = ggml_sycl_trace_ffn_hash(sycl_ctx->stream(), node);
             GGML_LOG_INFO("[sycl-ffn] dev=%d %s rows=%" PRId64 " weight=%s input=%016" PRIx64
@@ -7229,6 +7280,7 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         }
         GGML_ASSERT(ok);
     }
+    sycl_ctx->q8_1_cache_reset();
 }
 
 #ifdef GGML_SYCL_GRAPH
