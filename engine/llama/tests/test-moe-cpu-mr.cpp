@@ -1,5 +1,5 @@
 // GGML_CPU_MMID_MULTIROW must not change a bit: CPU MUL_MAT_ID at Flash-Next shapes (512 experts, 10 used,
-// 2560 -> 640) for the grid types, 1..7 tokens, random / fully shared / partly shared ids, 1 and 4 threads.
+// 2560 -> 640) for the grid types, 1..7,12 tokens, random / fully shared / partly shared ids, 1 and 4 threads.
 // The switch is read once per process, so the test runs itself twice (switch 0 and 1) and compares the outputs bytewise.
 
 #include "ggml.h"
@@ -35,7 +35,7 @@ static int child(const char * path) {
         std::uniform_real_distribution<float> ud(0.001f, 0.02f);
         for (size_t off = 0; off + bsz <= wbytes; off += bsz) { ggml_fp16_t d = ggml_fp32_to_fp16(ud(rng)); memcpy(wd + off, &d, 2); }
 
-        for (int n_tok = 1; n_tok <= 7; ++n_tok) {
+        for (int n_tok : {1, 2, 3, 4, 5, 6, 7, 12}) {
             for (int idmode = 0; idmode < 3; ++idmode) { // 0 random, 1 all tokens share the same experts, 2 partly shared
                 ggml_tensor * x   = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, N_EMBD, 1, n_tok);
                 ggml_tensor * ids = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, N_USED, n_tok);

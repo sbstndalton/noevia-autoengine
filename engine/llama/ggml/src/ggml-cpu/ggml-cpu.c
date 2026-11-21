@@ -1553,37 +1553,46 @@ static void ggml_compute_forward_mul_mat_id_one_chunk(
     ggml_vec_dot_mr_t const vec_dot_mr = ggml_cpu_vec_dot_mr(type);
     const int64_t nr1 = ir1_end - ir1_start;
 
-    if (vec_dot_mr != NULL && nr1 >= 2 && nr1 <= GGML_MMID_MR_MAX_ROWS) {
-        // same src1/dst addressing as the single-row loop below, weight rows outer
-        const void * src1_cols[GGML_MMID_MR_MAX_ROWS];
-        float      * dst_cols [GGML_MMID_MR_MAX_ROWS];
-        for (int64_t r = 0; r < nr1; ++r) {
-            struct mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, ir1_start + r);
-            const int64_t i11 = row_mapping.i1 % ne11;
-            const int64_t i12 = row_mapping.i2;
-            src1_cols[r] = (const char *) wdata +
-                (src1_cont || src1->type != vec_dot_type
-                ? (i11      + i12*ne11)*row_size
-                : (i11*nb11 + i12*nb12));
-            dst_cols[r] = (float *) ((char *) dst->data + (row_mapping.i1*nb1 + i12*nb2));
-        }
+    if (vec_dot_mr != NULL && nr1 >= 2) {
+        // Chunk over ir1 in blocks of blck_1 (16) so BOTH MTP verify (nr1=2..7) AND prefill (nr1=8..64+)
+        // reuse every decoded weight row across up to 4 activations per vec_dot_mr call (bitwise exact).
+        const void * src1_cols[16];
+        float      * dst_cols [16];
+        float        tmp_mr[16][16];
+        float        s_mr[GGML_MMID_MR_MAX_CALL];
 
-        float tmp_mr[GGML_MMID_MR_MAX_ROWS][16];
-        float s_mr[GGML_MMID_MR_MAX_CALL];
+        for (int64_t iir1 = ir1_start; iir1 < ir1_end; iir1 += blck_1) {
+            const int64_t nr_blk = MIN(blck_1, ir1_end - iir1);
+            for (int64_t r = 0; r < nr_blk; ++r) {
+                struct mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, iir1 + r);
+                const int64_t i11 = row_mapping.i1 % ne11;
+                const int64_t i12 = row_mapping.i2;
+                src1_cols[r] = (const char *) wdata +
+                    (src1_cont || src1->type != vec_dot_type
+                    ? (i11      + i12*ne11)*row_size
+                    : (i11*nb11 + i12*nb12));
+                dst_cols[r] = (float *) ((char *) dst->data + (row_mapping.i1*nb1 + i12*nb2));
+            }
 
-        for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
-            const int64_t iir0_end = MIN(iir0 + blck_0, ir0_end);
-            for (int64_t ir0 = iir0; ir0 < iir0_end; ++ir0) {
-                for (int64_t r0 = 0; r0 < nr1; r0 += GGML_MMID_MR_MAX_CALL) {
-                    const int nr = (int) MIN(GGML_MMID_MR_MAX_CALL, nr1 - r0);
-                    vec_dot_mr(ne00, s_mr, src0_cur + ir0*nb01, src1_cols + r0, nr);
-                    for (int r = 0; r < nr; ++r) {
-                        tmp_mr[r0 + r][ir0 - iir0] = s_mr[r];
+            for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
+                const int64_t iir0_end = MIN(iir0 + blck_0, ir0_end);
+                for (int64_t ir0 = iir0; ir0 < iir0_end; ++ir0) {
+#if defined(__SSE__)
+                    if (ir0 + 2 < iir0_end) {
+                        _mm_prefetch((const char *)(src0_cur + (ir0 + 2)*nb01), _MM_HINT_T0);
+                    }
+#endif
+                    for (int64_t r0 = 0; r0 < nr_blk; r0 += GGML_MMID_MR_MAX_CALL) {
+                        const int nr = (int) MIN(GGML_MMID_MR_MAX_CALL, nr_blk - r0);
+                        vec_dot_mr(ne00, s_mr, src0_cur + ir0*nb01, src1_cols + r0, nr);
+                        for (int r = 0; r < nr; ++r) {
+                            tmp_mr[r0 + r][ir0 - iir0] = s_mr[r];
+                        }
                     }
                 }
-            }
-            for (int64_t r = 0; r < nr1; ++r) {
-                memcpy(&dst_cols[r][iir0], tmp_mr[r], (iir0_end - iir0)*sizeof(float));
+                for (int64_t r = 0; r < nr_blk; ++r) {
+                    memcpy(&dst_cols[r][iir0], tmp_mr[r], (iir0_end - iir0)*sizeof(float));
+                }
             }
         }
         return;
