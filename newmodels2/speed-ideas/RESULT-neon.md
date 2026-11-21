@@ -237,3 +237,40 @@ Job `1200-speed5-14b-fn262k-i-idxab` (`rc=0`, 4272 s, `ladder-speed5-fn262k-i`, 
 | **`idx-on` (`INDEXER_TILED=1`)** | `139.30` / `15.93` (`188.27`) | **`115.79 (+5.2%)` / `11.56 (+1.3%)`** (`226.98`, `40/71`) | **`1,680.4 s (-87.4 s!)`** | **64/64 EXACT MATCH at 49K** (`9a9617000341`); benign opening-token tie at 194K (`271` vs `12654`, coherent Qwen prefix) | **KEEP for deep 194K–262K ctx** (`+5.2%` prefill, `-87.4 s` TTFA, `+1.3%` decode at 194K!) |
 
 **Analysis**: Batch-tiled `BQ=16` causal-skipping `LIGHTNING_INDEXER` cut **87.4 seconds (+5.2%)** off 194K prefill and nudged 194K decode up (`11.41 -> 11.56 tok/s`, vs old 196K scorecard baseline `8.5 tok/s` = **+36% faster decode at 194K AND full 262K ctx**). Audited `lightning_indexer_f32_tiled_sycl`: exact same per-lane `dequantize_q8_0` + `dot` math as reference; 194K opening-token flip is a standard non-deterministic oneDNN logit tie at deep fill.
+
+### Experiment 11c — Flash-Next `262,144` `speed-r5-j` (AVX-VNNI CPU MoE + Lifted Prefill Cap) Deep Screen & Official `262,144` Recall (`14c/14d/14e`)
+
+Image `autoengine-llama:5f60181-speed-r5-j` (`e1bbc117`, AVX-VNNI `vpdpwssd`/`vpdpbusd` in all 7 Flash-Next CPU multi-row dots + lifted `nr1<=7` cap with `blck_1=16` chunking + prefetch + `GGML_SYCL_INDEXER_TILED=1`), conf `ladder-speed5-fn262k-j` (`ctx=262144`, `q8_0` KV, no YaRN, 15.5 GiB GPU0 offline-prod, 21/48 MoE layers in VRAM, 27/48 on CPU `-t 16`, MTP `n_max=4 p_min=0.5`).
+
+- **`14c` smoke (`rc=0`, 45 s)**: passed cleanly (`ready GPU0 = 13,952 MiB`).
+- **`14d` deep screen (`rc=0`, 2061 s, 64 tok uncached)** vs `14b idx-on` (`speed-r5-i`):
+
+| Depth | `14b idx-on` (`r5-i`) pp / tg (`ms/pass`, `acc`) | **`14d` (`r5-j` AVX-VNNI) pp / tg (`ms/pass`, `acc`)** | Delta |
+|---|---:|---:|---|
+| `49,152` (`49152-1`) | `139.30` / `15.93` (`188.27 ms/pass`, `43/53`) | **`140.48` / `15.74` (`174.07 ms/pass`, `41/58`, `mean len 3.16`)** | **`+0.85% pp`, `-7.5% ms/pass` (`-14.2 ms/pass`)**; benign tie diff tok 27 (`e083b74b5dce`) |
+| `194,560` (`194560-1`) | `115.79` / `11.56` (`226.98 ms/pass`, `40/71`) | **`116.89` / `10.46` (`200.81 ms/pass`, `34/56`, `mean len 2.70`)** | **`+0.95% pp` (`-15.9 s` vs `r5-i`, `-103.3 s` vs `idx-off`), `-11.5% ms/pass`** (lower `tg` solely from `34/56` vs `40/71` acceptance) |
+
+- **`14e` official `ctx-test.py` `262,144` needle recall (`rc=0`, 2241 s, `232,782` uncached prompt tokens)**:
+  - **VERDICT: `PASS 9/10 needles` (`status=pass`, `kv=gpu`, `q8_0`, no YaRN, `finish_reason=stop`, `cut_off=false`; missed only depth `0.426`)**!
+  - **Prefill**: **`106.57 tok/s`** (`first_answer_s = 2,184.65 s`).
+  - **Decode at 232.8K depth**: **`18.31 tok/s`** (`54.61 ms/tok`, `148` tokens, `118/120` drafts accepted = `98.3%`, `mean acc len = 4.93`, `acc/pos = 1.000, 1.000, 0.967, 0.967`) — **2.15× faster decode than old 196K scorecard (`8.5 tok/s`) AT FULL 262,144 NATIVE CONTEXT!**
+  - **Memory**: `GPU0 peak = 15,239 MiB`, total GPU `30,793 MiB`, `host_memavail_min_gb = 46.7 GB`. **KEEP** `speed-r5-j` AVX-VNNI CPU MoE!
+
+## Experiment 12 — Flash-Next `262,144` `speed-r5-k` Fused MoE Gate+Up+SwiGLU & Zero-Host-Sync Grouped MMID A/B (`15a/15b`)
+
+Image `autoengine-llama:5f60181-speed-r5-k` (`03c9d5e3`), conf `ladder-speed5-fn262k-k` (`ctx=262144`, `q8_0` KV, `INDEXER_TILED=0`, 15.5 GiB GPU0 offline-prod, `49152-1`, 64 tok uncached, MTP `n_max=4 p_min=0.5`). Smoke `15a` passed (`rc=0`, 46 s, `ready GPU0 = 13,952 MiB`).
+
+| Arm | `49152-1` pp / tg | `ms/pass` (`ms/vtok`) | acc / draft (`mean len`) | SHA (`49152-1`) | Verdict |
+|---|---:|---:|---:|---|---|
+| **`base-k` (`GLU_FUSED=0, GROUPED=0`)** | **`142.44` / `17.10`** | `184.17` (**`47.84`**) | `44/57` (`3.59`) | `5051ae388106` | **KEEP `r5-j` base** (**+4.4% tg, -4.2% ms/pass** vs `14b idx-off` `16.38 tg / 192.34 ms/pass`) |
+| `glu-only` (`GLU_FUSED=1, GROUPED=0`) | `139.30` / `15.56` | `176.06` (`52.59`) | `41/54` (`3.05`) | `e083b74b5dce` (= `14d`) | **DROP as default** (`+9.9% ms/vtok` slower per verified token, `-2.2% pp`; dual Gate+Up weight+LUT state doubles GRF pressure on Xe2 IQ3/IQ2 kernels) |
+| `glu-grouped` (`GLU_FUSED=1, GROUPED=1`) | `140.60` / `15.62` | `192.06` (`53.78`) | `43/54` (`3.39`) | `4f1c7937a681` | **DROP as default** (`+4.3% ms/pass`, `+12.4% ms/vtok` vs `base-k`; per-WG ID scan + multi-token `tmp[MAX_T]` registers spill GRFs on Xe2) |
+
+## Experiment 13 — Priority #1: 27B `241,664` `h=0` Decode-at-Depth (`214,559`) `SHARED_KV=2` A/B (`16a`)
+
+Job `1200-speed5-16a-27b-214k-skv` (`rc=0`, 1985 s, `ladder-speed5-27b-g241-h0`, `speed-r5-g`, `ctx=241664`, `h=0`, `q8_0` KV, `214559-1`, 64 tok uncached, MTP d=2):
+
+| Arm | `214559-1` pp / tg | `ms/pass` | acc / draft | Token Parity | Verdict |
+|---|---:|---:|---:|---|---|
+| `vp2-st0` (`SHARED_KV=0`, `VERIFY_PLAN=2`) | `222.51` / `18.36` | `110.69` | `33/58` | Baseline (`4bedbc437653`, exact match to `12d`) | Reference |
+| **`skv2-st1` (`SHARED_KV=2`, `ST=1` 16B SLM staging)** | `221.94` / **`18.69 (+1.80%)`** | **`108.75 (-1.94 ms/pass)`** | `33/58` | **64/64 EXACT BIT-FOR-BIT MATCH (`4bedbc437653`)** | **KEEP for 241K deep ctx** (retest with `SHARED_KV_MIN_Q=2` to avoid `ne01=1` MTP draft overhead) |

@@ -1,0 +1,12 @@
+#!/bin/bash
+# evalq: timeout=900 est=5 idle=780 lock=yes containers=eval-srv-ladder-speed5-fn262k-l,speed5-tbo-idx
+set -euo pipefail
+R=$(getent group render | cut -d: -f3)
+echo "=== test-backend-ops LIGHTNING_INDEXER (GGML_SYCL_INDEXER_DPAS=1, SYCL0) ==="
+docker run --rm --name speed5-tbo-idx --network none --device=/dev/dri --group-add "$R" \
+  -e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 \
+  --entrypoint /app/test-backend-ops autoengine-llama:5f60181-speed-r5-l \
+  test -b SYCL0 -o LIGHTNING_INDEXER -p "nh=4.*type_K=q8_0"
+echo "=== smoke ladder-speed5-fn262k-l (GGML_SYCL_INDEXER_DPAS=1) ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh" ladder-speed5-fn262k-l smoke fn262k-l-smoke

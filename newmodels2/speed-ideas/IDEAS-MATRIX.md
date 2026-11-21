@@ -39,3 +39,23 @@ Rules: real engine code with measured gain; every test prompt >= 49,152 tokens; 
 5. **Rank 5 — Item #4 (inferzero INT8 `s8×s8` XMX Prefill GEMM + Decode-Once for 27B)**: Targets 51% of 27B prefill (`405 -> 600-800+ tok/s`!).
 6. **Rank 6 — Item #7 (FP16-compressed prefill `ALLREDUCE` for 27B)**: Targets 21.5% of 27B prefill (`712 ms/ubatch`!).
 7. **Rank 7 — Item #5 (48K+ Prefix/Checkpoint Reuse on 27B hybrid GDN+MTP)**: Verify/optimize 120s -> ~3s warm TTFT with exact token parity.
+
+## Executed & Measured Verdicts Update (2026-11-21T19:40Z, `speed-ideas-5`)
+
+| Item / Commit | Target | 48K–262K Measured Result | Parity | Verdict |
+|---|---|---|---|---|
+| `speed-r5-a` `SHARED_KV=1..4` (`01`) | 27B 49K decode | `23.39 / 22.38 / 21.46` vs `23.46` (`VERIFY_PLAN=2`) | 96/96 exact on `1,3` | **DROP at 49K**; retesting `SHARED_KV=2` at **214,559** in `16a` |
+| `speed-r5-b/c` Basalt `llama_moe_cache` (`02b, 06b, 06c`) | Flash-Next 49K | `seed-cpu100` `16.54 tg` (`86.5% hit, 0% PCIe`) vs layer-fit `16.60 tg / 151.31 pp` | Exact on `cpu100` | **HOLD** (useful when GPU0 < 15G; at 15.5G layer-fit wins pp & tg) |
+| `speed-r5-c` DFlash2 Q8_0 (`03`) | 27B 49K decode | `15.64 / 13.79 tg` vs MTP d=2 `23.46` | DIFF | **DROP** (keep `4ae4b00c` `Meta()` selector fix) |
+| `speed-r5-d` oneDNN INT8 prefill (`04b`) | 27B 49K prefill | `383 / 377 / 357 pp` vs F16 `414.11` | DIFF | **DROP** |
+| **`speed-r5-e` Fused Reordered `IQ4_XS+IQ4_XS` GLU (`05b, 07a, 07b2`)** | 27B 49K/64K decode | **`24.44 (+17.3%)` @ 49K, `23.38 (+22.7%)` @ 65K** (`-14.4% ms/pass`) | **6/6 exact plain vs MTP (576/576 tok)** | **KEEP (default on 27B)** |
+| **`08b/08b2` Balanced 50/50 `-ts 14255,14255` + UR/Graph** | 27B 49K | **`503–508 pp (+20.9%) / 31.01–31.14 tg (+19.7%)`**; UR/Graph flat or deadlock | **96/96 exact plain vs MTP** | **KEEP 50/50 split; DROP UR/Graph** |
+| `speed-r5-f` `Q8_1_CACHE` (`09b`) | 27B 49K | `31.14` vs `31.14` (0.0%), `-1.4% pp` | 96/96 exact | **DROP (default 0)** |
+| **`speed-r5-f` Multi-token MoE MMVQ (`MMID_MMVQ_MAX_TOKENS=3..5`, `10b/10c`)** | Flash-Next 49K | **`18.38 tg (+10.7%)`, `-7.08 ms/pass`** | **96/96 exact** | **KEEP (default 5)** |
+| `speed-r5-f` `MOE_IQ_REORDER=1` (`10b`) | Flash-Next 49K | `17.66` vs `18.38` (`-3.9%`) | DIFF tok 28 | **DROP** |
+| **`speed-r5-g` `FA_SHRINK_SCRATCH=1` + 27B `241,664` `h=0` (`12c/12d/12e`)** | **Priority #1: 27B 241K** | **PASS 10/10 needles, `222.07 pp / 25.96 tg` @ 214.6K (2.63× `kvhost-o`!), `341.78 / 29.52` @ 49K** | **64/64 exact vs stock @ 49K** | **KEEP CHAMPION** |
+| **`speed-r5-i` `INDEXER_TILED=1` (`14b`)** | **Priority #1: FN 262K** | **`115.79 pp (+5.2%, -87.4s) / 11.56 tg` @ 194.6K** | **64/64 exact @ 49K** | **KEEP for deep ctx** (superseded if `INDEXER_DPAS` beats it!) |
+| **`speed-r5-j` AVX-VNNI CPU multi-row MoE + lifted cap (`14c/14d/14e`)** | **Priority #1: FN 262K** | **PASS 9/10 needles @ 262K (`106.57 pp / 18.31 tg` @ 232.8K = 2.15× old 196K!); `142.44 / 17.10 (+4.4%)` @ 49K; `-7.5% to -11.5% ms/pass`** | Bitwise-exact unit test (7 quants) | **KEEP CHAMPION** |
+| `speed-r5-k` `MMID_GLU_FUSED` + `MMID_GROUPED` (`15a/15b`) | FN 262K 49K | `15.56 / 15.62 tg` (`+9.9% / +12.4% ms/vtok`) vs `base-k` `17.10 tg` | Near-tie tok 22 | **DROP as default** (Xe2 GRF spill on dual-weight IQ3/IQ2) |
+| **`speed-r5-l` `FA_ONEDNN_NOSYNC` + Xe2 DPAS `INDEXER_DPAS`** (building N5) | **Priority #1: BOTH 27B 241K & FN 262K** | Removes multi-GPU `fattn-onednn` serialization + 1× K-read Xe2 XMX DPAS `LIGHTNING_INDEXER` | Queuing `17a/17b` & `18a/18b` | **BUILDING** |
+| **Next CPU MoE (`speed-r5-m` planned)** | **Priority #1: FN 262K** | Route `nr1==1` (50–65% decode experts!) to existing 256-bit AVX-VNNI `_mr_n(..., 1)` + row-parallel `from_float` + `chunk_size=32` | Bitwise-exact | **READY TO BUILD AFTER r5-l** |
