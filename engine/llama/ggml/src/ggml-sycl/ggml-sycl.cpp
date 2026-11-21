@@ -170,7 +170,8 @@ int g_ggml_sycl_host_pinned_mem_2g = 0;
 int g_ggml_sycl_upload_staging_slots = 4;
 int g_ggml_sycl_get_mem_api = MEMORY_API_TYPE_LEVEL_ZERO;
 int g_ggml_sycl_enable_sparse_fa = 0;
-int g_ggml_sycl_top_k_mask = 0;        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
+int g_ggml_sycl_top_k_mask = 0;
+int g_ggml_sycl_int8_prefill = 0;       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
 int g_ggml_sycl_graph_eviction_timeout = 10;
@@ -527,6 +528,7 @@ static void ggml_check_sycl() try {
 
         g_ggml_sycl_enable_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA", 0);
         g_ggml_sycl_top_k_mask = ggml_sycl_get_env("GGML_SYCL_TOP_K_MASK", 0);
+        g_ggml_sycl_int8_prefill = ggml_sycl_get_env("GGML_SYCL_INT8_PREFILL", 0);
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
 
@@ -3299,6 +3301,103 @@ catch (sycl::exception const &exc) {
 static constexpr int64_t SYCL_F32_DNNL_MIN_GEMM_FLOPS = 256 * 256 * 256;
 #endif
 
+
+#if GGML_SYCL_DNNL
+// Quantize [nrows, K] row-major sycl::half -> int8_t + per-row float scale (absmax / 127).
+static void sycl_quant_f16_to_s8_per_row(
+        const sycl::half * src, int8_t * dst, float * scales,
+        int64_t nrows, int64_t K, const queue_ptr & stream) {
+    constexpr int WG = 256;
+    stream->parallel_for(
+        sycl::nd_range<1>(sycl::range<1>((size_t) nrows * WG), sycl::range<1>(WG)),
+        [=](sycl::nd_item<1> it) {
+            const int64_t r = (int64_t) it.get_group(0);
+            const int lid   = (int) it.get_local_id(0);
+            const sycl::half * row_in = src + r * K;
+            int8_t * row_out = dst + r * K;
+            float amax = 0.0f;
+            for (int64_t k = lid; k < K; k += WG) {
+                amax = sycl::fmax(amax, sycl::fabs((float) row_in[k]));
+            }
+            amax = sycl::reduce_over_group(it.get_group(), amax, sycl::maximum<float>());
+            const float inv = amax > 0.0f ? (127.0f / amax) : 0.0f;
+            if (lid == 0) {
+                scales[r] = amax > 0.0f ? (amax / 127.0f) : 0.0f;
+            }
+            for (int64_t k = lid; k < K; k += WG) {
+                float q = sycl::rint((float) row_in[k] * inv);
+                q = sycl::clamp(q, -127.0f, 127.0f);
+                row_out[k] = (int8_t) (int) q;
+            }
+        });
+}
+
+// Quantize [nrows, K] row-major sycl::half -> int8_t + group-128 sycl::half scales [nrows, K/128].
+static void sycl_quant_f16_to_s8_group128(
+        const sycl::half * src, int8_t * dst, sycl::half * scales,
+        int64_t nrows, int64_t K, const queue_ptr & stream) {
+    constexpr int G = 128;
+    const int64_t ng = K / G;
+    const int64_t total_groups = nrows * ng;
+    constexpr int SG = 16;
+    constexpr int WG = 128; // 8 sub-groups per workgroup, 1 sub-group per 128-elem group (8 elems/lane)
+    const size_t n_wgs = (size_t) ((total_groups + (WG / SG) - 1) / (WG / SG));
+    stream->parallel_for(
+        sycl::nd_range<1>(sycl::range<1>(n_wgs * WG), sycl::range<1>(WG)),
+        [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(SG)]] {
+            auto sg = it.get_sub_group();
+            const int64_t gidx = (int64_t) it.get_group(0) * (WG / SG) + (int64_t) sg.get_group_linear_id();
+            if (gidx >= total_groups) {
+                return;
+            }
+            const int lane = (int) sg.get_local_linear_id();
+            const sycl::half * in = src + gidx * G;
+            int8_t * out = dst + gidx * G;
+            float vals[G / SG];
+            float amax = 0.0f;
+            #pragma unroll
+            for (int i = 0; i < G / SG; ++i) {
+                vals[i] = (float) in[lane + i * SG];
+                amax = sycl::fmax(amax, sycl::fabs(vals[i]));
+            }
+            amax = sycl::reduce_over_group(sg, amax, sycl::maximum<float>());
+            const float sc  = amax > 0.0f ? (amax / 127.0f) : 0.0f;
+            const float inv = amax > 0.0f ? (127.0f / amax) : 0.0f;
+            if (lane == 0) {
+                scales[gidx] = (sycl::half) sc;
+            }
+            #pragma unroll
+            for (int i = 0; i < G / SG; ++i) {
+                float q = sycl::clamp(sycl::rint(vals[i] * inv), -127.0f, 127.0f);
+                out[lane + i * SG] = (int8_t) (int) q;
+            }
+        });
+}
+
+// Post-scale col-major C[M, N]: C[j*M + r] *= (w_scale ? w_scale[r] : 1) * (a_scale ? a_scale[j] : 1)
+static void sycl_post_scale_f32(
+        float * c, const float * w_scale, const float * a_scale,
+        int64_t M, int64_t N, const queue_ptr & stream) {
+    const int64_t total = M * N;
+    constexpr int WG = 256;
+    const size_t global = (size_t) ((total + WG - 1) / WG) * WG;
+    stream->parallel_for(
+        sycl::nd_range<1>(sycl::range<1>(global), sycl::range<1>(WG)),
+        [=](sycl::nd_item<1> it) {
+            const int64_t idx = (int64_t) it.get_global_linear_id();
+            if (idx >= total) {
+                return;
+            }
+            const int64_t j = idx / M;
+            const int64_t r = idx - j * M;
+            float s = 1.0f;
+            if (w_scale) s *= w_scale[r];
+            if (a_scale) s *= a_scale[j];
+            c[idx] *= s;
+        });
+}
+#endif
+
 inline void ggml_sycl_op_mul_mat_sycl(
     ggml_backend_sycl_context & ctx,
     const ggml_tensor *src0, const ggml_tensor *src1, ggml_tensor *dst,
@@ -3406,9 +3505,51 @@ inline void ggml_sycl_op_mul_mat_sycl(
 
 #if GGML_SYCL_DNNL
         if (g_ggml_sycl_enable_dnn && ggml_sycl_dnnl_has_optimized_gemm(ggml_sycl_get_device())) {
+            bool int8_done = false;
+            if (g_ggml_sycl_int8_prefill > 0 && ggml_is_quantized(src0->type) &&
+                src1_ncols >= 64 && row_diff >= 64 && (ne10 % 128 == 0)) {
+                if (g_ggml_sycl_int8_prefill == 1) {
+                    ggml_sycl_pool_alloc<int8_t> w_s8(ctx.pool(), (size_t) row_diff * ne10);
+                    ggml_sycl_pool_alloc<float>  w_sc(ctx.pool(), (size_t) row_diff);
+                    ggml_sycl_pool_alloc<int8_t> a_s8(ctx.pool(), (size_t) src1_ncols * ne10);
+                    ggml_sycl_pool_alloc<float>  a_sc(ctx.pool(), (size_t) src1_ncols);
+                    sycl_quant_f16_to_s8_per_row(src0_ptr, w_s8.get(), w_sc.get(), row_diff, ne10, stream);
+                    sycl_quant_f16_to_s8_per_row(src1_ptr, a_s8.get(), a_sc.get(), src1_ncols, ne10, stream);
+                    if (DnnlGemmWrapper::row_gemm_int8(ctx, (int) row_diff, (int) src1_ncols, (int) ne10,
+                            w_s8.get(), a_s8.get(), DnnlGemmWrapper::dt::s8,
+                            nullptr, 0, DnnlGemmWrapper::dt::f32, dst_dd_i, stream)) {
+                        sycl_post_scale_f32(dst_dd_i, w_sc.get(), a_sc.get(), row_diff, src1_ncols, stream);
+                        int8_done = true;
+                    }
+                } else if (g_ggml_sycl_int8_prefill == 2) {
+                    ggml_sycl_pool_alloc<int8_t>     w_s8(ctx.pool(), (size_t) row_diff * ne10);
+                    ggml_sycl_pool_alloc<sycl::half> w_sc(ctx.pool(), (size_t) row_diff * (ne10 / 128));
+                    ggml_sycl_pool_alloc<int8_t>     a_s8(ctx.pool(), (size_t) src1_ncols * ne10);
+                    ggml_sycl_pool_alloc<float>      a_sc(ctx.pool(), (size_t) src1_ncols);
+                    sycl_quant_f16_to_s8_group128(src0_ptr, w_s8.get(), w_sc.get(), row_diff, ne10, stream);
+                    sycl_quant_f16_to_s8_per_row(src1_ptr, a_s8.get(), a_sc.get(), src1_ncols, ne10, stream);
+                    if (DnnlGemmWrapper::row_gemm_int8(ctx, (int) row_diff, (int) src1_ncols, (int) ne10,
+                            w_s8.get(), a_s8.get(), DnnlGemmWrapper::dt::s8,
+                            w_sc.get(), 128, DnnlGemmWrapper::dt::f16, dst_dd_i, stream)) {
+                        sycl_post_scale_f32(dst_dd_i, nullptr, a_sc.get(), row_diff, src1_ncols, stream);
+                        int8_done = true;
+                    }
+                } else if (g_ggml_sycl_int8_prefill == 3) {
+                    ggml_sycl_pool_alloc<int8_t>     w_s8(ctx.pool(), (size_t) row_diff * ne10);
+                    ggml_sycl_pool_alloc<sycl::half> w_sc(ctx.pool(), (size_t) row_diff * (ne10 / 128));
+                    sycl_quant_f16_to_s8_group128(src0_ptr, w_s8.get(), w_sc.get(), row_diff, ne10, stream);
+                    if (DnnlGemmWrapper::row_gemm_int8(ctx, (int) row_diff, (int) src1_ncols, (int) ne10,
+                            w_s8.get(), src1_ptr, DnnlGemmWrapper::dt::f16,
+                            w_sc.get(), 128, DnnlGemmWrapper::dt::f16, dst_dd_i, stream)) {
+                        int8_done = true;
+                    }
+                }
+            }
+            if (!int8_done) {
                 DnnlGemmWrapper::row_gemm(ctx,row_diff, src1_ncols , ne10, src0_ptr,
                                      DnnlGemmWrapper::to_dt<sycl::half>(), src1_ptr, DnnlGemmWrapper::to_dt<sycl::half>(),
                                       dst_dd_i, DnnlGemmWrapper::to_dt<float>(), stream);
+            }
         }
         else
 #endif
