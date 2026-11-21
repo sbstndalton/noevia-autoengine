@@ -679,6 +679,30 @@ llama_context::llama_context(
             backend_buf_exp_size.push_back(0);
         }
 
+        static const bool kv_host_gpu_prefill = [] {
+            const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL");
+            return e && e[0] == '1' && e[1] == '\0';
+        }();
+        if (kv_host_gpu_prefill && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT &&
+                model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && cparams.offload_kqv) {
+            for (auto & backend : backends) {
+                if (ggml_backend_is_meta(backend.get()) && ggml_backend_meta_n_backends(backend.get()) > 0) {
+                    ggml_backend_t simple0 = ggml_backend_meta_simple_backend(backend.get(), 0);
+                    if (simple0 != nullptr) {
+                        backend_kv_gpu = simple0;
+                        auto it_cpu = std::find(backend_ptrs.begin(), backend_ptrs.end(), backend_cpu);
+                        size_t pos = (it_cpu != backend_ptrs.end()) ? (size_t)(it_cpu - backend_ptrs.begin()) : backend_ptrs.size();
+                        backend_ptrs.insert(backend_ptrs.begin() + pos, simple0);
+                        backend_buft.insert(backend_buft.begin() + pos, ggml_backend_get_default_buffer_type(simple0));
+                        backend_buf_exp_size.insert(backend_buf_exp_size.begin() + pos, 0);
+                        LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_GPU_PREFILL=1: added %s to scheduler for tiled host-KV prefill\n",
+                                __func__, ggml_backend_name(simple0));
+                    }
+                    break;
+                }
+            }
+        }
+
         LLAMA_LOG_DEBUG("%s: backend_ptrs.size() = %zu\n", __func__, backend_ptrs.size());
 
         // TODO: move these checks to ggml_backend_sched
@@ -3539,6 +3563,15 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
         model.arch == LLM_ARCH_MINIMAX_M3 ||
         model.arch == LLM_ARCH_HY_V4) {
         res = std::max<uint32_t>(n_tokens * 40, 32u * model.n_tensors());
+        if (backend_kv_gpu != nullptr) {
+            static const uint32_t kv_tile = [] {
+                const char * e = getenv("LLAMA_KV_HOST_GPU_TILE");
+                int v = e ? atoi(e) : 4096;
+                return (uint32_t)(v >= 256 ? v : 4096);
+            }();
+            const uint32_t n_tiles = (cparams.n_ctx + kv_tile - 1) / kv_tile;
+            res = std::max<uint32_t>(res, 16384u + 16u * n_tiles * 36u);
+        }
     } else if (model.arch == LLM_ARCH_DFLASH && model.hparams.dflash_selector_rank > 0) {
         // DFlash2's convolutions and selector are shape work rather than matmuls,
         // so they cost ~8.6 nodes per tensor against ~5.9 for a plain DFlash draft
@@ -3716,7 +3749,8 @@ llm_graph_params llama_context::graph_params(
         /*.ubatch      =*/ ubatch,
         /*.gtype       =*/ gtype,
         /*.sched       =*/ sched.get(),
-        /*.backend_cpu =*/ backend_cpu,
+        /*.backend_cpu    =*/ backend_cpu,
+        /*.backend_kv_gpu =*/ backend_kv_gpu,
         /*.cvec        =*/ cvec.get(),
         /*.loras       =*/ loras.get(),
         /*.mctx        =*/ mctx,

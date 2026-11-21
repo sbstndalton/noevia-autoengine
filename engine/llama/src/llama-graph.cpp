@@ -1588,6 +1588,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     rope_type        (hparams.rope_type),
     sched            (params.sched),
     backend_cpu      (params.backend_cpu),
+    backend_kv_gpu   (params.backend_kv_gpu),
     cvec             (params.cvec),
     loras            (params.loras),
     mctx             (params.mctx),
@@ -3267,6 +3268,105 @@ ggml_tensor * llm_graph_context::build_attn_mha(
 
     // split the batch into streams if needed
     const auto n_stream = kv_rows ? kv_rows->ne[1] : k->ne[3];
+
+    static const int64_t kv_host_gpu_min = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL_MIN");
+        return e ? (int64_t) atoll(e) : (int64_t) 32;
+    }();
+    static const int64_t kv_host_gpu_tile = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_TILE");
+        int64_t v = e ? (int64_t) atoll(e) : (int64_t) 4096;
+        return v >= 256 ? v : (int64_t) 4096;
+    }();
+    const bool kv_host_gpu_prefill =
+        kv_host_tensor && backend_kv_gpu != nullptr &&
+        n_tokens >= kv_host_gpu_min &&
+        cparams.flash_attn && kq_b == nullptr && kv_rows == nullptr &&
+        sinks == nullptr && v_mla == nullptr && !v_trans &&
+        !hparams.attn_soft_cap && hparams.f_max_alibi_bias == 0.0f &&
+        n_stream == 1 && k->ne[2] > 0 && k->type == GGML_TYPE_Q8_0 && v->type == GGML_TYPE_Q8_0;
+
+    if (kv_host_gpu_prefill) {
+        auto on_gpu = [&](ggml_tensor * t) {
+            ggml_backend_sched_set_tensor_backend(sched, t, backend_kv_gpu);
+            return t;
+        };
+        const int64_t D    = k->ne[0];
+        const int64_t HKV  = k->ne[1];
+        const int64_t n_kv = k->ne[2];
+        const int64_t H    = q->ne[1];
+
+        ggml_tensor * q_gpu_raw = on_gpu(ggml_dup(ctx0, q));
+        ggml_tensor * q_gpu     = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, q_gpu_raw, 0, 2, 1, 3)));
+        ggml_tensor * q_scaled  = on_gpu(ggml_scale(ctx0, q_gpu, kq_scale));
+
+        ggml_tensor * kq_mask_cpu = nullptr;
+        ggml_tensor * m_acc = nullptr;
+        ggml_tensor * l_acc = nullptr;
+        ggml_tensor * O_acc = nullptr;
+
+        for (int64_t t0 = 0; t0 < n_kv; t0 += kv_host_gpu_tile) {
+            const int64_t t_len = std::min(kv_host_gpu_tile, n_kv - t0);
+            const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) t0, (uint32_t) (t0 + t_len), ubatch) : 1;
+            if (mstate < 0) {
+                continue;
+            }
+
+            ggml_tensor * k_raw = ggml_view_3d(ctx0, k, D, HKV, t_len, k->nb[1], k->nb[2], (size_t) t0 * k->nb[2]);
+            ggml_tensor * k_f32 = on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F32));
+            ggml_tensor * k_f16 = on_gpu(ggml_cast(ctx0, k_f32, GGML_TYPE_F16));
+            ggml_tensor * k_t   = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
+            ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_scaled));
+
+            if (mstate > 0 && kq_mask != nullptr) {
+                if (kq_mask_cpu == nullptr) {
+                    kq_mask_cpu = ggml_dup(ctx0, kq_mask);
+                    ggml_backend_sched_set_tensor_backend(sched, kq_mask_cpu, backend_cpu);
+                }
+                ggml_tensor * mask_v = ggml_view_2d(ctx0, kq_mask_cpu, t_len, n_tokens,
+                        kq_mask_cpu->nb[1], (size_t) t0 * ggml_type_size(kq_mask_cpu->type));
+                ggml_tensor * mask_c = ggml_cont(ctx0, mask_v);
+                ggml_backend_sched_set_tensor_backend(sched, mask_c, backend_cpu);
+                ggml_tensor * mask_g = (mask_c->type == GGML_TYPE_F32)
+                    ? on_gpu(ggml_dup(ctx0, mask_c))
+                    : on_gpu(ggml_cast(ctx0, mask_c, GGML_TYPE_F32));
+                S = on_gpu(ggml_add_inplace(ctx0, S, mask_g));
+            }
+
+            ggml_tensor * m_tile = on_gpu(ggml_pool_1d(ctx0, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
+            S                    = on_gpu(ggml_sub_inplace(ctx0, S, m_tile));
+            ggml_tensor * P      = on_gpu(ggml_exp_inplace(ctx0, S));
+            ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
+
+            ggml_tensor * v_raw  = ggml_view_3d(ctx0, v, D, HKV, t_len, v->nb[1], v->nb[2], (size_t) t0 * v->nb[2]);
+            ggml_tensor * v_f32  = on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F32));
+            ggml_tensor * v_f16  = on_gpu(ggml_cast(ctx0, v_f32, GGML_TYPE_F16));
+            ggml_tensor * v_T    = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
+            ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
+
+            if (m_acc == nullptr) {
+                m_acc = m_tile;
+                l_acc = l_tile;
+                O_acc = O_tile;
+            } else {
+                ggml_tensor * diff  = on_gpu(ggml_sub(ctx0, m_tile, m_acc));
+                ggml_tensor * m_new = on_gpu(ggml_add(ctx0, m_acc, on_gpu(ggml_relu(ctx0, diff))));
+                ggml_tensor * alpha = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_acc, m_new))));
+                ggml_tensor * beta  = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_tile, m_new))));
+                l_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, l_acc, alpha)), on_gpu(ggml_mul(ctx0, l_tile, beta))));
+                O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
+                m_acc = m_new;
+            }
+        }
+
+        if (O_acc != nullptr) {
+            ggml_tensor * O        = on_gpu(ggml_div(ctx0, O_acc, l_acc));
+            ggml_tensor * cur_gpu  = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, O, 0, 2, 1, 3)));
+            ggml_tensor * cur_cpu  = ggml_cont(ctx0, cur_gpu);
+            ggml_backend_sched_set_tensor_backend(sched, cur_cpu, backend_cpu);
+            return ggml_reshape_2d(ctx0, cur_cpu, D * H, n_tokens);
+        }
+    }
 
     // the stream dim steps over one stream's worth of dim-2 (tokens): (ne[2]/n_stream) rows of stride nb[2].
     // q->nb[3]/n_stream only equals that for a contiguous q; nope-only MLA (glm5-next) passes a permuted

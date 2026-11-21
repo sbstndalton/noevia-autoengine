@@ -357,7 +357,9 @@ llama_kv_cache::llama_kv_cache(
             if (base != nullptr && bytes > 0) {
                 const char * hp = getenv("LLAMA_KV_HOST_HUGEPAGE");
                 if (hp && hp[0] == '1' && hp[1] == '\0') {
-                    const int rc = madvise(base, bytes, MADV_HUGEPAGE);
+                    const uintptr_t p0 = reinterpret_cast<uintptr_t>(base) & ~uintptr_t(4095);
+                    const uintptr_t p1 = (reinterpret_cast<uintptr_t>(base) + bytes + 4095) & ~uintptr_t(4095);
+                    const int rc = madvise(reinterpret_cast<void *>(p0), p1 - p0, MADV_HUGEPAGE);
                     LLAMA_LOG_INFO("%s: host KV MADV_HUGEPAGE (%zu MiB): %s\n", __func__,
                             bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));
                 }
@@ -3180,6 +3182,54 @@ ggml_tensor * llama_kv_cache_context::get_v_scale(int32_t il) const {
 
 bool llama_kv_cache_context::is_host_layer(int32_t il) const {
     return kv->is_host_layer(il);
+}
+
+int llama_kv_cache_context::kv_tile_mask_state(uint32_t t0, uint32_t t1, const llama_ubatch & ubatch) const {
+    if (kv == nullptr || kv->get_n_stream() != 1 || kv->is_swa() || ubatch.n_tokens == 0) {
+        return 1;
+    }
+    if (ubatch.pos == nullptr || ubatch.n_seq_id == nullptr || ubatch.seq_id == nullptr) {
+        return t1 >= n_kv ? 1 : 0;
+    }
+    if (ubatch.n_seq_id[0] != 1) {
+        return 1;
+    }
+    const llama_seq_id seq0 = ubatch.seq_id[0][0];
+    llama_pos min_pos = ubatch.pos[0];
+    llama_pos max_pos = ubatch.pos[0];
+    for (uint32_t i = 0; i < ubatch.n_tokens; ++i) {
+        if (ubatch.n_seq_id[i] != 1 || ubatch.seq_id[i][0] != seq0) {
+            return 1;
+        }
+        if (ubatch.pos[i] < min_pos) min_pos = ubatch.pos[i];
+        if (ubatch.pos[i] > max_pos) max_pos = ubatch.pos[i];
+    }
+    const auto & cells = kv->get_cells(0);
+    const uint32_t end = std::min<uint32_t>(t1, kv->get_size());
+    bool has_unmasked = false;
+    bool has_masked   = false;
+    for (uint32_t i = t0; i < end; ++i) {
+        if (cells.is_empty(i) || !cells.seq_has(i, seq0)) {
+            has_masked = true;
+            continue;
+        }
+        const llama_pos p = cells.pos_get(i);
+        if (p > max_pos) {
+            has_masked = true;
+        } else if (p >= min_pos) {
+            has_unmasked = true;
+            has_masked   = true;
+        } else {
+            has_unmasked = true;
+        }
+        if (has_unmasked && has_masked) {
+            return 1;
+        }
+    }
+    if (!has_unmasked) {
+        return -1;
+    }
+    return has_masked ? 1 : 0;
 }
 
 ggml_tensor * llama_kv_cache_context::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il) const {

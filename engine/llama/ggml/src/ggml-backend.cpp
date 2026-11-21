@@ -2002,9 +2002,20 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                     if (src == NULL) {
                         continue;
                     }
-                    // check if a weight is on a different and incompatible backend
-                    // by starting a new split, the memory of the previously offloaded weights can be reused
-                    if (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
+                    // check if a weight (or streamed host-KV tile) is on a different and incompatible backend
+                    // by starting a new split, the memory of the previously offloaded weights/tiles can be reused
+                    static const bool split_host_kv_tiles = [] {
+                        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL");
+                        return e && e[0] == '1' && e[1] == '\0';
+                    }();
+                    const struct ggml_tensor * src_root = src;
+                    while (src_root->view_src != NULL) {
+                        src_root = src_root->view_src;
+                    }
+                    const bool is_offload_src =
+                        (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) ||
+                        (split_host_kv_tiles && src_root->buffer != NULL && ggml_backend_buffer_is_host(src_root->buffer));
+                    if (is_offload_src) {
                         int src_backend_id = tensor_backend_id(src);
                         if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {
                             need_new_split = true;
