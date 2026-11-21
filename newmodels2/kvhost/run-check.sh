@@ -30,7 +30,7 @@ fi
 case "$CTX" in
     32768|57344) ;;
     131072|241664|262144)
-        [[ ${KVHOST_SMOKE_ONLY:-0} == 1 || ${KVHOST_RECALL:-0} == 1 ]]
+        [[ ${KVHOST_SMOKE_ONLY:-0} == 1 || ${KVHOST_RECALL:-0} == 1 || ${KVHOST_SCREEN_DEEP:-0} == 1 ]]
         free=$(free_gib)
         (( free >= 14 )) || exit 4
         cap=$((free - 12))
@@ -112,6 +112,10 @@ if [[ ${KVHOST_RECALL:-0} == 1 ]]; then
         --ctx "$CTX" --native "$native" --out "$out" --kv-location mixed --kv-type q8_0 \
         --deadline "$KVHOST_DEADLINE" --container "$name" --min-free-gb 12 \
         --note "q8_0 target and draft KV, depth-two MTP; exact launch in config"
+elif [[ ${KVHOST_SCREEN_DEEP:-0} == 1 ]]; then
+    [[ $CTX =~ ^(131072|241664|262144)$ ]]
+    python3 -B "$here/engine-token-check.py" capture --port "$port" --label "$conf/deep" --out "$out/tokens-deep.json" \
+        --corpus "$ladder/ctx-corpus.txt" --sizes 49152 102400 --runs 1 --tokens 64 --timeout 3600 --require-draft
 elif [[ ${KVHOST_SMOKE_ONLY:-0} != 1 ]]; then
     [[ $CTX == 57344 ]]
     python3 -B "$here/engine-token-check.py" capture --port "$port" --label "$conf/49152" --out "$out/tokens.json" \
