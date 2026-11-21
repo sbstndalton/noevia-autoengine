@@ -53,6 +53,10 @@ cleanup() {
     touch "$G2STOP.done"
     if [[ -n $G2PID ]]; then wait "$G2PID" || true; fi
     docker logs "$NAME" > "$OUT/server.log" 2>&1 || true
+    if (( rc != 0 )) && [[ -s "$OUT/server.log" ]]; then
+        echo "=== server.log tail ($CONF/$RUN, rc=$rc) ===" >&2
+        tail -n 25 "$OUT/server.log" >&2 || true
+    fi
     docker rm -f "$NAME" >/dev/null 2>&1 || true
     if [[ -s $G2STOP ]]; then
         cat "$G2STOP" >&2
@@ -65,13 +69,30 @@ trap cleanup EXIT
 gpu2_watch "$NAME" "$G2STOP" $$ & G2PID=$!
 EXTRA_DENV="${SPEED5_EXTRA_DENV:-}"
 EXTRA_ARGS="${SPEED5_EXTRA_ARGS:-}"
-echo "img=$IMG gguf=$GGUF ctx=$CTX cap=$GPU2_GPU0_BUDGET_MIB env=[$DENV $EXTRA_DENV] extra=[$EXTRA $EXTRA_ARGS] split=[$X2]" | tee "$OUT/config"
+EFF_EXTRA="$EXTRA"
+if [[ ${SPEED5_STRIP_SPEC:-0} == 1 ]]; then
+    EFF_EXTRA=$(python3 -c '
+import shlex, sys
+toks = shlex.split(sys.argv[1])
+out = []
+i = 0
+skip_val = {"--spec-type", "--spec-draft-n-max", "--spec-draft-n-min", "--spec-draft-p-min", "--model-draft", "--spec-draft-device", "--spec-draft-ngl", "--spec-draft-n-ubatch"}
+while i < len(toks):
+    if toks[i] in skip_val:
+        i += 2
+        continue
+    out.append(toks[i])
+    i += 1
+print(" ".join(shlex.quote(x) for x in out))
+' "$EFF_EXTRA")
+fi
+echo "img=$IMG gguf=$GGUF ctx=$CTX cap=$GPU2_GPU0_BUDGET_MIB env=[$DENV $EXTRA_DENV] extra=[$EFF_EXTRA $EXTRA_ARGS] split=[$X2]" | tee "$OUT/config"
 cache_args=(--cache-ram 0)
 if [[ ${SPEED5_ALLOW_CACHE:-0} == 1 ]]; then cache_args=(); fi
 docker run -d --name "$NAME" $DENV $EXTRA_DENV $DEVA --group-add "$R" -p 127.0.0.1:$PORT:8080 \
     -v /srv/noevia-models:/m:ro --entrypoint /app/llama-server "$IMG" \
     -m "/m/$GGUF" --alias "$CONF" --n-gpu-layers auto -fa on -np 1 -c "$CTX" --jinja --reasoning off \
-    --metrics --no-webui --host 0.0.0.0 --port 8080 "${cache_args[@]}" $EXTRA $EXTRA_ARGS $X2 >/dev/null
+    --metrics --no-webui --host 0.0.0.0 --port 8080 "${cache_args[@]}" $EFF_EXTRA $EXTRA_ARGS $X2 >/dev/null
 ready=0
 for ((i = 0; i < 150; i++)); do
     if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi

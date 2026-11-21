@@ -13,6 +13,7 @@ CONF=${1:?conf}
 JOB_TAG=${2:?job tag}
 shift 2
 # Remaining args: "arm_label|extra_denv|extra_args|require_load|require_runtime"
+# Special token in extra_args: "__STRIP_SPEC__" strips --spec-* from conf EXTRA and disables REQUIRE_DRAFT for that arm.
 [[ $# -ge 1 ]] || { echo "need at least one variant spec" >&2; exit 2; }
 
 SUMMARY="$DIR/results/$CONF/screen-$JOB_TAG-summary.txt"
@@ -21,17 +22,37 @@ mkdir -p "$(dirname "$SUMMARY")"
 
 BASE_JSON=""
 REF_JSON="${SPEED5_REF_JSON:-}"
+any_err=0
 
 for spec in "$@"; do
     IFS="|" read -r label extra_denv extra_args req_load req_rt <<< "$spec"
     run_id="${JOB_TAG}-${label}"
-    echo "=== VARIANT $label (denv=[$extra_denv] args=[$extra_args]) ==="
+    strip_spec="${SPEED5_STRIP_SPEC:-0}"
+    arm_req_draft="${REQUIRE_DRAFT:-0}"
+    if [[ "$extra_args" == *"__STRIP_SPEC__"* ]]; then
+        strip_spec=1
+        arm_req_draft=0
+        extra_args="${extra_args//__STRIP_SPEC__/}"
+    fi
+    echo "=== VARIANT $label (denv=[$extra_denv] args=[$extra_args] strip_spec=$strip_spec) ==="
+    arm_rc=0
     SPEED5_COMBINED=1 \
+    SPEED5_STRIP_SPEC="$strip_spec" \
+    REQUIRE_DRAFT="$arm_req_draft" \
     SPEED5_EXTRA_DENV="$extra_denv" \
     SPEED5_EXTRA_ARGS="$extra_args" \
     REQUIRE_LOAD_MARKER="$req_load" \
     REQUIRE_RUNTIME_MARKER="$req_rt" \
-    bash "$RUNNER" "$CONF" timing "$run_id"
+    bash "$RUNNER" "$CONF" timing "$run_id" || arm_rc=$?
+
+    if (( arm_rc != 0 )); then
+        any_err=$arm_rc
+        printf "%-16s | FAILED rc=%d\n" "$label" "$arm_rc" | tee -a "$SUMMARY"
+        if [[ ${SPEED5_CONTINUE_ON_ERR:-0} == 1 ]]; then
+            continue
+        fi
+        exit "$arm_rc"
+    fi
 
     cur_json="$DIR/results/$CONF/timing-$run_id/tokens.json"
     if [[ -z $BASE_JSON ]]; then
@@ -78,3 +99,4 @@ done
 
 echo "=== SCREEN SUMMARY ($JOB_TAG) ==="
 cat "$SUMMARY"
+exit "$any_err"
