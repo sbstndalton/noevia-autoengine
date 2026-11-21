@@ -3363,6 +3363,10 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                 O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
                 m_acc = m_new;
             }
+            // Emit this tile into gf immediately so P/S/K/V/O_tile refcounts drop to 0 and VRAM is reused by the next tile.
+            ggml_build_forward_expand(gf, l_acc);
+            ggml_build_forward_expand(gf, O_acc);
+            ggml_build_forward_expand(gf, m_acc);
         }
 
         if (O_acc != nullptr) {

@@ -3029,7 +3029,7 @@ struct ggml_cplan ggml_graph_plan(
                             // One tile workspace per thread plus partials for each Q row and KV chunk / thread.
                             size_t group_chunks = MAX(1, n_tasks / 4);
                             size_t partials_grouped = CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*group_chunks*(2+DV);
-                            size_t partials_fast    = 2*CACHE_LINE_SIZE + (size_t)n_tasks*(CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*(2+DV));
+                            size_t partials_fast    = 8*CACHE_LINE_SIZE + (size_t)n_tasks*(CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*(2+DV));
                             prefill += MAX(partials_grouped, partials_fast);
                         }
 

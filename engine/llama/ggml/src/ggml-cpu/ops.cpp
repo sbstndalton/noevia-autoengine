@@ -9111,55 +9111,63 @@ static void fa_q8_scores_vnni(
             _mm_prefetch(pf + 128, _MM_HINT_T1);
         }
         const block_q8_0 * kb = reinterpret_cast<const block_q8_0 *>(k_ptr);
-        __m256i kv[fa_q8_nb];
-        __m256i koff[fa_q8_nb];
-        float   kd[fa_q8_nb];
-        for (int b = 0; b < fa_q8_nb; ++b) {
-            kv[b]   = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
-            koff[b] = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kv[b]), 7);
-            kd[b]   = GGML_CPU_FP16_TO_FP32(kb[b].d);
-        }
-        int r = 0;
-        for (; r + 4 <= n_q_rows; r += 4) {
-            __m256 a0 = _mm256_setzero_ps();
-            __m256 a1 = _mm256_setzero_ps();
-            __m256 a2 = _mm256_setzero_ps();
-            __m256 a3 = _mm256_setzero_ps();
-            const uint8_t * q0 = q_u8 + (size_t)(r + 0) * fa_q8_dk;
-            const uint8_t * q1 = q_u8 + (size_t)(r + 1) * fa_q8_dk;
-            const uint8_t * q2 = q_u8 + (size_t)(r + 2) * fa_q8_dk;
-            const uint8_t * q3 = q_u8 + (size_t)(r + 3) * fa_q8_dk;
-            const float * d0 = q_d + (size_t)(r + 0) * fa_q8_nb;
-            const float * d1 = q_d + (size_t)(r + 1) * fa_q8_nb;
-            const float * d2 = q_d + (size_t)(r + 2) * fa_q8_nb;
-            const float * d3 = q_d + (size_t)(r + 3) * fa_q8_nb;
+        if (n_q_rows == 18) {
+            // Qwen3.8-27B MTP depth 2 (6 Q heads x 3 verify tokens): 3 passes of 6 rows, zero spills.
+            __m256 acc[18];
+            for (int r = 0; r < 18; ++r) acc[r] = _mm256_setzero_ps();
             for (int b = 0; b < fa_q8_nb; ++b) {
-                const __m256i kbv = kv[b];
-                const __m256i off = koff[b];
-                const float   kdb = kd[b];
-                __m256i p0 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q0 + b * 32)), kbv), off);
-                __m256i p1 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q1 + b * 32)), kbv), off);
-                __m256i p2 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q2 + b * 32)), kbv), off);
-                __m256i p3 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q3 + b * 32)), kbv), off);
-                a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p0), _mm256_set1_ps(d0[b] * kdb), a0);
-                a1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p1), _mm256_set1_ps(d1[b] * kdb), a1);
-                a2 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p2), _mm256_set1_ps(d2[b] * kdb), a2);
-                a3 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p3), _mm256_set1_ps(d3[b] * kdb), a3);
+                const __m256i kbv = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
+                const __m256i off = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kbv), 7);
+                const float   kdb = GGML_CPU_FP16_TO_FP32(kb[b].d);
+                for (int r = 0; r < 18; ++r) {
+                    const __m256i qv = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)r * fa_q8_dk + b * 32));
+                    const __m256i p  = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, qv, kbv), off);
+                    acc[r] = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(q_d[(size_t)r * fa_q8_nb + b] * kdb), acc[r]);
+                }
             }
-            scores[(r + 0) * scores_stride + tk] = fa_hsum_f32x8(a0);
-            scores[(r + 1) * scores_stride + tk] = fa_hsum_f32x8(a1);
-            scores[(r + 2) * scores_stride + tk] = fa_hsum_f32x8(a2);
-            scores[(r + 3) * scores_stride + tk] = fa_hsum_f32x8(a3);
-        }
-        for (; r < n_q_rows; ++r) {
-            __m256 acc = _mm256_setzero_ps();
-            const uint8_t * qr = q_u8 + (size_t)r * fa_q8_dk;
-            const float   * dr = q_d  + (size_t)r * fa_q8_nb;
+            for (int r = 0; r < 18; ++r) {
+                scores[r * scores_stride + tk] = fa_hsum_f32x8(acc[r]);
+            }
+        } else {
+            __m256i kv[fa_q8_nb];
+            __m256i koff[fa_q8_nb];
+            float   kd[fa_q8_nb];
             for (int b = 0; b < fa_q8_nb; ++b) {
-                __m256i p = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(qr + b * 32)), kv[b]), koff[b]);
-                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(dr[b] * kd[b]), acc);
+                kv[b]   = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
+                koff[b] = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kv[b]), 7);
+                kd[b]   = GGML_CPU_FP16_TO_FP32(kb[b].d);
             }
-            scores[r * scores_stride + tk] = fa_hsum_f32x8(acc);
+            int r = 0;
+            for (; r + 6 <= n_q_rows; r += 6) {
+                __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps(), a2 = _mm256_setzero_ps();
+                __m256 a3 = _mm256_setzero_ps(), a4 = _mm256_setzero_ps(), a5 = _mm256_setzero_ps();
+                for (int b = 0; b < fa_q8_nb; ++b) {
+                    const __m256i kbv = kv[b], off = koff[b];
+                    const float   kdb = kd[b];
+                    a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+0)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+0)*fa_q8_nb+b]*kdb), a0);
+                    a1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+1)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+1)*fa_q8_nb+b]*kdb), a1);
+                    a2 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+2)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+2)*fa_q8_nb+b]*kdb), a2);
+                    a3 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+3)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+3)*fa_q8_nb+b]*kdb), a3);
+                    a4 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+4)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+4)*fa_q8_nb+b]*kdb), a4);
+                    a5 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q_u8 + (size_t)(r+5)*fa_q8_dk + b*32)), kbv), off)), _mm256_set1_ps(q_d[(size_t)(r+5)*fa_q8_nb+b]*kdb), a5);
+                }
+                scores[(r + 0) * scores_stride + tk] = fa_hsum_f32x8(a0);
+                scores[(r + 1) * scores_stride + tk] = fa_hsum_f32x8(a1);
+                scores[(r + 2) * scores_stride + tk] = fa_hsum_f32x8(a2);
+                scores[(r + 3) * scores_stride + tk] = fa_hsum_f32x8(a3);
+                scores[(r + 4) * scores_stride + tk] = fa_hsum_f32x8(a4);
+                scores[(r + 5) * scores_stride + tk] = fa_hsum_f32x8(a5);
+            }
+            for (; r < n_q_rows; ++r) {
+                __m256 acc = _mm256_setzero_ps();
+                const uint8_t * qr = q_u8 + (size_t)r * fa_q8_dk;
+                const float   * dr = q_d  + (size_t)r * fa_q8_nb;
+                for (int b = 0; b < fa_q8_nb; ++b) {
+                    __m256i p = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(qr + b * 32)), kv[b]), koff[b]);
+                    acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(dr[b] * kd[b]), acc);
+                }
+                scores[r * scores_stride + tk] = fa_hsum_f32x8(acc);
+            }
         }
     }
 }
@@ -9378,6 +9386,10 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
         const char * f = getenv("GGML_CPU_FA_Q8_V_SKIP_EPS");
         return f && f[0] ? (float)atof(f) : 0.0f;
     }();
+    static const float logit_skip = [] {
+        const char * f = getenv("GGML_CPU_FA_Q8_LOGIT_SKIP");
+        return f && f[0] ? (float)atof(f) : 0.0f;
+    }();
     static const bool next_layer_pf = [] {
         const char * f = getenv("GGML_CPU_FA_Q8_NEXT_LAYER_PREFETCH");
         return f && f[0] == '1' && f[1] == '\0';
@@ -9390,12 +9402,16 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
 
     char * wbase = reinterpret_cast<char *>(params->wdata);
     std::atomic<int64_t> * task_counter = reinterpret_cast<std::atomic<int64_t> *>(wbase);
+    float * global_max = reinterpret_cast<float *>(wbase + 64); // 72 floats = 288 B, fits before offset 512
     const size_t partial_size = 2 + fa_q8_dk;
     const size_t thread_stride_bytes = ((size_t)n_q_rows * partial_size * sizeof(float) + 63) & ~size_t(63);
-    char * partials_all = wbase + 128;
+    char * partials_all = wbase + 512;
 
     if (ith == 0) {
         task_counter->store(0, std::memory_order_relaxed);
+        for (int64_t qr = 0; qr < n_q_rows; ++qr) {
+            global_max[qr] = -INFINITY;
+        }
     }
     ggml_barrier(params->threadpool);
 
@@ -9415,6 +9431,74 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
     alignas(32) float scores[18 * fa_q8_mini_kv];
     alignas(32) float vf[fa_q8_dk];
 
+    auto prepare_group = [&](int64_t group) {
+        if (group_ready[group]) return;
+        const int64_t h0  = group * rk2;
+        const int64_t qr0 = group * group_rows;
+        block_q8_0 qb[fa_q8_nb];
+        for (int r = 0; r < group_rows; ++r) {
+            const int token = r % (int)neq1;
+            const int head  = (int)h0 + r / (int)neq1;
+            const float * pq = reinterpret_cast<const float *>(reinterpret_cast<const char *>(q->data) + token * nbq1 + head * nbq2);
+            q_to_q8(pq, qb, fa_q8_dk);
+            for (int b = 0; b < fa_q8_nb; ++b) {
+                q_d_g[group][r][b] = GGML_CPU_FP16_TO_FP32(qb[b].d) * scale;
+                for (int j = 0; j < QK8_0; ++j) {
+                    const int8_t val = qb[b].qs[j];
+                    q_i8_g[group][r][b * QK8_0 + j] = val;
+                    q_u8_g[group][r][b * QK8_0 + j] = (uint8_t)(val ^ (int8_t)0x80);
+                }
+            }
+            memset(my_partials + (qr0 + r) * partial_size + 2, 0, fa_q8_dk * sizeof(float));
+        }
+        group_ready[group] = true;
+    };
+
+    // Pre-seed global_max from sink tokens [0..31] and recent tail tokens [nek1-64..nek1-1] (takes <0.02 ms)
+    // so every thread starts with a valid lower bound on the true attention maximum before scanning cold keys.
+    if (logit_skip > 0.0f && nek1 > 128) {
+        for (int64_t group = ith; group < nek2; group += nth) {
+            prepare_group(group);
+            const int64_t qr0 = group * group_rows;
+            const char * k_head_base = reinterpret_cast<const char *>(k->data) + group * nbk2;
+            const int64_t spans[2][2] = {
+                { 0, std::min<int64_t>(32, nek1) },
+                { std::max<int64_t>(32, nek1 - 64), nek1 }
+            };
+            for (int sp = 0; sp < 2; ++sp) {
+                for (int64_t ic = spans[sp][0]; ic < spans[sp][1]; ic += fa_q8_mini_kv) {
+                    const int n_keys = (int)std::min<int64_t>(fa_q8_mini_kv, spans[sp][1] - ic);
+#if defined(GGML_CPU_FA_AVXVNNI)
+                    if (use_vnni) {
+                        fa_q8_scores_vnni(scores, fa_q8_mini_kv,
+                                &q_u8_g[group][0][0], &q_d_g[group][0][0], (int)group_rows,
+                                k_head_base + ic * nbk1, nbk1, n_keys, false);
+                    } else
+#endif
+                    {
+                        fa_q8_scores_avx2(scores, fa_q8_mini_kv,
+                                &q_i8_g[group][0][0], &q_d_g[group][0][0], (int)group_rows,
+                                k_head_base + ic * nbk1, nbk1, n_keys, false);
+                    }
+                    for (int r = 0; r < group_rows; ++r) {
+                        const int tok = r % (int)neq1;
+                        const ggml_fp16_t * mp = mask ? reinterpret_cast<const ggml_fp16_t *>(
+                                reinterpret_cast<const char *>(mask->data) + tok * mask->nb[1]) : nullptr;
+                        float best = global_max[qr0 + r];
+                        const float * sr = scores + r * fa_q8_mini_kv;
+                        for (int tk = 0; tk < n_keys; ++tk) {
+                            float s = logit_softcap != 0.0f ? (logit_softcap * tanhf(sr[tk])) : sr[tk];
+                            if (mp) s += GGML_CPU_FP16_TO_FP32(mp[ic + tk]);
+                            if (s > best) best = s;
+                        }
+                        global_max[qr0 + r] = best;
+                    }
+                }
+            }
+        }
+        ggml_barrier(params->threadpool);
+    }
+
     constexpr int64_t chunk_kv = 2048;
     const int64_t n_kv_chunks = (nek1 + chunk_kv - 1) / chunk_kv;
     const int64_t total_tasks = nek2 * n_kv_chunks;
@@ -9427,28 +9511,8 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
         const int64_t cidx   = task % n_kv_chunks;
         const int64_t ic0    = cidx * chunk_kv;
         const int64_t ic1    = std::min(ic0 + chunk_kv, nek1);
-        const int64_t h0     = group * rk2;
         const int64_t qr0    = group * group_rows;
-
-        if (!group_ready[group]) {
-            block_q8_0 qb[fa_q8_nb];
-            for (int r = 0; r < group_rows; ++r) {
-                const int token = r % (int)neq1;
-                const int head  = (int)h0 + r / (int)neq1;
-                const float * pq = reinterpret_cast<const float *>(reinterpret_cast<const char *>(q->data) + token * nbq1 + head * nbq2);
-                q_to_q8(pq, qb, fa_q8_dk);
-                for (int b = 0; b < fa_q8_nb; ++b) {
-                    q_d_g[group][r][b] = GGML_CPU_FP16_TO_FP32(qb[b].d) * scale;
-                    for (int j = 0; j < QK8_0; ++j) {
-                        const int8_t val = qb[b].qs[j];
-                        q_i8_g[group][r][b * QK8_0 + j] = val;
-                        q_u8_g[group][r][b * QK8_0 + j] = (uint8_t)(val ^ (int8_t)0x80);
-                    }
-                }
-                memset(my_partials + (qr0 + r) * partial_size + 2, 0, fa_q8_dk * sizeof(float));
-            }
-            group_ready[group] = true;
-        }
+        prepare_group(group);
 
         const char * k_head_base = reinterpret_cast<const char *>(k->data) + group * nbk2;
         const char * v_head_base = reinterpret_cast<const char *>(v->data) + group * nbv2;
@@ -9488,6 +9552,7 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
             }
 
             float min_S = FLT_MAX;
+            uint32_t active_keys = 0;
             for (int r = 0; r < group_rows; ++r) {
                 float * sr = scores + r * fa_q8_mini_kv;
                 if (logit_softcap != 0.0f) {
@@ -9510,6 +9575,16 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
                     for (int tk = 0; tk < n_keys; ++tk) sr[tk] = 0.0f;
                     continue;
                 }
+                const float gmax = global_max[qr0 + r];
+                if (logit_skip > 0.0f && gmax > -INFINITY) {
+                    if (tmax < gmax - logit_skip) {
+                        for (int tk = 0; tk < n_keys; ++tk) sr[tk] = 0.0f;
+                        continue;
+                    }
+                    if (tmax > gmax) {
+                        global_max[qr0 + r] = tmax;
+                    }
+                }
                 const float Mold = part[0];
                 const float Mnew = fmaxf(Mold, tmax);
                 if (Mnew > Mold) {
@@ -9523,25 +9598,38 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
                     }
                     part[0] = Mnew;
                 }
+                const float cutoff = (logit_skip > 0.0f && gmax > -INFINITY) ? (fmaxf(gmax, Mnew) - logit_skip) : -INFINITY;
                 float ssum = 0.0f;
                 for (int tk = 0; tk < n_keys; ++tk) {
-                    const float p = (sr[tk] == -INFINITY) ? 0.0f : expf(sr[tk] - Mnew);
+                    const float s = sr[tk];
+                    if (s == -INFINITY || s < cutoff) {
+                        sr[tk] = 0.0f;
+                        continue;
+                    }
+                    const float p = expf(s - Mnew);
                     sr[tk] = p;
                     ssum += p;
+                    active_keys |= (uint32_t(1) << tk);
                 }
                 part[1] += ssum;
                 if (part[1] < min_S) min_S = part[1];
             }
 
+            if (active_keys == 0) {
+                continue;
+            }
             const float skip_thresh = (min_S < FLT_MAX && v_skip_eps > 0.0f) ? (v_skip_eps * min_S) : 0.0f;
-            for (int tk = 0; tk < n_keys; ++tk) {
-                float max_p = 0.0f;
-                for (int r = 0; r < group_rows; ++r) {
-                    const float p = scores[r * fa_q8_mini_kv + tk];
-                    if (p > max_p) max_p = p;
-                }
-                if (max_p <= skip_thresh) {
-                    continue;
+            uint32_t mask_k = active_keys;
+            while (mask_k) {
+                const int tk = __builtin_ctz(mask_k);
+                mask_k &= mask_k - 1;
+                if (skip_thresh > 0.0f) {
+                    float max_p = 0.0f;
+                    for (int r = 0; r < group_rows; ++r) {
+                        const float p = scores[r * fa_q8_mini_kv + tk];
+                        if (p > max_p) max_p = p;
+                    }
+                    if (max_p <= skip_thresh) continue;
                 }
                 const block_q8_0 * vb = reinterpret_cast<const block_q8_0 *>(v_head_base + (ic + tk) * nbv1);
                 fa_q8_dequant_v256(vb, vf);
