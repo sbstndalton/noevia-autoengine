@@ -65,22 +65,24 @@ int main() {
     ggml_backend_tensor_get(fa, ref.data(), 0, ref.size() * sizeof(float));
 
     auto * ctx_t = ggml_init({32 << 20, nullptr, true});
-    auto * q_gpu = ggml_cont(ctx_t, ggml_permute(ctx_t, ggml_dup(ctx_t, q), 0, 2, 1, 3));
-    auto * q_scaled = ggml_scale(ctx_t, q_gpu, kq_scale);
+    constexpr int rk2 = H / HKV;
+    auto * q_gpu = ggml_cont(ctx_t, ggml_permute(ctx_t, ggml_scale_inplace(ctx_t, ggml_dup(ctx_t, q), kq_scale), 0, 2, 1, 3));
+    auto * q_grouped = ggml_reshape_3d(ctx_t, q_gpu, D, NTOK * rk2, HKV);
     ggml_tensor * m_acc = nullptr, * l_acc = nullptr, * O_acc = nullptr;
     for (int t0 = 0; t0 < NKV; t0 += TILE) {
         int t_len = std::min(TILE, NKV - t0);
         int mstate = (t0 + t_len <= pos0) ? 0 : 1;
         auto * k_raw = ggml_view_3d(ctx_t, k, D, HKV, t_len, k->nb[1], k->nb[2], (size_t)t0 * k->nb[2]);
         auto * k_f32 = ggml_cast(ctx_t, k_raw, GGML_TYPE_F32);
-        auto * k_f16 = ggml_cast(ctx_t, k_f32, GGML_TYPE_F16);
-        auto * k_t   = ggml_cont(ctx_t, ggml_permute(ctx_t, k_f16, 0, 2, 1, 3));
-        auto * S     = ggml_mul_mat(ctx_t, k_t, q_scaled);
+        auto * k_t   = ggml_cast(ctx_t, ggml_permute(ctx_t, k_f32, 0, 2, 1, 3), GGML_TYPE_F16);
+        auto * S     = ggml_mul_mat(ctx_t, k_t, q_grouped);
         if (mstate > 0) {
             auto * mv = ggml_view_2d(ctx_t, mask, t_len, NTOK, mask->nb[1], (size_t)t0 * sizeof(ggml_fp16_t));
             auto * mc = ggml_cont(ctx_t, mv);
             auto * mg = ggml_cast(ctx_t, mc, GGML_TYPE_F32);
-            S = ggml_add_inplace(ctx_t, S, mg);
+            auto * S4 = ggml_reshape_4d(ctx_t, S, t_len, NTOK, rk2, HKV);
+            S4        = ggml_add_inplace(ctx_t, S4, mg);
+            S         = ggml_reshape_3d(ctx_t, S4, t_len, NTOK * rk2, HKV);
         }
         auto * m_tile = ggml_pool_1d(ctx_t, S, GGML_OP_POOL_MAX, t_len, t_len, 0);
         S             = ggml_sub_inplace(ctx_t, S, m_tile);
@@ -88,8 +90,7 @@ int main() {
         auto * l_tile = ggml_sum_rows(ctx_t, P);
         auto * v_raw  = ggml_view_3d(ctx_t, v, D, HKV, t_len, v->nb[1], v->nb[2], (size_t)t0 * v->nb[2]);
         auto * v_f32  = ggml_cast(ctx_t, v_raw, GGML_TYPE_F32);
-        auto * v_f16  = ggml_cast(ctx_t, v_f32, GGML_TYPE_F16);
-        auto * v_T    = ggml_cont(ctx_t, ggml_permute(ctx_t, v_f16, 1, 2, 0, 3));
+        auto * v_T    = ggml_cast(ctx_t, ggml_permute(ctx_t, v_f32, 1, 2, 0, 3), GGML_TYPE_F16);
         auto * O_tile = ggml_mul_mat(ctx_t, v_T, P);
         if (!m_acc) {
             m_acc = m_tile; l_acc = l_tile; O_acc = O_tile;
@@ -104,7 +105,8 @@ int main() {
         }
     }
     auto * O = ggml_div(ctx_t, O_acc, l_acc);
-    auto * cur = ggml_cont(ctx_t, ggml_permute(ctx_t, O, 0, 2, 1, 3));
+    auto * O_3d = ggml_reshape_3d(ctx_t, O, D, NTOK, H);
+    auto * cur = ggml_cont(ctx_t, ggml_permute(ctx_t, O_3d, 0, 2, 1, 3));
     auto * gf_t = ggml_new_graph_custom(ctx_t, 2048, false);
     ggml_build_forward_expand(gf_t, cur);
     auto * st = ggml_backend_sched_new(bs, nullptr, 1, 2048, false, false);
