@@ -3188,7 +3188,7 @@ int llama_kv_cache_context::kv_tile_mask_state(uint32_t t0, uint32_t t1, const l
     if (kv == nullptr || kv->get_n_stream() != 1 || kv->is_swa() || ubatch.n_tokens == 0) {
         return 1;
     }
-    if (ubatch.pos == nullptr || ubatch.n_seq_id == nullptr || ubatch.seq_id == nullptr) {
+    if (ubatch.pos == nullptr || ubatch.n_seq_id == nullptr || ubatch.seq_id == nullptr || kv->get_cells(0).get_used() == 0) {
         return t1 >= n_kv ? 1 : 0;
     }
     if (ubatch.n_seq_id[0] != 1) {

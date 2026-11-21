@@ -3287,6 +3287,12 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         n_stream == 1 && k->ne[2] > 0 && k->type == GGML_TYPE_Q8_0 && v->type == GGML_TYPE_Q8_0;
 
     if (kv_host_gpu_prefill) {
+        static bool logged_once = false;
+        if (!logged_once) {
+            logged_once = true;
+            LLAMA_LOG_INFO("%s: host-KV GPU tiled prefill active on %s (layer=%d, n_tokens=%" PRId64 ", n_kv=%" PRId64 ", tile=%" PRId64 ")\n",
+                    __func__, ggml_backend_name(backend_kv_gpu), il, (int64_t) n_tokens, k->ne[2], kv_host_gpu_tile);
+        }
         auto on_gpu = [&](ggml_tensor * t) {
             ggml_backend_sched_set_tensor_backend(sched, t, backend_kv_gpu);
             return t;

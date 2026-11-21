@@ -690,11 +690,10 @@ llama_context::llama_context(
                     ggml_backend_t simple0 = ggml_backend_meta_simple_backend(backend.get(), 0);
                     if (simple0 != nullptr) {
                         backend_kv_gpu = simple0;
-                        auto it_cpu = std::find(backend_ptrs.begin(), backend_ptrs.end(), backend_cpu);
-                        size_t pos = (it_cpu != backend_ptrs.end()) ? (size_t)(it_cpu - backend_ptrs.begin()) : backend_ptrs.size();
-                        backend_ptrs.insert(backend_ptrs.begin() + pos, simple0);
-                        backend_buft.insert(backend_buft.begin() + pos, ggml_backend_get_default_buffer_type(simple0));
-                        backend_buf_exp_size.insert(backend_buf_exp_size.begin() + pos, 0);
+                        // Append AFTER CPU so only explicitly assigned tiled host-KV prefill nodes run on simple0.
+                        backend_ptrs.push_back(simple0);
+                        backend_buft.push_back(ggml_backend_get_default_buffer_type(simple0));
+                        backend_buf_exp_size.push_back(0);
                         LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_GPU_PREFILL=1: added %s to scheduler for tiled host-KV prefill\n",
                                 __func__, ggml_backend_name(simple0));
                     }
