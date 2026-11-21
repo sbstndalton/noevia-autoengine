@@ -173,6 +173,7 @@ int g_ggml_sycl_enable_sparse_fa = 0;
 int g_ggml_sycl_top_k_mask = 0;
 int g_ggml_sycl_int8_prefill = 0;
 int g_ggml_sycl_q8_1_cache = 0;
+int g_ggml_sycl_mmid_mmvq_max_tokens = 1;
 int g_ggml_sycl_reorder_iq4_glu = 0;    // GGML_SYCL_REORDER_IQ4_GLU: 1=fused reordered IQ4_XS+IQ4_XS & unfused reordered mixed; 2=unfused reordered all       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
@@ -533,6 +534,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_int8_prefill = ggml_sycl_get_env("GGML_SYCL_INT8_PREFILL", 0);
         g_ggml_sycl_reorder_iq4_glu = ggml_sycl_get_env("GGML_SYCL_REORDER_IQ4_GLU", 0);
         g_ggml_sycl_q8_1_cache = ggml_sycl_get_env("GGML_SYCL_Q8_1_CACHE", 0);
+        g_ggml_sycl_mmid_mmvq_max_tokens = std::max(1, ggml_sycl_get_env("GGML_SYCL_MMID_MMVQ_MAX_TOKENS", 1));
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
 
@@ -5462,6 +5464,10 @@ static void opt_for_reorder_id(ggml_backend_sycl_context * ctx, const ggml_tenso
     if (!g_ggml_sycl_enable_optimize || !ctx->opt_feature.reorder) {
         return;
     }
+    // Dynamic MoE cache banks are overwritten with raw host expert bytes on misses; never reorder in place.
+    if (std::strncmp(src0->name, "moe_cache.", 10) == 0) {
+        return;
+    }
     if (!(src0->type == GGML_TYPE_Q4_0 && g_ggml_sycl_moe_q4_0_reorder) &&
         !((src0->type == GGML_TYPE_IQ3_S || src0->type == GGML_TYPE_IQ3_XXS) && g_ggml_sycl_moe_iq_reorder) &&
         src0->type != GGML_TYPE_Q8_0 && src0->type != GGML_TYPE_Q3_K && src0->type != GGML_TYPE_Q4_K &&
@@ -6042,15 +6048,16 @@ static bool ggml_sycl_mul_mat_id_mmvq_eligible(
     const int64_t ne10 = src1->ne[0];
     const int64_t ne11 = src1->ne[1];
     const int64_t ne12 = src1->ne[2];
+    const int64_t max_tok = std::max(1, g_ggml_sycl_mmid_mmvq_max_tokens);
 
-    if (ne12 != 1) return false;
+    if (ne12 < 1 || ne12 > max_tok) return false;
     if (src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32) return false;
     if (ne10 != src0->ne[0] || ne10 % QK8_1 != 0) return false;
     if (!ggml_is_contiguous(src1)) return false;
 
     const int64_t n_ids_per_group = ids->ne[0];
     if (ids->type != GGML_TYPE_I32 || ids->nb[0] != sizeof(int32_t)) return false;
-    if (ids->ne[1] != 1) return false;
+    if (ids->ne[1] != ne12) return false;
     if (ne11 != 1 && ne11 != n_ids_per_group) return false;
 
     return true;
@@ -6072,6 +6079,8 @@ static bool ggml_sycl_mul_mat_id_mmvq_fused(
 
     const int64_t ne10 = src1->ne[0];
     const int64_t ne11 = src1->ne[1];
+    const int64_t ne12 = src1->ne[2];
+    const int64_t total_qrows = ne11 * ne12;
     const int64_t n_ids_per_group = ids->ne[0];
     const queue_ptr stream           = ctx.stream();
     const int       src1_padded_cols = GGML_PAD((int) ne10, MATRIX_ROW_PADDING);
@@ -6085,21 +6094,63 @@ static bool ggml_sycl_mul_mat_id_mmvq_fused(
         static_cast<const ggml_tensor_extra_gpu *>(src0->extra);
     const bool use_reorder = src0_extra && src0_extra->optimized_feature.reorder;
 
-    ggml_sycl_pool_alloc<char> src1_q8_alloc(ctx.pool(),
-        (size_t) ne11 * src1_padded_cols * sizeof(block_q8_1) / QK8_1);
-    char * src1_ddq = src1_q8_alloc.get();
-    if (use_reorder) {
-        quantize_row_q8_1_sycl<quantize_and_reorder_q8_1_soa>(
-            (const float *) src1->data, src1_ddq, (int) ne10, (int) ne11,
-            src1_padded_cols, stream);
-    } else {
-        quantize_row_q8_1_sycl<quantize_q8_1>(
-            (const float *) src1->data, src1_ddq, (int) ne10, (int) ne11,
-            src1_padded_cols, stream);
+    if (ne12 > 1) {
+        static bool logged_mt = false;
+        if (!logged_mt) {
+            logged_mt = true;
+            GGML_LOG_INFO("[sycl-mmid-mmvq] multi-token fused MMVQ active (max_tokens=%d, ne12=%" PRId64 ", n_as=%" PRId64 ", type=%s, reordered=%d)\n",
+                          g_ggml_sycl_mmid_mmvq_max_tokens, ne12, src0->ne[2], ggml_type_name(src0->type), use_reorder ? 1 : 0);
+        }
     }
 
     const size_t bytes_per_qrow = (size_t) src1_padded_cols * sizeof(block_q8_1) / QK8_1;
-    const size_t src1_row_stride = (ne11 == 1) ? 0 : bytes_per_qrow;
+    const size_t q8_bytes = (size_t) total_qrows * bytes_per_qrow;
+    ggml_sycl_pool_alloc<char> src1_q8_alloc(ctx.pool());
+    char * src1_ddq = nullptr;
+    const int qkind = use_reorder ? 2 : 1;
+    const bool can_cache = g_ggml_sycl_q8_1_cache > 0 && total_qrows <= 16;
+    if (can_cache) {
+        auto & c = ctx.q8_1_cache[ctx.device];
+        const bool hit = c.valid && c.src1_ptr == src1->data && c.ne10 == ne10 && c.nrows1 == total_qrows &&
+                         c.padded_cols == src1_padded_cols && c.quant_kind == qkind && c.stream == stream;
+        if (hit) {
+            src1_ddq = (char *) c.buf;
+            c.hits++;
+        } else {
+            src1_ddq = ctx.q8_1_cache_ensure(ctx.device, stream, q8_bytes);
+            if (use_reorder) {
+                quantize_row_q8_1_sycl<quantize_and_reorder_q8_1_soa>(
+                    (const float *) src1->data, src1_ddq, (int) ne10, (int) total_qrows,
+                    src1_padded_cols, stream);
+            } else {
+                quantize_row_q8_1_sycl<quantize_q8_1>(
+                    (const float *) src1->data, src1_ddq, (int) ne10, (int) total_qrows,
+                    src1_padded_cols, stream);
+            }
+            c.src1_ptr    = src1->data;
+            c.src1_bytes  = ggml_nbytes(src1);
+            c.ne10        = ne10;
+            c.nrows1      = total_qrows;
+            c.padded_cols = src1_padded_cols;
+            c.quant_kind  = qkind;
+            c.valid       = true;
+            c.misses++;
+        }
+    } else {
+        src1_ddq = src1_q8_alloc.alloc(q8_bytes);
+        if (use_reorder) {
+            quantize_row_q8_1_sycl<quantize_and_reorder_q8_1_soa>(
+                (const float *) src1->data, src1_ddq, (int) ne10, (int) total_qrows,
+                src1_padded_cols, stream);
+        } else {
+            quantize_row_q8_1_sycl<quantize_q8_1>(
+                (const float *) src1->data, src1_ddq, (int) ne10, (int) total_qrows,
+                src1_padded_cols, stream);
+        }
+    }
+
+    const size_t src1_row_stride   = (ne11 == 1) ? 0 : bytes_per_qrow;
+    const size_t src1_token_stride = (size_t) ne11 * bytes_per_qrow;
 
     if (use_reorder) {
         return ggml_sycl_mul_mat_vec_q_id_reorder(
@@ -6107,14 +6158,22 @@ static bool ggml_sycl_mul_mat_id_mmvq_fused(
             (float *) dst->data, (int) ne10, nrows, n_experts_used,
             /*expert_weight_stride=*/ src0->nb[2],
             /*dst_row_stride=*/ dst->nb[1],
-            src1_row_stride, stream);
+            src1_row_stride, stream,
+            /*n_tokens=*/ (int) ne12,
+            /*ids_token_stride=*/ ids->nb[1],
+            /*dst_token_stride=*/ dst->nb[2],
+            /*src1_token_stride=*/ src1_token_stride);
     }
     return ggml_sycl_mul_mat_vec_q_id(
         src0->type, src0->data, src1_ddq, (const int32_t *) ids->data,
         (float *) dst->data, (int) ne10, nrows, n_experts_used,
         /*expert_weight_stride=*/ src0->nb[2],
         /*dst_row_stride=*/ dst->nb[1],
-        src1_row_stride, stream);
+        src1_row_stride, stream,
+        /*n_tokens=*/ (int) ne12,
+        /*ids_token_stride=*/ ids->nb[1],
+        /*dst_token_stride=*/ dst->nb[2],
+        /*src1_token_stride=*/ src1_token_stride);
 }
 
 // counting sort of the routed rows by expert id (row_id_i, as chosen by the router):
@@ -6197,7 +6256,7 @@ static void ggml_sycl_mul_mat_id(ggml_backend_sycl_context & ctx,
     const int64_t n_as = ne02;
     const int64_t n_ids = ids->ne[0];
 
-    if (ne12 == 1) {
+    if (ne12 >= 1 && ne12 <= std::max(1, g_ggml_sycl_mmid_mmvq_max_tokens)) {
         if (ggml_sycl_mul_mat_id_mmvq_fused(ctx, src0, src1, ids, dst)) {
             return;
         }
