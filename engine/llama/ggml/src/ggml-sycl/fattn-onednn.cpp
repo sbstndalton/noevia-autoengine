@@ -403,7 +403,16 @@ void ggml_sycl_flash_attn_ext_onednn(ggml_backend_sycl_context & ctx, ggml_tenso
     // fixed above. Keep the conservative wait for multi-GPU, where other devices' streams can
     // race the pool:
     if (ggml_sycl_info().device_count > 1) {
-        stream->wait_and_throw();
+        if (g_ggml_sycl_fa_onednn_nosync) {
+            static bool logged_nosync = false;
+            if (!logged_nosync) {
+                logged_nosync = true;
+                GGML_LOG_INFO("[fattn-onednn] multi-GPU host sync disabled (GGML_SYCL_FA_ONEDNN_NOSYNC=%d)\n",
+                              g_ggml_sycl_fa_onednn_nosync);
+            }
+        } else {
+            stream->wait_and_throw();
+        }
     }
 }
 catch (const std::exception & e) {

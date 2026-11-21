@@ -1553,7 +1553,7 @@ static void ggml_compute_forward_mul_mat_id_one_chunk(
     ggml_vec_dot_mr_t const vec_dot_mr = ggml_cpu_vec_dot_mr(type);
     const int64_t nr1 = ir1_end - ir1_start;
 
-    if (vec_dot_mr != NULL && nr1 >= 2) {
+    if (vec_dot_mr != NULL && nr1 >= 1) {
         // Chunk over ir1 in blocks of blck_1 (16) so BOTH MTP verify (nr1=2..7) AND prefill (nr1=8..64+)
         // reuse every decoded weight row across up to 4 activations per vec_dot_mr call (bitwise exact).
         const void * src1_cols[16];
@@ -1723,15 +1723,28 @@ static void ggml_compute_forward_mul_mat_id(
             }
         }
 #else
-        for (int64_t i13 = 0; i13 < ne13; ++i13) {
-            for (int64_t i12 = 0; i12 < ne12; ++i12) {
-                for (int64_t i11 = 0; i11 < ne11; ++i11) {
-                    size_t bs = ggml_blck_size(vec_dot_type);
-                    int64_t ne10_block_start = (ith * ne10/bs) / nth;
-                    int64_t ne10_block_end   = ((ith + 1) * ne10/bs) / nth;
-                    from_float((float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11 + ne10_block_start*bs*nb10),
-                               (void *)               (wdata + i13*nbw3 + i12*nbw2 + i11*nbw1 + ne10_block_start*nbw0),
-                               (ne10_block_end - ne10_block_start) * bs);
+        const int64_t n_rows_ff = ne13 * ne12 * ne11;
+        if (n_rows_ff >= nth) {
+            for (int64_t r = ith; r < n_rows_ff; r += nth) {
+                const int64_t i11 = r % ne11;
+                const int64_t t   = r / ne11;
+                const int64_t i12 = t % ne12;
+                const int64_t i13 = t / ne12;
+                from_float((float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11),
+                           (void *)               (wdata + i13*nbw3 + i12*nbw2 + i11*nbw1),
+                           ne10);
+            }
+        } else {
+            size_t bs = ggml_blck_size(vec_dot_type);
+            for (int64_t i13 = 0; i13 < ne13; ++i13) {
+                for (int64_t i12 = 0; i12 < ne12; ++i12) {
+                    for (int64_t i11 = 0; i11 < ne11; ++i11) {
+                        int64_t ne10_block_start = (ith * ne10/bs) / nth;
+                        int64_t ne10_block_end   = ((ith + 1) * ne10/bs) / nth;
+                        from_float((float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11 + ne10_block_start*bs*nb10),
+                                   (void *)               (wdata + i13*nbw3 + i12*nbw2 + i11*nbw1 + ne10_block_start*nbw0),
+                                   (ne10_block_end - ne10_block_start) * bs);
+                    }
                 }
             }
         }
@@ -1787,7 +1800,7 @@ static void ggml_compute_forward_mul_mat_id(
         const int64_t nr0 = ne01;
         const int64_t nr1 = cne1;
 
-        int chunk_size = 16;
+        int chunk_size = (nr0 >= 2048) ? 32 : 16;
         if (nr0 == 1 || nr1 == 1) {
             chunk_size = 64;
         }

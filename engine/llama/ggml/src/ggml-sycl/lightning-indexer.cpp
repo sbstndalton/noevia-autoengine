@@ -1,3 +1,4 @@
+#include <limits>
 #include "lightning-indexer.hpp"
 #include "dequantize.hpp"
 
@@ -323,6 +324,256 @@ static void lightning_indexer_f32_tiled_sycl(
         });
 }
 
+
+#if !defined(GGML_SYCL_SUPPORT_XMX) || (defined(GGML_SYCL_XMX_AOT_SG) && GGML_SYCL_XMX_AOT_SG != 16)
+#define GGML_SYCL_IDX_DPAS_BUILD 0
+#else
+#define GGML_SYCL_IDX_DPAS_BUILD 1
+#endif
+
+#if GGML_SYCL_IDX_DPAS_BUILD
+typedef short idx_dpas_short8 __attribute__((ext_vector_type(8)));
+typedef int   idx_dpas_int8   __attribute__((ext_vector_type(8)));
+typedef float idx_dpas_float8 __attribute__((ext_vector_type(8)));
+
+static bool idx_dpas_support_arch(gpu_arch arch) {
+    return arch == gpu_arch::intel_gpu_bmg_g21 || arch == gpu_arch::intel_gpu_bmg_g31 ||
+           arch == gpu_arch::intel_gpu_lnl_m   || arch == gpu_arch::intel_gpu_ptl_h   ||
+           arch == gpu_arch::intel_gpu_ptl_u   || arch == gpu_arch::intel_gpu_wcl;
+}
+
+static inline void idx_dpas_s8_s8(const idx_dpas_short8 & a, const idx_dpas_int8 & b, idx_dpas_int8 & d) {
+#ifdef __SYCL_DEVICE_ONLY__
+    __asm__("{\n"
+            ".decl DB v_type=G type=ud num_elts=128 align=GRF alias=<%1,0>\n"
+            ".decl DA v_type=G type=ud num_elts=64 align=GRF alias=<%2,0>\n"
+            "dpas.s8.s8.8.8 (M1, 16) %0.0 %%null.0 DB.0 DA(0,0)\n"
+            "}\n"
+            : "=rw"(d)
+            : "rw"(b), "rw"(a));
+#else
+    d = 0;
+    GGML_UNUSED(a);
+    GGML_UNUSED(b);
+#endif
+}
+
+// Xe2 XMX DPAS s8 x s8 Lightning Indexer for Q8_0 K, n_embd=128, n_head=4 (GGML_SYCL_INDEXER_DPAS=1).
+// Each 128-thread workgroup (8 sub-groups x 16 lanes) owns 128 contiguous KV rows:
+//   Phase 1: cooperatively stages 128 x 136B K rows via coalesced dword loads into SLM, unpacks 4 Q8_0 blocks/lane into GRFs.
+//   Phase 2: loops over query batch tiles of BQ=16 tokens (skipping fully -inf masked tiles with coalesced stores),
+//            quantizes Q[16, 4, 128] once into SLM, runs 4 dpas.s8.s8.8.8 per 2 tokens, and stores coalesced scores.
+// Reads each K row from DRAM ONCE per ubatch when n_kv >= 8192 (32x less K traffic than BQ=16 tiled, 512x less than ref),
+// and also accelerates n_batch=1..5 decode/MTP passes via coalesced K loads + SLM Q reuse + coalesced stores.
+static void lightning_indexer_q8_0_dpas_sycl(
+        const char * q, const char * k, const char * w, const char * m, float * dst,
+        int64_t n_batch, int64_t n_stream, int64_t n_kv, int64_t nem3,
+        int64_t nbq1, int64_t nbq2, int64_t nbq3,
+        int64_t nbk2, int64_t nbk3,
+        int64_t nbw1, int64_t nbw3,
+        int64_t nbm1, int64_t nbm3,
+        int64_t nb1, int64_t nb3,
+        queue_ptr stream) {
+
+    constexpr int NSG = 8;
+    constexpr int WG  = NSG * 16;  // 128 threads
+    constexpr int TK  = WG;        // 128 KV rows per workgroup
+    constexpr int NB  = 4;         // 128 / 32 Q8_0 blocks per K row
+    constexpr int RW  = 34;        // 4 * 34 bytes / 4 = 34 dwords per K row
+    constexpr int SW  = 35;        // odd SLM stride avoids 2-way bank conflicts
+    constexpr int BQ  = 16;        // query tokens per inner tile (16 * 4 = 64 rows = 8 DPAS tiles)
+
+    const int64_t n_ktiles  = (n_kv + TK - 1) / TK;
+    const int64_t b_chunk   = (n_ktiles < 64 && n_batch >= 64) ? 64 : n_batch;
+    const int64_t n_bchunks = (n_batch + b_chunk - 1) / b_chunk;
+    const int64_t n_wgs     = n_ktiles * n_bchunks * n_stream;
+
+    const int64_t dst_s1 = nb1 / (int64_t) sizeof(float);
+    const int64_t dst_s3 = nb3 / (int64_t) sizeof(float);
+
+    stream->submit([&](sycl::handler & cgh) {
+        // Shared SLM union: Phase 1 sK[128 * 35] = 4480 u32 (17920 B);
+        // Phase 2 sQ8[0..2047] (8192 B) + sDQ[2048..2303] (1024 B) + sW[2304..2367] (256 B) + sFlag[2368..2375] (32 B).
+        sycl::local_accessor<idx_dpas_float8, 1> sMem(sycl::range<1>((TK * SW * sizeof(uint32_t) + sizeof(idx_dpas_float8) - 1) / sizeof(idx_dpas_float8)), cgh);
+
+        cgh.parallel_for(
+            sycl::nd_range<1>(sycl::range<1>((size_t) (n_wgs * WG)), sycl::range<1>(WG)),
+            [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(16)]] {
+                const int     tid      = (int) it.get_local_id(0);
+                const int     sg_id    = tid >> 4;
+                const int     lane     = tid & 15;
+                const int64_t wg_id    = (int64_t) it.get_group(0);
+                const int64_t i_ktile  = wg_id % n_ktiles;
+                const int64_t tmp      = wg_id / n_ktiles;
+                const int64_t i_bchunk = tmp % n_bchunks;
+                const int64_t i_stream = tmp / n_bchunks;
+
+                const int64_t kv0     = i_ktile * TK;
+                const int64_t j       = kv0 + tid;
+                const int64_t b_start = i_bchunk * b_chunk;
+                const int64_t b_end   = sycl::min<int64_t>(n_batch, b_start + b_chunk);
+
+                const sycl::sub_group sg = it.get_sub_group();
+                uint32_t * sK = (uint32_t *) &sMem[0];
+
+                // Phase 1: coalesced dword stage of 128 KV rows into SLM, then unpack 4 Q8_0 blocks/lane into GRFs
+                const char * k_stream = k + i_stream * nbk3;
+                for (int e = tid; e < TK * RW; e += WG) {
+                    const int kr = e / RW;
+                    const int kw = e - kr * RW;
+                    const int64_t j_load = (kv0 + kr < n_kv) ? (kv0 + kr) : (n_kv - 1);
+                    sK[kr * SW + kw] = ((const uint32_t *) (k_stream + j_load * nbk2))[kw];
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                idx_dpas_int8 kb[NB];
+                float         dk[NB];
+#pragma unroll
+                for (int blk = 0; blk < NB; ++blk) {
+                    const int        wd  = (34 * blk) / 4; // 0, 8, 17, 25
+                    const uint32_t * wv  = &sK[tid * SW + wd];
+                    uint32_t         sc;
+                    uint32_t         qv[8];
+                    if ((blk & 1) == 0) {
+                        sc = wv[0] & 0xFFFFu;
+#pragma unroll
+                        for (int i = 0; i < 8; ++i) {
+                            qv[i] = (wv[i] >> 16) | (wv[i + 1] << 16);
+                        }
+                    } else {
+                        sc = wv[0] >> 16;
+#pragma unroll
+                        for (int i = 0; i < 8; ++i) {
+                            qv[i] = wv[i + 1];
+                        }
+                    }
+                    dk[blk] = static_cast<float>(sycl::bit_cast<sycl::half>((uint16_t) sc));
+                    kb[blk] = { (int) qv[0], (int) qv[1], (int) qv[2], (int) qv[3],
+                                (int) qv[4], (int) qv[5], (int) qv[6], (int) qv[7] };
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                // Phase 2: reuse SLM for Q8 / DQ / W / Flag across query tiles of BQ=16 tokens
+                idx_dpas_short8 * sQ8   = (idx_dpas_short8 *) sK;
+                short *           sQs   = (short *) sK;
+                idx_dpas_float8 * sDQ   = (idx_dpas_float8 *) (sK + 2048);
+                float *           sDQf  = (float *) (sK + 2048);
+                float *           sW    = (float *) (sK + 2304);
+                int *             sFlag = (int *) (sK + 2368);
+
+                const char * m_stream = m + (i_stream % nem3) * nbm3;
+                const char * q_stream = q + i_stream * nbq3;
+                const char * w_stream = w + i_stream * nbw3;
+
+                for (int64_t b0 = b_start; b0 < b_end; b0 += BQ) {
+                    const int b_cnt = (int) sycl::min<int64_t>(BQ, b_end - b0);
+                    float mv[BQ];
+                    bool  any_fin_lane = false;
+                    for (int b = 0; b < b_cnt; ++b) {
+                        if (j < n_kv) {
+                            const sycl::half * m_row = (const sycl::half *) (m_stream + (b0 + b) * nbm1);
+                            mv[b] = static_cast<float>(m_row[j]);
+                            any_fin_lane = any_fin_lane || sycl::isfinite(mv[b]);
+                        } else {
+                            mv[b] = -std::numeric_limits<float>::infinity();
+                        }
+                    }
+                    const int sg_fin = sycl::any_of_group(sg, any_fin_lane) ? 1 : 0;
+                    if (lane == 0) {
+                        sFlag[sg_id] = sg_fin;
+                    }
+                    it.barrier(sycl::access::fence_space::local_space);
+
+                    const int any_fin = sFlag[0] | sFlag[1] | sFlag[2] | sFlag[3] |
+                                        sFlag[4] | sFlag[5] | sFlag[6] | sFlag[7];
+                    if (!any_fin) {
+                        if (j < n_kv) {
+                            for (int b = 0; b < b_cnt; ++b) {
+                                dst[j + (b0 + b) * dst_s1 + i_stream * dst_s3] = mv[b];
+                            }
+                        }
+                        it.barrier(sycl::access::fence_space::local_space);
+                        continue;
+                    }
+
+                    const int RT = (b_cnt + 1) / 2; // 1..8 DPAS tiles (each tile = 2 tokens x 4 heads = 8 rows)
+                    for (int e = tid; e < RT * 8 * NB; e += WG) {
+                        const int  r    = e / NB;
+                        const int  blk  = e - r * NB;
+                        const int  bt   = r >> 2;
+                        const int  h    = r & 3;
+                        const bool real = bt < b_cnt;
+                        const float * qr = (const float *) (q_stream + (b0 + (real ? bt : 0)) * nbq2 + h * nbq1) + blk * 32;
+                        float x[32];
+                        float amax = 0.0f;
+#pragma unroll
+                        for (int i = 0; i < 32; ++i) {
+                            x[i] = real ? qr[i] : 0.0f;
+                            amax = sycl::fmax(amax, sycl::fabs(x[i]));
+                        }
+                        const float dq = amax / 127.0f;
+                        const float iq = amax > 0.0f ? 127.0f / amax : 0.0f;
+                        const int   t  = r >> 3;
+                        const int   m0 = r & 7;
+                        sDQf[(t * NB + blk) * 8 + m0] = dq;
+#pragma unroll
+                        for (int l = 0; l < 16; ++l) {
+                            const int lo = (int) sycl::rint(x[2 * l] * iq);
+                            const int hi = (int) sycl::rint(x[2 * l + 1] * iq);
+                            sQs[((t * NB + blk) * 16 + l) * 8 + m0] = (short) ((lo & 0xFF) | ((hi & 0xFF) << 8));
+                        }
+                    }
+                    if (tid < b_cnt * 4) {
+                        const int bt = tid >> 2;
+                        const int h  = tid & 3;
+                        sW[tid] = ((const float *) (w_stream + (b0 + bt) * nbw1))[h];
+                    }
+                    it.barrier(sycl::access::fence_space::local_space);
+
+                    for (int tt = 0; tt < RT; ++tt) {
+                        idx_dpas_float8 s = 0.0f;
+#pragma unroll
+                        for (int blk = 0; blk < NB; ++blk) {
+                            idx_dpas_int8 ia;
+                            idx_dpas_s8_s8(sQ8[(tt * NB + blk) * 16 + lane], kb[blk], ia);
+                            s += __builtin_convertvector(ia, idx_dpas_float8) * (sDQ[tt * NB + blk] * dk[blk]);
+                        }
+                        if (j < n_kv) {
+                            const int b_even = 2 * tt;
+                            const int64_t idx0 = j + (b0 + b_even) * dst_s1 + i_stream * dst_s3;
+                            if (!sycl::isfinite(mv[b_even])) {
+                                dst[idx0] = mv[b_even];
+                            } else {
+                                const float sc0 =
+                                    sycl::fmax(s[0], 0.0f) * sW[b_even * 4 + 0] +
+                                    sycl::fmax(s[1], 0.0f) * sW[b_even * 4 + 1] +
+                                    sycl::fmax(s[2], 0.0f) * sW[b_even * 4 + 2] +
+                                    sycl::fmax(s[3], 0.0f) * sW[b_even * 4 + 3];
+                                dst[idx0] = sc0 + mv[b_even];
+                            }
+                            const int b_odd = 2 * tt + 1;
+                            if (b_odd < b_cnt) {
+                                const int64_t idx1 = j + (b0 + b_odd) * dst_s1 + i_stream * dst_s3;
+                                if (!sycl::isfinite(mv[b_odd])) {
+                                    dst[idx1] = mv[b_odd];
+                                } else {
+                                    const float sc1 =
+                                        sycl::fmax(s[4], 0.0f) * sW[b_odd * 4 + 0] +
+                                        sycl::fmax(s[5], 0.0f) * sW[b_odd * 4 + 1] +
+                                        sycl::fmax(s[6], 0.0f) * sW[b_odd * 4 + 2] +
+                                        sycl::fmax(s[7], 0.0f) * sW[b_odd * 4 + 3];
+                                    dst[idx1] = sc1 + mv[b_odd];
+                                }
+                            }
+                        }
+                    }
+                    it.barrier(sycl::access::fence_space::local_space);
+                }
+            });
+    });
+}
+#endif // GGML_SYCL_IDX_DPAS_BUILD
+
 void ggml_sycl_op_lightning_indexer(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
     scope_op_debug_print scope_dbg_print(__func__, dst, /*num_src=*/4);
     const ggml_tensor * q = dst->src[0];
@@ -362,6 +613,30 @@ void ggml_sycl_op_lightning_indexer(ggml_backend_sycl_context & ctx, ggml_tensor
 
     GGML_ASSERT(n_embd == WARP_SIZE * 8);
 
+#if GGML_SYCL_IDX_DPAS_BUILD
+    if (g_ggml_sycl_indexer_dpas > 0 &&
+        k->type == GGML_TYPE_Q8_0 && n_embd == 128 && n_head == 4 && n_kv > 0 && n_batch > 0 &&
+        idx_dpas_support_arch(ggml_sycl_info().devices[ctx.device].hw_info.arch) &&
+        nbk2 % 4 == 0 && nbk3 % 4 == 0 && ((uintptr_t) k->data % 4) == 0) {
+        static bool logged_dpas = false;
+        if (!logged_dpas) {
+            logged_dpas = true;
+            GGML_LOG_INFO("[sycl-indexer-dpas] Xe2 DPAS s8xs8 Q8_0 lightning_indexer active (n_embd=%lld, n_head=%lld, n_batch=%lld, n_kv=%lld)\n",
+                          (long long) n_embd, (long long) n_head, (long long) n_batch, (long long) n_kv);
+        }
+        lightning_indexer_q8_0_dpas_sycl(
+                (const char *) q->data, (const char *) k->data,
+                (const char *) w->data, (const char *) m->data, (float *) dst->data,
+                n_batch, n_stream, n_kv, nem3,
+                nbq1, nbq2, nbq3,
+                nbk2, nbk3,
+                nbw1, nbw3,
+                nbm1, nbm3,
+                nb1, nb3,
+                ctx.stream());
+        return;
+    }
+#endif
     if (g_ggml_sycl_indexer_tiled > 0 && n_batch >= 2) {
         lightning_indexer_f32_tiled_sycl(
                 (const char *) q->data, (const char *) k->data,

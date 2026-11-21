@@ -118,6 +118,7 @@ int g_ggml_sycl_enable_graph = 0;
 int g_ggml_sycl_enable_dnn = 1;
 int g_ggml_sycl_fa_onednn = 1;
 int g_ggml_sycl_fa_onednn_max_kv = 0;
+int g_ggml_sycl_fa_onednn_nosync = 0;
 int g_ggml_sycl_enable_mkl_fa = 1;
 int g_ggml_sycl_fa_dpas = 1;
 int g_ggml_sycl_memtrace = 0;
@@ -136,6 +137,7 @@ int g_ggml_sycl_iq4nl_ncols = 1;
 int g_ggml_sycl_iq4_reorder = 0;      // GGML_SYCL_IQ4_REORDER: SoA reorder + reordered MMVQ for 2D IQ4_NL / IQ4_XS weights (llama.cpp #31998 port, default off)
 int g_ggml_sycl_bf16_ncols = 0;
 int g_ggml_sycl_indexer_tiled = 0;
+int g_ggml_sycl_indexer_dpas = 0;
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_mmid_q2_0 = 0;
@@ -484,6 +486,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_enable_dnn = ggml_sycl_get_env("GGML_SYCL_ENABLE_DNN", 1);
         g_ggml_sycl_fa_onednn = ggml_sycl_get_env("GGML_SYCL_FA_ONEDNN", 1);
         g_ggml_sycl_fa_onednn_max_kv = ggml_sycl_get_env("GGML_SYCL_FA_ONEDNN_MAX_KV", 0);
+        g_ggml_sycl_fa_onednn_nosync = ggml_sycl_get_env("GGML_SYCL_FA_ONEDNN_NOSYNC", 0);
         g_ggml_sycl_enable_mkl_fa = ggml_sycl_get_env("GGML_SYCL_ENABLE_MKL_FA", 1);
         g_ggml_sycl_fa_dpas = ggml_sycl_get_env("GGML_SYCL_FA_DPAS", 1);
         g_ggml_sycl_memtrace = ggml_sycl_get_env("GGML_SYCL_MEMTRACE", 0);
@@ -504,6 +507,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_iq4_reorder = ggml_sycl_get_env("GGML_SYCL_IQ4_REORDER", 0);
         g_ggml_sycl_bf16_ncols = ggml_sycl_get_env("GGML_SYCL_BF16_NCOLS", 0);
         g_ggml_sycl_indexer_tiled = ggml_sycl_get_env("GGML_SYCL_INDEXER_TILED", 0);
+        g_ggml_sycl_indexer_dpas = ggml_sycl_get_env("GGML_SYCL_INDEXER_DPAS", 0);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_mmid_q2_0 = ggml_sycl_get_env("GGML_SYCL_MMID_Q2_0", 0);
         g_ggml_sycl_mmid_stats = ggml_sycl_get_env("GGML_SYCL_MMID_STATS", 0);
@@ -619,6 +623,7 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_FA_ONEDNN: %d\n", g_ggml_sycl_fa_onednn);
 #endif
         GGML_LOG_INFO("  GGML_SYCL_FA_ONEDNN_MAX_KV: %d\n", g_ggml_sycl_fa_onednn_max_kv);
+        GGML_LOG_INFO("  GGML_SYCL_FA_ONEDNN_NOSYNC: %d\n", g_ggml_sycl_fa_onednn_nosync);
         GGML_LOG_INFO("  GGML_SYCL_ENABLE_MKL_FA: %d\n", g_ggml_sycl_enable_mkl_fa);
         GGML_LOG_INFO("  GGML_SYCL_FA_DPAS: %d\n", g_ggml_sycl_fa_dpas);
         GGML_LOG_INFO("  GGML_SYCL_MEMTRACE: %d\n", g_ggml_sycl_memtrace);
@@ -643,6 +648,7 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_IQ4_REORDER: %d\n", g_ggml_sycl_iq4_reorder);
         GGML_LOG_INFO("  GGML_SYCL_BF16_NCOLS: %d\n", g_ggml_sycl_bf16_ncols);
         GGML_LOG_INFO("  GGML_SYCL_INDEXER_TILED: %d\n", g_ggml_sycl_indexer_tiled);
+        GGML_LOG_INFO("  GGML_SYCL_INDEXER_DPAS: %d\n", g_ggml_sycl_indexer_dpas);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_MMID_Q2_0: %d\n", g_ggml_sycl_mmid_q2_0);
         GGML_LOG_INFO("  GGML_SYCL_MMID_STATS: %d\n", g_ggml_sycl_mmid_stats);
