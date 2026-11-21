@@ -111,3 +111,64 @@ Image `autoengine-llama:5f60181-speed-r5-e` (commits `c8b9a8ca` + `7f75a3b4`, pu
 | `iq4glu-m2-unfused` (`REORDER_IQ4_GLU=2`) | 418.03 | 25.15 (+6.0%) | 99.39 (-14.98 ms / -13.1%) | 58/74 (78.4%) | Same tie at tok 14 (`421 -> 321`) | Slightly slower than fused `m1` (`+0.70 ms/pass`) |
 
 **Why it gained `-15.68 ms/pass` (`-13.7%`)**: In `Qwen3.8-27B-UD-Q4_K_XL`, 28/64 FFN layers (19 `IQ4_XS+IQ4_XS` + 9 `IQ4_XS+Q5_K`) previously fell into scalar non-reordered `mmvq-plain`, blocking `IQ4_XS` and `Q5_K` weight reordering across all MTP verify rows. Adding `load_activations`/`apply` to `reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_XS>` and enabling fused reordered `IQ4_XS+IQ4_XS` GLU + unfused reordered/XMX mixed FFN cut `15.68 ms/pass` and jumped 48K decode from **`23.73 -> 26.02 tok/s`**. Next: 6-case `49152`/`65536` validation + MTP-vs-plain greedy parity check (`1200-speed5-07a-iq4glu-val`).
+
+## Failure Triage & Fix Log (2026-11-21T11:35Z — `07b`, `06c`, `08b`)
+
+Investigated `/srv/noevia-models/b50-scratch/speed5/results/.../server.log`, `evals/logs/1200-speed5-{06c,07b,08b}.log`, `dmesg`, and `memwatch`: none were host OOM or memwatch kills. All three had distinct deterministic root causes hidden behind `engine-token-check: Remote end closed connection` / `timed out` because `speed5-run-arm.sh` did not print `server.log` tail on mid-request failures.
+
+4. **Harness diagnostic blindspot & resilience (`eb79e34b`)**:
+   - **Fix 1 (`speed5-run-arm.sh`)**: dump `tail -n 25 "$OUT/server.log"` to stderr inside `cleanup()` whenever `$rc != 0`, so C++ asserts/aborts surface immediately in the evalq log.
+   - **Fix 2 (`speed5-screen.sh`)**: add `SPEED5_CONTINUE_ON_ERR=1` and per-arm `__STRIP_SPEC__` marker so one broken experimental arm logs `FAILED rc=...` without aborting subsequent arms in a multi-arm screen.
+5. **`1200-speed5-07b-iq4glu-val-plainparity` (`rc=2`, 135 s: `Remote end closed connection`)**:
+   - **Evidence (`timing-iq4glu-plain6-iq4glu-m1-plain/server.log`)**: completed 49,148-tok prefill (`423.68 tok/s`), then aborted on first decode at `llama-context.cpp:3411: GGML_ASSERT(n_outputs_max <= cparams.n_outputs_max) failed`. Startup logged `n_outputs_max = 1` AND `adding speculative implementation draft-mtp (n_max=0)` because `07b` appended `--spec-draft-n-max 0` while leaving `--spec-type draft-mtp` in conf `EXTRA` (and `common/arg.cpp:4348` appends `--spec-type` rather than replacing it).
+   - **Fix 3 (`eb79e34b`, queued `1200-speed5-07b2-iq4glu-plainparity.job`)**: added `SPEED5_STRIP_SPEC=1` to `speed5-run-arm.sh` to strip `--spec-type` / `--spec-draft-*` flags cleanly from `EXTRA` for plain-parity arms.
+6. **`1200-speed5-08b-27b-bal-ur-screen` (`rc=2`, 1594 s: `engine-token-check: timed out`)**:
+   - **Evidence (`timing-bal-ur-r1-bal-ur-v1/server.log`)**: first 3 arms (`bal-5050`, `bal-ur-imm-copy`, `bal-ur-batch16`) all passed cleanly (`31.01`, `30.96`, `30.89 tok/s`). Arm 4 (`bal-ur-v1`, `SYCL_UR_USE_LEVEL_ZERO_V2=0`) finished 49,148-tok prefill (`498.02 tok/s`) then deadlocked on decode with `b50link` until the 1200 s HTTP timeout, preventing arm 5 (`bal-graph`) from running.
+   - **Fix 4 (`eb79e34b`, queued `1200-speed5-08b2-27b-bal-graph.job`)**: dropped deadlocking UR v1 (`SYCL_UR_USE_LEVEL_ZERO_V2=0`), enabled `SPEED5_CONTINUE_ON_ERR=1` + `SPEED5_REQUEST_TIMEOUT=480`, and queued `bal-graph` (`GGML_SYCL_ENABLE_GRAPH=1`) + `bal-5050-plain` (`__STRIP_SPEC__` parity check).
+7. **`1200-speed5-06c-fn15g-cpu100-owner` (`owner-kvram-cpu100`, `rc=2`, 1896 s: `Remote end closed connection`)**:
+   - **Evidence (`timing-fn15g-06c-owner-kvram-cpu100/server.log`)**: completed 49,148-tok prefill (`100.85 tok/s`, slower than `117 tok/s` with GPU KV), then aborted on first decode at `llama-moe-cache.cpp:938: the experts of layer 0 are selected in the same split as their MoE cache lookup`. With `--no-kv-offload`, layer 0 attention ran on CPU so layer 0's `SYCL0` split had `split->n_inputs == 0` at `ffn_moe_slots`, bypassing the new-split guard at `ggml-backend.cpp:1999`. Because `--no-kv-offload` already regressed prefill (`100.85` vs `117/151 pp`) and only added 1.5 GiB cache (~+2% hit), dropped the `--no-kv-offload` arm and focused Flash-Next on `speed-r5-f` multi-token fused MoE MMVQ (`GGML_SYCL_MMID_MMVQ_MAX_TOKENS=3`) + `moe_cache` reorder guard.
+
+## Experiment 5 Validation — 27B Fused Reordered `IQ4_XS+IQ4_XS` GLU (`07a`, 6-case `49152`/`65536`)
+
+Job `1200-speed5-07a-iq4glu-val-ab` (`rc=0`, 1835 s, `ladder-speed5-iq4glu`, `speed-r5-e`, `-ts 8150,14255`, MTP d=2, q8_0 KV, 96 tokens uncached, 3 runs each at 49,152 and 65,536):
+
+| Arm | 49152 med pp / tg | 49152 ms/pass | 65536 med pp / tg | 65536 ms/pass | Parity vs `base-plain` | Verdict |
+|---|---:|---:|---:|---:|---|---|
+| `base-plain` (`REORDER_IQ4_GLU=0`) | `414.31` / `20.83` (`20.16/23.54/20.83`) | `114.96–116.95` | `389.57` / `19.05` (`18.97/19.05/20.57`) | `121.53–122.18` | Baseline | Reference |
+| `iq4glu-m1-mtp` (`REORDER_IQ4_GLU=1`) | `416.34` / **`24.44 (+17.3%)`** (`23.29/25.90/24.44`) | **`99.14–99.68 (-14.4%)`** | `395.51` / **`23.38 (+22.7%)`** (`20.57/23.38/23.95`) | **`104.18–104.98 (-14.2%)`** | 3/6 bit-for-bit (`49152-1/3`, `65536-3`); 3 near-ties (`49152-2` tok 15 `421->321`, same as `m2-unfused`; `65536-1` tok 9; `65536-2` tok 2) | **KEEP** — made default `-e GGML_SYCL_REORDER_IQ4_GLU=1` in 27B confs (`07b2` 6-case MTP-vs-plain parity queued) |
+
+## Experiment 6 — Flash-Next IQ3_XXS 15.5 GiB GPU0 Budget (`06a/06b/06c`, `speed-r5-c`, `49152-1`)
+
+Jobs `1200-speed5-06a` (smoke `rc=0`, 61 s), `06b` (`rc=0`, 1263 s), `06c` (3 arms finished, arm 4 aborted at `llama-moe-cache.cpp:938`), `ladder-speed5-flashnext15g` (`--memory=42g`, `18.9–19.2 GiB` MoE cache):
+
+| Arm | 49152-1 pp | 49152-1 tg | ms/pass | Hit rate | PCIe upload | Token parity | Verdict |
+|---|---:|---:|---:|---:|---:|---|---|
+| `base-nocache-15g` (layer fit, 18+31 layers) | **151.31** | **16.60** | **146.77** | N/A | N/A | `413e04522e85` | Reference |
+| `seed-pin50` (`cpu_share=0.0`, 19.2 GiB) | 116.70 | 15.66 | 159.65 | 94.08% | 3255 MiB (5.92%) | `4d6902d3a7be` (MATCH 4.5G ref) | **DROP** (slower pp & tg) |
+| `seed-cpu25` (`cpu_share=0.25`, 18.9 GiB) | 117.65 | 14.05 | 173.32 | 93.26% | 2804 MiB (5.11%) | MATCH `base-nocache-15g` | **DROP** |
+| `seed-cpu75` (`cpu_share=0.75`, 18.9 GiB) | 115.18 | 15.10 | 161.30 | 91.02% | 1293 MiB (2.30%) | `4d6902d3a7be` | **DROP** |
+| `seed-cpu90` (`cpu_share=0.90`, 18.9 GiB) | 116.09 | **16.79** | 152.89 | 88.33% | 676 MiB (1.24%) | DIFF tok 38 | **HOLD/DROP** (+1.1% tg, -23% pp) |
+| `seed-cpu100` (`cpu_share=1.0`, 18.9 GiB) | 117.08 | 16.54 | 147.29 | 86.52% | 0 MiB (0.00%) | MATCH `base-nocache-15g` | **HOLD** (matches layer-fit tg on `r5-c` before multi-token MoE MMVQ; retest on `speed-r5-f`) |
+| `owner-kvram-cpu100` (`--no-kv-offload`, 20.4 GiB) | ~100.85 | ABORT | — | — | — | `llama-moe-cache.cpp:938` | **DROP** (prefill -33%, split bug) |
+
+**Analysis**: Raising GPU0 budget to 15.5 GiB let `base-nocache-15g` fit ~26 full layers in VRAM (`16.60 tg / 151.31 pp`), while `seed-cpu100` hit `86.5%` in VRAM with `0%` PCIe upload (`16.54 tg / 147.29 ms/pass`). On `speed-r5-c`, cached GPU experts still ran single-token `MMID_MMVQ_MAX_TOKENS=1` during 3-token MTP verify! Next: test `speed-r5-f` (`cfb9f7bb`) multi-token fused MoE MMVQ (`MMID_MMVQ_MAX_TOKENS=3`) + `moe_cache` reorder guard on both `base-nocache-15g` and `seed-cpu100`.
+
+## Experiment 7 — 27B Balanced 50/50 Tensor Split + UR/L0 Knobs (`08a/08b`, `speed-r5-e`, `49152-2`)
+
+Jobs `1200-speed5-08a` (smoke `rc=0`, 31 s, GPU0 `10990 MiB`) and `08b` (`ladder-speed5-27b-bal`, `-ts 14255,14255`, `GGML_SYCL_REORDER_IQ4_GLU=1`, MTP d=2, `PROD-LLAMA-OFFLINE` 15,500 MiB GPU0):
+
+| Arm | 49152-2 pp (tok/s) | 49152-2 tg (tok/s) | ms/pass | acc/draft | Parity | Verdict |
+|---|---:|---:|---:|---:|---|---|
+| `iq4glu-m1-mtp` (`-ts 8150,14255`, `07a`) | 416.34 | 25.90 | 99.14 | 59/70 | Asymmetric ref | Reference |
+| **`bal-5050` (`-ts 14255,14255`)** | **503.33 (+20.9%)** | **31.01 (+19.7%)** | **80.61 (-18.7%)** | 58/72 | Baseline (`ee0efe579d78`; near-tie tok 15 vs asym) | **KEEP (offline-prod config!)** — +5.11 tok/s decode, +87 tok/s prefill! |
+| `bal-ur-imm-copy` (`IMMEDIATE=1`, `COPY_ENGINE=1`, `BARRIER_BY_SIGNAL=1`) | 498.04 | 30.96 | 80.74 | 58/72 | MATCH `bal-5050` | **DROP** (flat, -0.2%) |
+| `bal-ur-batch16` (`IMMEDIATE=0`, `UR_L0_BATCH_SIZE=16`, `COPY_ENGINE=1`) | 496.54 | 30.89 | 80.92 | 58/72 | MATCH `bal-5050` | **DROP** (flat, -0.4%) |
+| `bal-ur-v1` (`SYCL_UR_USE_LEVEL_ZERO_V2=0`) | (498.02) | TIMEOUT | — | — | Deadlock on first decode | **DROP** (UR v1 deadlocks with `b50link`) |
+| `bal-graph` (`GGML_SYCL_ENABLE_GRAPH=1`) | queued `08b2` | queued `08b2` | — | — | queued `08b2` + `bal-5050-plain` | Pending `08b2` |
+
+### Verified Parity Reruns (`07b2`, `08b2`, 2026-11-21T11:55Z)
+- **`1200-speed5-07b2-iq4glu-plainparity` (`rc=0`, 903 s, `SPEED5_STRIP_SPEC=1`)**: **`iq4glu-m1-plain` vs `iq4glu-m1-mtp` = 6/6 EXACT BIT-FOR-BIT MATCH (`suite sha256=dc569fab079d54632ac8b00ad80aeca66ac8d49abbcb227a4241b1a47e05b1fc`, 576/576 tokens across `49152-1/2/3` and `65536-1/2/3`)**! Plain decode medians: `49152` `pp=436.28 / tg=12.53` (`79.00 ms/pass`), `65536` `pp=405.06 / tg=11.87` (`83.36 ms/pass`). **KEEP CONFIRMED** (`GGML_SYCL_REORDER_IQ4_GLU=1` default in 27B confs).
+- **`1200-speed5-08b2-27b-bal-graph` (`rc=0`, 255 s)**:
+  - `bal-graph` (`GGML_SYCL_ENABLE_GRAPH=1`): `pp=498.87, tg=31.02, ms/pass=80.59`, 96/96 MATCH `bal-5050` (`ee0efe579d78`) -> **DROP** (flat vs `31.01`).
+  - `bal-5050-plain` (`__STRIP_SPEC__`): `pp=508.00, tg=15.27, ms/pass=64.83`, **96/96 EXACT BIT-FOR-BIT MATCH (`ee0efe579d78`)** vs `bal-5050` MTP d=2 (`31.01 tok/s`, **2.03× speedup with exact greedy parity**).
+- **`autoengine-llama:5f60181-speed-r5-f` (`224454c2`, N5 build + Docker + ABI/marker verified)**: queued `09a/09b` (27B `Q8_1_CACHE` + plain parity) and `10a/10b/10c` (Flash-Next 15G `MMID_MMVQ_MAX_TOKENS=3` + `moe_cache` reorder guard + `Q8_1_CACHE` + plain parity).

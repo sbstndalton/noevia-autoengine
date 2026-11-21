@@ -1,19 +1,19 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-- Updated: 2026-11-21T07:43Z
-- Branch / pushed head: `speed-ideas-5` @ `7f75a3b4` (origin pushed)
-- Built images: `speed-r5-a` (shared-KV), `speed-r5-b` (Basalt MoE cache), `speed-r5-c` (DFlash2 Meta() fix `4ae4b00c` + KV-only MTP catch-up `23e10c2d` + MoE cache), `speed-r5-d` (INT8 prefill, dropped), `speed-r5-e` (reordered IQ4_XS GLU `7f75a3b4`)
-- Completed screens:
-  - Exp 1 (27B shared-KV `01`): DROPPED (`23.39` vs `23.46 tg` base-vp2, 96/96 parity)
-  - Exp 2 (Flash-Next MoE cache at 4500 GPU0 cap `02b`): `base-nocache` `15.07 tg / 104.18 pp` vs `seed-pin50-cpu25` `12.91 tg / 105.46 pp` (`57.52%` hit, 96/96 parity). `04c` (`seed-cpu75`) timed out (`rc=2`) due to cold mmap thrashing under `--memory=31g`.
-  - Exp 3 (27B DFlash2 Q8_0 `03`): DROPPED (`15.64/13.79` vs `23.46 tg` MTP; kept `4ae4b00c` Meta() fix)
-  - Exp 4 (27B oneDNN INT8 prefill `04b`): DROPPED (`383/377/357` vs `414.11 pp`, token drift)
-  - **Exp 5 (27B Fused Reordered `IQ4_XS+IQ4_XS` GLU `05a/05b`, `speed-r5-e`, `7f75a3b4`)**: **BIG WIN!** `base-plain` `23.73 tg / 114.37 ms/pass` -> `iq4glu-m1-fused` **`26.02 tg (+9.65%) / 98.69 ms/pass (-15.68 ms / -13.7%)`** at `49152-2` (`pp=419.69`); matches `m2-unfused` for 64/96 tok (benign tie at tok 14 vs plain). 6-case 48K/64K validation + MTP-vs-plain parity queued (`07a/07b`).
-- Queued now (behind running `1000-kvhost-34b`; `PROD-LLAMA-OFFLINE` active, GPU0 budget 15,500 MiB):
-  - `1200-speed5-06a-fn15g-smoke` + `06b-fn15g-base-and-cpu` + `06c-fn15g-cpu100-owner` (`ladder-speed5-flashnext15g.conf`, `--memory=46g --memory-swap=46g`, `18.75–20.25 GiB` MoE cache + fair `base-nocache-15g` + `cpu_share=0/0.25/0.75/0.90/1.00` + owner KV-in-RAM layout arm)
-  - `1200-speed5-07a-iq4glu-val-ab` + `07b-iq4glu-val-plainparity` (6-case `49152`/`65536` validation + 6/6 MTP-vs-plain parity check for `GGML_SYCL_REORDER_IQ4_GLU=1`)
-- Next step: wait for `06a/06b/06c` to finish, report 15G+46g Flash-Next numbers to `059d5c27`, then verify `07a/07b` 6-case 27B validation!
+- Updated: 2026-11-21T11:58Z
+- Branch / pushed head: `speed-ideas-5` @ `224454c2` (origin pushed; includes `1b5f7c44` Q8_1 cache, `cfb9f7bb` multi-token MoE MMVQ + moe_cache reorder guard, `eb79e34b` harness strip-spec/crash-tail/continue-on-err, `224454c2` `quantize_f` template fix)
+- Built images: `speed-r5-a` (shared-KV), `speed-r5-b` (Basalt MoE cache), `speed-r5-c` (DFlash2 Meta() fix + KV-only MTP catch-up + MoE cache), `speed-r5-d` (INT8 prefill, dropped), `speed-r5-e` (reordered IQ4_XS GLU `7f75a3b4`), **`speed-r5-f` (`224454c2`, ABI/marker verified: `LDD_OK`, `MMID_MMVQ_OK`, `Q8_CACHE_OK`, `MOE_CACHE_OK`)**
+- Kept wins & validated screens:
+  - **Exp 5 (27B Fused Reordered `IQ4_XS+IQ4_XS` GLU `GGML_SYCL_REORDER_IQ4_GLU=1`, `07a`/`07b2`)**: **KEPT & DEFAULT IN 27B CONFS!** Asymmetric (`-ts 8150,14255`): `49152` med `20.83 -> 24.44 tg (+17.3%)`, `65536` med `19.05 -> 23.38 tg (+22.7%)`, `ms/pass 115 -> 99.5 (-14.4%)`. **`07b2` plain parity PASSED 6/6 bit-for-bit (`dc569fab079d`, 576/576 tokens across `49152-1/2/3` and `65536-1/2/3`)**!
+  - **Exp 7 (27B Balanced 50/50 Split `-ts 14255,14255` under `PROD-LLAMA-OFFLINE`, `08a`/`08b`/`08b2`)**: **KEPT (offline-prod config)!** `49152-2`: **`pp=503.33 (+20.9%)`, `tg=31.01 (+19.7% vs asym, +103% vs 15.27 plain)`, `80.61 ms/pass (-18.7%)`**, **96/96 exact MTP-vs-plain parity (`ee0efe579d78`)**. UR/L0 knobs (`imm-copy` 30.96, `batch16` 30.89, `bal-graph` 31.02) flat -> DROPPED; `SYCL_UR_USE_LEVEL_ZERO_V2=0` deadlocks with `b50link` -> DROPPED.
+  - **Exp 6 (Flash-Next 15.5 GiB GPU0 budget, `speed-r5-c`, `06a/06b/06c`)**: `base-nocache-15g` `151.31 pp / 16.60 tg` vs `seed-cpu100` `117.08 pp / 16.54 tg` (`86.52%` hit, `0%` PCIe) and `seed-cpu90` `16.79 tg` (`88.33%` hit). `owner-kvram-cpu100` (`--no-kv-offload`) dropped (prefill `-33%`, `llama-moe-cache.cpp:938` split assert). Retesting Flash-Next with `speed-r5-f` multi-token MoE MMVQ (`MMID_MMVQ_MAX_TOKENS=3`) in `10a/10b/10c`.
+  - Earlier drops: Exp 1 shared-KV (`01`), Exp 3 DFlash2 Q8_0 (`03`, kept `4ae4b00c` Meta() fix), Exp 4 INT8 prefill (`04b`).
+- Fixed 3 failures (`07b`, `08b`, `06c`) with 4 distinct fixes logged in `RESULT-neon.md` (harness `server.log` crash tail, `SPEED5_STRIP_SPEC=1` for plain parity, `SPEED5_CONTINUE_ON_ERR=1` + drop UR v1 deadlock, root-caused `llama-moe-cache.cpp:938` split guard).
+- Queued now (running/queued on `speed-r5-f`, ~70 min total):
+  - `1200-speed5-09a-27b-f-smoke` + `09b-27b-f-q8cache-screen` (`ladder-speed5-27b-f`: 27B balanced 50/50 `Q8_1_CACHE=0/1` + plain parity at `49152-2`)
+  - `1200-speed5-10a-fn15g-f-smoke` + `10b-fn15g-f-mmvq-screen` + `10c-fn15g-f-plainparity` (`ladder-speed5-fn15g-f`: Flash-Next 15G `MMID_MMVQ_MAX_TOKENS=3` + `MOE_IQ_REORDER=1` + `Q8_1_CACHE=1` on both `base` and `seed-cpu100`, + plain parity at `49152-1`)
+- Next step: read `09a/09b` + `10a/10b/10c` results, record verdicts for `Q8_1_CACHE` and multi-token fused MoE MMVQ in `RESULT-neon.md`, and pick the next highest-leverage kernel/runtime item (e.g., 27B GDN/B50LINK/ESIMD decode/prefill hotspots or Flint / Intel runtime stack A/B).
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
