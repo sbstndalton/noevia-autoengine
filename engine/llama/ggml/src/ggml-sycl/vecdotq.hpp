@@ -1985,16 +1985,35 @@ struct reorder_vec_dot_iq4_32 {
         return w;
     }
 
-    static __dpct_inline__ float dot32(const weights & w, const int8_t * q8, const sycl::half2 ds8) {
-        const int * u     = (const int *) q8;
-        int         sumi1 = 0;
-        int         sumi2 = 0;
+    struct activations {
+        int   u[8];
+        float d8;
+    };
+
+    static __dpct_inline__ activations load_act32(const int8_t * q8, const sycl::half2 ds8) {
+        activations a;
+        const int * u = (const int *) q8;
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            a.u[j] = u[j];
+        }
+        a.d8 = (float) ds8[0];
+        return a;
+    }
+
+    static __dpct_inline__ float apply(const weights & w, const activations & a) {
+        int sumi1 = 0;
+        int sumi2 = 0;
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
-            sumi1 = dpct::dp4a(w.v[j + 0], u[j + 0], sumi1);
-            sumi2 = dpct::dp4a(w.v[j + 4], u[j + 4], sumi2);
+            sumi1 = dpct::dp4a(w.v[j + 0], a.u[j + 0], sumi1);
+            sumi2 = dpct::dp4a(w.v[j + 4], a.u[j + 4], sumi2);
         }
-        return w.d * (float) ds8[0] * (sumi1 + sumi2);
+        return w.d * a.d8 * (sumi1 + sumi2);
+    }
+
+    static __dpct_inline__ float dot32(const weights & w, const int8_t * q8, const sycl::half2 ds8) {
+        return apply(w, load_act32(q8, ds8));
     }
 };
 
@@ -2036,9 +2055,15 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_XS> : reorder_vec_dot_iq
         return decode(base + ibx_offset.first + sizeof(int) * iqs, d * (ls - 32));
     }
 
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
+                                                        const int & iqs) {
+        const int ib32 = iqs / 4;
+        return load_act32(q8_1_quant_ptr + ib32 * QK8_1, q8_1_ds[ib32]);
+    }
+
     __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
                                      const int & iqs) {
-        return dot32(w, q8_1_quant_ptr + (iqs / 4) * QK8_1, q8_1_ds[iqs / 4]);
+        return apply(w, load_activations(q8_1_quant_ptr, q8_1_ds, iqs));
     }
 
     __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
