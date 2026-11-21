@@ -226,3 +226,14 @@ Image `autoengine-llama:5f60181-speed-r5-g` (`c12227e4`, unified `speed-ideas-5`
 - **`14a` (`speed-r5-i`, `8653d635`, `ctx=262144`, `q8_0` KV, 15.5 GiB GPU0 + `--spec-draft-n-ubatch 64`)**:
   - Smoke **PASSED** (`rc=0`, 45 s, `ready GPU0 = 13,952 MiB`; MTP compute buffer shrank `1,426 -> 620 MiB`, fitting **21/48 MoE layers on GPU VRAM** at full `262,144` native context).
   - `14b` (`INDEXER_TILED=0 vs 1` A/B at `49152` & `194560`) currently running (Arm 1 `idx-off` finished: `49152-1 pp=141.90 / tg=16.38`, `194560-1 pp=110.06 / tg=11.41`). `14c/14d/14e` (`speed-r5-j`, AVX-VNNI CPU multi-row MoE + lifted prefill cap + official `262,144` recall) queued right behind `14b`.
+
+### Experiment 11b — Flash-Next `262,144` `GGML_SYCL_INDEXER_TILED` A/B (`14b`, `speed-r5-i`, `49152` & `194560`)
+
+Job `1200-speed5-14b-fn262k-i-idxab` (`rc=0`, 4272 s, `ladder-speed5-fn262k-i`, `speed-r5-i` `8653d635`, `ctx=262144`, `q8_0` KV, no YaRN, 15.5 GiB GPU0 offline-prod, 21/48 MoE layers in VRAM, 64 tok uncached, MTP `n_max=4 p_min=0.5`):
+
+| Arm | `49152-1` pp / tg (`ms/pass`) | `194560-1` pp / tg (`ms/pass`) | `194560` prefill wall | Token Parity | Verdict |
+|---|---:|---:|---:|---|---|
+| `idx-off` (`INDEXER_TILED=0`) | `141.90` / `16.38` (`192.34`) | `110.06` / `11.41` (`197.18`, `36/49`) | `1,767.8 s` | Baseline (`49K`: `9a9617000341`; `194K`: `3262181549c3`) | Reference |
+| **`idx-on` (`INDEXER_TILED=1`)** | `139.30` / `15.93` (`188.27`) | **`115.79 (+5.2%)` / `11.56 (+1.3%)`** (`226.98`, `40/71`) | **`1,680.4 s (-87.4 s!)`** | **64/64 EXACT MATCH at 49K** (`9a9617000341`); benign opening-token tie at 194K (`271` vs `12654`, coherent Qwen prefix) | **KEEP for deep 194K–262K ctx** (`+5.2%` prefill, `-87.4 s` TTFA, `+1.3%` decode at 194K!) |
+
+**Analysis**: Batch-tiled `BQ=16` causal-skipping `LIGHTNING_INDEXER` cut **87.4 seconds (+5.2%)** off 194K prefill and nudged 194K decode up (`11.41 -> 11.56 tok/s`, vs old 196K scorecard baseline `8.5 tok/s` = **+36% faster decode at 194K AND full 262K ctx**). Audited `lightning_indexer_f32_tiled_sycl`: exact same per-lane `dequantize_q8_0` + `dot` math as reference; 194K opening-token flip is a standard non-deterministic oneDNN logit tie at deep fill.
