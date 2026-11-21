@@ -6,6 +6,10 @@
 #include "llama-context.h"
 
 #include <algorithm>
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <cerrno>
+#endif
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -168,6 +172,7 @@ llama_kv_cache::llama_kv_cache(
     // -nkvo does for every layer. LLAMA_KV_HOST_LAYERS_FROM=last counts N from the last layer instead. Default off.
     int32_t kv_host_left = 0;
     bool    kv_host_from_last = false;
+    bool    kv_host_gpu1_heavy = false;
     if (offload && !is_indexer) {
         if (const char * e = getenv("LLAMA_KV_HOST_LAYERS")) {
             kv_host_left = atoi(e);
@@ -175,9 +180,13 @@ llama_kv_cache::llama_kv_cache(
         if (const char * e = getenv("LLAMA_KV_HOST_LAYERS_FROM")) {
             kv_host_from_last = strcmp(e, "last") == 0;
         }
+        if (const char * e = getenv("LLAMA_KV_HOST_LAYERS_GPU1_HEAVY")) {
+            kv_host_gpu1_heavy = e[0] == '1' && e[1] == '\0';
+        }
         if (kv_host_left > 0) {
-            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_LAYERS=%d (from %s): those KV layers stay in host RAM\n", __func__,
-                    kv_host_left, kv_host_from_last ? "last" : "first");
+            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_LAYERS=%d (from %s%s): those KV layers stay in host RAM\n", __func__,
+                    kv_host_left, kv_host_from_last ? "last" : "first",
+                    kv_host_gpu1_heavy ? ", gpu1-heavy even first" : "");
         }
     }
     // Keep the built-in Qwen3.8 27B MTP head on the tensor backend. The host layer budget is for the trunk.
@@ -185,7 +194,8 @@ llama_kv_cache::llama_kv_cache(
         model.split_mode() == LLAMA_SPLIT_MODE_TENSOR;
     std::vector<bool> kv_host_layer(n_layer, false);
     if (kv_host_left > 0) {
-        for (uint32_t i = 0; i < n_layer && kv_host_left > 0; i++) {
+        std::vector<uint32_t> eligible_layers;
+        for (uint32_t i = 0; i < n_layer; i++) {
             const uint32_t il = kv_host_from_last ? n_layer - 1 - i : i;
             if (!hparams.has_kv(il) || (filter && !filter(il)) ||
                     (keep_draft_on_device && il >= hparams.n_layer())) {
@@ -194,8 +204,33 @@ llama_kv_cache::llama_kv_cache(
             if (share && other && share(il) >= 0) {
                 continue;
             }
-            kv_host_layer[il] = true;
-            kv_host_left--;
+            eligible_layers.push_back(il);
+        }
+        if (kv_host_gpu1_heavy) {
+            // Even KV-layer indices (rotation == 0 under 2-device tensor split) put 3/4 KV heads on GPU1.
+            // Pick those first to maximize GPU1 headroom, then odd indices if more host layers are requested.
+            for (int parity = 0; parity < 2 && kv_host_left > 0; ++parity) {
+                for (size_t idx = 0; idx < eligible_layers.size() && kv_host_left > 0; ++idx) {
+                    const uint32_t il = eligible_layers[idx];
+                    // Count non-recurrent, non-SWA layers before il to match llama-model.cpp get_il_eff(il) % 2.
+                    size_t il_eff = 0;
+                    const bool il_is_recr = hparams.is_recr(il);
+                    const bool il_is_swa  = hparams.is_swa(il);
+                    for (uint32_t prev = 0; prev < il; ++prev) {
+                        il_eff += (hparams.is_recr(prev) == il_is_recr && hparams.is_swa(prev) == il_is_swa);
+                    }
+                    if ((int)(il_eff % 2) == parity) {
+                        kv_host_layer[il] = true;
+                        kv_host_left--;
+                    }
+                }
+            }
+        } else {
+            for (uint32_t il : eligible_layers) {
+                if (kv_host_left <= 0) break;
+                kv_host_layer[il] = true;
+                kv_host_left--;
+            }
         }
     }
 
@@ -315,6 +350,26 @@ llama_kv_cache::llama_kv_cache(
         ggml_backend_buffer_t buf = ctxs_bufs.emplace(std::move(ctx), buft, "kv cache");
 
         LLAMA_LOG_INFO("%s: %10s KV buffer size = %8.2f MiB\n", __func__, ggml_backend_buffer_name(buf), ggml_backend_buffer_get_size(buf)/1024.0/1024.0);
+#if defined(__linux__)
+        if (ggml_backend_buffer_is_host(buf)) {
+            void * base = ggml_backend_buffer_get_base(buf);
+            const size_t bytes = ggml_backend_buffer_get_size(buf);
+            if (base != nullptr && bytes > 0) {
+                const char * hp = getenv("LLAMA_KV_HOST_HUGEPAGE");
+                if (hp && hp[0] == '1' && hp[1] == '\0') {
+                    const int rc = madvise(base, bytes, MADV_HUGEPAGE);
+                    LLAMA_LOG_INFO("%s: host KV MADV_HUGEPAGE (%zu MiB): %s\n", __func__,
+                            bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));
+                }
+                const char * pin = getenv("LLAMA_KV_HOST_PINNED");
+                if (pin && pin[0] == '1' && pin[1] == '\0') {
+                    const int rc = mlock(base, bytes);
+                    LLAMA_LOG_INFO("%s: host KV mlock (%zu MiB): %s\n", __func__,
+                            bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));
+                }
+            }
+        }
+#endif
     }
 
     {

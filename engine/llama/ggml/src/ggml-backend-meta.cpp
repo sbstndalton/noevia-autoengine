@@ -312,11 +312,57 @@ static size_t ggml_backend_meta_buffer_type_get_max_size(ggml_backend_buffer_typ
     return max_size;
 }
 
+static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct ggml_tensor * tensor, size_t index);
+
+static const struct ggml_tensor * ggml_backend_meta_view_root(const struct ggml_tensor * tensor) {
+    while (tensor != nullptr && tensor->view_src != nullptr) {
+        tensor = tensor->view_src;
+    }
+    return tensor;
+}
+
 static size_t ggml_backend_meta_buffer_type_get_alloc_size(ggml_backend_buffer_type_t buft, const ggml_tensor * tensor) {
+    static const bool shard_fa_alloc = [] {
+        const char * e = getenv("GGML_META_SHARD_FA_ALLOC");
+        return !(e && e[0] == '0' && e[1] == '\0');
+    }();
     const size_t n_simple_bufts = ggml_backend_meta_buft_n_bufts(buft);
     size_t max_alloc_size = 0;
+    const bool can_shard_fa = shard_fa_alloc && tensor != nullptr && tensor->op == GGML_OP_FLASH_ATTN_EXT &&
+            tensor->src[0] != nullptr && tensor->src[1] != nullptr && tensor->src[2] != nullptr;
+    const ggml_tensor * k_root = can_shard_fa ? ggml_backend_meta_view_root(tensor->src[1]) : nullptr;
+    const ggml_tensor * v_root = can_shard_fa ? ggml_backend_meta_view_root(tensor->src[2]) : nullptr;
+    const bool meta_kv = can_shard_fa &&
+            k_root != nullptr && k_root->buffer != nullptr && ggml_backend_buffer_is_meta(k_root->buffer) &&
+            v_root != nullptr && v_root->buffer != nullptr && ggml_backend_buffer_is_meta(v_root->buffer) &&
+            k_root->ne[0] > 0 && v_root->ne[0] > 0;
     for (size_t i = 0; i < n_simple_bufts; i++) {
-        const size_t alloc_size = ggml_backend_buft_get_alloc_size(ggml_backend_meta_buft_simple_buft(buft, i), tensor);
+        const ggml_tensor * query_tensor = tensor;
+        ggml_tensor dst_copy, q_copy, k_copy, v_copy;
+        if (meta_kv) {
+            const ggml_tensor * simple_k = ggml_backend_meta_buffer_simple_tensor(k_root, i);
+            const ggml_tensor * simple_v = ggml_backend_meta_buffer_simple_tensor(v_root, i);
+            if (simple_k != nullptr && simple_v != nullptr &&
+                    (tensor->src[1]->ne[2] * simple_k->ne[0]) % k_root->ne[0] == 0 &&
+                    (tensor->src[2]->ne[2] * simple_v->ne[0]) % v_root->ne[0] == 0) {
+                dst_copy = *tensor;
+                q_copy   = *tensor->src[0];
+                k_copy   = *tensor->src[1];
+                v_copy   = *tensor->src[2];
+                const int64_t k_heads = (tensor->src[1]->ne[2] * simple_k->ne[0]) / k_root->ne[0];
+                const int64_t v_heads = (tensor->src[2]->ne[2] * simple_v->ne[0]) / v_root->ne[0];
+                if (tensor->src[1]->ne[2] > 0 && (tensor->src[0]->ne[2] * k_heads) % tensor->src[1]->ne[2] == 0) {
+                    q_copy.ne[2] = (tensor->src[0]->ne[2] * k_heads) / tensor->src[1]->ne[2];
+                }
+                k_copy.ne[2] = k_heads;
+                v_copy.ne[2] = v_heads;
+                dst_copy.src[0] = &q_copy;
+                dst_copy.src[1] = &k_copy;
+                dst_copy.src[2] = &v_copy;
+                query_tensor = &dst_copy;
+            }
+        }
+        const size_t alloc_size = ggml_backend_buft_get_alloc_size(ggml_backend_meta_buft_simple_buft(buft, i), query_tensor);
         max_alloc_size = std::max(max_alloc_size, alloc_size);
     }
     return max_alloc_size;

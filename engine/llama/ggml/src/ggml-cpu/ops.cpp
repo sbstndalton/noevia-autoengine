@@ -9,8 +9,21 @@
 #include "vec.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#define GGML_CPU_FA_X86_SIMD 1
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 12
+#define GGML_CPU_FA_AVXVNNI 1
+#endif
+#define GGML_COMMON_DECL_CPP
+#include "ggml-common.h"
+#include <immintrin.h>
+#endif
 
 // ggml_compute_forward_dup
 
@@ -9064,6 +9077,534 @@ static size_t ggml_fa_tile_workspace(int64_t DK, int64_t DV) {
     return Q*DK + 2*Q*KV + Q*DV + KV*DV + KV*DK + CACHE_LINE_SIZE_F32;
 }
 
+#if defined(GGML_CPU_FA_X86_SIMD)
+namespace {
+
+constexpr int fa_q8_dk = 256;
+constexpr int fa_q8_nb = fa_q8_dk / QK8_0; // 8 blocks of 32
+constexpr int fa_q8_mini_kv = 32;
+
+__attribute__((target("avx2,fma")))
+static inline float fa_hsum_f32x8(__m256 v) {
+    __m128 lo = _mm256_castps256_ps128(v);
+    __m128 hi = _mm256_extractf128_ps(v, 1);
+    __m128 s  = _mm_add_ps(lo, hi);
+    __m128 sh = _mm_movehl_ps(s, s);
+    s = _mm_add_ps(s, sh);
+    sh = _mm_shuffle_ps(s, s, 0x55);
+    return _mm_cvtss_f32(_mm_add_ss(s, sh));
+}
+
+#if defined(GGML_CPU_FA_AVXVNNI)
+__attribute__((target("avxvnni,avx2,fma")))
+static void fa_q8_scores_vnni(
+        float * GGML_RESTRICT scores, int scores_stride,
+        const uint8_t * GGML_RESTRICT q_u8, const float * GGML_RESTRICT q_d, int n_q_rows,
+        const char * GGML_RESTRICT k_base, size_t k_stride, int n_keys, bool prefetch_k) {
+    const __m256i ones_u8 = _mm256_set1_epi8(1);
+    const __m256i zero_i  = _mm256_setzero_si256();
+    for (int tk = 0; tk < n_keys; ++tk) {
+        const char * k_ptr = k_base + (size_t)tk * k_stride;
+        if (prefetch_k) {
+            const char * pf = k_ptr + 16 * k_stride;
+            _mm_prefetch(pf,       _MM_HINT_T1);
+            _mm_prefetch(pf + 128, _MM_HINT_T1);
+        }
+        const block_q8_0 * kb = reinterpret_cast<const block_q8_0 *>(k_ptr);
+        __m256i kv[fa_q8_nb];
+        __m256i koff[fa_q8_nb];
+        float   kd[fa_q8_nb];
+        for (int b = 0; b < fa_q8_nb; ++b) {
+            kv[b]   = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
+            koff[b] = _mm256_slli_epi32(_mm256_dpbusd_avx_epi32(zero_i, ones_u8, kv[b]), 7);
+            kd[b]   = GGML_CPU_FP16_TO_FP32(kb[b].d);
+        }
+        int r = 0;
+        for (; r + 4 <= n_q_rows; r += 4) {
+            __m256 a0 = _mm256_setzero_ps();
+            __m256 a1 = _mm256_setzero_ps();
+            __m256 a2 = _mm256_setzero_ps();
+            __m256 a3 = _mm256_setzero_ps();
+            const uint8_t * q0 = q_u8 + (size_t)(r + 0) * fa_q8_dk;
+            const uint8_t * q1 = q_u8 + (size_t)(r + 1) * fa_q8_dk;
+            const uint8_t * q2 = q_u8 + (size_t)(r + 2) * fa_q8_dk;
+            const uint8_t * q3 = q_u8 + (size_t)(r + 3) * fa_q8_dk;
+            const float * d0 = q_d + (size_t)(r + 0) * fa_q8_nb;
+            const float * d1 = q_d + (size_t)(r + 1) * fa_q8_nb;
+            const float * d2 = q_d + (size_t)(r + 2) * fa_q8_nb;
+            const float * d3 = q_d + (size_t)(r + 3) * fa_q8_nb;
+            for (int b = 0; b < fa_q8_nb; ++b) {
+                const __m256i kbv = kv[b];
+                const __m256i off = koff[b];
+                const float   kdb = kd[b];
+                __m256i p0 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q0 + b * 32)), kbv), off);
+                __m256i p1 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q1 + b * 32)), kbv), off);
+                __m256i p2 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q2 + b * 32)), kbv), off);
+                __m256i p3 = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(q3 + b * 32)), kbv), off);
+                a0 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p0), _mm256_set1_ps(d0[b] * kdb), a0);
+                a1 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p1), _mm256_set1_ps(d1[b] * kdb), a1);
+                a2 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p2), _mm256_set1_ps(d2[b] * kdb), a2);
+                a3 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p3), _mm256_set1_ps(d3[b] * kdb), a3);
+            }
+            scores[(r + 0) * scores_stride + tk] = fa_hsum_f32x8(a0);
+            scores[(r + 1) * scores_stride + tk] = fa_hsum_f32x8(a1);
+            scores[(r + 2) * scores_stride + tk] = fa_hsum_f32x8(a2);
+            scores[(r + 3) * scores_stride + tk] = fa_hsum_f32x8(a3);
+        }
+        for (; r < n_q_rows; ++r) {
+            __m256 acc = _mm256_setzero_ps();
+            const uint8_t * qr = q_u8 + (size_t)r * fa_q8_dk;
+            const float   * dr = q_d  + (size_t)r * fa_q8_nb;
+            for (int b = 0; b < fa_q8_nb; ++b) {
+                __m256i p = _mm256_sub_epi32(_mm256_dpbusd_avx_epi32(zero_i, _mm256_loadu_si256(reinterpret_cast<const __m256i *>(qr + b * 32)), kv[b]), koff[b]);
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p), _mm256_set1_ps(dr[b] * kd[b]), acc);
+            }
+            scores[r * scores_stride + tk] = fa_hsum_f32x8(acc);
+        }
+    }
+}
+#endif
+
+__attribute__((target("avx2,fma")))
+static void fa_q8_scores_avx2(
+        float * GGML_RESTRICT scores, int scores_stride,
+        const int8_t * GGML_RESTRICT q_i8, const float * GGML_RESTRICT q_d, int n_q_rows,
+        const char * GGML_RESTRICT k_base, size_t k_stride, int n_keys, bool prefetch_k) {
+    const __m256i ones_16 = _mm256_set1_epi16(1);
+    for (int tk = 0; tk < n_keys; ++tk) {
+        const char * k_ptr = k_base + (size_t)tk * k_stride;
+        if (prefetch_k) {
+            const char * pf = k_ptr + 16 * k_stride;
+            _mm_prefetch(pf,       _MM_HINT_T1);
+            _mm_prefetch(pf + 128, _MM_HINT_T1);
+        }
+        const block_q8_0 * kb = reinterpret_cast<const block_q8_0 *>(k_ptr);
+        __m256i kv[fa_q8_nb];
+        float   kd[fa_q8_nb];
+        for (int b = 0; b < fa_q8_nb; ++b) {
+            kv[b] = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(kb[b].qs));
+            kd[b] = GGML_CPU_FP16_TO_FP32(kb[b].d);
+        }
+        for (int r = 0; r < n_q_rows; ++r) {
+            __m256 acc = _mm256_setzero_ps();
+            const int8_t * qr = q_i8 + (size_t)r * fa_q8_dk;
+            const float  * dr = q_d  + (size_t)r * fa_q8_nb;
+            for (int b = 0; b < fa_q8_nb; ++b) {
+                const __m256i qv = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(qr + b * 32));
+                const __m256i ax = _mm256_sign_epi8(qv, qv);
+                const __m256i sy = _mm256_sign_epi8(kv[b], qv);
+                const __m256i p16 = _mm256_maddubs_epi16(ax, sy);
+                const __m256i p32 = _mm256_madd_epi16(ones_16, p16);
+                acc = _mm256_fmadd_ps(_mm256_cvtepi32_ps(p32), _mm256_set1_ps(dr[b] * kd[b]), acc);
+            }
+            scores[r * scores_stride + tk] = fa_hsum_f32x8(acc);
+        }
+    }
+}
+
+__attribute__((target("avx2,fma")))
+static inline void fa_q8_dequant_v256(const block_q8_0 * GGML_RESTRICT vb, float * GGML_RESTRICT vf) {
+    for (int b = 0; b < fa_q8_nb; ++b) {
+        const __m256 vd = _mm256_set1_ps(GGML_CPU_FP16_TO_FP32(vb[b].d));
+        const __m128i lo16 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(vb[b].qs));
+        const __m128i hi16 = _mm_loadu_si128(reinterpret_cast<const __m128i *>(vb[b].qs + 16));
+        _mm256_storeu_ps(vf + b * 32 +  0, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(lo16)), vd));
+        _mm256_storeu_ps(vf + b * 32 +  8, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(lo16, 8))), vd));
+        _mm256_storeu_ps(vf + b * 32 + 16, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(hi16)), vd));
+        _mm256_storeu_ps(vf + b * 32 + 24, _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(hi16, 8))), vd));
+    }
+}
+
+__attribute__((target("avx2,fma")))
+static inline void fa_q8_fmadd_256(float * GGML_RESTRICT acc, const float * GGML_RESTRICT vf, float w) {
+    const __m256 wv = _mm256_set1_ps(w);
+    for (int d = 0; d < 256; d += 32) {
+        _mm256_storeu_ps(acc + d +  0, _mm256_fmadd_ps(wv, _mm256_loadu_ps(vf + d +  0), _mm256_loadu_ps(acc + d +  0)));
+        _mm256_storeu_ps(acc + d +  8, _mm256_fmadd_ps(wv, _mm256_loadu_ps(vf + d +  8), _mm256_loadu_ps(acc + d +  8)));
+        _mm256_storeu_ps(acc + d + 16, _mm256_fmadd_ps(wv, _mm256_loadu_ps(vf + d + 16), _mm256_loadu_ps(acc + d + 16)));
+        _mm256_storeu_ps(acc + d + 24, _mm256_fmadd_ps(wv, _mm256_loadu_ps(vf + d + 24), _mm256_loadu_ps(acc + d + 24)));
+    }
+}
+
+__attribute__((target("avx2,fma")))
+static inline void fa_q8_scale_256(float * GGML_RESTRICT acc, float s) {
+    const __m256 sv = _mm256_set1_ps(s);
+    for (int d = 0; d < 256; d += 32) {
+        _mm256_storeu_ps(acc + d +  0, _mm256_mul_ps(_mm256_loadu_ps(acc + d +  0), sv));
+        _mm256_storeu_ps(acc + d +  8, _mm256_mul_ps(_mm256_loadu_ps(acc + d +  8), sv));
+        _mm256_storeu_ps(acc + d + 16, _mm256_mul_ps(_mm256_loadu_ps(acc + d + 16), sv));
+        _mm256_storeu_ps(acc + d + 24, _mm256_mul_ps(_mm256_loadu_ps(acc + d + 24), sv));
+    }
+}
+
+struct fa_next_layer_prefetcher {
+    static constexpr size_t max_layers = 32;
+    static constexpr size_t max_warm_bytes = 24ULL * 1024 * 1024;
+    const void * layers[max_layers] = {};
+    size_t n_layers = 0;
+    size_t last_stride = 0;
+
+    std::atomic<bool> cancel{false};
+    std::mutex mu;
+    std::condition_variable cv;
+    bool stop = false;
+    bool has_work = false;
+    const char * work_ptr = nullptr;
+    size_t work_bytes = 0;
+    std::thread worker;
+
+    fa_next_layer_prefetcher() {
+        worker = std::thread([this]() {
+            for (;;) {
+                const char * ptr = nullptr;
+                size_t bytes = 0;
+                {
+                    std::unique_lock<std::mutex> lk(mu);
+                    cv.wait(lk, [this]() { return stop || has_work; });
+                    if (stop) return;
+                    ptr = work_ptr;
+                    bytes = work_bytes;
+                    has_work = false;
+                }
+                if (!ptr || bytes == 0) continue;
+                volatile uint64_t sink = 0;
+                for (size_t off = 0; off < bytes; off += 4096) {
+                    if (cancel.load(std::memory_order_relaxed)) break;
+                    for (size_t line = 0; line < 4096 && off + line < bytes; line += 64) {
+                        _mm_prefetch(ptr + off + line, _MM_HINT_T2);
+                    }
+                    sink += (uint8_t)ptr[off];
+                }
+                (void)sink;
+            }
+        });
+    }
+
+    ~fa_next_layer_prefetcher() {
+        cancel.store(true, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            stop = true;
+        }
+        cv.notify_one();
+        if (worker.joinable()) worker.join();
+    }
+
+    int on_enter(const void * k_ptr, size_t stride) {
+        cancel.store(true, std::memory_order_relaxed);
+        if (stride != last_stride) {
+            n_layers = 0;
+            last_stride = stride;
+        }
+        for (size_t i = 0; i < n_layers; ++i) {
+            if (layers[i] == k_ptr) return (int)i;
+        }
+        if (n_layers < max_layers) {
+            layers[n_layers] = k_ptr;
+            return (int)(n_layers++);
+        }
+        return -1;
+    }
+
+    void on_exit(int idx, size_t active_bytes) {
+        if (idx < 0 || n_layers < 2) return;
+        const char * next_ptr = reinterpret_cast<const char *>(layers[(size_t)(idx + 1) % n_layers]);
+        if (!next_ptr) return;
+        const size_t warm = std::min(active_bytes, max_warm_bytes);
+        cancel.store(false, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            work_ptr = next_ptr;
+            work_bytes = warm;
+            has_work = true;
+        }
+        cv.notify_one();
+    }
+};
+
+static fa_next_layer_prefetcher & get_fa_next_layer_prefetcher() {
+    static fa_next_layer_prefetcher inst;
+    return inst;
+}
+
+static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    const ggml_tensor * q    = dst->src[0];
+    const ggml_tensor * k    = dst->src[1];
+    const ggml_tensor * v    = dst->src[2];
+    const ggml_tensor * mask = dst->src[3];
+
+    const int64_t neq1 = q->ne[1];
+    const int64_t neq2 = q->ne[2]; // 24
+    const int64_t nek1 = k->ne[1];
+    const int64_t nek2 = k->ne[2]; // 4
+    const int64_t rk2  = neq2 / nek2; // 6
+    const int64_t group_rows = neq1 * rk2; // <= 18
+    const int64_t n_q_rows   = neq1 * neq2; // <= 72
+
+    const size_t nbq1 = q->nb[1];
+    const size_t nbq2 = q->nb[2];
+    const size_t nbk1 = k->nb[1];
+    const size_t nbk2 = k->nb[2];
+    const size_t nbv1 = v->nb[1];
+    const size_t nbv2 = v->nb[2];
+
+    float scale = 1.0f;
+    float logit_softcap = 0.0f;
+    memcpy(&scale,         (const float *) dst->op_params + 0, sizeof(float));
+    memcpy(&logit_softcap, (const float *) dst->op_params + 2, sizeof(float));
+    if (logit_softcap != 0.0f) {
+        scale /= logit_softcap;
+    }
+
+    const int ith = params->ith;
+    const int nth = params->nth;
+
+    static const bool use_vnni = [] {
+#if defined(GGML_CPU_FA_AVXVNNI)
+        const char * f = getenv("GGML_CPU_FA_Q8_FAST_NO_VNNI");
+        if (f && f[0] == '1' && f[1] == '\0') return false;
+        return __builtin_cpu_supports("avxvnni") != 0;
+#else
+        return false;
+#endif
+    }();
+    static const bool prefetch_k = [] {
+        const char * f = getenv("GGML_CPU_FA_Q8_PREFETCH");
+        return !(f && f[0] == '0' && f[1] == '\0');
+    }();
+    static const float v_skip_eps = [] {
+        const char * f = getenv("GGML_CPU_FA_Q8_V_SKIP_EPS");
+        return f && f[0] ? (float)atof(f) : 0.0f;
+    }();
+    static const bool next_layer_pf = [] {
+        const char * f = getenv("GGML_CPU_FA_Q8_NEXT_LAYER_PREFETCH");
+        return f && f[0] == '1' && f[1] == '\0';
+    }();
+
+    int layer_pf_idx = -1;
+    if (ith == 0 && next_layer_pf) {
+        layer_pf_idx = get_fa_next_layer_prefetcher().on_enter(k->data, nbk1);
+    }
+
+    char * wbase = reinterpret_cast<char *>(params->wdata);
+    std::atomic<int64_t> * task_counter = reinterpret_cast<std::atomic<int64_t> *>(wbase);
+    const size_t partial_size = 2 + fa_q8_dk;
+    const size_t thread_stride_bytes = ((size_t)n_q_rows * partial_size * sizeof(float) + 63) & ~size_t(63);
+    char * partials_all = wbase + 128;
+
+    if (ith == 0) {
+        task_counter->store(0, std::memory_order_relaxed);
+    }
+    ggml_barrier(params->threadpool);
+
+    float * my_partials = reinterpret_cast<float *>(partials_all + (size_t)ith * thread_stride_bytes);
+    for (int64_t qr = 0; qr < n_q_rows; ++qr) {
+        my_partials[qr * partial_size + 0] = -INFINITY;
+        my_partials[qr * partial_size + 1] = 0.0f;
+    }
+
+    const ggml_from_float_t q_to_q8 = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->from_float;
+
+    bool group_ready[4] = {false, false, false, false};
+    alignas(32) uint8_t q_u8_g[4][18][fa_q8_dk];
+    alignas(32) int8_t  q_i8_g[4][18][fa_q8_dk];
+    alignas(32) float   q_d_g[4][18][fa_q8_nb];
+
+    alignas(32) float scores[18 * fa_q8_mini_kv];
+    alignas(32) float vf[fa_q8_dk];
+
+    constexpr int64_t chunk_kv = 2048;
+    const int64_t n_kv_chunks = (nek1 + chunk_kv - 1) / chunk_kv;
+    const int64_t total_tasks = nek2 * n_kv_chunks;
+
+    for (;;) {
+        const int64_t task = task_counter->fetch_add(1, std::memory_order_relaxed);
+        if (task >= total_tasks) break;
+
+        const int64_t group  = task / n_kv_chunks;
+        const int64_t cidx   = task % n_kv_chunks;
+        const int64_t ic0    = cidx * chunk_kv;
+        const int64_t ic1    = std::min(ic0 + chunk_kv, nek1);
+        const int64_t h0     = group * rk2;
+        const int64_t qr0    = group * group_rows;
+
+        if (!group_ready[group]) {
+            block_q8_0 qb[fa_q8_nb];
+            for (int r = 0; r < group_rows; ++r) {
+                const int token = r % (int)neq1;
+                const int head  = (int)h0 + r / (int)neq1;
+                const float * pq = reinterpret_cast<const float *>(reinterpret_cast<const char *>(q->data) + token * nbq1 + head * nbq2);
+                q_to_q8(pq, qb, fa_q8_dk);
+                for (int b = 0; b < fa_q8_nb; ++b) {
+                    q_d_g[group][r][b] = GGML_CPU_FP16_TO_FP32(qb[b].d) * scale;
+                    for (int j = 0; j < QK8_0; ++j) {
+                        const int8_t val = qb[b].qs[j];
+                        q_i8_g[group][r][b * QK8_0 + j] = val;
+                        q_u8_g[group][r][b * QK8_0 + j] = (uint8_t)(val ^ (int8_t)0x80);
+                    }
+                }
+                memset(my_partials + (qr0 + r) * partial_size + 2, 0, fa_q8_dk * sizeof(float));
+            }
+            group_ready[group] = true;
+        }
+
+        const char * k_head_base = reinterpret_cast<const char *>(k->data) + group * nbk2;
+        const char * v_head_base = reinterpret_cast<const char *>(v->data) + group * nbv2;
+
+        for (int64_t ic = ic0; ic < ic1; ic += fa_q8_mini_kv) {
+            const int n_keys = (int)std::min<int64_t>(fa_q8_mini_kv, ic1 - ic);
+
+            bool all_masked = false;
+            bool has_nonzero_mask = false;
+            float mask_vals[3][fa_q8_mini_kv];
+            if (mask) {
+                all_masked = true;
+                for (int tok = 0; tok < neq1; ++tok) {
+                    const ggml_fp16_t * mp = reinterpret_cast<const ggml_fp16_t *>(
+                        reinterpret_cast<const char *>(mask->data) + tok * mask->nb[1]);
+                    for (int tk = 0; tk < n_keys; ++tk) {
+                        const float mv = GGML_CPU_FP16_TO_FP32(mp[ic + tk]);
+                        mask_vals[tok][tk] = mv;
+                        if (mv != -INFINITY) all_masked = false;
+                        if (mv != 0.0f) has_nonzero_mask = true;
+                    }
+                }
+                if (all_masked) continue;
+            }
+
+#if defined(GGML_CPU_FA_AVXVNNI)
+            if (use_vnni) {
+                fa_q8_scores_vnni(scores, fa_q8_mini_kv,
+                        &q_u8_g[group][0][0], &q_d_g[group][0][0], (int)group_rows,
+                        k_head_base + ic * nbk1, nbk1, n_keys, prefetch_k);
+            } else
+#endif
+            {
+                fa_q8_scores_avx2(scores, fa_q8_mini_kv,
+                        &q_i8_g[group][0][0], &q_d_g[group][0][0], (int)group_rows,
+                        k_head_base + ic * nbk1, nbk1, n_keys, prefetch_k);
+            }
+
+            float min_S = FLT_MAX;
+            for (int r = 0; r < group_rows; ++r) {
+                float * sr = scores + r * fa_q8_mini_kv;
+                if (logit_softcap != 0.0f) {
+                    for (int tk = 0; tk < n_keys; ++tk) {
+                        sr[tk] = logit_softcap * tanhf(sr[tk]);
+                    }
+                }
+                if (has_nonzero_mask) {
+                    const int tok = r % (int)neq1;
+                    for (int tk = 0; tk < n_keys; ++tk) {
+                        sr[tk] += mask_vals[tok][tk];
+                    }
+                }
+                float tmax = -INFINITY;
+                for (int tk = 0; tk < n_keys; ++tk) {
+                    if (sr[tk] > tmax) tmax = sr[tk];
+                }
+                float * part = my_partials + (qr0 + r) * partial_size;
+                if (tmax == -INFINITY) {
+                    for (int tk = 0; tk < n_keys; ++tk) sr[tk] = 0.0f;
+                    continue;
+                }
+                const float Mold = part[0];
+                const float Mnew = fmaxf(Mold, tmax);
+                if (Mnew > Mold) {
+                    const float ms = (Mold == -INFINITY) ? 0.0f : expf(Mold - Mnew);
+                    if (ms == 0.0f) {
+                        part[1] = 0.0f;
+                        memset(part + 2, 0, fa_q8_dk * sizeof(float));
+                    } else {
+                        part[1] *= ms;
+                        fa_q8_scale_256(part + 2, ms);
+                    }
+                    part[0] = Mnew;
+                }
+                float ssum = 0.0f;
+                for (int tk = 0; tk < n_keys; ++tk) {
+                    const float p = (sr[tk] == -INFINITY) ? 0.0f : expf(sr[tk] - Mnew);
+                    sr[tk] = p;
+                    ssum += p;
+                }
+                part[1] += ssum;
+                if (part[1] < min_S) min_S = part[1];
+            }
+
+            const float skip_thresh = (min_S < FLT_MAX && v_skip_eps > 0.0f) ? (v_skip_eps * min_S) : 0.0f;
+            for (int tk = 0; tk < n_keys; ++tk) {
+                float max_p = 0.0f;
+                for (int r = 0; r < group_rows; ++r) {
+                    const float p = scores[r * fa_q8_mini_kv + tk];
+                    if (p > max_p) max_p = p;
+                }
+                if (max_p <= skip_thresh) {
+                    continue;
+                }
+                const block_q8_0 * vb = reinterpret_cast<const block_q8_0 *>(v_head_base + (ic + tk) * nbv1);
+                fa_q8_dequant_v256(vb, vf);
+                for (int r = 0; r < group_rows; ++r) {
+                    const float w = scores[r * fa_q8_mini_kv + tk];
+                    if (w <= skip_thresh) continue;
+                    fa_q8_fmadd_256(my_partials + (qr0 + r) * partial_size + 2, vf, w);
+                }
+            }
+        }
+    }
+
+    ggml_barrier(params->threadpool);
+
+    const int64_t ne1 = dst->ne[1];
+    const size_t  nb1 = dst->nb[1];
+    alignas(32) float vkq_final[fa_q8_dk];
+
+    for (int64_t qr = ith; qr < n_q_rows; qr += nth) {
+        float M_final = -INFINITY;
+        float S_final = 0.0f;
+        memset(vkq_final, 0, sizeof(vkq_final));
+
+        for (int t = 0; t < nth; ++t) {
+            const float * part = reinterpret_cast<const float *>(partials_all + (size_t)t * thread_stride_bytes) + qr * partial_size;
+            const float Mt = part[0];
+            const float St = part[1];
+            if (Mt == -INFINITY || St == 0.0f) continue;
+
+            if (Mt > M_final) {
+                const float ms = (M_final == -INFINITY) ? 0.0f : expf(M_final - Mt);
+                if (ms == 0.0f) {
+                    memset(vkq_final, 0, sizeof(vkq_final));
+                    S_final = 0.0f;
+                } else {
+                    fa_q8_scale_256(vkq_final, ms);
+                    S_final *= ms;
+                }
+                M_final = Mt;
+                fa_q8_fmadd_256(vkq_final, part + 2, 1.0f);
+                S_final += St;
+            } else {
+                const float ms = expf(Mt - M_final);
+                fa_q8_fmadd_256(vkq_final, part + 2, ms);
+                S_final += St * ms;
+            }
+        }
+        if (S_final > 0.0f) {
+            fa_q8_scale_256(vkq_final, 1.0f / S_final);
+        }
+        const int64_t token = qr % neq1;
+        const int64_t head  = qr / neq1;
+        memcpy(reinterpret_cast<char *>(dst->data) + (head + token * ne1) * nb1, vkq_final, nb1);
+    }
+
+    if (ith == 0 && next_layer_pf && layer_pf_idx >= 0) {
+        get_fa_next_layer_prefetcher().on_exit(layer_pf_idx, (size_t)nek1 * nbk1);
+    }
+}
+
+} // namespace
+#endif
+
 static void ggml_compute_forward_flash_attn_ext_tiled(
         const ggml_compute_params * params,
         ggml_tensor * dst,
@@ -9124,6 +9665,17 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
     const bool prefetch = prefetch_q8 && group_q_heads && kv_to_float;
 #endif
     const ggml_from_float_t q_to_q8 = kv_to_float ? ggml_get_type_traits_cpu(kv_type)->from_float : nullptr;
+#if defined(GGML_CPU_FA_AVXVNNI)
+    static const bool enable_vnni_prefill = [] {
+        const char * flag = getenv("GGML_CPU_FA_Q8_VNNI_PREFILL");
+        return flag && flag[0] == '1' && flag[1] == '\0' && __builtin_cpu_supports("avxvnni") != 0;
+    }();
+    const bool use_vnni_prefill = enable_vnni_prefill && kv_to_float && DK == fa_q8_dk && !dst->src[5] && !group_q_heads;
+    alignas(32) uint8_t q_vnni_u8[ggml_fa_tile_config::Q * fa_q8_dk];
+    alignas(32) float   q_vnni_d [ggml_fa_tile_config::Q * fa_q8_nb];
+#else
+    constexpr bool use_vnni_prefill = false;
+#endif
 
     // broadcast factors
     const int64_t rk2 = neq2/nek2;
@@ -9224,6 +9776,19 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                 const int head  = iq2 + (iq1 + tq) / neq1;
                 const float * pq = (const float *) ((char *) q->data + (token*nbq1 + head*nbq2 + iq3*nbq3));
                 if (q_to_q8) {
+#if defined(GGML_CPU_FA_AVXVNNI)
+                    if (use_vnni_prefill) {
+                        block_q8_0 qb[fa_q8_nb];
+                        q_to_q8(pq, qb, DK);
+                        for (int b = 0; b < fa_q8_nb; ++b) {
+                            q_vnni_d[tq * fa_q8_nb + b] = GGML_CPU_FP16_TO_FP32(qb[b].d) * scale;
+                            for (int j = 0; j < QK8_0; ++j) {
+                                q_vnni_u8[tq * fa_q8_dk + b * QK8_0 + j] = (uint8_t)(qb[b].qs[j] ^ (int8_t)0x80);
+                            }
+                        }
+                        continue;
+                    }
+#endif
                     // Match the untiled CPU kernel's query quantization before GEMM.
                     q_to_q8(pq, K_f32, DK);
                     kv_to_float(K_f32, Q_f32 + tq * DK, DK);
@@ -9267,36 +9832,44 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                 }
             }
 
-            // Pack K tile transposed: K_f32[dk][kv] so KV_TILE is contiguous (SIMD dim)
-            // Zero-pad the last tile so the GEMM always operates on KV_TILE_SZ columns
-            for (int tk = 0; tk < kv_tile; tk++) {
-                const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;
-#if defined(__GNUC__) || defined(__clang__)
-                if (prefetch && !rows && tk + prefetch_lead_rows < kv_tile) {
-                    __builtin_prefetch(k_data + prefetch_lead_rows * nbk1, 0, 1);
-                }
+#if defined(GGML_CPU_FA_AVXVNNI)
+            if (use_vnni_prefill) {
+                const char * k_tile_ptr = (const char *)k->data + ic * nbk1 + ik2 * nbk2 + ik3 * nbk3;
+                fa_q8_scores_vnni(KQ, KV_TILE_SZ, q_vnni_u8, q_vnni_d, tile_rows, k_tile_ptr, nbk1, kv_tile, true);
+            } else
 #endif
-                if (kv_to_float) {
-                    // V packing follows QK. Use its first row as scratch to dequantize K once per tile.
-                    kv_to_float(k_data, V32, DK);
-                    for (int64_t dk = 0; dk < DK; dk++) {
-                        K_f32[dk * KV_TILE_SZ + tk] = V32[dk];
+            {
+                // Pack K tile transposed: K_f32[dk][kv] so KV_TILE is contiguous (SIMD dim)
+                // Zero-pad the last tile so the GEMM always operates on KV_TILE_SZ columns
+                for (int tk = 0; tk < kv_tile; tk++) {
+                    const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;
+#if defined(__GNUC__) || defined(__clang__)
+                    if (prefetch && !rows && tk + prefetch_lead_rows < kv_tile) {
+                        __builtin_prefetch(k_data + prefetch_lead_rows * nbk1, 0, 1);
                     }
-                } else if (kv_type == GGML_TYPE_F16) {
-                    const ggml_fp16_t * k_f16 = (const ggml_fp16_t *)k_data;
-                    for (int64_t dk = 0; dk < DK; dk++) {
-                        K_f32[dk * KV_TILE_SZ + tk] = GGML_CPU_FP16_TO_FP32(k_f16[dk]);
-                    }
-                } else {
-                    const float * k_f32_src = (const float *)k_data;
-                    for (int64_t dk = 0; dk < DK; dk++) {
-                        K_f32[dk * KV_TILE_SZ + tk] = k_f32_src[dk];
+#endif
+                    if (kv_to_float) {
+                        // V packing follows QK. Use its first row as scratch to dequantize K once per tile.
+                        kv_to_float(k_data, V32, DK);
+                        for (int64_t dk = 0; dk < DK; dk++) {
+                            K_f32[dk * KV_TILE_SZ + tk] = V32[dk];
+                        }
+                    } else if (kv_type == GGML_TYPE_F16) {
+                        const ggml_fp16_t * k_f16 = (const ggml_fp16_t *)k_data;
+                        for (int64_t dk = 0; dk < DK; dk++) {
+                            K_f32[dk * KV_TILE_SZ + tk] = GGML_CPU_FP16_TO_FP32(k_f16[dk]);
+                        }
+                    } else {
+                        const float * k_f32_src = (const float *)k_data;
+                        for (int64_t dk = 0; dk < DK; dk++) {
+                            K_f32[dk * KV_TILE_SZ + tk] = k_f32_src[dk];
+                        }
                     }
                 }
+                memset(KQ, 0, (kv_to_float ? tile_rows : Q_TILE_SZ) * KV_TILE_SZ * sizeof(float));
+                simd_gemm(KQ, (const float *)Q_q, K_f32, kv_to_float ? tile_rows : Q_TILE_SZ, DK, KV_TILE_SZ);
+                ggml_vec_scale_f32((kv_to_float ? tile_rows : Q_TILE_SZ) * KV_TILE_SZ, KQ, scale);
             }
-            memset(KQ, 0, Q_TILE_SZ * KV_TILE_SZ * sizeof(float));
-            simd_gemm(KQ, (const float *)Q_q, K_f32, kv_to_float ? tile_rows : Q_TILE_SZ, DK, KV_TILE_SZ);
-            ggml_vec_scale_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, scale);
 
             if (logit_softcap != 0.0f) {
                 ggml_vec_tanh_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, KQ);
@@ -9305,7 +9878,8 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
 
             // Set padded KQ entries to -inf so softmax gives them zero weight
             if (kv_tile < KV_TILE_SZ) {
-                for (int tq = 0; tq < Q_TILE_SZ; tq++) {
+                const int sm_rows = kv_to_float ? tile_rows : Q_TILE_SZ;
+            for (int tq = 0; tq < sm_rows; tq++) {
                     for (int tk = kv_tile; tk < KV_TILE_SZ; tk++) {
                         KQ[tq * KV_TILE_SZ + tk] = -INFINITY;
                     }
@@ -9549,6 +10123,18 @@ static void ggml_compute_forward_flash_attn_ext_f16(
             neq1 <= 3 && DK == 256 && DV == DK && neq2 == 24 && nek2 == 4 && nev2 == nek2 &&
             !dst->src[4] && dst->op_params[1] == 0;
 
+#if defined(GGML_CPU_FA_X86_SIMD)
+    static const bool q8_fast_decode = [] {
+        const char * flag = getenv("GGML_CPU_FA_Q8_FAST_DECODE");
+        return flag && flag[0] == '1' && flag[1] == '\0';
+    }();
+    const bool use_q8_fast_decode = can_shard_keys && q8_fast_decode && k->type == GGML_TYPE_Q8_0 &&
+            neq1 <= 3 && DK == 256 && DV == 256 && neq2 == 24 && nek2 == 4 && nev2 == 4 &&
+            !dst->src[4] && dst->op_params[1] == 0;
+    if (use_q8_fast_decode) {
+        ggml_compute_forward_flash_attn_ext_q8_fast_decode(params, dst);
+    } else
+#endif
     if (use_q8_grouped_decode) {
         const int n_chunks = std::max<int>(1, nth / nek2);
         const int64_t chunk_size = (nek1 + n_chunks - 1) / n_chunks;
