@@ -434,7 +434,7 @@ static uintptr_t ggml_sycl_fattn_reserve_halves(ggml_sycl_fattn_extra & extra, s
     return block;
 }
 
-ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst) {
+ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst, int device) {
     ggml_sycl_fattn_extra extra;
 
     extra.end = (uintptr_t) dst->data + ggml_nbytes(dst);
@@ -448,6 +448,15 @@ ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst) {
     const ggml_tensor * V = dst->src[2];
     if (!Q || !K || !V) {
         return extra;
+    }
+
+    static const bool shrink_dpas_scratch = ggml_sycl_get_env("GGML_SYCL_FA_SHRINK_SCRATCH", 1) != 0;
+    if (shrink_dpas_scratch && device >= 0) {
+        const best_fattn_kernel fk = ggml_sycl_get_best_fattn_kernel(device, dst);
+        if (fk == BEST_FATTN_KERNEL_DPAS || fk == BEST_FATTN_KERNEL_VEC || fk == BEST_FATTN_KERNEL_MKL) {
+            // DPAS, VEC, and MKL kernels do not use extra.Q/K/V/scale/out scratch.
+            return extra;
+        }
     }
 
     const int64_t d = K->ne[0];
@@ -492,7 +501,7 @@ ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst) {
     return extra;
 }
 
-size_t ggml_sycl_flash_attn_ext_get_alloc_size(const ggml_tensor * dst) {
-    const ggml_sycl_fattn_extra extra = ggml_sycl_fattn_get_extra(dst);
+size_t ggml_sycl_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * dst) {
+    const ggml_sycl_fattn_extra extra = ggml_sycl_fattn_get_extra(dst, device);
     return (size_t) (extra.end - (uintptr_t) dst->data);
 }

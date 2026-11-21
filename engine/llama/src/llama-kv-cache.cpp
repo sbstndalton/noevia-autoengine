@@ -290,6 +290,28 @@ llama_kv_cache::llama_kv_cache(
             buft = ggml_backend_dev_buffer_type(dev);
 
             dev_name = ggml_backend_dev_name(dev);
+        } else if (offload && kv_host_layer[il]) {
+            static const bool use_sycl_pinned = [] {
+                const char * e = getenv("LLAMA_KV_HOST_SYCL_PINNED");
+                return e && e[0] == '1' && e[1] == '\0';
+            }();
+            if (use_sycl_pinned) {
+                ggml_backend_reg_t sycl_reg = ggml_backend_reg_by_name("SYCL");
+                if (sycl_reg && ggml_backend_reg_dev_count(sycl_reg) > 0) {
+                    ggml_backend_dev_t sycl0 = ggml_backend_reg_dev_get(sycl_reg, 0);
+                    ggml_backend_buffer_type_t hbuft = sycl0 ? ggml_backend_dev_host_buffer_type(sycl0) : nullptr;
+                    if (hbuft != nullptr) {
+                        buft = hbuft;
+                        dev_name = ggml_backend_buft_name(buft);
+                        static bool logged_pinned = false;
+                        if (!logged_pinned) {
+                            logged_pinned = true;
+                            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_SYCL_PINNED=1: allocating host KV in %s
+", __func__, dev_name);
+                        }
+                    }
+                }
+            }
         }
 
         LLAMA_LOG_DEBUG("%s: layer %3d: dev = %s\n", __func__, il, dev_name);
@@ -364,7 +386,8 @@ llama_kv_cache::llama_kv_cache(
                             bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));
                 }
                 const char * pin = getenv("LLAMA_KV_HOST_PINNED");
-                if (pin && pin[0] == '1' && pin[1] == '\0') {
+                const bool is_sycl_host = std::strstr(ggml_backend_buffer_name(buf), "SYCL") != nullptr;
+                if (pin && pin[0] == '1' && pin[1] == '\0' && !is_sycl_host) {
                     const int rc = mlock(base, bytes);
                     LLAMA_LOG_INFO("%s: host KV mlock (%zu MiB): %s\n", __func__,
                             bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));

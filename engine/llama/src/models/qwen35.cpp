@@ -527,7 +527,7 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     }();
     // Catch-up batches consume target embeddings to populate this single draft layer's KV.
     // Only batches that request an output need the query, attention, FFN, or output head.
-    const bool kv_only = cache_only_catchup && n_outputs == 0 && cparams.embeddings_nextn_masked &&
+    const bool kv_only = cache_only_catchup && n_outputs == 0 &&
         !cparams.embeddings && !cparams.training;
 
     const int64_t n_embd_head = hparams.n_embd_head_v();

@@ -1038,7 +1038,16 @@ void llama_context::sched_reserve() {
     int n_inputs_tg        = -1;
     int n_input_tensors_tg = -1;
 
-    const uint32_t n_outputs_pp = std::min(n_tokens, cparams.n_outputs_max);
+    static const bool mtp_kv_only = [] {
+        const char * e = std::getenv("LLAMA_QWEN35_MTP_KV_ONLY");
+        return e && std::strcmp(e, "1") == 0;
+    }();
+    const bool mtp_pp_kv_only = mtp_kv_only &&
+        cparams.ctx_type == LLAMA_CONTEXT_TYPE_MTP &&
+        model.arch == LLM_ARCH_QWEN35 &&
+        !cparams.embeddings && !cparams.training &&
+        n_tokens > n_seqs;
+    const uint32_t n_outputs_pp = mtp_pp_kv_only ? 0u : std::min(n_tokens, cparams.n_outputs_max);
 
     // reserve pp (prompt processing) graph first so that buffers are only allocated once
     {
@@ -1083,6 +1092,8 @@ void llama_context::sched_reserve() {
         n_nodes_tg         = ggml_graph_n_nodes(gf);
         n_inputs_tg        = get_gf_res_reserve()->inputs.size();
         n_input_tensors_tg = this->n_input_tensors;
+
+        graph_has_logits = graph_has_logits || (get_gf_res_reserve()->get_logits() != nullptr);
     }
 
     // reserve again with pp graph to avoid ggml-alloc reallocations during inference
@@ -3694,7 +3705,7 @@ static void ubatch_prepare_reserve(
 ggml_cgraph * llama_context::graph_reserve(
         uint32_t n_tokens, uint32_t n_seqs, uint32_t n_outputs, const llama_memory_context_i * mctx, bool split_only, size_t * sizes) {
     LLAMA_LOG_DEBUG("%s: reserving a graph for ubatch with n_tokens = %4u, n_seqs = %2u, n_outputs = %4u\n", __func__, n_tokens, n_seqs, n_outputs);
-    GGML_ASSERT(n_outputs >= 1);
+    GGML_ASSERT(n_outputs >= 1 || cparams.ctx_type == LLAMA_CONTEXT_TYPE_MTP);
 
     if (n_tokens % n_seqs != 0) {
         n_tokens = ((n_tokens + (n_seqs - 1)) / n_seqs) * n_seqs; // round to next multiple of n_seqs
