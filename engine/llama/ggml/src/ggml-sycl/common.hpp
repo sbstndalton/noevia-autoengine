@@ -120,6 +120,10 @@ extern int g_ggml_sycl_mmid_sched;
 extern int g_ggml_sycl_mmid_q2_0;
 // GGML_SYCL_MMID_STATS (default 0, log only): one line per graph compute with the MUL_MAT_ID calls per path
 extern int g_ggml_sycl_mmid_stats;
+// GGML_SYCL_MMID_GLU_FUSED (default 0): fuse MUL_MAT_ID(gate)+MUL_MAT_ID(up)+GLU(SWIGLU/GEGLU) into one MoE kernel
+extern int g_ggml_sycl_mmid_glu_fused;
+// GGML_SYCL_MMID_GROUPED (default 0): zero-host-sync multi-token expert weight deduplication in MoE MMVQ kernels
+extern int g_ggml_sycl_mmid_grouped;
 // Which joint_matrix combinations the XMX dequant-GEMM paths may use, one bit each (see fused-gemm.cpp).
 // GGML_SYCL_DYNAMIC_PRECISION picks the operand type, this mask the combinations of that type.
 static constexpr int GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT = 0xff;

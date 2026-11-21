@@ -178,6 +178,8 @@ int g_ggml_sycl_top_k_mask = 0;
 int g_ggml_sycl_int8_prefill = 0;
 int g_ggml_sycl_q8_1_cache = 0;
 int g_ggml_sycl_mmid_mmvq_max_tokens = 1;
+int g_ggml_sycl_mmid_glu_fused = 0;
+int g_ggml_sycl_mmid_grouped = 0;
 int g_ggml_sycl_reorder_iq4_glu = 0;    // GGML_SYCL_REORDER_IQ4_GLU: 1=fused reordered IQ4_XS+IQ4_XS & unfused reordered mixed; 2=unfused reordered all       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
@@ -544,6 +546,8 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_reorder_iq4_glu = ggml_sycl_get_env("GGML_SYCL_REORDER_IQ4_GLU", 0);
         g_ggml_sycl_q8_1_cache = ggml_sycl_get_env("GGML_SYCL_Q8_1_CACHE", 0);
         g_ggml_sycl_mmid_mmvq_max_tokens = std::max(1, ggml_sycl_get_env("GGML_SYCL_MMID_MMVQ_MAX_TOKENS", 1));
+        g_ggml_sycl_mmid_glu_fused = ggml_sycl_get_env("GGML_SYCL_MMID_GLU_FUSED", 0);
+        g_ggml_sycl_mmid_grouped = ggml_sycl_get_env("GGML_SYCL_MMID_GROUPED", 0);
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
         g_ggml_sycl_sparse_fa_max_rows = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MAX_ROWS", 0);
@@ -6172,6 +6176,15 @@ static bool ggml_sycl_mul_mat_id_mmvq_fused(
     const size_t src1_row_stride   = (ne11 == 1) ? 0 : bytes_per_qrow;
     const size_t src1_token_stride = (size_t) ne11 * bytes_per_qrow;
 
+    const bool grouped = g_ggml_sycl_mmid_grouped > 0 && ne12 > 1;
+    if (grouped) {
+        static bool logged_grp = false;
+        if (!logged_grp) {
+            logged_grp = true;
+            GGML_LOG_INFO("[sycl-mmid-grouped] zero-host-sync multi-token expert grouping active (ne12=%" PRId64 ", n_ids=%d, type=%s, reordered=%d)\n",
+                          ne12, n_experts_used, ggml_type_name(src0->type), use_reorder ? 1 : 0);
+        }
+    }
     if (use_reorder) {
         return ggml_sycl_mul_mat_vec_q_id_reorder(
             src0->type, src0->data, src1_ddq, (const int32_t *) ids->data,
@@ -6182,7 +6195,8 @@ static bool ggml_sycl_mul_mat_id_mmvq_fused(
             /*n_tokens=*/ (int) ne12,
             /*ids_token_stride=*/ ids->nb[1],
             /*dst_token_stride=*/ dst->nb[2],
-            /*src1_token_stride=*/ src1_token_stride);
+            /*src1_token_stride=*/ src1_token_stride,
+            grouped);
     }
     return ggml_sycl_mul_mat_vec_q_id(
         src0->type, src0->data, src1_ddq, (const int32_t *) ids->data,
@@ -6193,7 +6207,148 @@ static bool ggml_sycl_mul_mat_id_mmvq_fused(
         /*n_tokens=*/ (int) ne12,
         /*ids_token_stride=*/ ids->nb[1],
         /*dst_token_stride=*/ dst->nb[2],
-        /*src1_token_stride=*/ src1_token_stride);
+        /*src1_token_stride=*/ src1_token_stride,
+        grouped);
+}
+
+// Fused MoE {MUL_MAT_ID(gate), MUL_MAT_ID(up), GLU(SWIGLU/GEGLU)} subgraph fast path.
+// Quantizes the shared input activation once, skips materializing gate & up intermediates,
+// and optionally groups co-active experts across multi-token verify passes with zero host sync.
+static bool ggml_sycl_mul_mat_id_glu_fused(
+    ggml_backend_sycl_context & ctx, ggml_cgraph * cgraph, int node_idx) {
+    if (g_ggml_sycl_mmid_glu_fused <= 0 || !g_ggml_sycl_enable_fusion) {
+        return false;
+    }
+    if (!ggml_can_fuse_subgraph(cgraph, node_idx,
+            { GGML_OP_MUL_MAT_ID, GGML_OP_MUL_MAT_ID, GGML_OP_GLU }, { node_idx + 2 })) {
+        return false;
+    }
+
+    ggml_tensor * glu  = cgraph->nodes[node_idx + 2];
+    const ggml_glu_op glu_op = ggml_get_glu_op(glu);
+    if (glu_op != GGML_GLU_OP_SWIGLU && glu_op != GGML_GLU_OP_GEGLU) {
+        return false;
+    }
+    if (ggml_get_op_params_i32(glu, 1) /* swapped */) {
+        return false;
+    }
+
+    ggml_tensor * gate = glu->src[0];
+    ggml_tensor * up   = glu->src[1];
+    const bool pair_ok = (gate == cgraph->nodes[node_idx] && up == cgraph->nodes[node_idx + 1]) ||
+                         (gate == cgraph->nodes[node_idx + 1] && up == cgraph->nodes[node_idx]);
+    if (!pair_ok) {
+        return false;
+    }
+
+    const ggml_tensor * wg  = gate->src[0];
+    const ggml_tensor * wu  = up->src[0];
+    const ggml_tensor * act = gate->src[1];
+    const ggml_tensor * ids = gate->src[2];
+    if (!wg || !wu || !act || !ids || up->src[1] != act || up->src[2] != ids) {
+        return false;
+    }
+    if (wg->type != wu->type || !ggml_are_same_shape(wg, wu) || wg->nb[2] != wu->nb[2]) {
+        return false;
+    }
+    if (ggml_backend_buffer_is_sycl_split(wg->buffer) || ggml_backend_buffer_is_sycl_split(wu->buffer)) {
+        return false;
+    }
+    if (act->ne[1] != 1) {
+        return false;
+    }
+    if (!ggml_sycl_mul_mat_id_should_use_mmvq(gate) || !ggml_sycl_mul_mat_id_should_use_mmvq(up)) {
+        return false;
+    }
+    if (!ggml_is_contiguous(glu) || glu->type != GGML_TYPE_F32 ||
+        glu->ne[0] != wg->ne[1] || glu->ne[1] != ids->ne[0] || glu->ne[2] != act->ne[2]) {
+        return false;
+    }
+
+    opt_for_reorder_id(&ctx, wg);
+    opt_for_reorder_id(&ctx, wu);
+    const ggml_tensor_extra_gpu * wg_extra = static_cast<const ggml_tensor_extra_gpu *>(wg->extra);
+    const ggml_tensor_extra_gpu * wu_extra = static_cast<const ggml_tensor_extra_gpu *>(wu->extra);
+    const bool use_reorder_g = wg_extra && wg_extra->optimized_feature.reorder;
+    const bool use_reorder_u = wu_extra && wu_extra->optimized_feature.reorder;
+    if (use_reorder_g != use_reorder_u) {
+        return false;
+    }
+    if (use_reorder_g) {
+        if (!ggml_sycl_mul_mat_vec_q_id_glu_reorder_supports_type(wg->type)) {
+            return false;
+        }
+    } else {
+        if (!ggml_sycl_mul_mat_vec_q_id_glu_supports_type(wg->type)) {
+            return false;
+        }
+    }
+
+    const int64_t ne10 = act->ne[0];
+    const int64_t ne12 = act->ne[2];
+    const int     n_experts_used   = (int) ids->ne[0];
+    const int     nrows            = (int) wg->ne[1];
+    const queue_ptr stream         = ctx.stream();
+    const int     src1_padded_cols = GGML_PAD((int) ne10, MATRIX_ROW_PADDING);
+    const size_t  bytes_per_qrow   = (size_t) src1_padded_cols * sizeof(block_q8_1) / QK8_1;
+    const size_t  q8_bytes         = (size_t) ne12 * bytes_per_qrow;
+
+    ggml_sycl_pool_alloc<char> src1_q8_alloc(ctx.pool());
+    char * src1_ddq = nullptr;
+    const int qkind = use_reorder_g ? 2 : 1;
+    const bool can_cache = g_ggml_sycl_q8_1_cache > 0 && ne12 <= 16;
+    if (can_cache) {
+        auto & c = ctx.q8_1_cache[ctx.device];
+        const bool hit = c.valid && c.src1_ptr == act->data && c.ne10 == ne10 && c.nrows1 == ne12 &&
+                         c.padded_cols == src1_padded_cols && c.quant_kind == qkind && c.stream == stream;
+        if (hit) {
+            src1_ddq = (char *) c.buf;
+            c.hits++;
+        } else {
+            src1_ddq = ctx.q8_1_cache_ensure(ctx.device, stream, q8_bytes);
+            if (use_reorder_g) {
+                quantize_row_q8_1_sycl<quantize_and_reorder_q8_1_soa>(
+                    (const float *) act->data, src1_ddq, (int) ne10, (int) ne12, src1_padded_cols, stream);
+            } else {
+                quantize_row_q8_1_sycl<quantize_q8_1>(
+                    (const float *) act->data, src1_ddq, (int) ne10, (int) ne12, src1_padded_cols, stream);
+            }
+            c.src1_ptr = act->data; c.src1_bytes = ggml_nbytes(act); c.ne10 = ne10;
+            c.nrows1 = ne12; c.padded_cols = src1_padded_cols; c.quant_kind = qkind;
+            c.valid = true; c.misses++;
+        }
+    } else {
+        src1_ddq = src1_q8_alloc.alloc(q8_bytes);
+        if (use_reorder_g) {
+            quantize_row_q8_1_sycl<quantize_and_reorder_q8_1_soa>(
+                (const float *) act->data, src1_ddq, (int) ne10, (int) ne12, src1_padded_cols, stream);
+        } else {
+            quantize_row_q8_1_sycl<quantize_q8_1>(
+                (const float *) act->data, src1_ddq, (int) ne10, (int) ne12, src1_padded_cols, stream);
+        }
+    }
+
+    const bool grouped = g_ggml_sycl_mmid_grouped > 0 && ne12 > 1;
+    static bool logged_glu = false;
+    if (!logged_glu) {
+        logged_glu = true;
+        GGML_LOG_INFO("[sycl-mmid-glu] fused MoE Gate+Up+SwiGLU active (type=%s, reordered=%d, ne12=%" PRId64 ", n_ids=%d, grouped=%d)\n",
+                      ggml_type_name(wg->type), use_reorder_g ? 1 : 0, ne12, n_experts_used, grouped ? 1 : 0);
+    }
+
+    bool ok = false;
+    if (use_reorder_g) {
+        ok = ggml_sycl_mul_mat_vec_q_id_glu_reorder(
+            wg->type, glu_op, wg->data, wu->data, src1_ddq, (const int32_t *) ids->data,
+            (float *) glu->data, (int) ne10, nrows, n_experts_used,
+            wg->nb[2], glu->nb[1], stream, (int) ne12, ids->nb[1], glu->nb[2], bytes_per_qrow, grouped);
+    } else {
+        ok = ggml_sycl_mul_mat_vec_q_id_glu(
+            wg->type, glu_op, wg->data, wu->data, src1_ddq, (const int32_t *) ids->data,
+            (float *) glu->data, (int) ne10, nrows, n_experts_used,
+            wg->nb[2], glu->nb[1], stream, (int) ne12, ids->nb[1], glu->nb[2], bytes_per_qrow, grouped);
+    }
+    return ok;
 }
 
 // counting sort of the routed rows by expert id (row_id_i, as chosen by the router):
@@ -7376,6 +7531,13 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         }
 
         if (node->op == GGML_OP_MUL_MAT && ggml_sycl_mul_mat_glu_fused(*sycl_ctx, cgraph, i)) {
+            sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 2]);
+            i += 2;
+            continue;
+        }
+
+        if (node->op == GGML_OP_MUL_MAT_ID && ggml_sycl_mul_mat_id_glu_fused(*sycl_ctx, cgraph, i)) {
+            mmid_stat_add(MMID_STAT_MMVQ, 2);
             sycl_ctx->q8_1_cache_invalidate_write(cgraph->nodes[i + 2]);
             i += 2;
             continue;

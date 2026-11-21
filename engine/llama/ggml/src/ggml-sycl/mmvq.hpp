@@ -48,7 +48,8 @@ bool ggml_sycl_mul_mat_vec_q_id(
     int                n_tokens = 1,
     size_t             ids_token_stride = 0,
     size_t             dst_token_stride = 0,
-    size_t             src1_token_stride = 0);
+    size_t             src1_token_stride = 0,
+    bool               grouped = false);
 
 // Reorder (SoA) variant of the fused MoE expert GEMV.
 // vx_base: each expert slice (stride expert_weight_stride == src0->nb[2]) is a self-contained reorder/SoA layout.
@@ -69,7 +70,49 @@ bool ggml_sycl_mul_mat_vec_q_id_reorder(
     int                n_tokens = 1,
     size_t             ids_token_stride = 0,
     size_t             dst_token_stride = 0,
-    size_t             src1_token_stride = 0);
+    size_t             src1_token_stride = 0,
+    bool               grouped = false);
+
+// Fused MoE Gate+Up+GLU (SwiGLU/GeGLU) GEMV with optional zero-host-sync multi-token expert grouping.
+bool ggml_sycl_mul_mat_vec_q_id_glu(
+    enum ggml_type     src0_type,
+    enum ggml_glu_op   glu_op,
+    const void *       vxg_base,
+    const void *       vxu_base,
+    const void *       vy,
+    const int32_t *    ids_dev,
+    float *            dst_base,
+    int                ncols,
+    int                nrows,
+    int                n_experts_used,
+    size_t             expert_weight_stride,
+    size_t             dst_row_stride,
+    dpct::queue_ptr    stream,
+    int                n_tokens = 1,
+    size_t             ids_token_stride = 0,
+    size_t             dst_token_stride = 0,
+    size_t             src1_token_stride = 0,
+    bool               grouped = false);
+
+bool ggml_sycl_mul_mat_vec_q_id_glu_reorder(
+    enum ggml_type     src0_type,
+    enum ggml_glu_op   glu_op,
+    const void *       vxg_base,
+    const void *       vxu_base,
+    const void *       vy,
+    const int32_t *    ids_dev,
+    float *            dst_base,
+    int                ncols,
+    int                nrows,
+    int                n_experts_used,
+    size_t             expert_weight_stride,
+    size_t             dst_row_stride,
+    dpct::queue_ptr    stream,
+    int                n_tokens = 1,
+    size_t             ids_token_stride = 0,
+    size_t             dst_token_stride = 0,
+    size_t             src1_token_stride = 0,
+    bool               grouped = false);
 
 // Fused dense-FFN GEMV: writes glu(gate . y, up . y) instead of the two mat-vec results.
 // vx / vgate must share shape, stride and reorder layout. Returns false if unhandled.
@@ -127,6 +170,8 @@ bool ggml_sycl_mul_mat_vec_q_glu_plain(
 
 bool ggml_sycl_mul_mat_vec_q_id_supports_type(enum ggml_type src0_type);
 bool ggml_sycl_mul_mat_vec_q_id_reorder_supports_type(enum ggml_type src0_type);
+bool ggml_sycl_mul_mat_vec_q_id_glu_supports_type(enum ggml_type src0_type);
+bool ggml_sycl_mul_mat_vec_q_id_glu_reorder_supports_type(enum ggml_type src0_type);
 
 // One expert's product for IQ1_S/IQ1_M/IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S/IQ4_NL/IQ4_XS (no _id kernel exists for them).
 // vy: Q8_1 input row; dst: nrows floats. Returns false if the type or ncols is not handled.
