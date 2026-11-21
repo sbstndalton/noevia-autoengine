@@ -172,3 +172,28 @@ Jobs `1200-speed5-08a` (smoke `rc=0`, 31 s, GPU0 `10990 MiB`) and `08b` (`ladder
   - `bal-graph` (`GGML_SYCL_ENABLE_GRAPH=1`): `pp=498.87, tg=31.02, ms/pass=80.59`, 96/96 MATCH `bal-5050` (`ee0efe579d78`) -> **DROP** (flat vs `31.01`).
   - `bal-5050-plain` (`__STRIP_SPEC__`): `pp=508.00, tg=15.27, ms/pass=64.83`, **96/96 EXACT BIT-FOR-BIT MATCH (`ee0efe579d78`)** vs `bal-5050` MTP d=2 (`31.01 tok/s`, **2.03× speedup with exact greedy parity**).
 - **`autoengine-llama:5f60181-speed-r5-f` (`224454c2`, N5 build + Docker + ABI/marker verified)**: queued `09a/09b` (27B `Q8_1_CACHE` + plain parity) and `10a/10b/10c` (Flash-Next 15G `MMID_MMVQ_MAX_TOKENS=3` + `moe_cache` reorder guard + `Q8_1_CACHE` + plain parity).
+
+## Experiment 8 — 27B Balanced 50/50 Per-Device Q8_1 Activation Cache (`09a/09b`, `speed-r5-f`, `49152-2`)
+
+Image `autoengine-llama:5f60181-speed-r5-f` (`224454c2`), `ladder-speed5-27b-f`, `-ts 14255,14255`, `GGML_SYCL_REORDER_IQ4_GLU=1`, MTP d=2, q8_0 KV, `49152-2` uncached (96 tokens). Smoke `1200-speed5-09a-27b-f-smoke` passed (`rc=0`, 31 s, GPU0 `10990 MiB`).
+
+| Arm | 49152-2 pp (tok/s) | 49152-2 tg (tok/s) | ms/pass | acc/draft | Parity | Verdict |
+|---|---:|---:|---:|---:|---|---|
+| `base-r5f` (`Q8_1_CACHE=0`) | **507.05** | **31.14** | **80.28** | 58/72 | Baseline (`ee0efe579d78`, MATCH `08b`) | Reference |
+| `q8cache-on` (`Q8_1_CACHE=1`) | 500.18 (-1.4%) | 31.14 (0.0%) | 80.28 | 58/72 | **96/96 MATCH** (`ee0efe579d78`); `dev=0/1 hits=128 misses=261` | **DROP** (0.0% tg gain, -1.4% pp noise; keep default 0) |
+| `q8cache-plain` (`__STRIP_SPEC__`, `Q8_1_CACHE=1`) | 510.08 | 15.39 | 64.30 | 0/0 | **96/96 EXACT MATCH** (`ee0efe579d78`, 2.02x MTP speedup) | Parity verified |
+
+## Experiment 9 — Flash-Next IQ3_XXS Multi-Token Fused MoE MMVQ (`MMID_MMVQ_MAX_TOKENS=3`) + `MOE_IQ_REORDER` (`10a/10b/10c`, `speed-r5-f`, `49152-1`)
+
+Image `autoengine-llama:5f60181-speed-r5-f` (`224454c2`, `cfb9f7bb`), `ladder-speed5-fn15g-f` (`--memory=42g`, 15.5 GiB GPU0 budget), `49152-1` uncached (96 tokens). Smoke `1200-speed5-10a-fn15g-f-smoke` passed (`rc=0`, 61 s, GPU0 `13024 MiB`, seeded 11,530 experts).
+
+| Arm | 49152-1 pp (tok/s) | 49152-1 tg (tok/s) | ms/pass | acc/draft | Cache / Telemetry | Parity | Verdict |
+|---|---:|---:|---:|---:|---|---|---|
+| `base-nocache-15g` (`speed-r5-c`, `MAX_TOKENS=1`) | **151.31** | 16.60 | 146.77 | 58/74 | Layer fit (prior ref) | `413e04522e85` | Prior Ref |
+| **`base-mt3` (`MMID_MMVQ_MAX_TOKENS=3`)** | 150.16 | **18.38 (+10.7%)** | **139.69 (-7.08 ms)** | 59/70 | `[sycl-mmid-mmvq] max_tokens=3` active | **96/96 MATCH `seed-cpu100-mt3-plain` (`856793054206`)**; near-tie tok 38 (`321` vs `25`) vs `base-mt3-plain` (`add15682b13c`) | **KEEP!** (+10.7% Flash-Next 48K decode!) |
+| `base-mt3-iqr-q8c` (`+ MOE_IQ_REORDER=1 + Q8_1_CACHE=1`) | 148.87 | 17.66 (-3.9%) | 141.54 | 58/74 | Reorder active | DIFF tok 28 (`4d6902d3a7be`) | **DROP** (`MOE_IQ_REORDER=1` regresses) |
+| `seed-cpu100` (`speed-r5-c`, `MAX_TOKENS=1`) | 117.08 | 16.54 | 147.29 | 58/74 | `hit=86.52%, pcie=0%` | Prior cache ref | Prior Ref |
+| **`seed-cpu100-mt3` (`cpu_share=1.0`, `MAX_TOKENS=3`, `Q8_1_CACHE=1`)** | 119.17 | **17.42 (+5.3% vs r5-c)** | **143.49 (-3.80 ms)** | 58/74 | `hit=84.63%, pcie=0.00%, uploaded=0 MiB` | `410c09464b61` (diff tok 72 vs `base-mt3`) | **KEEP `MAX_TOKENS=3` on cache path** (best when GPU0 capped <15G; at 15.5G layer-fit `base-mt3` wins `18.38 tg / 150.16 pp`) |
+| `seed-cpu100-mt3-iqr` (`+ MOE_IQ_REORDER=1`) | 117.86 | 16.52 (-5.2%) | 143.79 | 56/78 | `hit=84.74%, pcie=0.00%` | `410c09464b61` | **DROP** (`MOE_IQ_REORDER=1` regresses) |
+| `base-mt3-plain` (`__STRIP_SPEC__`, `10c`) | 169.93 | 13.36 | 74.09 | 0/0 | Plain (no draft, GPU0 `15220 MiB`) | `add15682b13c` (diff tok 38 vs `856793054206`; different `--fit` split w/o draft) | Plain ref |
+| `seed-cpu100-mt3-plain` (`__STRIP_SPEC__`, `10c`) | 124.12 | 13.22 | 74.84 | 0/0 | Plain (`hit` cache, GPU0 `14053 MiB`) | **96/96 EXACT MATCH `base-mt3` (`856793054206`)** | Parity confirmed |
