@@ -99,3 +99,15 @@ Two compounding reasons — one **configuration handicap** we just found and fix
   - `1200-speed5-06a-fn10g-smoke`: load smoke (`DEV_MIB=5632,8960` = `14.25 GiB` cache; GPU0 `~9.3 GiB < 10.24`, GPU1 `~15.06 GiB < 15.22` fit ceiling).
   - `1200-speed5-06b-fn10g-base-and-cpu`: fair `base-nocache-10g` baseline (~20/48 full layers in VRAM instead of 12/48), `seed-pin50` (`cpu_share=0.0`), `seed-cpu25` (`cpu_share=0.25`) — all `49152-1`, 96 tok, exact parity.
   - `1200-speed5-06c-fn10g-cpu100-owner`: `seed-cpu75`, `seed-cpu90`, `seed-cpu100` (`14.25 GiB` cache, 0% PCIe weight upload), and **`fn10g-owner-kvram-cpu100`** (`--no-kv-offload` freeing 840 MiB/GPU -> `6400+9728 = 16,128 MiB` = `15.75 GiB` resident experts, 100% misses on CPU, KV in system RAM).
+
+## Experiment 5 — 27B Fused Reordered `IQ4_XS+IQ4_XS` GLU & Reordered/XMX Mixed FFN (`GGML_SYCL_REORDER_IQ4_GLU`, `49152-2`)
+
+Image `autoengine-llama:5f60181-speed-r5-e` (commits `c8b9a8ca` + `7f75a3b4`, pushed to `speed-ideas-5`), `1200-speed5-05a-iq4glu-smoke` (`rc=0`, 30s, GPU0 `8070 MiB`), `1200-speed5-05b-iq4glu-screen` (`rc=0`, 436s, `49152-2`, 96 tokens, uncached, `VERIFY_PLAN=2`, `B50LINK=3`, `PROD-LLAMA-OFFLINE`):
+
+| Arm | 49152-2 pp (tok/s) | 49152-2 tg (tok/s) | ms/pass | acc/draft | Token check | Notes |
+|---|---:|---:|---:|---:|---|---|
+| `base-plain` (`REORDER_IQ4_GLU=0`) | **420.67** | 23.73 | 114.37 | 61/66 (92.4%) | Baseline (`5e3453da0d00`, MATCH Sol R4) | 28/64 FFN layers on scalar `mmvq-plain` |
+| `iq4glu-m1-fused` (`REORDER_IQ4_GLU=1`) | 419.69 | **26.02 (+9.65%)** | **98.69 (-15.68 ms / -13.7%)** | 59/70 (84.3%) | Matches `m2-unfused` for 64/96 tok; benign tie at tok 14 (`421 -> 321`) vs plain | **KEEP CANDIDATE** — 19 `IQ4_XS+IQ4_XS` fused reordered + 9 mixed `IQ4_XS+Q5_K` reordered/XMX |
+| `iq4glu-m2-unfused` (`REORDER_IQ4_GLU=2`) | 418.03 | 25.15 (+6.0%) | 99.39 (-14.98 ms / -13.1%) | 58/74 (78.4%) | Same tie at tok 14 (`421 -> 321`) | Slightly slower than fused `m1` (`+0.70 ms/pass`) |
+
+**Why it gained `-15.68 ms/pass` (`-13.7%`)**: In `Qwen3.8-27B-UD-Q4_K_XL`, 28/64 FFN layers (19 `IQ4_XS+IQ4_XS` + 9 `IQ4_XS+Q5_K`) previously fell into scalar non-reordered `mmvq-plain`, blocking `IQ4_XS` and `Q5_K` weight reordering across all MTP verify rows. Adding `load_activations`/`apply` to `reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_XS>` and enabling fused reordered `IQ4_XS+IQ4_XS` GLU + unfused reordered/XMX mixed FFN cut `15.68 ms/pass` and jumped 48K decode from **`23.73 -> 26.02 tok/s`**. Next: 6-case `49152`/`65536` validation + MTP-vs-plain greedy parity check (`1200-speed5-07a-iq4glu-val`).

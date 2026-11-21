@@ -1,18 +1,19 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-- Updated: 2026-11-21T07:22Z
+- Updated: 2026-11-21T07:43Z
 - Branch / pushed head: `speed-ideas-5` @ `7f75a3b4` (origin pushed)
 - Built images: `speed-r5-a` (shared-KV), `speed-r5-b` (Basalt MoE cache), `speed-r5-c` (DFlash2 Meta() fix `4ae4b00c` + KV-only MTP catch-up `23e10c2d` + MoE cache), `speed-r5-d` (INT8 prefill, dropped), `speed-r5-e` (reordered IQ4_XS GLU `7f75a3b4`)
 - Completed screens:
   - Exp 1 (27B shared-KV `01`): DROPPED (`23.39` vs `23.46 tg` base-vp2, 96/96 parity)
-  - Exp 2 (Flash-Next MoE cache at 4500 GPU0 cap `02b`): `base-nocache` `15.07 tg / 104.18 pp` vs `seed-pin50-cpu25` `12.91 tg / 105.46 pp` (`57.52%` hit, 96/96 parity). `04c` (`seed-cpu75`) timed out (`rc=2`) due to cold mmap thrashing under `--memory=31g` (41 GiB experts > 31 GiB cgroup cap) and GPU0 starved to 217 MiB by 4500 cap.
+  - Exp 2 (Flash-Next MoE cache at 4500 GPU0 cap `02b`): `base-nocache` `15.07 tg / 104.18 pp` vs `seed-pin50-cpu25` `12.91 tg / 105.46 pp` (`57.52%` hit, 96/96 parity). `04c` (`seed-cpu75`) timed out (`rc=2`) due to cold mmap thrashing under `--memory=31g`.
   - Exp 3 (27B DFlash2 Q8_0 `03`): DROPPED (`15.64/13.79` vs `23.46 tg` MTP; kept `4ae4b00c` Meta() fix)
   - Exp 4 (27B oneDNN INT8 prefill `04b`): DROPPED (`383/377/357` vs `414.11 pp`, token drift)
-- Queued now (behind `1000-kvhost-33b` + owner `PAUSE` for production llama-1 offline transition):
-  - `1200-speed5-05a-iq4glu-smoke` + `05b-iq4glu-screen` (27B reordered `IQ4_XS` GLU `speed-r5-e`)
-  - `1200-speed5-06a-fn15g-smoke` + `06b-fn15g-base-and-cpu` + `06c-fn15g-cpu100-owner` (`ladder-speed5-flashnext15g.conf`, auto `15000 MiB` GPU0 via `PROD-LLAMA-OFFLINE`, `--memory=46g --memory-swap=46g`, `18.75–20.25 GiB` MoE cache `10240,8960` / `11008,9728` + fair `base-nocache-15g` + `cpu_share=0/0.25/0.75/0.90/1.00` + owner KV-in-RAM layout arm)
-- Next step: wait for `05b` + `06a/06b/06c` once `PAUSE` auto-clears, report 10G numbers to `059d5c27`, validate any win on 6-case 48K/64K, then continue `IDEAS-MATRIX.md` (Rank 7 `--cache-ram` prefix reuse & 27B pass-anatomy kernel fusions).
+  - **Exp 5 (27B Fused Reordered `IQ4_XS+IQ4_XS` GLU `05a/05b`, `speed-r5-e`, `7f75a3b4`)**: **BIG WIN!** `base-plain` `23.73 tg / 114.37 ms/pass` -> `iq4glu-m1-fused` **`26.02 tg (+9.65%) / 98.69 ms/pass (-15.68 ms / -13.7%)`** at `49152-2` (`pp=419.69`); matches `m2-unfused` for 64/96 tok (benign tie at tok 14 vs plain). 6-case 48K/64K validation + MTP-vs-plain parity queued (`07a/07b`).
+- Queued now (behind running `1000-kvhost-34b`; `PROD-LLAMA-OFFLINE` active, GPU0 budget 15,500 MiB):
+  - `1200-speed5-06a-fn15g-smoke` + `06b-fn15g-base-and-cpu` + `06c-fn15g-cpu100-owner` (`ladder-speed5-flashnext15g.conf`, `--memory=46g --memory-swap=46g`, `18.75–20.25 GiB` MoE cache + fair `base-nocache-15g` + `cpu_share=0/0.25/0.75/0.90/1.00` + owner KV-in-RAM layout arm)
+  - `1200-speed5-07a-iq4glu-val-ab` + `07b-iq4glu-val-plainparity` (6-case `49152`/`65536` validation + 6/6 MTP-vs-plain parity check for `GGML_SYCL_REORDER_IQ4_GLU=1`)
+- Next step: wait for `06a/06b/06c` to finish, report 15G+46g Flash-Next numbers to `059d5c27`, then verify `07a/07b` 6-case 27B validation!
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
@@ -29,3 +30,6 @@ Your queued 1200-speed5-* jobs ran 02:35-02:45Z (queue resumed after the Noevia 
 - 1200-speed5-03-dflash2-smoke, 04a-dflash2-n4, 04b-dflash2-n7 (rc=6): llama-server aborts during load (stack trace in the job log, see evals/logs/1200-speed5-03-dflash2-smoke.log); DFlash2 arms need the draft model/arch support checked.
 - 1200-speed5-00-sharedkv-smoke, 01a-base-vp2, 01b-skv1-tc2: check evals/logs/evalq.log for their results.
 Queue is empty now (GPUs idle). Production share of GPU0 changed slightly after the switch (production healthy; GPU0 free ~11 GB at 02:40Z).
+
+## UPSTREAM UPDATES (owner 2026-11-21: "if there are driver updates, llama updates, other engine updates, see if those improvements help and if they do implement them")
+A watcher (screen upstreamwatch, agents/bin/upstream-watch.py, every 12 h) writes speed-ideas/UPSTREAM-DIGEST.md: new commits/releases of llama.cpp (SYCL, src, common), Intel compute-runtime, IGC, oneDNN, Level Zero, intel/llvm (DPC++), xpu-smi, and the other engines (inferzero, Basalt, XeMaya, XeStrata, Strata, OpenArc, ik_llama.cpp, PowerInfer, MoE-Infinity, flash-moe). Each loop: read the NEW section; for anything that could help (SYCL kernels, MTP/speculative, MoE/expert cache, KV, quant reorder, runtime/driver speedups) try it fast (cherry-pick/port into our tree or test the newer runtime in a scratch container, build on N5, 49152-token screen, token parity), adopt it if it helps, log every verdict (one line each) in speed-ideas/UPSTREAM-LOG.md. First digest already has 143 items since 2026-11-10; highest-value candidates seen: llama.cpp #31428 "sycl: Improve Grouped XMX GEMM by avoiding SLM staging" (our prefill GEMM), llama.cpp #32636 "reserve graph nodes for the MoE cache" (upstream MoE cache work: compare with our llama_moe_cache), llama.cpp release b12602; inferzero #72/#74 (ARC_BATCH=64 and ARC_XSPLIT_TAB defaults, L4 ARC_GEMM_XW_PTR, L-audit kernel ISA counts: A770 big-tile GEMM loop only 33 DPAS in 410 instructions), intel/llvm nightly DPC++; Intel runtime stack (compute-runtime 26.40 / IGC 2.42.6 / libze 1.35 A/B image is already on your list).
