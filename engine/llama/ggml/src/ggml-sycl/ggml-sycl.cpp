@@ -171,7 +171,8 @@ int g_ggml_sycl_upload_staging_slots = 4;
 int g_ggml_sycl_get_mem_api = MEMORY_API_TYPE_LEVEL_ZERO;
 int g_ggml_sycl_enable_sparse_fa = 0;
 int g_ggml_sycl_top_k_mask = 0;
-int g_ggml_sycl_int8_prefill = 0;       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
+int g_ggml_sycl_int8_prefill = 0;
+int g_ggml_sycl_reorder_iq4_glu = 0;    // GGML_SYCL_REORDER_IQ4_GLU: 1=fused reordered IQ4_XS+IQ4_XS & unfused reordered mixed; 2=unfused reordered all       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
 int g_ggml_sycl_graph_eviction_timeout = 10;
@@ -529,6 +530,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_enable_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA", 0);
         g_ggml_sycl_top_k_mask = ggml_sycl_get_env("GGML_SYCL_TOP_K_MASK", 0);
         g_ggml_sycl_int8_prefill = ggml_sycl_get_env("GGML_SYCL_INT8_PREFILL", 0);
+        g_ggml_sycl_reorder_iq4_glu = ggml_sycl_get_env("GGML_SYCL_REORDER_IQ4_GLU", 0);
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
 
@@ -5793,10 +5795,21 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
     }
 
     // quant pairs the reorder kernel does not serve (mixed gate/up types, q5_K off BMG) take the
-    // standard-layout fused path instead; same-type q4_K / q5_K keep the reorder path below
+    // standard-layout fused path instead; same-type q4_K / q5_K (and opt-in reordered IQ4_XS) keep the reorder path below
+    const bool iq4_reorder_fused = g_ggml_sycl_reorder_iq4_glu == 1 && g_ggml_sycl_iq4_reorder &&
+        wu->type == GGML_TYPE_IQ4_XS && wg->type == GGML_TYPE_IQ4_XS;
     const bool reorder_pair = wg->type == wu->type &&
-        (wu->type == GGML_TYPE_Q4_K || (wu->type == GGML_TYPE_Q5_K && ggml_sycl_q5_k_mmvq_reuse(ctx.device)));
+        (wu->type == GGML_TYPE_Q4_K || (wu->type == GGML_TYPE_Q5_K && ggml_sycl_q5_k_mmvq_reuse(ctx.device)) ||
+         iq4_reorder_fused);
     if (!reorder_pair) {
+        if (g_ggml_sycl_reorder_iq4_glu > 0 && g_ggml_sycl_iq4_reorder) {
+            static std::atomic<bool> logged_skip{ false };
+            if (!logged_skip.exchange(true, std::memory_order_relaxed)) {
+                GGML_LOG_INFO("[sycl-glu-iq4] declining mmvq-plain (mode=%d gate=%s up=%s) for reordered/XMX path\n",
+                              g_ggml_sycl_reorder_iq4_glu, ggml_type_name(wg->type), ggml_type_name(wu->type));
+            }
+            return false;
+        }
         const auto is_plain_type = [](ggml_type type) {
             return type == GGML_TYPE_Q5_K || type == GGML_TYPE_IQ4_XS;
         };
@@ -5804,6 +5817,12 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
             return false;
         }
         return finish("mmvq-plain", ggml_sycl_mul_mat_glu_mmvq_plain(ctx, glu, gate, up, wu, wg, act));
+    }
+    if (iq4_reorder_fused) {
+        static std::atomic<bool> logged_iq4{ false };
+        if (!logged_iq4.exchange(true, std::memory_order_relaxed)) {
+            GGML_LOG_INFO("[sycl-glu-iq4] fused reordered IQ4_XS+IQ4_XS GLU active (rows=%" PRId64 ")\n", act->ne[1]);
+        }
     }
 
     // past 5 columns the two unfused q5_K GEMVs are faster than the fused kernel
