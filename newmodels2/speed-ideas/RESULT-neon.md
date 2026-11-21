@@ -68,3 +68,34 @@ Screen `1200-speed5-04b-int8pp-screen` (`rc=0`, 481s, `49152-2`, 96 tokens, unca
 | `int8-m3-wonly` (`f16×s8` group-128) | 357.42 (-13.7%) | 23.78 | 117.49 | 62/65 | `jit:gemm:any` `a_dt=1 group_k=128` | DIFF tok 2 | **DROP** |
 
 **Analysis**: All three modes hit oneDNN `jit:gemm:any` cleanly, but the per-ubatch `F16 -> s8` requantization + extra memory pass + deterministic `s8` JIT overhead outweighed any XMX compute gain on power-capped B50s and broke token parity. **DROP** (`GGML_SYCL_INT8_PREFILL=0` default).
+
+## Owner Q&A (2026-11-21) — Why Flash-Next MoE Cache Missed So Much (57.5% at 8.4 GiB) vs Basalt, Plus 10 GiB GPU0 Fix & Owner Layout Arm
+
+### 1. Why hit rate was 57.52% at 8.4 GiB (and why Basalt works on Blackwell)
+Two compounding reasons — one **configuration handicap** we just found and fixed, and one **capacity + hardware gap**:
+- **GPU0 starvation from `GPU2_GPU0_BUDGET_MIB=4500` (fixed now)**: `ladder-speed5-flashnext.conf` kept the old 4,500 MiB GPU0 cap (`mine_gpu0=4164 MiB`, `gpu0_free=11875 MiB` — ~7 GiB idle!), forcing `LLAMA_MOE_CACHE_DEV_MIB=256,8192`. Because `-sm layer` split layers ~25/22 between GPUs, **`SYCL0` got only `217.38 MiB` of cache for `19,062.5 MiB` of host experts (0.8–1.0% capacity, and 3 layers had 0 slots = uncached!)**, while **`SYCL1` got `8,181.35 MiB` for `21,862.5 MiB` (35–37% capacity)**. So half the network missed ~95–100% of the time!
+- **Flat-tail routing skew across 48 × 512 = 24,576 experts (39.97 GiB routed FFN at IQ3_XXS)**: Exact oracle coverage curve from `flashnext-0300-hot.tsv` (1,723,680 selections across 48 layers, 479–499/512 active experts per layer):
+  - Top 2,048 experts (8.3%, ~3.7 GiB): **35.72%**
+  - Top 4,402 experts (17.9%, ~7.9 GiB): **56.73%** (per-layer top-95 = **57.77%**) — **our 57.52% measured hit rate already matched the global 8.4 GiB oracle ceiling**, confirming the seed table matches the prompt distribution well!
+  - Top 6,144 experts (25.0%, ~11.0 GiB): **67.68%**
+  - Top 8,192 experts (33.3%, ~14.7 GiB): **77.51%**
+  - Top 12,288 experts (50.0%, ~22.1 GiB): **90.52%**
+- **Why Basalt / Strata hits ~95%+ on Blackwell**: Basalt (MIT fork of Strata, `Niko1221/Strata`) targets NVIDIA Blackwell (`sm_120`): RTX 5090 (32 GB, PCIe Gen5 x16 ~50–60 GB/s) or 5090+5060 Ti (48 GB) / 2×5090 (64 GB). With 32–64 GB VRAM, 50–100% of experts stay resident (`hit=95.8%`, `pcie=8.7%` in Basalt logs; 100% on 64–88 GB XeMaya). On MS02, GPU1 is **PCIe Gen4 x4 (~6.9 GB/s, ~8× slower)**, so uploading 42.5% misses (`11.8 GiB` over 96 tokens) stalls decode ~170 ms/pass.
+
+### 2. Mechanism comparison (our `llama_moe_cache` vs Basalt / Strata)
+- **What we ALREADY have** (`engine/llama/src/llama-moe-cache.cpp`): dynamic **ClassLRU** (8 frequency classes, CRF half-life = 128 tokens) per `(device, quant layout)` group, warm-seeding (`LLAMA_MOE_CACHE_SEED`), optional pinning (`LLAMA_MOE_CACHE_PIN_FRAC` with dynamic reserve `max(8*n_used, 64)`), CPU miss sharing (`--moe-cache-cpu-share F`), and static top-16 host `__builtin_prefetch` (`LLAMA_MOE_CACHE_PREFETCH=1`). It is **not** a static-only pin.
+- **What Basalt / Strata does differently**:
+  1. **No synchronous per-token PCIe weight upload on decode**: Strata keeps a resident VRAM tier (seeded from `profile.bin` + slow inter-window adaptive swaps, not evicting/uploading every miss synchronously) and computes misses on **CPU** (or bounded `--pcie-frac`). Setting `--moe-cache-cpu-share 1.0` matches this zero-PCIe-weight-upload decode mode!
+  2. **Per-layer slot ranges** (Strata R4.2g) and **disjoint multi-GPU caches** (`DISJOINT_EXPERT_CACHE.md`).
+  3. **Next-layer router-lookahead host-page prefetch (`STRATA_LOOKAHEAD`)**: runs layer `L+1` router on layer `L` input on a CPU thread to OS-prefetch mmap pages (+14% on RAM-constrained/SSD runs; not yet in `llama_moe_cache`).
+
+### 3. CPU-share arms (`02b`, `04c`) & diagnosis of `04c` timeout
+- In `02b` (8.4 GiB cache): `cpu_share=0.0` (`seed-pin50`) = `10.65 tg / 101.68 pp` -> `cpu_share=0.25` (`seed-pin50-cpu25`) = **`12.91 tg` (+21.2%) / `105.46 pp`** with **96/96 exact parity** (`4d6902d3a7be`), cutting `pcie_share` to `31.92%` (`-35 ms/pass`).
+- In `04c` (`seed-cpu75`, `rc=2` timeout at 1200s): **NOT caused by `cpu_share=0.75`** (`get_slot_map()` bypasses cache/CPU-share when `n_tokens > 8` during prefill!). `04c` ran cold after 27B jobs evicted Flash-Next from host page cache, so under `--memory=31g` (smaller than the `41 GiB` `CPU_Mapped` experts!), every 512-token ubatch thrashed NVMe (`43s/1024 tok` = `26.96 tok/s`, load `24.2s` vs `2.8s` warm in `02b`). Fixed in the new 10G conf by raising container cap to `--memory=36g` (MS02 has 43 GiB free) and running `base-nocache-10g` first in the screen.
+
+### 4. Owner Layout Idea & Immediate 10 GiB GPU0 Re-Run (`ladder-speed5-flashnext10g`)
+- **How close our seeded cache already is to the owner idea**: With `--moe-cache-cpu-share 1.0` + `LLAMA_MOE_CACHE_PIN_FRAC=0.90`, GPU1 **already** holds resident experts and computes hits locally while **100% of misses run on CPU** (zero weights cross GPU1 Gen4 x4 PCIe; only activations cross). What differed was: (a) GPU0 capped at `4500 MiB` (`217 MiB` cache), (b) MTP draft (`2,849 MiB`) and `840 MiB` f16 KV sat on GPU1, and (c) `LLAMA_KV_HOST_LAYERS` is not yet in `speed-r5-c` (`--no-kv-offload` moves KV to RAM cleanly).
+- **Queued right now** (`ladder-speed5-flashnext10g.conf`, `GPU2_GPU0_BUDGET_MIB=10240`, `speed-r5-c`, `--memory=36g`):
+  - `1200-speed5-06a-fn10g-smoke`: load smoke (`DEV_MIB=5632,8960` = `14.25 GiB` cache; GPU0 `~9.3 GiB < 10.24`, GPU1 `~15.06 GiB < 15.22` fit ceiling).
+  - `1200-speed5-06b-fn10g-base-and-cpu`: fair `base-nocache-10g` baseline (~20/48 full layers in VRAM instead of 12/48), `seed-pin50` (`cpu_share=0.0`), `seed-cpu25` (`cpu_share=0.25`) — all `49152-1`, 96 tok, exact parity.
+  - `1200-speed5-06c-fn10g-cpu100-owner`: `seed-cpu75`, `seed-cpu90`, `seed-cpu100` (`14.25 GiB` cache, 0% PCIe weight upload), and **`fn10g-owner-kvram-cpu100`** (`--no-kv-offload` freeing 840 MiB/GPU -> `6400+9728 = 16,128 MiB` = `15.75 GiB` resident experts, 100% misses on CPU, KV in system RAM).

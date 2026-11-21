@@ -36,6 +36,10 @@ GPU2_PROD=noevia-inference-llama-1
 GPU2_PROD_URL=http://10.69.0.133:18000
 GPU2_GPU0_PCI=0000:04:00.0
 GPU2_MOCK=${GPU2_MOCK:-0}
+# Owner 2026-11-21: "Nobody is using noevia. Just take its engine offline." While this flag file exists, production llama-1 is
+# stopped on purpose: the guard skips every production check and the GPU0 research budget is raised to the whole card.
+GPU2_PROD_OFFLINE_FLAG=${GPU2_PROD_OFFLINE_FLAG:-$HOME/noevia-work/agents/PROD-LLAMA-OFFLINE}
+gpu2_prod_offline(){ [ -e "$GPU2_PROD_OFFLINE_FLAG" ]; }
 
 gpu2_log(){ echo "$(date -u +%FT%TZ) [gpu2 ${GPU2_TAG:-}] $*"; }
 
@@ -61,10 +65,11 @@ for blk in sys.stdin.read().split("---"):
 print(sum(seen.values()) // 1024)' "$GPU2_GPU0_PCI"
 }
 gpu2_prod_state(){ # "running health restarts startedat"
+  if gpu2_prod_offline; then echo "offline"; return 0; fi
   if [ "$GPU2_MOCK" = 1 ]; then echo "${GPU2_MOCK_PROD:-true healthy 0 2026-11-15T05:57:55Z}"; return 0; fi
   timeout 30 docker inspect -f '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.StartedAt}}' "$GPU2_PROD" 2>/dev/null
 }
-gpu2_prod_http(){ [ "$GPU2_MOCK" = 1 ] && return 0; curl -s -m 5 "$GPU2_PROD_URL/health" | grep -q '"ok"'; }
+gpu2_prod_http(){ gpu2_prod_offline && return 0; [ "$GPU2_MOCK" = 1 ] && return 0; curl -s -m 5 "$GPU2_PROD_URL/health" | grep -q '"ok"'; }
 
 # Sets DEVA (docker device args) and X2 (extra llama-server args). For DEV=both also checks production and GPU0
 # before the start. Returns 92 for a bad conf, 95 when production or GPU0 does not allow a start.
@@ -76,8 +81,9 @@ gpu2_args(){
     gpu2_log "DEV=both: EXTRA must not set --fit-target, -ts, -sm, --device or -mg (gpu2.sh sets them). Refusing."; return 92;; esac
   DEVA="--device /dev/dri/renderD128 --device /dev/dri/renderD129"
   local ps f0 t0 plan
+  if gpu2_prod_offline && [ "$GPU2_GPU0_BUDGET_MIB" -lt 15500 ]; then GPU2_GPU0_BUDGET_MIB=15500; GPU2_CUSHION_MIB=512; fi
   ps=$(gpu2_prod_state) || { gpu2_log "cannot read the production container state. Refusing."; return 95; }
-  set -- $ps; [ "${1:-}" = true ] && [ "${2:-}" = healthy ] || { gpu2_log "production $GPU2_PROD is not running and healthy ($ps). Refusing."; return 95; }
+  set -- $ps; [ "$ps" = offline ] || { [ "${1:-}" = true ] && [ "${2:-}" = healthy ]; } || { gpu2_log "production $GPU2_PROD is not running and healthy ($ps). Refusing."; return 95; }
   gpu2_prod_http || { gpu2_log "production /health failed. Refusing."; return 95; }
   GPU2_PROD0="$ps"
   f0=$(gpu0_free_mib) || { gpu2_log "could not read GPU0 free memory. Refusing."; return 95; }

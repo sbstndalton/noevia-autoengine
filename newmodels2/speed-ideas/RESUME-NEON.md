@@ -1,18 +1,19 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
-## STATE (the running agent updates this after every kept step and at least every 30 minutes)
-- last update: 2026-11-21T06:28Z
-- branch/worktree: speed-ideas-5 (~/noevia-work/wt/speed-ideas-5), last pushed commit: 237e262a
-- done / verified:
-  - Fixed all 3 overnight failure classes (`6aadd8e8` harness, Flash-Next `-lv 4`, DFlash2 `4ae4b00c` `Meta()` selector gather + `23e10c2d` KV-only MTP catch-up).
-  - Exp 1 (27B Shared-KV `fattn-dpas`, `1200-speed5-01`): `base-vp2` 23.46 tok/s vs `skv1` 23.39 (96/96 match) -> **DROPPED**.
-  - Exp 2 (Flash-Next MoE cache, `1200-speed5-02/02b`, `49152-1`): baseline 104.18 pp / 15.07 tg (`4d6902d3a7be`); warm-seed+pin50+cpu25 hit 105.46 pp / 12.91 tg with 96/96 match (`hit_rate=57.52%`, `pcie_share=31.92%`). Running `04c` (`cpu_share=0.75/0.90/1.00` + `SPARSE_FA=1 TOP_K_MASK=1`).
-  - Exp 3 (27B DFlash2 Q8_0, `1200-speed5-03`, `49152-2`): 15.64 / 13.79 tok/s vs MTP d=2 23.46 -> **DROPPED** (keep `4ae4b00c` `Meta()` fix).
-  - Exp 4 (27B oneDNN INT8 XMX prefill, `1200-speed5-04b`, `49152-2`): `int8-m1/m2/m3` 383/377/357 pp vs 414 pp F16, token drift -> **DROPPED**.
-- in progress:
-  - Running on GPU: `1200-speed5-04c-flashnext-cpu100-screen.job` (Flash-Next warm-seeded `cpu_share=0.75/0.90/1.00` + `SPARSE_FA=1 TOP_K_MASK=1` at 49152-1).
-  - Auditing `R5-PASS-ANATOMY.md` (27B 115ms/pass breakdown) + 48K prefix checkpoint reuse.
-- next action: Read `04c-flashnext-cpu100-screen` results; optimize `llama-moe-cache` 100%-pin / zero-PCIe fast path if `cpu_share=1.0` wins; target top remaining 27B pass-anatomy bottleneck.
+## STATE (update after every kept step; rewrite via new file + mv)
+- Updated: 2026-11-21T07:22Z
+- Branch / pushed head: `speed-ideas-5` @ `7f75a3b4` (origin pushed)
+- Built images: `speed-r5-a` (shared-KV), `speed-r5-b` (Basalt MoE cache), `speed-r5-c` (DFlash2 Meta() fix `4ae4b00c` + KV-only MTP catch-up `23e10c2d` + MoE cache), `speed-r5-d` (INT8 prefill, dropped), `speed-r5-e` (reordered IQ4_XS GLU `7f75a3b4`)
+- Completed screens:
+  - Exp 1 (27B shared-KV `01`): DROPPED (`23.39` vs `23.46 tg` base-vp2, 96/96 parity)
+  - Exp 2 (Flash-Next MoE cache at 4500 GPU0 cap `02b`): `base-nocache` `15.07 tg / 104.18 pp` vs `seed-pin50-cpu25` `12.91 tg / 105.46 pp` (`57.52%` hit, 96/96 parity). `04c` (`seed-cpu75`) timed out (`rc=2`) due to cold mmap thrashing under `--memory=31g` (41 GiB experts > 31 GiB cgroup cap) and GPU0 starved to 217 MiB by 4500 cap.
+  - Exp 3 (27B DFlash2 Q8_0 `03`): DROPPED (`15.64/13.79` vs `23.46 tg` MTP; kept `4ae4b00c` Meta() fix)
+  - Exp 4 (27B oneDNN INT8 prefill `04b`): DROPPED (`383/377/357` vs `414.11 pp`, token drift)
+- Queued now (behind `1000-kvhost-33b` + owner `PAUSE` for production llama-1 offline transition):
+  - `1200-speed5-05a-iq4glu-smoke` + `05b-iq4glu-screen` (27B reordered `IQ4_XS` GLU `speed-r5-e`)
+  - `1200-speed5-06a-fn15g-smoke` + `06b-fn15g-base-and-cpu` + `06c-fn15g-cpu100-owner` (`ladder-speed5-flashnext15g.conf`, auto `15000 MiB` GPU0 via `PROD-LLAMA-OFFLINE`, `--memory=46g --memory-swap=46g`, `18.75–20.25 GiB` MoE cache `10240,8960` / `11008,9728` + fair `base-nocache-15g` + `cpu_share=0/0.25/0.75/0.90/1.00` + owner KV-in-RAM layout arm)
+- Next step: wait for `05b` + `06a/06b/06c` once `PAUSE` auto-clears, report 10G numbers to `059d5c27`, validate any win on 6-case 48K/64K, then continue `IDEAS-MATRIX.md` (Rank 7 `--cache-ram` prefix reuse & 27B pass-anatomy kernel fusions).
+
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
 Job order: (1) refresh memory with IDEAS-INDEX.md; build/continue speed-ideas/IDEAS-MATRIX.md (every idea: source, status, verification, hardware fit, next action; double-check what is marked implemented via trace + 49152-token re-measure + token parity; PORT ideas that do not fit Intel Arc to SYCL/oneDNN/ESIMD/Level Zero); (2) implement ranked items by gain/effort with the fast keep/drop loop (build on N5, one 49152-token screening request, token-ID check, keep or drop in 30-40 min, push the branch after each kept step, short progress message to the B50 manager thread 059d5c27-2b35-4639-aa6d-207027d2960f by t3_thread_send); (3) first assigned item: shared long q8 KV reads across the MTP verifier rows (branch speed-ideas-5 from speed-ideas-4 tip 23e10c2d).
