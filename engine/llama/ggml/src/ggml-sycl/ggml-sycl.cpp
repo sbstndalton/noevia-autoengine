@@ -4012,7 +4012,7 @@ static void ggml_sycl_op_mul_mat(ggml_backend_sycl_context & ctx, const ggml_ten
 
         if constexpr(quantize_enabled) {
             const size_t q8_bytes = (size_t) nrows1 * src1_padded_col_size * q8_1_ts / q8_1_bs;
-            const int qkind = (quantize_f == quantize_and_reorder_q8_1_soa) ? 2 : 1;
+            constexpr int qkind = std::is_same_v<quantize_f<QK8_1 / WARP_SIZE>, quantize_and_reorder_q8_1_soa<QK8_1 / WARP_SIZE>> ? 2 : 1;
             const bool can_cache = g_ggml_sycl_q8_1_cache > 0 && !split && src1_on_device && src1_is_contiguous && nrows1 <= 16;
             if (can_cache) {
                 auto & c = ctx.q8_1_cache[i];
