@@ -1,19 +1,35 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-- Updated: 2026-11-21T11:58Z
-- Branch / pushed head: `speed-ideas-5` @ `224454c2` (origin pushed; includes `1b5f7c44` Q8_1 cache, `cfb9f7bb` multi-token MoE MMVQ + moe_cache reorder guard, `eb79e34b` harness strip-spec/crash-tail/continue-on-err, `224454c2` `quantize_f` template fix)
-- Built images: `speed-r5-a` (shared-KV), `speed-r5-b` (Basalt MoE cache), `speed-r5-c` (DFlash2 Meta() fix + KV-only MTP catch-up + MoE cache), `speed-r5-d` (INT8 prefill, dropped), `speed-r5-e` (reordered IQ4_XS GLU `7f75a3b4`), **`speed-r5-f` (`224454c2`, ABI/marker verified: `LDD_OK`, `MMID_MMVQ_OK`, `Q8_CACHE_OK`, `MOE_CACHE_OK`)**
-- Kept wins & validated screens:
-  - **Exp 5 (27B Fused Reordered `IQ4_XS+IQ4_XS` GLU `GGML_SYCL_REORDER_IQ4_GLU=1`, `07a`/`07b2`)**: **KEPT & DEFAULT IN 27B CONFS!** Asymmetric (`-ts 8150,14255`): `49152` med `20.83 -> 24.44 tg (+17.3%)`, `65536` med `19.05 -> 23.38 tg (+22.7%)`, `ms/pass 115 -> 99.5 (-14.4%)`. **`07b2` plain parity PASSED 6/6 bit-for-bit (`dc569fab079d`, 576/576 tokens across `49152-1/2/3` and `65536-1/2/3`)**!
-  - **Exp 7 (27B Balanced 50/50 Split `-ts 14255,14255` under `PROD-LLAMA-OFFLINE`, `08a`/`08b`/`08b2`)**: **KEPT (offline-prod config)!** `49152-2`: **`pp=503.33 (+20.9%)`, `tg=31.01 (+19.7% vs asym, +103% vs 15.27 plain)`, `80.61 ms/pass (-18.7%)`**, **96/96 exact MTP-vs-plain parity (`ee0efe579d78`)**. UR/L0 knobs (`imm-copy` 30.96, `batch16` 30.89, `bal-graph` 31.02) flat -> DROPPED; `SYCL_UR_USE_LEVEL_ZERO_V2=0` deadlocks with `b50link` -> DROPPED.
-  - **Exp 6 (Flash-Next 15.5 GiB GPU0 budget, `speed-r5-c`, `06a/06b/06c`)**: `base-nocache-15g` `151.31 pp / 16.60 tg` vs `seed-cpu100` `117.08 pp / 16.54 tg` (`86.52%` hit, `0%` PCIe) and `seed-cpu90` `16.79 tg` (`88.33%` hit). `owner-kvram-cpu100` (`--no-kv-offload`) dropped (prefill `-33%`, `llama-moe-cache.cpp:938` split assert). Retesting Flash-Next with `speed-r5-f` multi-token MoE MMVQ (`MMID_MMVQ_MAX_TOKENS=3`) in `10a/10b/10c`.
-  - Earlier drops: Exp 1 shared-KV (`01`), Exp 3 DFlash2 Q8_0 (`03`, kept `4ae4b00c` Meta() fix), Exp 4 INT8 prefill (`04b`).
-- Fixed 3 failures (`07b`, `08b`, `06c`) with 4 distinct fixes logged in `RESULT-neon.md` (harness `server.log` crash tail, `SPEED5_STRIP_SPEC=1` for plain parity, `SPEED5_CONTINUE_ON_ERR=1` + drop UR v1 deadlock, root-caused `llama-moe-cache.cpp:938` split guard).
-- Queued now (running/queued on `speed-r5-f`, ~70 min total):
-  - `1200-speed5-09a-27b-f-smoke` + `09b-27b-f-q8cache-screen` (`ladder-speed5-27b-f`: 27B balanced 50/50 `Q8_1_CACHE=0/1` + plain parity at `49152-2`)
-  - `1200-speed5-10a-fn15g-f-smoke` + `10b-fn15g-f-mmvq-screen` + `10c-fn15g-f-plainparity` (`ladder-speed5-fn15g-f`: Flash-Next 15G `MMID_MMVQ_MAX_TOKENS=3` + `MOE_IQ_REORDER=1` + `Q8_1_CACHE=1` on both `base` and `seed-cpu100`, + plain parity at `49152-1`)
-- Next step: read `09a/09b` + `10a/10b/10c` results, record verdicts for `Q8_1_CACHE` and multi-token fused MoE MMVQ in `RESULT-neon.md`, and pick the next highest-leverage kernel/runtime item (e.g., 27B GDN/B50LINK/ESIMD decode/prefill hotspots or Flint / Intel runtime stack A/B).
+- Updated: 2026-11-21T14:52Z
+- **Owner Priority Order (binding)**:
+  1. **#1 MAX NATIVE CONTEXT (no YaRN, `q8_0` KV)** for BOTH models + max decode/prefill speed AT that depth:
+     - **27B (`241,664` native max)**: push speed past `kvhost-o` baseline (`14.77 tg @ 49K / 9.66 tg @ 102K`, `h=6`, `10086 MiB` GPU0).
+     - **Flash-Next (`262,144` native max, no YaRN)**: prove `262,144` fit & recall with `q8_0` KV (~5.2 GiB total for 12+1 QSA KV+indexer layers!) and fix 194K/262K collapse (`8.5 tok/s` -> `22–28+ tok/s` with `SPARSE_FA=1 + MAX_ROWS=5 + TOP_K_MASK=1 + BF16_NCOLS + CPU_MMID_MULTIROW`).
+  2. **#2 Speed at 49,152 tokens** (Flash-Next toward XeMaya's 28.7 tok/s + 27B >= 31 tok/s).
+  3. **#3 Regression bisect** only where it explains a loss at long depth or is cheap (do not block #1).
+  - Every kept change reports tok/s at **49K AND at max ctx**, with exact token-parity verification.
+- Branch / pushed head: `speed-ideas-5` @ `2b2bae85` (pushed to `origin/speed-ideas-5`; includes `kvhost-split` merge `701c5e21`, `speed-r5-g` `13550481`/`c12227e4`, cherry-picks `ec8246ae` `r1-sparsefa`, `438db1ea`/`f653d76f` `bf16nc`, `7d7d5e2a` `r3-mmidq2`, `6b223d5f` `r4-cpumoe`, and `2b2bae85` extending `GGML_CPU_MMID_MULTIROW` AVX2 bitwise-exact dots to ALL 7 Flash-Next expert quants: `Q2_0`, `IQ4_NL`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`).
+- Built verified images:
+  - `speed-r5-f` (`224454c2`): verified `09a/09b` (`Q8_1_CACHE=1` DROP 0.0% tg; `31.14 tg @ 49K` on 27B bal) and `10a/10b/10c` (Flash-Next `MMID_MMVQ_MAX_TOKENS=3` **KEEP** `16.60 -> 18.38 tg (+10.7%)`, `MOE_IQ_REORDER=1` DROP `-3.9%/-5.2%`).
+  - `speed-r5-g` (`c12227e4`, verified `LDD_OK`, `FA_SHRINK_OK`, `SYCL_PINNED_OK`, `DIRECT_F16_OK`, `IQ4_GLU_OK`): unified `speed-ideas-5` + `kvhost-split` + **MTP/Main FA scratch shrink (`GGML_SYCL_FA_SHRINK_SCRATCH=1`, -708 MiB/GPU!)**, **SYCL_Host pinned KV (`LLAMA_KV_HOST_SYCL_PINNED=1`)**, **coalesced `pool1d` row-max**, **direct `Q8_0->F16` tile prefill (`LLAMA_KV_HOST_GPU_DIRECT_F16=1`)**.
+  - `speed-r5-h` (`2b2bae85`, **BUILDING ON N5 NOW**): adds `GGML_SYCL_SPARSE_FA_MAX_ROWS`, `GGML_SYCL_BF16_NCOLS`, `GGML_SYCL_MMID_Q2_0`, and 7-quant bitwise-exact `GGML_CPU_MMID_MULTIROW` on top of `speed-r5-g`.
+- Flash-Next Root-Cause Profile & XeMaya Gap (from `R1-PROFILE` `bb9cac8f` @ 64K + XeMaya source diff):
+  - Without MTP: XeMaya `12.2–14.7 tok/s` ≈ our `base-mt3-plain` `13.36 tok/s` (`74.09 ms/pass`).
+  - With MTP: XeMaya gets `2.0–2.35×` (`28.4/27.3/28.7 tok/s`) vs our `1.37×` (`18.38 tok/s`, `139.69 ms/pass`: draft `12.5 ms`, verify `+53 ms`).
+  - Exact 64K decode GPU+CPU time split (`196.9 ms/pass` profiled: `126 ms` GPU + `~71 ms` CPU MoE):
+    1. `FLASH_ATTN_EXT`: `30.0 ms/pass` @ 64K -> **`~90–120 ms/pass` @ 194K–262K** without `SPARSE_FA=1 + MAX_ROWS=5 + TOP_K_MASK=1` (also `11a` used `-ctk f16 -ctv f16`; switching to `-ctk q8_0 -ctv q8_0` cuts 262K KV+indexer to only `~5.2 GiB` total!).
+    2. `MUL_MAT bf16`: `23.9 ms/pass` (484 BF16 `hc_*`/router tensors = 1.38 GiB/pass) -> fixed by `GGML_SYCL_BF16_NCOLS=1/2`.
+    3. CPU MoE (`~71 ms/pass`): fixed by `GGML_CPU_MMID_MULTIROW=1` across ALL 7 Flash-Next quants (`2b2bae85`) + `--spec-draft-n-max 4 --spec-draft-p-min 0.5`.
+    4. Prefill @ 64K–262K: `LIGHTNING_INDEXER` (`432.7 ms/ubatch` @ 64K -> `~1.7 s/ubatch` @ 262K) + `MUL_MAT_ID q2_0` (`214.3 ms/ubatch` -> fixed by `GGML_SYCL_MMID_Q2_0=1`).
+    5. Why `llama-moe-cache` gave 0 gain (`17.42` vs `18.38`): static frozen `flashnext-0300-hot.tsv` with `cpu_share=1.0` never adapts to the active prompt (`84.6%` vs XeMaya's `94–99%` prompt-routed cache) AND does 48 sync drains/pass + serial CPU/GPU graph splits without zero-miss skip.
+- Production GPU0 status: `PROD-LLAMA-OFFLINE` recreated ~14:47Z (`GPU0` full `15.5 GiB` budget available).
+- Active / Queued GPU jobs:
+  - `1200-speed5-11b-fn45g-2dd4-bisect` (running: `2dd4f55-master` `SPARSE_FA=1 + MAX_ROWS=4 + TOP_K_MASK=1` @ 49K on 15.5G)
+  - `1200-speed5-11c/11d` (`speed-r5-f` `d2-mt3` vs `d4-p05-mt5` `--spec-draft-n-max 4 --spec-draft-p-min 0.5` @ 49K)
+  - `1200-speed5-12a/12b` (**#1 Priority 27B 241,664 ctx `speed-r5-g` `h=4`** — 10G-compatible prod-safe split at `49152` + `102400`)
+  - `1200-speed5-12c/12d` (**#1 Priority 27B 241,664 ctx `speed-r5-g` `h=0` ZERO host-KV balanced 50/50** — ALL 17 KV layers on B50 VRAM thanks to `FA_SHRINK_SCRATCH=1`, measuring `49152`, `102400`, and `214559`!)
+- Next step: (1) once `speed-r5-h` N5 build finishes, queue Flash-Next **262,144 native max ctx** (`q8_0` KV, `SPARSE_FA=1 + MAX_ROWS=5 + TOP_K_MASK=1 + BF16_NCOLS + MMID_Q2_0 + CPU_MMID_MULTIROW + --spec-draft-n-max 4 --spec-draft-p-min 0.5`) smoke + 49K/194K/240K speed + official `ctx-test.py` 262,144 recall; (2) run official `ctx-test.py` 241,664 recall on winning 27B `speed-r5-g` config; (3) wave `speed-r5-i`: optimize `LIGHTNING_INDEXER` SYCL prefill + port XeMaya's grouped multi-token fused MoE SYCL kernel & prompt-adaptive zero-sync expert cache.
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
