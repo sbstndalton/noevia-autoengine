@@ -1,24 +1,24 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-- Updated: 2026-11-21T15:44Z
+- Updated: 2026-11-21T17:07Z
 - **Owner Priority Order (binding)**: #1 MAX NATIVE CONTEXT (no YaRN, `q8_0` KV) + speed AT depth for BOTH 27B (`241,664`) & Flash-Next (`262,144`) -> #2 speed at 49,152 -> #3 cheap/relevant bisect only.
 - Branch / pushed head: `speed-ideas-5` @ `e1bbc117` (pushed to `origin/speed-ideas-5`).
 - Built & verified Docker images (ALL ABI + symbol + unit-test verified, pulled via `n5run --pull`):
   - `speed-r5-g` (`c12227e4`): unified `speed-ideas-5` + `kvhost-split` + `GGML_SYCL_FA_SHRINK_SCRATCH=1` + `LLAMA_KV_HOST_SYCL_PINNED=1` + coalesced `pool1d` + `LLAMA_KV_HOST_GPU_DIRECT_F16=1`.
-  - `speed-r5-h` (`2b2bae85`): + `GGML_SYCL_SPARSE_FA_MAX_ROWS=5`, `GGML_SYCL_BF16_NCOLS`, `GGML_SYCL_MMID_Q2_0`, and 7-quant bitwise-exact `GGML_CPU_MMID_MULTIROW` (`Q2_0`, `IQ4_NL`, `IQ2_XS`, `IQ2_S`, `IQ3_XXS`, `IQ3_S`, `IQ2_XXS`; 0-byte diff in `test-moe-cpu-mr`).
-  - `speed-r5-i` (`8653d635`): + **`GGML_SYCL_INDEXER_TILED=1`** (batch-tiled `BQ=16` + causal `-inf` skip SYCL `LIGHTNING_INDEXER`, bitwise-identical) + **`-DGGML_AVX_VNNI=ON`** in `libggml-cpu.so` (`vpdpbusd` verified; unlocks `kvhost` XOR-VNNI + CPU MoE).
-  - **`speed-r5-j` (`e1bbc117`)**: + **AVX-VNNI `vpdpwssd`/`vpdpbusd`** across all 7 Flash-Next CPU multi-row dots + **lifted `nr1 <= 7` cap** (chunked `blck_1=16` so prefill `nr1=8..25` also gets 4× weight-reuse multi-row CPU MoE!) + software weight prefetch (`test-moe-cpu-mr` 0-byte diff across 7 types x `n_tok=1..7,12`).
+  - `speed-r5-h` (`2b2bae85`): + `GGML_SYCL_SPARSE_FA_MAX_ROWS=5`, `GGML_SYCL_BF16_NCOLS`, `GGML_SYCL_MMID_Q2_0`, and 7-quant bitwise-exact `GGML_CPU_MMID_MULTIROW`.
+  - `speed-r5-i` (`8653d635`): + `GGML_SYCL_INDEXER_TILED=1` (batch-tiled `BQ=16` + causal `-inf` skip SYCL `LIGHTNING_INDEXER`, bitwise-identical) + `-DGGML_AVX_VNNI=ON` in `libggml-cpu.so`.
+  - `speed-r5-j` (`e1bbc117`): + AVX-VNNI `vpdpwssd`/`vpdpbusd` across all 7 Flash-Next CPU multi-row dots + lifted `nr1 <= 7` cap (chunked `blck_1=16`) + software weight prefetch.
 - Key measured milestones:
-  - **`11b` vs `11d` (Flash-Next 49K, 15.5G, F16 KV, d=2)**: `SPARSE_FA=1 + MAX_ROWS=4 + TOP_K_MASK=1` (`2dd4f55`) = **`18.91 tok/s` (`128.79 ms/pass`)** vs `r5f-d2-mt3` without Sparse FA **`17.24 tok/s` (`141.26 ms/pass`)**, **+9.7% (`-12.47 ms/pass`), 96/96 exact match (`413e04522e85`)**.
-  - **`13a` & `13b` (Flash-Next NATIVE MAX CTX `262,144`, `q8_0` KV, no YaRN, prod-safe 4.5G cap)**: booted cleanly in 45 s (`GPU0 = 2,860 MiB`, total KV+indexer = `4,420 MiB` 100% on GPU, `fused top-k mask enabled` on both main & MTP); 49K screen with 44/48 MoE layers on CPU = `12.87 tok/s`, `--spec-draft-n-max 4 --spec-draft-p-min 0.5` boosted `mean acc len` to **`2.90`** (`acc/pos = 0.871, 0.516, 0.323, 0.194`, draft only `16.6 ms/pass`).
-  - **`14a` (Flash-Next NATIVE MAX CTX `262,144`, `q8_0` KV, 15.5G GPU0 + `--spec-draft-n-ubatch 64`)**: **PASSED** (`GPU0 = 13,952 MiB`, MTP compute buffer shrank `1,426 -> 620 MiB` saving **806 MiB on SYCL1**, fitting **21/48 MoE layers on GPU VRAM** at full `262,144` context!).
+  - **`12c/12d/12e` (27B NATIVE MAX CTX `241,664`, `h=0` ZERO host-KV, `q8_0` KV, 15.5G offline-prod, `speed-r5-g`)**: **PASS `10/10` needles (`kv=gpu`, `966.4 s` TTFA = 2.33× faster than `kvhost-o`, `222.07 pp / 25.96 tg` at 214.6K = 2.63× `kvhost-o` decode; `GPU0 peak 15,136 MiB`, `47.1 GB` free RAM)**. Deep screen (`12d`): `49,152` **`341.78 pp / 29.52 tg`** (**64/64 exact parity `f36d19736431` vs `kvhost-o` & stock**, 2.00× `kvhost-o`), `102,400` **`289.20 pp / 25.49 tg`** (2.64× `kvhost-o`), `214,559` **`221.66 pp / 18.42 tg`**.
+  - **`13a/13b` (Flash-Next `262,144`, `q8_0` KV, prod-safe 4.5G cap, `speed-r5-h`)**: `49,152` `117.17 pp / 12.87 tg` (`mean acc len 2.90`, `GPU0 3,539 MiB`). (`13c` aborted `rc=96` on prod-offline transition, superseded by `14e`.)
+  - **`14a/14b` (Flash-Next `262,144`, `q8_0` KV, 15.5G offline-prod, `speed-r5-i`, 21/48 MoE layers in VRAM)**: `14a` smoke PASSED (`GPU0 13,952 MiB`); `14b` Arm 1 (`idx-off`) landed **`49,152`: `141.90 pp / 16.38 tg`**, **`194,560`: `110.06 pp / 11.41 tg`** (+34% vs old 196K baseline `8.5 tg`); Arm 2 (`idx-on`) running now.
+  - **`11b` vs `11d` (Flash-Next 49K, 15.5G, F16 KV, d=2)**: `SPARSE_FA=1 + MAX_ROWS=4 + TOP_K_MASK=1` = `18.91 tok/s` (+9.7%, 96/96 exact match).
 - Production GPU0 status: `PROD-LLAMA-OFFLINE` active (`15.5 GiB` GPU0 available; Diary window warning >=1h ahead).
-- Active / Queued GPU jobs (all Priority #1 max native ctx, small focused jobs):
-  - `1200-speed5-12c/12d/12e`: **27B `241,664` ctx `h=0` ZERO host-KV balanced 50/50 (`speed-r5-g`)** — smoke + `49152`/`102400`/`214559` deep screen + official `ctx-test.py` `241,664` recall.
-  - `1200-speed5-14b`: **Flash-Next `262,144` ctx `speed-r5-i` `INDEXER_TILED=0 vs 1` A/B** at `49152` AND `194560` + token parity.
-  - `1200-speed5-14c/14d/14e`: **Flash-Next `262,144` ctx `speed-r5-j`** (adds AVX-VNNI `vpdpwssd`/`vpdpbusd` + unlimited prefill multi-row CPU MoE) — smoke + `49152`/`194560` deep screen + official `ctx-test.py` `262,144` recall.
-- Next step: inspect `12c/12d/12e` (27B 241K `h=0`) & `14b/14d/14e` (Flash-Next 262K `speed-r5-i/j`) results, record in `RESULT-neon.md`, and port XeMaya's grouped multi-token fused Gate+Up+SwiGLU MoE SYCL kernel (`speed-r5-k`).
+- Active / Queued GPU jobs:
+  - Running: `1200-speed5-14b-fn262k-i-idxab` (Arm 2 `idx-on` in progress).
+  - Queued: `1200-speed5-14c/14d/14e` (Flash-Next `262,144` `speed-r5-j` smoke + `49152`/`194560` deep screen + official `262,144` recall).
+- Next step: implement & N5-build `speed-r5-k` (grouped multi-token fused Gate+Up+SwiGLU MoE SYCL kernel for Flash-Next) in parallel while `14b..14e` finish on MS02; record `14b..14e` as they land; then test `speed-r5-k` on Flash-Next 262K.
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

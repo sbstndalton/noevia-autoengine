@@ -197,3 +197,32 @@ Image `autoengine-llama:5f60181-speed-r5-f` (`224454c2`, `cfb9f7bb`), `ladder-sp
 | `seed-cpu100-mt3-iqr` (`+ MOE_IQ_REORDER=1`) | 117.86 | 16.52 (-5.2%) | 143.79 | 56/78 | `hit=84.74%, pcie=0.00%` | `410c09464b61` | **DROP** (`MOE_IQ_REORDER=1` regresses) |
 | `base-mt3-plain` (`__STRIP_SPEC__`, `10c`) | 169.93 | 13.36 | 74.09 | 0/0 | Plain (no draft, GPU0 `15220 MiB`) | `add15682b13c` (diff tok 38 vs `856793054206`; different `--fit` split w/o draft) | Plain ref |
 | `seed-cpu100-mt3-plain` (`__STRIP_SPEC__`, `10c`) | 124.12 | 13.22 | 74.84 | 0/0 | Plain (`hit` cache, GPU0 `14053 MiB`) | **96/96 EXACT MATCH `base-mt3` (`856793054206`)** | Parity confirmed |
+
+## Experiment 10 — Priority #1: Qwen3.8-27B Native Max Context `241,664` (`h=0`, ZERO Host-KV, `12c/12d/12e`, `speed-r5-g`)
+
+Image `autoengine-llama:5f60181-speed-r5-g` (`c12227e4`, unified `speed-ideas-5` + `kvhost-split` + `GGML_SYCL_FA_SHRINK_SCRATCH=1` saving 708 MiB/GPU on MTP FA scratch + `GGML_SYCL_REORDER_IQ4_GLU=1` + `VERIFY_PLAN=2` + `B50LINK=3`), conf `ladder-speed5-27b-g241-h0` (`ctx=241664`, no YaRN, `q8_0` target & draft KV, `LLAMA_KV_HOST_LAYERS=0`, `-sm tensor -ts 14255,14255`, `-b 1024 -ub 256 --spec-draft-n-ubatch 64`, MTP d=2, `PROD-LLAMA-OFFLINE` 15.5 GiB GPU0 budget).
+
+- **`12c` smoke (`rc=0`, 45 s)**: booted cleanly with 100% GPU KV (`ready GPU0 = 15,022 MiB`, peak `15,136 MiB`, total GPU `30,257 MiB`, `47.1–47.4 GB` free host RAM).
+- **`12d` deep timing screen (`rc=0`, 1504 s, 64 tok uncached)** vs `kvhost-o` (`h=6` host KV layers, 10.2 GiB prod GPU0 cap):
+
+| Depth (prompt tokens) | `kvhost-o` (`h=6`, 10.2G) pp / tg | **`speed-r5-g` `h=0` (15.5G) pp / tg** | Speedup vs `kvhost-o` | MTP acc / draft (`mean len`) | Token Parity |
+|---|---:|---:|---:|---|---|
+| `49,152` (`49152-1`) | `190.29` / `14.77` | **`341.78` / `29.52`** (`33.87 ms/tok`) | **`+79.6%` pp / `+99.9%` tg (2.00×)** | `37/51` (`2.42`, `0.885 / 0.538`) | **64/64 EXACT MATCH vs `kvhost-o` & stock (`f36d19736431`)** |
+| `102,400` (`102400-1`) | `144.01` / `9.66` | **`289.20` / `25.49`** (`39.24 ms/tok`) | **`+100.8%` pp / `+163.9%` tg (2.64×)** | `37/51` (`2.42`, `0.885 / 0.538`) | `5aa06553e129` |
+| `214,559` (`214559-1`) | — | **`221.66` / `18.42`** (`54.30 ms/tok`) | — | `33/58` (`2.32` cum) | `4bedbc437653` |
+
+- **`12e` official `ctx-test.py` `241,664` needle recall (`rc=0`, 993 s, `214,571` uncached prompt tokens)**:
+  - **VERDICT: `PASS 10/10 needles` (`status=pass`, `kv=gpu`, `q8_0`, no YaRN, `finish_reason=stop`, `cut_off=false`)**!
+  - **Prefill**: **`222.07 tok/s`** (`first_answer_s = 966.44 s` vs `kvhost-o` `2,255 s` = **2.33× faster TTFA**).
+  - **Decode at 214.6K depth**: **`25.96 tok/s`** (`38.52 ms/tok`, `161` tokens, `106/108` drafts accepted, `mean acc len = 2.96`, `acc/pos = 0.981 / 0.981`) vs `kvhost-o` `9.87 tok/s` = **2.63× faster decode at full 241K context**!
+  - **Memory**: `GPU0 peak = 15,136 MiB`, total GPU peak `30,264.5 MiB`, free host RAM `47.1 GB`. **KEEP** as offline-prod 27B max-context champion (`suite sha256=5eb19af17f4155ede2a14450ed85f3cca97c735bd1c39598d4c3d417fea008da`).
+
+## Experiment 11 — Priority #1: Flash-Next IQ3_XXS Native Max Context `262,144` (`13a/13b/13c`, `14a`, `speed-r5-h/i`)
+
+- **`13a` & `13b` (`speed-r5-h`, `2b2bae85`, `ctx=262144`, `q8_0` KV, no YaRN, prod-safe `4.5 GiB` GPU0 cap, `--spec-draft-n-max 4 --spec-draft-p-min 0.5`)**:
+  - `13a` smoke (`rc=0`, 45 s): booted cleanly (`GPU0 = 2,860 MiB`, total KV+indexer = `4,420 MiB` 100% on GPU, fused top-k mask enabled on both main & MTP).
+  - `13b` deep screen (`rc=0`, 466 s, `49152-1`, 96 tokens, 44/48 MoE layers on CPU): **`pp = 117.17 tok/s`, `tg = 12.87 tok/s`** (`77.68 ms/tok`, `59/95` drafts accepted, `mean acc len = 2.90`, `acc/pos = 0.871, 0.516, 0.323, 0.194`, draft dur `514.1 ms` / 31 passes = `16.6 ms/pass`, `sha256=410c09464b61`, `GPU0 peak = 3,539 MiB`).
+  - `13c` recall (`rc=96`, 1038 s): **setup failure** — stopped mid-prefill by `GPU2_GUARD_STOP` when production `noevia-inference-llama-1` transitioned from `healthy` to `offline` at 15:42Z. Superseded by `14e` (15.5 GiB offline-prod `speed-r5-j` recall).
+- **`14a` (`speed-r5-i`, `8653d635`, `ctx=262144`, `q8_0` KV, 15.5 GiB GPU0 + `--spec-draft-n-ubatch 64`)**:
+  - Smoke **PASSED** (`rc=0`, 45 s, `ready GPU0 = 13,952 MiB`; MTP compute buffer shrank `1,426 -> 620 MiB`, fitting **21/48 MoE layers on GPU VRAM** at full `262,144` native context).
+  - `14b` (`INDEXER_TILED=0 vs 1` A/B at `49152` & `194560`) currently running (Arm 1 `idx-off` finished: `49152-1 pp=141.90 / tg=16.38`, `194560-1 pp=110.06 / tg=11.41`). `14c/14d/14e` (`speed-r5-j`, AVX-VNNI CPU multi-row MoE + lifted prefill cap + official `262,144` recall) queued right behind `14b`.
