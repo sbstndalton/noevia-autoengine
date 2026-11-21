@@ -306,8 +306,7 @@ llama_kv_cache::llama_kv_cache(
                         static bool logged_pinned = false;
                         if (!logged_pinned) {
                             logged_pinned = true;
-                            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_SYCL_PINNED=1: allocating host KV in %s
-", __func__, dev_name);
+                            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_SYCL_PINNED=1: allocating host KV in %s\n", __func__, dev_name);
                         }
                     }
                 }
