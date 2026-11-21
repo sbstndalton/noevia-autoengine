@@ -1588,6 +1588,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     rope_type        (hparams.rope_type),
     sched            (params.sched),
     backend_cpu      (params.backend_cpu),
+    backend_kv_gpu   (params.backend_kv_gpu),
     cvec             (params.cvec),
     loras            (params.loras),
     mctx             (params.mctx),
@@ -3254,8 +3255,145 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                  int   il) const {
     const bool v_trans = v->nb[1] > v->nb[2];
 
+    // LLAMA_KV_HOST_LAYERS (llama-kv-cache.cpp): this layer's KV cache tensor lives in a host buffer
+    const ggml_tensor * k_base = k->view_src ? k->view_src : k;
+    const bool kv_in_host = cparams.offload_kqv && k_base->buffer != nullptr && ggml_backend_buffer_is_host(k_base->buffer);
+    // decode-sized batches (< LLAMA_KV_HOST_CPU_MAX_TOKENS, default 32) read that KV on the CPU where it lives; larger
+    // batches (prefill) are left to the scheduler like -nkvo (which may copy the KV to the GPU once per ubatch)
+    static const int64_t kv_host_cpu_max = [] {
+        const char * e = getenv("LLAMA_KV_HOST_CPU_MAX_TOKENS");
+        return e ? (int64_t) atoll(e) : (int64_t) 32;
+    }();
+    const bool kv_host_tensor = kv_in_host && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && model.arch == LLM_ARCH_QWEN35;
+    const bool kv_host_cpu = kv_in_host && (kv_host_tensor || n_tokens < kv_host_cpu_max);
+
+    if (kv_host_tensor) {
+        // Gather complete query heads before permuting. Meta downloads require a contiguous source.
+        if (!ggml_is_contiguous(q)) {
+            q = ggml_cont(ctx0, q);
+        }
+        q = ggml_cont(ctx0, q);
+        ggml_backend_sched_set_tensor_backend(sched, q, backend_cpu);
+    }
+
     // split the batch into streams if needed
     const auto n_stream = kv_rows ? kv_rows->ne[1] : k->ne[3];
+
+    static const int64_t kv_host_gpu_min = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL_MIN");
+        return e ? (int64_t) atoll(e) : (int64_t) 32;
+    }();
+    static const int64_t kv_host_gpu_tile = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_TILE");
+        int64_t v = e ? (int64_t) atoll(e) : (int64_t) 4096;
+        return v >= 256 ? v : (int64_t) 4096;
+    }();
+    const bool kv_host_gpu_prefill =
+        kv_host_tensor && backend_kv_gpu != nullptr &&
+        n_tokens >= kv_host_gpu_min &&
+        cparams.flash_attn && kq_b == nullptr && kv_rows == nullptr &&
+        sinks == nullptr && v_mla == nullptr && !v_trans &&
+        !hparams.attn_soft_cap && hparams.f_max_alibi_bias == 0.0f &&
+        n_stream == 1 && k->ne[2] > 0 && k->ne[1] > 0 && (q->ne[1] % k->ne[1] == 0) &&
+        k->type == GGML_TYPE_Q8_0 && v->type == GGML_TYPE_Q8_0;
+
+    if (kv_host_gpu_prefill) {
+        const int64_t D    = k->ne[0];
+        const int64_t HKV  = k->ne[1];
+        const int64_t n_kv = k->ne[2];
+        const int64_t H    = q->ne[1];
+        const int64_t rk2  = H / HKV;
+        static bool logged_once = false;
+        if (!logged_once) {
+            logged_once = true;
+            LLAMA_LOG_INFO("%s: host-KV GPU tiled prefill active on %s (layer=%d, n_tokens=%" PRId64 ", n_kv=%" PRId64 ", tile=%" PRId64 ", gqa_group=%" PRId64 "x%" PRId64 ")\n",
+                    __func__, ggml_backend_name(backend_kv_gpu), il, (int64_t) n_tokens, k->ne[2], kv_host_gpu_tile, HKV, rk2);
+        }
+        auto on_gpu = [&](ggml_tensor * t) {
+            ggml_backend_sched_set_tensor_backend(sched, t, backend_kv_gpu);
+            return t;
+        };
+
+        // Group GQA query heads [D, n_tokens, H] -> [D, n_tokens*rk2, HKV] (zero-copy) and pre-cast Q to F16 once
+        // so both K@Q and V_T@P execute as a single batcha==batchb==HKV oneDNN XMX GEMM per tile (6x larger N,
+        // single K/V read per tile, zero per-tile Q FP16 conversion).
+        ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
+        ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
+        ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
+        ggml_tensor * q_grouped    = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
+
+        ggml_tensor * kq_mask_cpu = nullptr;
+        ggml_tensor * m_acc = nullptr;
+        ggml_tensor * l_acc = nullptr;
+        ggml_tensor * O_acc = nullptr;
+
+        for (int64_t t0 = 0; t0 < n_kv; t0 += kv_host_gpu_tile) {
+            const int64_t t_len = std::min(kv_host_gpu_tile, n_kv - t0);
+            const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) t0, (uint32_t) (t0 + t_len), ubatch) : 1;
+            if (mstate < 0) {
+                continue;
+            }
+
+            ggml_tensor * k_raw = ggml_view_3d(ctx0, k, D, HKV, t_len, k->nb[1], k->nb[2], (size_t) t0 * k->nb[2]);
+            ggml_tensor * k_f32 = on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F32));
+            ggml_tensor * k_t   = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, k_f32, 0, 2, 1, 3), GGML_TYPE_F16));
+            ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_grouped));
+
+            if (mstate > 0 && kq_mask != nullptr) {
+                if (kq_mask_cpu == nullptr) {
+                    kq_mask_cpu = ggml_dup(ctx0, kq_mask);
+                    ggml_backend_sched_set_tensor_backend(sched, kq_mask_cpu, backend_cpu);
+                }
+                ggml_tensor * mask_v = ggml_view_2d(ctx0, kq_mask_cpu, t_len, n_tokens,
+                        kq_mask_cpu->nb[1], (size_t) t0 * ggml_type_size(kq_mask_cpu->type));
+                ggml_tensor * mask_c = ggml_cont(ctx0, mask_v);
+                ggml_backend_sched_set_tensor_backend(sched, mask_c, backend_cpu);
+                ggml_tensor * mask_g = (mask_c->type == GGML_TYPE_F32)
+                    ? on_gpu(ggml_dup(ctx0, mask_c))
+                    : on_gpu(ggml_cast(ctx0, mask_c, GGML_TYPE_F32));
+                ggml_tensor * S_4d = on_gpu(ggml_reshape_4d(ctx0, S, t_len, n_tokens, rk2, HKV));
+                S_4d               = on_gpu(ggml_add_inplace(ctx0, S_4d, mask_g));
+                S                  = on_gpu(ggml_reshape_3d(ctx0, S_4d, t_len, n_tokens * rk2, HKV));
+            }
+
+            ggml_tensor * m_tile = on_gpu(ggml_pool_1d(ctx0, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
+            S                    = on_gpu(ggml_sub_inplace(ctx0, S, m_tile));
+            ggml_tensor * P      = on_gpu(ggml_exp_inplace(ctx0, S));
+            ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
+
+            ggml_tensor * v_raw  = ggml_view_3d(ctx0, v, D, HKV, t_len, v->nb[1], v->nb[2], (size_t) t0 * v->nb[2]);
+            ggml_tensor * v_f32  = on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F32));
+            ggml_tensor * v_T    = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, v_f32, 1, 2, 0, 3), GGML_TYPE_F16));
+            ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
+
+            if (m_acc == nullptr) {
+                m_acc = m_tile;
+                l_acc = l_tile;
+                O_acc = O_tile;
+            } else {
+                ggml_tensor * diff  = on_gpu(ggml_sub(ctx0, m_tile, m_acc));
+                ggml_tensor * m_new = on_gpu(ggml_add(ctx0, m_acc, on_gpu(ggml_relu(ctx0, diff))));
+                ggml_tensor * alpha = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_acc, m_new))));
+                ggml_tensor * beta  = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_tile, m_new))));
+                l_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, l_acc, alpha)), on_gpu(ggml_mul(ctx0, l_tile, beta))));
+                O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
+                m_acc = m_new;
+            }
+            // Emit this tile into gf immediately so P/S/K/V/O_tile refcounts drop to 0 and VRAM is reused by the next tile.
+            ggml_build_forward_expand(gf, l_acc);
+            ggml_build_forward_expand(gf, O_acc);
+            ggml_build_forward_expand(gf, m_acc);
+        }
+
+        if (O_acc != nullptr) {
+            ggml_tensor * O        = on_gpu(ggml_div(ctx0, O_acc, l_acc));
+            ggml_tensor * O_3d     = on_gpu(ggml_reshape_3d(ctx0, O, D, n_tokens, H));
+            ggml_tensor * cur_gpu  = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, O_3d, 0, 2, 1, 3)));
+            ggml_tensor * cur_cpu  = ggml_cont(ctx0, cur_gpu);
+            ggml_backend_sched_set_tensor_backend(sched, cur_cpu, backend_cpu);
+            return ggml_reshape_2d(ctx0, cur_cpu, D * H, n_tokens);
+        }
+    }
 
     // the stream dim steps over one stream's worth of dim-2 (tokens): (ne[2]/n_stream) rows of stride nb[2].
     // q->nb[3]/n_stream only equals that for a contiguous q; nope-only MLA (glm5-next) passes a permuted
@@ -3300,6 +3438,11 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         ggml_flash_attn_ext_set_n_kv_max(cur, static_cast<int32_t>(n_kv_max));
         ggml_prec_set_acc(cur, GGML_PREC_F32);
 
+        if (kv_host_cpu) {
+            // read the host-RAM KV where it lives: run this layer's attention on the CPU, never copy the KV to the GPU
+            ggml_backend_sched_set_tensor_backend(sched, cur, backend_cpu);
+        }
+
         if (v_mla) {
 #if 0
             // v_mla can be applied as a matrix-vector multiplication with broadcasting across dimension 3 == n_tokens.
@@ -3321,6 +3464,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
     } else {
         ggml_tensor * kq = ggml_mul_mat(ctx0, k, q);
         cb(kq, "kq", il);
+        if (kv_host_cpu) {
+            ggml_backend_sched_set_tensor_backend(sched, kq, backend_cpu);
+        }
 
         ggml_prec_set_acc(kq, GGML_PREC_BF16);
 
@@ -3375,8 +3521,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         // recombine streams
         cur = ggml_cont_2d(ctx0, cur, cur->ne[0]*cur->ne[1], cur->ne[2]*cur->ne[3]);
 
-        if (!cparams.offload_kqv) {
+        if (!cparams.offload_kqv || kv_host_cpu) {
             // all nodes between the KV store and the attention output are run on the CPU
+            // (kv_host_cpu: decode on a layer whose KV LLAMA_KV_HOST_LAYERS kept in host RAM)
             ggml_backend_sched_set_tensor_backend(sched, cur, backend_cpu);
         }
     }
@@ -3617,6 +3764,11 @@ ggml_tensor * llm_graph_context::build_attn(
 
     if (inp->self_v_rot[il]) {
         cur = llama_mul_mat_hadamard(ctx0, cur, inp->self_v_rot[il]);
+        if (model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && arch == LLM_ARCH_QWEN35 &&
+                k->view_src && ggml_backend_buffer_is_host(k->view_src->buffer)) {
+            // Keep the inverse V rotation with the host attention result.
+            ggml_backend_sched_set_tensor_backend(sched, cur->src[0], backend_cpu);
+        }
     }
 
     if (wo) {

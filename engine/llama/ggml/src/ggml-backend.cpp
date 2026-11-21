@@ -948,6 +948,25 @@ void ggml_backend_tensor_copy_async(ggml_backend_t backend_src, ggml_backend_t b
         }
     }
 
+    // Fast path for persistent host KV cache tiles streamed to GPU: enqueue async H2D without stalling backend_dst.
+    static const bool async_host_kv = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL");
+        const char * a = getenv("LLAMA_KV_HOST_GPU_ASYNC_H2D");
+        return e && e[0] == '1' && e[1] == '\0' && !(a && a[0] == '0' && a[1] == '\0');
+    }();
+    if (async_host_kv && backend_dst->iface.set_tensor_async != NULL &&
+            src->buffer != NULL && ggml_backend_buffer_is_host(src->buffer)) {
+        const struct ggml_tensor * root = src;
+        while (root->view_src != NULL) {
+            root = root->view_src;
+        }
+        if (root->op == GGML_OP_NONE && root->buffer != NULL && ggml_backend_buffer_is_host(root->buffer)) {
+            ggml_backend_synchronize(backend_src);
+            backend_dst->iface.set_tensor_async(backend_dst, dst, src->data, 0, ggml_nbytes(src));
+            return;
+        }
+    }
+
     // an async copy would normally happen after all the queued operations on both backends are completed
     // to simulate the same behavior, we need to synchronize both backends first, and do a blocking copy
     ggml_backend_synchronize(backend_src);
@@ -1794,6 +1813,18 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
         }
     }
 
+    // If Meta's simple backend 0 is also in sched for explicit tiled host-KV prefill, never auto-assign ops to it.
+    int explicit_only_id = -1;
+    if (sched->n_backends >= 3 && ggml_backend_is_meta(sched->backends[0]) && ggml_backend_meta_n_backends(sched->backends[0]) > 0) {
+        ggml_backend_t simple0 = ggml_backend_meta_simple_backend(sched->backends[0], 0);
+        for (int b = 1; b < sched->n_backends - 1; b++) {
+            if (sched->backends[b] == simple0) {
+                explicit_only_id = b;
+                break;
+            }
+        }
+    }
+
     // pass 2: expand current backend assignments
     // assign the same backend to adjacent nodes
     // expand gpu backends (i.e. non last prio) up and down, ignoring cpu (the lowest priority backend)
@@ -1809,8 +1840,8 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
             }
             int * node_backend_id = &tensor_backend_id(node);
             if (*node_backend_id != -1) {
-                if (*node_backend_id == sched->n_backends - 1) {
-                    // skip cpu (lowest prio backend)
+                if (*node_backend_id == sched->n_backends - 1 || *node_backend_id == explicit_only_id) {
+                    // skip cpu (lowest prio backend) and explicit-only backend
                     cur_backend_id = -1;
                 } else {
                     cur_backend_id = *node_backend_id;
@@ -1830,8 +1861,8 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
             }
             int * node_backend_id = &tensor_backend_id(node);
             if (*node_backend_id != -1) {
-                if (*node_backend_id == sched->n_backends - 1) {
-                    // skip cpu (lowest prio backend)
+                if (*node_backend_id == sched->n_backends - 1 || *node_backend_id == explicit_only_id) {
+                    // skip cpu (lowest prio backend) and explicit-only backend
                     cur_backend_id = -1;
                 } else {
                     cur_backend_id = *node_backend_id;
@@ -1851,7 +1882,7 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
             }
             int * node_backend_id = &tensor_backend_id(node);
             if (*node_backend_id != -1) {
-                cur_backend_id = *node_backend_id;
+                cur_backend_id = (*node_backend_id == explicit_only_id) ? -1 : *node_backend_id;
             } else if (cur_backend_id != -1) {
                 ggml_backend_sched_set_if_supported(sched, node, cur_backend_id, node_backend_id);
             }
@@ -1867,7 +1898,7 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
             }
             int * node_backend_id = &tensor_backend_id(node);
             if (*node_backend_id != -1) {
-                cur_backend_id = *node_backend_id;
+                cur_backend_id = (*node_backend_id == explicit_only_id) ? -1 : *node_backend_id;
             } else if (cur_backend_id != -1) {
                 ggml_backend_sched_set_if_supported(sched, node, cur_backend_id, node_backend_id);
             }
@@ -1875,13 +1906,6 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
     }
 
     // pass 3: upgrade nodes to higher prio backends with compatible buffer types
-    // if the tensor is already in the same buffer type (*) as another higher priority backend, we should move it there
-    // however, we also need to verify that the sources are in compatible buffer types
-    // (*) the actual requirement is more relaxed, the buffer type of the backend should be supported by all the users of this tensor further down the graph
-    // however, this is slow to verify, so we have a more strict requirement that the buffer type is the same
-    // this is not uncommon since multiple backends can use host memory, with the same buffer type (eg. BLAS and CPU)
-    // additionally, set remaining unassigned nodes to the backend with the most supported inputs
-    // only nodes that could not be assigned during expansion due to the backend not supporting the op should be unassigned at this point
     for (int i = 0; i < graph->n_nodes; i++) {
         struct ggml_tensor * node = graph->nodes[i];
         if (ggml_is_view_op(node->op)) {
@@ -1892,6 +1916,9 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
             // unassigned node: find the backend with the most supported inputs
             int n_supported_best = -1;
             for (int b = 0; b < sched->n_backends; b++) {
+                if (b == explicit_only_id) {
+                    continue;
+                }
                 if (ggml_backend_supports_op(sched->backends[b], node)) {
                     int n_supported = 0;
                     for (int j = 0; j < GGML_MAX_SRC; j++) {
@@ -1913,6 +1940,9 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
         } else {
             // assigned node: upgrade to higher prio backend if possible
             for (int b = 0; b < *node_backend_id; b++) {
+                if (b == explicit_only_id) {
+                    continue;
+                }
                 if (sched->bufts[b] == sched->bufts[*node_backend_id] && ggml_backend_supports_op(sched->backends[b], node)) {
                     bool supported = true;
                     for (int j = 0; j < GGML_MAX_SRC; j++) {
@@ -1962,6 +1992,9 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
         }
         // if the node is still unassigned, assign it to the first backend that supports it
         for (int b = 0; b < sched->n_backends && *cur_backend_id == -1; b++) {
+            if (b == explicit_only_id) {
+                continue;
+            }
             ggml_backend_sched_set_if_supported(sched, node, b, cur_backend_id);
         }
         GGML_ASSERT(*cur_backend_id != -1);
@@ -2002,9 +2035,19 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                     if (src == NULL) {
                         continue;
                     }
-                    // check if a weight is on a different and incompatible backend
-                    // by starting a new split, the memory of the previously offloaded weights can be reused
-                    if (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
+                    // check if a weight (or streamed host-KV tile) is on a different and incompatible backend
+                    // by starting a new split, the memory of the previously offloaded weights/tiles can be reused
+                    static const bool split_host_kv_tiles = [] {
+                        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL");
+                        return e && e[0] == '1' && e[1] == '\0';
+                    }();
+                    const struct ggml_tensor * src_root = src;
+                    while (src_root->view_src != NULL) {
+                        src_root = src_root->view_src;
+                    }
+                    const bool is_weight_offload = (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+                    const bool is_host_kv_tile   = (split_host_kv_tiles && split->n_inputs >= 2 && src_root->buffer != NULL && ggml_backend_buffer_is_host(src_root->buffer));
+                    if (is_weight_offload || is_host_kv_tile) {
                         int src_backend_id = tensor_backend_id(src);
                         if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {
                             need_new_split = true;

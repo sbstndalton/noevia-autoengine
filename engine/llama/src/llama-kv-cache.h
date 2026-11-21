@@ -209,6 +209,9 @@ public:
 
     ggml_tensor * get_k_scale(int32_t il) const;
     ggml_tensor * get_v_scale(int32_t il) const;
+    bool is_host_layer(int32_t il) const;
+    bool is_swa() const { return swa_type != LLAMA_SWA_TYPE_NONE; }
+    const llama_kv_cells & get_cells(uint32_t stream) const { return v_cells[stream]; }
 
     // store k_cur and v_cur in the cache based on the provided head location
     ggml_tensor * cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il, const slot_info & sinfo) const;
@@ -428,6 +431,8 @@ public:
 
     ggml_tensor * get_k_scale(int32_t il) const;
     ggml_tensor * get_v_scale(int32_t il) const;
+    bool is_host_layer(int32_t il) const;
+    int  kv_tile_mask_state(uint32_t t0, uint32_t t1, const llama_ubatch & ubatch) const override;
 
     // store k_cur and v_cur in the cache based on the provided head location
     // note: the heads in k_cur and v_cur should be laid out contiguously in memory

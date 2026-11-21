@@ -3022,7 +3022,16 @@ struct ggml_cplan ggml_graph_plan(
                         // Decode path: n_kv_chunks = n_tasks (one chunk per thread)
                         // Per-thread: VKQ accmulator (DV), partial M, partial S + intra-thread scratch for V, Q and VKQ
                         size_t n_chunks = n_tasks;
-                        size_t decode   = sizeof(float)*(neq2*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
+                        const int64_t neq1 = node->src[0]->ne[1];
+                        size_t decode = sizeof(float)*(neq2*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
+                        if (node->src[1]->type == GGML_TYPE_Q8_0 && neq1 <= 3 && DK == 256 && DV == DK &&
+                                neq2 == 24 && node->src[1]->ne[2] == 4) {
+                            // One tile workspace per thread plus partials for each Q row and KV chunk / thread.
+                            size_t group_chunks = MAX(1, n_tasks / 4);
+                            size_t partials_grouped = CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*group_chunks*(2+DV);
+                            size_t partials_fast    = 8*CACHE_LINE_SIZE + (size_t)n_tasks*(CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*(2+DV));
+                            prefill += MAX(partials_grouped, partials_fast);
+                        }
 
                         cur += MAX(prefill, decode);
                     } break;

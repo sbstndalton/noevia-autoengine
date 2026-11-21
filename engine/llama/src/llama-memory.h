@@ -93,6 +93,16 @@ struct llama_memory_context_i {
     // get the current ubatch
     virtual const llama_ubatch & get_ubatch() const = 0;
 
+    // 0 = all cells in [t0, t1) are unmasked for every token in ubatch,
+    // -1 = all cells in [t0, t1) are masked out for every token in ubatch,
+    // 1 = mixed / unknown (apply kq_mask).
+    virtual int kv_tile_mask_state(uint32_t t0, uint32_t t1, const llama_ubatch & ubatch) const {
+        (void) t0;
+        (void) t1;
+        (void) ubatch;
+        return 1;
+    }
+
     // get the status of the memory context - used for error handling and checking if any updates would be applied
     virtual llama_memory_status get_status() const = 0;
 };
