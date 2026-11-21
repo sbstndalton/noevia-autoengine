@@ -93,9 +93,17 @@ echo "ready GPU0 VRAM $(gpu2_mine_gpu0_mib "$NAME") MiB"
 curl -fsS --max-time 5 "http://127.0.0.1:$PORT/props" > "$OUT/props.json"
 if [[ $STEP == timing ]]; then
     args=(--tokens "${CAPTURE_TOKENS:-96}")
-    args+=(--corpus "$LAD/ctx-corpus.txt" --idle 1 --sizes "${sizes[@]}" --runs "${SPEED5_RUNS:-3}" --timeout "${SPEED5_REQUEST_TIMEOUT:-1200}")
+    runs="${SPEED5_RUNS:-3}"
     if [[ -n ${SPEED5_CASES:-} ]]; then
         read -ra cases <<< "$SPEED5_CASES"
+        for case_id in "${cases[@]}"; do
+            if [[ $case_id =~ -([0-9]+)$ ]] && (( BASH_REMATCH[1] > runs )); then
+                runs="${BASH_REMATCH[1]}"
+            fi
+        done
+    fi
+    args+=(--corpus "$LAD/ctx-corpus.txt" --idle 1 --sizes "${sizes[@]}" --runs "$runs" --timeout "${SPEED5_REQUEST_TIMEOUT:-1200}")
+    if [[ -n ${SPEED5_CASES:-} ]]; then
         for case_id in "${cases[@]}"; do args+=(--case "$case_id"); done
     fi
     if [[ ${REQUIRE_DRAFT:-0} == 1 ]]; then args+=(--require-draft); fi

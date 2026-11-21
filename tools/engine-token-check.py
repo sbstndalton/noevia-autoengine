@@ -64,7 +64,8 @@ def capture(args):
     if args.case:
         prompts = [row for row in prompts if row[0] in args.case]
         if len(prompts) != len(set(args.case)):
-            raise ValueError('unknown prompt case')
+            avail = [row[0] for row in build_prompts(request, args.corpus, args.sizes, args.runs)]
+            raise ValueError(f'unknown prompt case: requested={args.case} available={avail}')
 
     def complete(prompt, n_predict):
         return request("completion", {
