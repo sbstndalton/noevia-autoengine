@@ -24,6 +24,9 @@ def codex_u():
             return float(u) / 100, dt.datetime.fromtimestamp(int(r), dt.timezone.utc)
     return None, None
 cu = claude_u(); xu, xr = codex_u()
+if "--codex-pct" in sys.argv:  # owner-supplied real figure (Mac-side agents are invisible to the MS02 session files)
+    xu = float(sys.argv[sys.argv.index("--codex-pct")+1]) / 100
+    xr = xr or dt.datetime(2026, 11, 27, 1, 48, tzinfo=dt.timezone.utc)
 rows = []
 if os.path.exists(LOG):
     for ln in open(LOG):
