@@ -1513,6 +1513,12 @@ static ggml_vec_dot_mr_t ggml_cpu_vec_dot_mr(enum ggml_type type) {
     switch (type) {
 #if defined(__AVX2__)
         case GGML_TYPE_IQ2_XXS: return ggml_vec_dot_iq2_xxs_q8_K_mr;
+        case GGML_TYPE_Q2_0:    return ggml_vec_dot_q2_0_q8_0_mr;
+        case GGML_TYPE_IQ4_NL:  return ggml_vec_dot_iq4_nl_q8_0_mr;
+        case GGML_TYPE_IQ2_XS:  return ggml_vec_dot_iq2_xs_q8_K_mr;
+        case GGML_TYPE_IQ2_S:   return ggml_vec_dot_iq2_s_q8_K_mr;
+        case GGML_TYPE_IQ3_XXS: return ggml_vec_dot_iq3_xxs_q8_K_mr;
+        case GGML_TYPE_IQ3_S:   return ggml_vec_dot_iq3_s_q8_K_mr;
 #endif
         default: return NULL;
     }

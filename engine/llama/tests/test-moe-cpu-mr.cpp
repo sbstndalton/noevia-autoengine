@@ -16,7 +16,7 @@
 
 static constexpr int N_EMBD = 2560, N_FF = 640, N_EXPERT = 512, N_USED = 10;
 
-static const ggml_type TYPES[] = { GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S };
+static const ggml_type TYPES[] = { GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S, GGML_TYPE_Q2_0, GGML_TYPE_IQ4_NL };
 
 // writes every case's output to path
 static int child(const char * path) {
@@ -103,6 +103,6 @@ int main(int argc, char ** argv) {
     size_t diff = 0;
     for (size_t i = 0; i < a.size(); ++i) diff += a[i] != b[i];
     if (diff) { printf("FAIL: %zu of %zu bytes differ between GGML_CPU_MMID_MULTIROW=0 and 1\n", diff, a.size()); return 1; }
-    printf("OK: %zu bytes bitwise equal (5 types x 1..7 tokens x 3 id modes x 1/4 threads)\n", a.size());
+    printf("OK: %zu bytes bitwise equal (7 types x 1..7 tokens x 3 id modes x 1/4 threads)\n", a.size());
     return 0;
 }
