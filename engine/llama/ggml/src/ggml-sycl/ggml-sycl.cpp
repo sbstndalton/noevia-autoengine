@@ -177,6 +177,7 @@ int g_ggml_sycl_mmid_mmvq_max_tokens = 1;
 int g_ggml_sycl_reorder_iq4_glu = 0;    // GGML_SYCL_REORDER_IQ4_GLU: 1=fused reordered IQ4_XS+IQ4_XS & unfused reordered mixed; 2=unfused reordered all       // GGML_SYCL_INT8_PREFILL: 1=s8xs8 per-row/col, 2=s8xs8 group128, 3=f16xs8 group128        // GGML_SYCL_TOP_K_MASK: fused QSA top-k mask kernel (AE port, default off)
 int g_ggml_sycl_debug_sparse_fa = 0;
 int g_ggml_sycl_sparse_fa_margin = 256;
+int g_ggml_sycl_sparse_fa_max_rows = 0;
 int g_ggml_sycl_graph_eviction_timeout = 10;
 
 #if GGML_SYCL_DNNL
@@ -537,6 +538,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_mmid_mmvq_max_tokens = std::max(1, ggml_sycl_get_env("GGML_SYCL_MMID_MMVQ_MAX_TOKENS", 1));
         g_ggml_sycl_debug_sparse_fa = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_DEBUG", 0);
         g_ggml_sycl_sparse_fa_margin = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MARGIN", 256);
+        g_ggml_sycl_sparse_fa_max_rows = ggml_sycl_get_env("GGML_SYCL_SPARSE_FA_MAX_ROWS", 0);
 
         GGML_SYCL_DEBUG("[SYCL] call ggml_check_sycl\n");
 
@@ -678,6 +680,7 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_TOP_K_MASK: %d\n", g_ggml_sycl_top_k_mask);
         GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA_DEBUG: %d\n", g_ggml_sycl_debug_sparse_fa);
         GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA_MARGIN: %d\n", g_ggml_sycl_sparse_fa_margin);
+        GGML_LOG_INFO("  GGML_SYCL_SPARSE_FA_MAX_ROWS: %d\n", g_ggml_sycl_sparse_fa_max_rows);
 
 /* NOT REMOVE, keep it for next optimize for XMX.
 #if defined(GGML_SYCL_SUPPORT_XMX) && !defined(GGML_SYCL_FORCE_MMQ)
