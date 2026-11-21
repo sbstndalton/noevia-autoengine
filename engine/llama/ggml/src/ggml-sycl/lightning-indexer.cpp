@@ -144,6 +144,185 @@ static void lightning_indexer_f32_sycl(
         });
 }
 
+// Batch-tiled + causal-mask-skipping Lightning Indexer (GGML_SYCL_INDEXER_TILED=1).
+// Each subgroup processes up to BQ=16 query batch tokens for one (i_stream, i_kv),
+// reading and dequantizing K[i_kv] ONCE (16x less K VRAM traffic in prefill, 5x less in MTP d=4)
+// and short-circuiting entirely when all BQ tokens in the tile are masked out (-inf).
+// Bitwise identical to lightning_indexer_f32_sycl.
+static void lightning_indexer_f32_tiled_sycl(
+        const char * q, const char * k, const char * w, const char * m, float * dst,
+        int64_t n_embd, int64_t n_head, int64_t n_batch, int64_t n_stream, int64_t n_kv,
+        int64_t nem3,
+        int64_t nbq1, int64_t nbq2, int64_t nbq3,
+        int64_t nbk2, int64_t nbk3,
+        int64_t nbw1, int64_t nbw3,
+        int64_t nbm1, int64_t nbm3,
+        int64_t nb1, int64_t nb3,
+        ggml_type k_type,
+        queue_ptr stream) {
+
+    constexpr int64_t LANES = WARP_SIZE;
+    constexpr int64_t ELEMS_PER_LANE = 8;
+    constexpr int64_t ROWS_PER_BLOCK = 4;
+    constexpr int64_t BLOCK_SIZE = ROWS_PER_BLOCK * LANES;
+    constexpr int64_t BQ = 16;
+
+    const int64_t n_btiles = (n_batch + BQ - 1) / BQ;
+    const int64_t n_rows = n_btiles * n_stream * n_kv;
+    const int64_t n_blocks = (n_rows + ROWS_PER_BLOCK - 1) / ROWS_PER_BLOCK;
+
+    stream->parallel_for(
+        sycl::nd_range<1>(
+            sycl::range<1>(n_blocks * BLOCK_SIZE),
+            sycl::range<1>(BLOCK_SIZE)),
+        [=](sycl::nd_item<1> item) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
+            const int64_t ir   = item.get_global_id(0);
+            const int64_t lane = ir % LANES;
+            const int64_t row  = ir / LANES;
+            if (row >= n_rows) {
+                return;
+            }
+
+            const sycl::sub_group sg = item.get_sub_group();
+            const int64_t i_bs     = row / n_kv;
+            const int64_t i_kv     = row % n_kv;
+            const int64_t i_btile  = i_bs / n_stream;
+            const int64_t i_stream = i_bs % n_stream;
+            const int64_t b0       = i_btile * BQ;
+            const int64_t b_cnt    = sycl::min<int64_t>(BQ, n_batch - b0);
+            const int64_t dst_s1   = nb1 / sizeof(float);
+            const int64_t dst_s3   = nb3 / sizeof(float);
+
+            // Step 1: check causal mask across the BQ query tokens before touching K or Q
+            float mv_lane = 0.0f;
+            bool  fin_lane = false;
+            if (lane < b_cnt) {
+                const sycl::half * m_row = (const sycl::half *) (m + (b0 + lane)*nbm1 + (i_stream % nem3)*nbm3);
+                mv_lane  = static_cast<float>(m_row[i_kv]);
+                fin_lane = sycl::isfinite(mv_lane);
+            }
+            if (!sycl::any_of_group(sg, fin_lane)) {
+                if (lane < b_cnt) {
+                    const int64_t dst_idx = i_kv + (b0 + lane)*dst_s1 + i_stream*dst_s3;
+                    dst[dst_idx] = mv_lane;
+                }
+                return;
+            }
+
+            // Step 2: load & dequantize K[i_kv] ONCE for all active tokens in this tile
+            const char * k_base = k + i_kv*nbk2 + i_stream*nbk3;
+            float k_local[ELEMS_PER_LANE];
+            if (k_type == GGML_TYPE_F16) {
+                const sycl::half * k_row = (const sycl::half *) k_base;
+#pragma unroll
+                for (int64_t j = 0; j < ELEMS_PER_LANE; ++j) {
+                    k_local[j] = static_cast<float>(k_row[lane*ELEMS_PER_LANE + j]);
+                }
+            } else if (k_type == GGML_TYPE_F32) {
+                const float * k_row = (const float *) k_base;
+#pragma unroll
+                for (int64_t j = 0; j < ELEMS_PER_LANE; ++j) {
+                    k_local[j] = k_row[lane*ELEMS_PER_LANE + j];
+                }
+            } else {
+                const int64_t lane_base = lane * ELEMS_PER_LANE;
+                switch (k_type) {
+                    case GGML_TYPE_BF16: {
+                        const sycl::ext::oneapi::bfloat16 * k_row = (const sycl::ext::oneapi::bfloat16 *) k_base;
+#pragma unroll
+                        for (int64_t j = 0; j < ELEMS_PER_LANE; ++j) {
+                            k_local[j] = static_cast<float>(k_row[lane_base + j]);
+                        }
+                    } break;
+                    case GGML_TYPE_Q4_0:
+                    case GGML_TYPE_Q4_1:
+                    case GGML_TYPE_Q5_0:
+                    case GGML_TYPE_Q5_1: {
+#pragma unroll
+                        for (int64_t j = 0; j < ELEMS_PER_LANE; ++j) {
+                            const int64_t idx = lane_base + j;
+                            const int64_t ib  = idx / QK4_0;
+                            const int iqs     = idx % (QK4_0/2);
+                            dfloat2 kv;
+                            if (k_type == GGML_TYPE_Q4_0) {
+                                dequantize_q4_0(k_base, ib, iqs, kv);
+                            } else if (k_type == GGML_TYPE_Q4_1) {
+                                dequantize_q4_1(k_base, ib, iqs, kv);
+                            } else if (k_type == GGML_TYPE_Q5_0) {
+                                dequantize_q5_0(k_base, ib, iqs, kv);
+                            } else {
+                                dequantize_q5_1(k_base, ib, iqs, kv);
+                            }
+                            k_local[j] = (idx % QK4_0) < (QK4_0/2) ? static_cast<float>(kv.x()) : static_cast<float>(kv.y());
+                        }
+                    } break;
+                    case GGML_TYPE_Q8_0: {
+#pragma unroll
+                        for (int64_t pair = 0; pair < ELEMS_PER_LANE / 2; ++pair) {
+                            const int64_t elem0 = lane_base + 2 * pair;
+                            dfloat2 kv;
+                            dequantize_q8_0(k_base, elem0 / QK8_0, elem0 % QK8_0, kv);
+                            k_local[2 * pair + 0] = static_cast<float>(kv.x());
+                            k_local[2 * pair + 1] = static_cast<float>(kv.y());
+                        }
+                    } break;
+                    case GGML_TYPE_IQ4_NL: {
+#pragma unroll
+                        for (int64_t pair = 0; pair < ELEMS_PER_LANE / 2; ++pair) {
+                            const int64_t elem0 = lane_base + 2 * pair;
+                            dfloat2 kv;
+                            dequantize_iq4_nl(k_base, elem0 / QK4_NL, elem0 % QK4_NL, kv);
+                            k_local[2 * pair + 0] = static_cast<float>(kv.x());
+                            k_local[2 * pair + 1] = static_cast<float>(kv.y());
+                        }
+                    } break;
+                    default:
+#pragma unroll
+                        for (int64_t j = 0; j < ELEMS_PER_LANE; ++j) {
+                            k_local[j] = 0.0f;
+                        }
+                        break;
+                }
+            }
+
+            // Step 3: score each active batch token against cached k_local[8]
+            for (int64_t b = 0; b < b_cnt; ++b) {
+                const float mv = sycl::select_from_group(sg, mv_lane, static_cast<uint32_t>(b));
+                const int64_t i_batch = b0 + b;
+                const int64_t dst_idx = i_kv + i_batch*dst_s1 + i_stream*dst_s3;
+                if (!sycl::isfinite(mv)) {
+                    if (lane == 0) {
+                        dst[dst_idx] = mv;
+                    }
+                    continue;
+                }
+
+                const char  * q_base = q + i_batch*nbq2 + i_stream*nbq3;
+                const float * w_base = (const float *) (w + i_batch*nbw1 + i_stream*nbw3);
+
+                float score = 0.0f;
+                for (int64_t h = 0; h < n_head; ++h) {
+                    const float * q_row = (const float *) (q_base + h*nbq1);
+                    float dot = 0.0f;
+#pragma unroll
+                    for (int64_t j = 0; j < ELEMS_PER_LANE; ++j) {
+                        const int64_t i = lane*ELEMS_PER_LANE + j;
+                        if (i < n_embd) {
+                            dot += q_row[i] * k_local[j];
+                        }
+                    }
+                    dot = sycl::reduce_over_group(sg, dot, sycl::plus<float>());
+                    if (lane == 0) {
+                        score += sycl::max(dot, 0.0f) * w_base[h];
+                    }
+                }
+                if (lane == 0) {
+                    dst[dst_idx] = score + mv;
+                }
+            }
+        });
+}
+
 void ggml_sycl_op_lightning_indexer(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
     scope_op_debug_print scope_dbg_print(__func__, dst, /*num_src=*/4);
     const ggml_tensor * q = dst->src[0];
@@ -183,6 +362,20 @@ void ggml_sycl_op_lightning_indexer(ggml_backend_sycl_context & ctx, ggml_tensor
 
     GGML_ASSERT(n_embd == WARP_SIZE * 8);
 
+    if (g_ggml_sycl_indexer_tiled > 0 && n_batch >= 2) {
+        lightning_indexer_f32_tiled_sycl(
+                (const char *) q->data, (const char *) k->data,
+                (const char *) w->data, (const char *) m->data, (float *) dst->data,
+                n_embd, n_head, n_batch, n_stream, n_kv, nem3,
+                nbq1, nbq2, nbq3,
+                nbk2, nbk3,
+                nbw1, nbw3,
+                nbm1, nbm3,
+                nb1, nb3,
+                k->type,
+                ctx.stream());
+        return;
+    }
     lightning_indexer_f32_sycl(
             (const char *) q->data, (const char *) k->data,
             (const char *) w->data, (const char *) m->data, (float *) dst->data,

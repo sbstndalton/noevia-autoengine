@@ -103,6 +103,7 @@ extern int g_ggml_sycl_xmx_gather_types;
 extern int g_ggml_sycl_iq4nl_ncols;
 // 0 (default): BF16 mat-vec only for 1 column (DMMV); 1: BF16 x 2..8 columns in one pass (MTP verify rows); 2: also 1 column
 extern int g_ggml_sycl_bf16_ncols;
+extern int g_ggml_sycl_indexer_tiled;
 // the BF16 multi-column mat-vec takes this call (row length a multiple of 8 bf16 = 16-byte loads)
 static inline bool ggml_sycl_bf16_ncols_ok(const ggml_tensor * src0, int64_t ncols_dst) {
     return g_ggml_sycl_bf16_ncols > 0 && src0->ne[0] % 8 == 0 && ncols_dst <= 8 &&
