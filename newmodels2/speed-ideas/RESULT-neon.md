@@ -317,3 +317,23 @@ Image `autoengine-llama:5f60181-speed-r5-l` (`ff71c24a`), conf `ladder-speed5-27
     - `49152-1`: **`pp = 141.14`, `tg = 16.68` (`171.65 ms/pass`, `acc=42/56`, `sha=e083b74b5dce`)** vs `14d` (`r5-j`): `140.48 / 15.74` (`174.07 ms/pass`) -> **`+6.0% tg`, `-1.4% ms/pass`**.
     - `194560-1`: **`pp = 116.18`, `tg = 11.44` (`183.57 ms/pass`, `acc=34/49`, `sha=d2032bcfcb5e`)** vs `14d` (`r5-j`): `116.89 / 10.46` (`200.81 ms/pass`) -> **`-8.6% ms/pass` (`-17.24 ms/pass`), `+9.4% tg`!** **KEEP `r5-l` CPU MoE changes!**
 - **Fix #1 (building in `speed-r5-m`)**: Replaced `s8 x s8` Q8_0-only DPAS with **Xe2 XMX `dpas.hf.hf.8.8` (`fp16 x fp16 -> fp32`, `<1e-7` NMSE)** supporting **`GGML_TYPE_F32` (Flash-Next!), `F16`, `BF16`, AND `Q8_0`** + ported upstream PR `#32456` column-blocked `gated_delta_net` (`GGML_SYCL_GDN_COLS`, B50 auto threshold `>=512` warps).
+
+## Experiment 18 — Priority #2 Diagnostic: Flash-Next `262,144` `GGML_SCHED_TIMELINE` Anatomy & `-b 2048 -ub 1024` (`18c2`, `18d`, `speed-r5-l`)
+
+- **`18c2` (`-b 1024 -ub 512`, `GGML_SCHED_TIMELINE=16`, `rc=0`, 467 s)**: `49152-1 pp=132.43 / tg=16.61` (`sha=e083b74b5dce`).
+  - **Prefill (`rows=512`, `3,685.2 ms/ubatch`)**: **`upload = 1,841.0 ms (50.0%, 16.53 GB/ubatch PCIe weight streaming!)`**, `launch = 906.4 ms (24.6%)`, `gpu_wait = 761.1 ms (20.6%)`, `d2d = 161.3 ms (4.4%)`, `cpu = 12.0 ms (0.3%)`.
+  - **MTP draft (`sched=19, rows=1`)**: `3.75 ms/tok` (`18.8 ms/pass` = only ~10% of decode).
+- **`18d` (`-b 2048 -ub 1024`, `GGML_SCHED_TIMELINE=4`, `rc=0`, 331 s)**:
+  - **`49152-1` prefill: `141.14 -> 171.99 tok/s (+21.9%!)`** (**64/64 EXACT MATCH `9a9617000341`** vs `14b`!), wall time cut `-136 s` (`467 -> 331 s`). (Decode `tg=14.41` vs `16.68` because `-ub 1024` bumped 1 GPU layer to CPU: `ready GPU0 13,296` vs `13,952 MiB`.)
+  - **EXACT Decode Anatomy (`sched=18, rows=5`, `wall = 227.9–233.3 ms/pass`, `splits=63, cpu_splits=31`)**:
+    - **`cpu = 128.5–131.7 ms (56.4%)`**: 28 CPU-overflow MoE layers (`~4.6 ms/layer`) running on `-t 16` (leaving 8 of 24 physical cores on Ultra 9 285HX idle!).
+    - **`gpu_wait = 79.1–80.0 ms (34.7%)`**: 20 GPU MoE layers (`~2.5–2.9 ms/layer`, `3@L20 = 12.4 ms`) + 28 GPU attn/GDN layers (`0.75 ms/GDN`, `1.20 ms/attn+idx`).
+    - `launch = 13.4–14.6 ms (6.1%)`, `h2d+d2h+d2d = 3.7 ms (1.6%)`, `tail_wait = 3.0 ms (1.3%)`.
+
+## Experiment 19a — `speed-r5-m` (`2651340f`) Verification Gate (`LIGHTNING_INDEXER` DPAS Fix + `#32456` Column-Blocked GDN)
+
+Job `1200-speed5-19a-r5m-gate-smoke` (`rc=0`):
+- **`test-backend-ops -b SYCL0 -o LIGHTNING_INDEXER -p "nh=4.*type_K=(f32|f16|bf16|q8_0)"` (`GGML_SYCL_INDEXER_DPAS=1`)**: **`24/24 tests passed`** (fixes `18a` `s8` `1.57e-5 > 1e-6` failure AND adds `F32` support for Flash-Next `qwen4exp.cpp` `gather_pooled`, fixing `18b`!).
+- **`test-backend-ops -b SYCL0 -o GATED_DELTA_NET` (`GGML_SYCL_GDN_COLS=0` auto)**: **`43/43 tests passed`** (`[sycl-gdn-blocked]` active with `C=4, warps=2`).
+- **Smokes**: `ladder-speed5-fn262k-m` PASSED (`ready GPU0 = 13,952 MiB`), `ladder-speed5-27b-g262-m` PASSED (`ready GPU0 = 14,157 MiB`).
+- Queued: `19b` (FN262K DPAS+GDN A/B, running), `19c` (27B 262K GDN A/B), `20a/20b` (`speed-r5-n` `e4de14b1`: CPU MMID empty-split & selective `from_float` + MoE cache `NEG_SLOT=-1` + sorted coalesced seed + periodic adapt + `-t 24`).

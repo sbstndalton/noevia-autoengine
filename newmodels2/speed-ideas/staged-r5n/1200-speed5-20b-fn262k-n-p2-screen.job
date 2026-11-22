@@ -1,0 +1,17 @@
+#!/bin/bash
+# evalq: timeout=5400 est=35 idle=4800 lock=yes containers=eval-srv-ladder-speed5-fn262k-n
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 \
+  SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-n fn262k-n-p2 \
+  "base-t24|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SCHED_TIMELINE=4|-t 24||sycl-indexer-dpas" \
+  "base-t24-ub1024|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0|-t 24 -b 2048 -ub 1024||sycl-indexer-dpas" \
+  "cache-neg-adapt|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=8500,8000 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e GGML_SCHED_TIMELINE=4|--cpu-moe --moe-cache-mib 16500 --moe-cache-cpu-share 1.0 -ts 50,50 -t 24|moe-cache-opt|sycl-indexer-dpas" \
+  "cache-neg-ub1024|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=8500,8000 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1|--cpu-moe --moe-cache-mib 16500 --moe-cache-cpu-share 1.0 -ts 50,50 -t 24 -b 2048 -ub 1024|moe-cache-opt|sycl-indexer-dpas"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-n
+for a in base-t24 cache-neg-adapt; do
+  LOG="$RES/timing-fn262k-n-p2-$a/server.log"
+  echo "=== TIMELINE & CACHE STATS: $a ==="
+  grep -E "llama_moe_cache:|sched_timeline:.*rows=[2-6] " "$LOG" 2>/dev/null | tail -n 12 || true
+done
