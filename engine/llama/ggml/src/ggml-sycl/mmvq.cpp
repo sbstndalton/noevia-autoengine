@@ -2852,6 +2852,157 @@ static void mul_mat_vec_q_moe(
     }
 }
 
+// Specialized IQ3_XXS MoE MMVQ kernel:
+// 1. Loads iq3xxs_grid[256] (1 KB) into work-group SLM once per work-group (zero global LUT traffic).
+// 2. Uses 4 warps/work-group (MMV_Y=4) to amortize SLM fill and raise Xe2 occupancy.
+// 3. When grouped (cnt > 1), decodes each IQ3_XXS sub-block ONCE and accumulates dp4a across all cnt tokens.
+static void launch_mul_mat_vec_q_moe_iq3_xxs_slm(
+    const void * vx_base, const void * vy_base, const int32_t * ids_dev,
+    float * dst_base, const int ncols, const int nrows, const int n_experts_used,
+    const size_t expert_weight_stride, const size_t dst_row_stride,
+    const size_t src1_row_stride,
+    dpct::queue_ptr stream,
+    const int n_tokens, const size_t ids_token_stride,
+    const size_t dst_token_stride, const size_t src1_token_stride,
+    const bool grouped) {
+    constexpr int MMV_Y_IQ3 = 4;
+    const int block_num_y = (nrows + MMV_Y_IQ3 - 1) / MMV_Y_IQ3;
+    const sycl::range<3> block_nums((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) block_num_y);
+    const sycl::range<3> block_dims(1, MMV_Y_IQ3, WARP_SIZE);
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        GGML_LOG_INFO("[sycl-moe-iq3-slm] IQ3_XXS SLM codebook MoE MMVQ active (mmv_y=%d, warp=%d, grouped=%d)\n",
+            MMV_Y_IQ3, WARP_SIZE, grouped ? 1 : 0);
+    }
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<uint32_t, 1> grid_slm(sycl::range<1>(256), cgh);
+        cgh.parallel_for(
+            sycl::nd_range<3>(block_nums * block_dims, block_dims),
+            [=](sycl::nd_item<3> item_ct1) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
+                // Cooperatively fill 256-entry iq3xxs_grid into SLM BEFORE any early return (no barrier divergence)
+                const int lid = (int) (item_ct1.get_local_id(1) * WARP_SIZE + item_ct1.get_local_id(2));
+                constexpr int lsize = MMV_Y_IQ3 * WARP_SIZE;
+                for (int k = lid; k < 256; k += lsize) {
+                    grid_slm[k] = iq3xxs_grid[k];
+                }
+                item_ct1.barrier(sycl::access::fence_space::local_space);
+
+                const int tok_idx    = item_ct1.get_group(0);
+                const int expert_idx = item_ct1.get_group(1);
+                const int i02        = *(const int32_t *) ((const char *) ids_dev + (size_t) tok_idx * ids_token_stride + (size_t) expert_idx * sizeof(int32_t));
+
+                const int row = item_ct1.get_group(2) * MMV_Y_IQ3 + item_ct1.get_local_id(1);
+                if (row >= nrows) {
+                    return;
+                }
+
+                if (i02 == -1) {
+                    if (item_ct1.get_local_id(2) == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row] = 0.0f;
+                    }
+                    return;
+                }
+
+                uint8_t m_tok[MMID_GROUP_MAX_TOK];
+                uint8_t m_slot[MMID_GROUP_MAX_TOK];
+                int cnt = 1;
+                m_tok[0]  = (uint8_t) tok_idx;
+                m_slot[0] = (uint8_t) expert_idx;
+
+                if (grouped && n_tokens > 1 && n_tokens <= MMID_GROUP_MAX_TOK && n_experts_used <= 16) {
+                    if (!mmid_group_collect(ids_dev, n_tokens, n_experts_used, ids_token_stride,
+                                            tok_idx, expert_idx, i02, m_tok, m_slot, cnt)) {
+                        return;
+                    }
+                }
+
+                const char * vx = (const char *) vx_base + (size_t) i02 * expert_weight_stride;
+                const int blocks_per_row = ncols / QK_K;
+                constexpr int qi = QI3_XXS / 2;
+                constexpr int vdr = VDR_IQ3_XXS_Q8_1_MMVQ;
+                constexpr int blocks_per_warp = (vdr * WARP_SIZE + qi - 1) / qi;
+                const block_iq3_xxs * x = (const block_iq3_xxs *) vx;
+                const uint32_t * slm_ptr = grid_slm.get_multi_ptr<sycl::access::decorated::no>().get();
+
+                if (cnt == 1) {
+                    const block_q8_1 * y = (const block_q8_1 *) ((const char *) vy_base + (size_t) tok_idx * src1_token_stride + (size_t) expert_idx * src1_row_stride);
+                    float tmp = 0.0f;
+                    for (int i = item_ct1.get_local_id(2) / (qi / vdr); i < blocks_per_row; i += blocks_per_warp) {
+                        const int ibx = row * blocks_per_row + i;
+                        const int iby = i * (QK_K / QK8_1);
+                        for (size_t elem = 0; elem < qi / vdr; elem += WARP_SIZE) {
+                            const int iqs = elem + vdr * (item_ct1.get_local_id(2) % (qi / vdr));
+                            tmp += vec_dot_iq3_xxs_q8_1(&x[ibx], &y[iby], iqs, slm_ptr);
+                        }
+                    }
+#pragma unroll
+                    for (int mask = WARP_SIZE / 2; mask > 0; mask >>= 1) {
+                        tmp += dpct::permute_sub_group_by_xor(item_ct1.get_sub_group(), tmp, mask);
+                    }
+                    if (item_ct1.get_local_id(2) == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row] = tmp;
+                    }
+                    return;
+                }
+
+                // Multi-token grouped path: decode IQ3_XXS weight sub-block ONCE from SLM and dot against all cnt tokens
+                float tmp[MMID_GROUP_MAX_TOK] = {};
+                for (int i = item_ct1.get_local_id(2) / (qi / vdr); i < blocks_per_row; i += blocks_per_warp) {
+                    const int ibx = row * blocks_per_row + i;
+                    const int iby = i * (QK_K / QK8_1);
+                    const block_iq3_xxs * bq2 = &x[ibx];
+                    const float bd = (float) bq2->d;
+                    for (size_t elem = 0; elem < qi / vdr; elem += WARP_SIZE) {
+                        const int ib32 = (int) (elem + vdr * (item_ct1.get_local_id(2) % (qi / vdr)));
+                        const uint8_t  * q3  = bq2->qs + 8 * ib32;
+                        const uint16_t * gas = (const uint16_t *) (bq2->qs + QK_K / 4) + 2 * ib32;
+                        uint32_t aux32 = gas[0] | (gas[1] << 16);
+                        int gl[4], gh[4];
+#pragma unroll
+                        for (int l = 0; l < 4; ++l) {
+                            const uint32_t grid1 = slm_ptr[q3[2 * l + 0]];
+                            const uint32_t grid2 = slm_ptr[q3[2 * l + 1]];
+                            const uint32_t sign_bits = iq_sign_bits(aux32);
+                            const uint32_t signs0 = iq_sign_mask(sign_bits);
+                            const uint32_t signs1 = iq_sign_mask(sign_bits >> 4);
+                            gl[l] = (int) ((grid1 ^ signs0) + (signs0 & 0x01010101));
+                            gh[l] = (int) ((grid2 ^ signs1) + (signs1 & 0x01010101));
+                            aux32 >>= 7;
+                        }
+                        const float d_base = bd * (0.5f + aux32) * 0.5f;
+                        for (int c = 0; c < cnt; ++c) {
+                            const block_q8_1 * yc = (const block_q8_1 *) ((const char *) vy_base +
+                                (size_t) m_tok[c] * src1_token_stride + (size_t) m_slot[c] * src1_row_stride);
+                            const int8_t * q8 = yc[iby + ib32].qs;
+                            int sumi = 0;
+#pragma unroll
+                            for (int l = 0; l < 4; ++l) {
+                                sumi = dpct::dp4a(gl[l], *((const int *) q8 + 2 * l + 0), sumi);
+                                sumi = dpct::dp4a(gh[l], *((const int *) q8 + 2 * l + 1), sumi);
+                            }
+                            tmp[c] += (d_base * yc[iby + ib32].ds[0]) * sumi;
+                        }
+                    }
+                }
+                for (int c = 0; c < cnt; ++c) {
+                    float s = tmp[c];
+#pragma unroll
+                    for (int mask = WARP_SIZE / 2; mask > 0; mask >>= 1) {
+                        s += dpct::permute_sub_group_by_xor(item_ct1.get_sub_group(), s, mask);
+                    }
+                    if (item_ct1.get_local_id(2) == 0) {
+                        float * dst_c = (float *) ((char *) dst_base +
+                            (size_t) m_tok[c] * dst_token_stride + (size_t) m_slot[c] * dst_row_stride);
+                        dst_c[row] = s;
+                    }
+                }
+            });
+    });
+}
+
 template <int qk, int qi, typename block_q_t, int vdr, vec_dot_q_sycl_t vec_dot_q_sycl>
 static void launch_mul_mat_vec_q_moe(
     const void * vx_base, const void * vy, const int32_t * ids_dev,
@@ -3027,11 +3178,22 @@ bool ggml_sycl_mul_mat_vec_q_id(
                 vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
                 expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
             return true;
-        case GGML_TYPE_IQ3_XXS:
-            launch_mul_mat_vec_q_moe<QK_K, QI3_XXS/2, block_iq3_xxs, VDR_IQ3_XXS_Q8_1_MMVQ, vec_dot_iq3_xxs_q8_1_moe>(
-                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
-                expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+        case GGML_TYPE_IQ3_XXS: {
+            static const bool use_slm = []() {
+                const char * v = std::getenv("GGML_SYCL_MOE_IQ3_SLM");
+                return v == nullptr || std::atoi(v) != 0;
+            }();
+            if (use_slm) {
+                launch_mul_mat_vec_q_moe_iq3_xxs_slm(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            } else {
+                launch_mul_mat_vec_q_moe<QK_K, QI3_XXS/2, block_iq3_xxs, VDR_IQ3_XXS_Q8_1_MMVQ, vec_dot_iq3_xxs_q8_1_moe>(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            }
             return true;
+        }
         case GGML_TYPE_IQ3_S:
             launch_mul_mat_vec_q_moe<QK_K, QI3_S/2, block_iq3_s, VDR_IQ3_S_Q8_1_MMVQ, vec_dot_iq3_s_q8_1_adapter>(
                 vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,

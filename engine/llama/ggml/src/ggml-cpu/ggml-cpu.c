@@ -1827,6 +1827,72 @@ static void ggml_compute_forward_mul_mat_id(
         }
     }
 
+    // Flat dynamic work-stealing across (active_expert, row_tile) for small-batch decode on asymmetric P+E CPUs.
+    // Reuses atomic_current_chunk memory: [0] = atomic counter, [1] = {n_active, max_cne1}, [2..] = active_experts[].
+    static int ggml_cpu_mmid_flat_env = -1;
+    if (ggml_cpu_mmid_flat_env < 0) {
+        const char * v = getenv("GGML_CPU_MMID_FLAT");
+        ggml_cpu_mmid_flat_env = (v == NULL) ? 1 : (atoi(v) != 0 ? 1 : 0);
+    }
+    const bool allow_flat = (ggml_cpu_mmid_flat_env != 0) && !ggml_is_numa() && (n_as >= 4) && !params->use_ref && (ids->ne[1] <= 8);
+
+    if (allow_flat) {
+        if (ith == 0) {
+            int32_t * meta = (int32_t *) atomic_current_chunk[1];
+            int32_t * active_experts = (int32_t *) atomic_current_chunk[2];
+            int32_t n_active = 0;
+            int32_t max_cne1 = 0;
+            for (int cur_a = 0; cur_a < n_as; ++cur_a) {
+                const int64_t c = matrix_row_counts[cur_a];
+                if (c > 0) {
+                    active_experts[n_active++] = cur_a;
+                    if (c > max_cne1) {
+                        max_cne1 = (int32_t) c;
+                    }
+                }
+            }
+            meta[0] = n_active;
+            meta[1] = max_cne1;
+            atomic_store_explicit((atomic_int *) atomic_current_chunk[0], 0, memory_order_relaxed);
+        }
+        ggml_barrier(params->threadpool);
+
+        const int32_t * meta = (const int32_t *) atomic_current_chunk[1];
+        const int32_t n_active = meta[0];
+        const int32_t max_cne1 = meta[1];
+        if (n_active > 0 && max_cne1 <= 8) {
+            const int32_t * active_experts = (const int32_t *) atomic_current_chunk[2];
+            const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+            const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+            const int64_t nr0 = ne01;
+            int64_t chunk0 = 64;
+            while (chunk0 > 16 && (int64_t) n_active * ((nr0 + chunk0 - 1) / chunk0) < (int64_t) nth * 4) {
+                chunk0 >>= 1;
+            }
+            const int64_t nchunk0 = (nr0 + chunk0 - 1) / chunk0;
+            const int64_t total_chunks = (int64_t) n_active * nchunk0;
+            atomic_int * flat_ctr = (atomic_int *) atomic_current_chunk[0];
+
+            for (;;) {
+                const int c = atomic_fetch_add_explicit(flat_ctr, 1, memory_order_relaxed);
+                if (c >= total_chunks) {
+                    break;
+                }
+                const int cur_a = active_experts[c / nchunk0];
+                const int64_t ith0 = c % nchunk0;
+                const int64_t ir0_start = ith0 * chunk0;
+                const int64_t ir0_end = MIN(ir0_start + chunk0, nr0);
+                const char * src0_cur = (const char *) src0->data + (size_t) cur_a * nb02;
+                ggml_compute_forward_mul_mat_id_one_chunk(
+                    dst, src0, src1, ids, cur_a,
+                    ir0_start, ir0_end, 0, matrix_row_counts[cur_a],
+                    src0_cur, matrix_rows, row_size, src1_cont, wdata
+                );
+            }
+            return;
+        }
+    }
+
     // reset current_chunk
     for (int cur_a = ith; cur_a < n_as; cur_a += nth) {
         atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);
