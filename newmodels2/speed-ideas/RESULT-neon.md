@@ -363,3 +363,38 @@ Job `1200-speed5-19b-fn262k-m-dpas-gdn-ab` (`rc=0`, 3971 s, `ladder-speed5-fn262
 - `base-t24` (`-t 24`, `-ub 512`, `TIMELINE=4`): `49152-1` = `151.88 pp (+2.1% vs 19b) / 13.19 tg` (`ms/pass=207.67`, `acc=41/57`, **64/64 exact `e083b74b5dce`**). Timeline `rows=5`: `wall=204.6–216.9 ms`, `cpu=105.6–116.3 ms` (down `-20 ms` vs `18d` `-t 16` `128.5–131.7 ms`), `gpu_wait=78.8–79.4 ms`, `launch=13.4–14.5 ms`; `sched=19` MTP draft had one `84.3 ms` timeline stall.
 - `base-t24-ub1024` (`-t 24`, `-b 2048 -ub 1024`): **`49152-1` prefill `196.36 pp (+32.0% vs 19b 148.77, +39.1% vs 18d 141.14!)`** / `13.92 tg` (`ms/pass=215.56`, `acc=43/57`, exact match to `18d` `-ub 1024` `9a9617000341`).
 - **Root-cause finding**: static equal-chunk splitting in `ggml-cpu.c` (`nchunk0 = nth` when `nchunk0 < nth*4`) stalls all 8 fast P-cores behind the 16 slower E-cores on Core Ultra 9 285HX, hurting `-t 24` decode vs `-t 16` (`191.31 ms/pass`). Fixed in **`speed-r5-o` (`99b6cf00`)** via flat dynamic work-stealing (`GGML_CPU_MMID_FLAT=1`), plus XeMaya-style zero-overhead prompt-routed MoE cache warming (`LLAMA_MOE_CACHE_PROMPT_WARM=1`) and SYCL `IQ3_XXS` SLM codebook MoE MMVQ (`GGML_SYCL_MOE_IQ3_SLM=1`).
+
+### 2026-11-22 — `20c` & `20c2` (`speed-r5-n`, `e4de14b1`): Flash-Next `262K` Cache Fix Attempts (`rc=127` / `rc=96`) + `cache-neg-ub1024` BREAKTHROUGH
+- **`20c` (`rc=127`, 15 s)**: typo path `$HOME/noevia-work/evals/gpu2.sh` (missing).
+- **`20c2` (`rc=96`, 362 s)**:
+  - **Root cause #2**: `bash ".../ladder/gpu2.sh" smoke` is a no-op (library must be sourced; smokes must call `speed5-run-arm.sh`).
+  - **Root cause #3**: `DEV_MIB=10000,6800` booted at `ready GPU0 = 14,103 MiB` and peaked at **`15,628 MiB`** during graph alloc (`+1,525 MiB` runtime compute/scratch growth on SYCL0 -> `128 MiB` over the `15,500 MiB` guard -> `rc=96` on `cache-neg-adapt` and `cache-neg-nopin`).
+  - **BIG WIN from `20c2` Arm 2 (`cache-neg-ub1024`, `DEV_MIB=9200,5600`, `--moe-cache-mib 14800`, `-ts 50,50`, `-b 2048 -ub 1024`, `-t 16`) — PASSED `rc=0`!**:
+    - **`49152-1`**: **`pp = 172.23 tok/s (+15.8% vs 19b 148.77)` / `tg = 17.56 tok/s (+17.3% vs 19b 14.97, +26.1% vs 20b base-t24-ub1024 13.92!)`**, **`ms/pass = 170.82`** (`-44.7 ms/pass` vs `20b`!), `acc = 43/55`, **64/64 exact match (`9a9617000341`)** to `18d`/`20b` `-ub 1024`!
+    - **Memory**: `ready GPU0 = 13,303 MiB`, `peak GPU0 = 15,290 MiB (< 15,500 MiB)`.
+    - **Imbalance spotted**: `-ts 50,50` with `DEV_MIB=9200,5600` gave SYCL0 `48.2%` resident experts (25 layers) vs SYCL1 only **`25.5%`** (23 layers, MTP eats `3,265 MiB` on SYCL1). Rebalancing to `-ts 58,42` (15.5G offline-prod) or `-ts 18,82` (4.5G prod-up) equalizes per-layer hit coverage across both cards!
+- **3+ Logged Fixes applied & queued**:
+  - Fix #1 (20a/20b `rc=6` SYCL1 OOM): rebalance `DEV_MIB` & `-ts` off SYCL1 to preserve `>=1.4 GiB` MTP headroom.
+  - Fix #2 (20c `rc=127` / 20c2 no-op smoke): call `speed5-run-arm.sh` directly.
+  - Fix #3 (20c2 `rc=96` GPU0 `15628>15500`): size `SYCL0 DEV_MIB` with `>=1.6 GiB` (`-ub 512`) / `>=2.0 GiB` (`-ub 1024`) compute headroom (`8800,6600` for 15.5G, `1000,2600` for 4.5G prod-up).
+  - Rerun queued: `20d` (prod-safe 4.5G reserve, running now — BOTH smoke 1 `2860 MiB` & smoke 2 `2517 MiB` PASSED!), `20e` staged for 15.5G post-release window.
+
+### 2026-11-22 — Priority #3 Old-vs-New Regression Bisect (`11b` `2dd4f55-master` vs `11d` `speed-r5-f` vs `262K`)
+- **`11b` (`2dd4f55-master`, `CTX=57344`, `f16` KV, `SPARSE_FA=1 MAX_ROWS=4 TOP_K_MASK=1`, MTP d=2)**: `49152-1` = `148.69 pp / 18.91 tg` (`128.79 ms/pass`, `acc=57/75`, `sha=413e04522e85`).
+- **`11d` (`speed-r5-f`, `CTX=57344`, `f16` KV, `MMVQ_MAX_TOKENS=3`, NO `SPARSE_FA`/`TOP_K_MASK`, MTP d=2)**: `49152-1` = `149.82 pp / 17.24 tg` (`141.26 ms/pass`, `acc=57/75`, `sha=413e04522e85`).
+- **Root cause (NO engine regression!)**:
+  1. The `-12.47 ms/pass` (`18.91 -> 17.24 tg`) gap between `11b` and `11d` was solely because `11d` omitted `GGML_SYCL_SPARSE_FA=1` and `GGML_SYCL_TOP_K_MASK=1` (exact same `acc=57/75` and `sha`).
+  2. The remaining gap from `57K` (`18.91 tg / 128.8 ms/pass`) to `262K` (`14.97–17.56 tg / 170–191 ms/pass`) is VRAM displacement: `262K` `q8_0` KV + compute uses `+4.0 GiB` more VRAM than `57K`, pushing ~5 more MoE layers onto CPU (`+28 ms/pass`), plus MTP `n_max=4` activates more unique CPU experts per pass.
+
+### 2026-11-22 — Project Maya (`mw00/project-maya` v1.1.73) Source Audit
+Cloned read-only to `/srv/noevia-models/b50-scratch/speed5/ref/project-maya` and audited all 4 owner-requested areas against `speed-ideas-5`:
+1. **CPU Expert Kernels (`src/kernels/cpu/{iq3v_avx2.inc,iq2v_avx2.inc,iq_avx2.cpp,q2_avx2.cpp}`)** -> **ADOPT (100% BIT-EXACT port in `speed-r5-p`)**:
+   - Exact Flash-Next expert quant census (144 tensors): `ffn_down_exps` = **30 `Q2_0` + 18 `IQ4_NL`**; `ffn_gate/up_exps` = **26 `IQ3_S` + 20 `IQ2_XS` + 20 `IQ2_S` + 18 `IQ2_XXS` + 12 `IQ3_XXS`**.
+   - Porting Maya SIMD block-ahead sign/scale/index decode (`prep3`/`prep2`/`prep2s`), port-5-free `tab4`/`tab8s` (`vpbroadcast`+`vpblendd`), `Sc16Tab`, dual `vpdpwssd` accumulators (`sumi[2*r+(c&1)]`), tile-precomputed `Q2_0` `ysum` (halves `vpdpbusd` on 30 down tensors!), and hoisted `IQ4_NL` `vpabsb` across all 7 types (`build-speed5-lib.sh` = 50 s build, verified bitwise-exact by `test-moe-cpu-mr`).
+2. **Expert Placement & Cache (`HY4_HOT`, `glm_heat_evict.cpp`)** -> **ADOPT (EXACT)**:
+   - Prompt-routed warming (`speed-r5-o` `LLAMA_MOE_CACHE_PROMPT_WARM=1`), balanced `-ts 58,42` (15.5G) / `-ts 18,82` (4.5G) split so both GPUs hold equal % experts, plus live periodic hit-rate/CPU-miss logging.
+   - **REJECT** Maya lossy shortcuts (`MAYA_GLM_MISS_SKIP_W`, `TRUNK_KEEP`, `ROUTE_AFFINITY`, `DEFER_CPU`): all change answers (violate token-parity rule).
+3. **Drafting Auto (`src/spec/draft_policy.cpp`)** -> **ADOPT (EXACT)**:
+   - Speculative verification is exact; test MTP `n_max=5..6` & hybrid `draft-mtp,ngram-mod` at 49K+ once CPU MoE + prompt-warm land.
+4. **KV-Spill (`src/hy4/hy4_spill.hpp`)** -> **N/A / SKIP**:
+   - Both Qwen3.8-27B (`262,144`, `h=0`, `14.28 GiB` GPU0) and Flash-Next (`262,144`, `4.64 GiB` `q8_0` KV) already fit 100% of `q8_0` KV in GPU VRAM at full native max context without YaRN or SSD/host spill.
