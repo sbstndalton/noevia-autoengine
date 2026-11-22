@@ -1701,6 +1701,28 @@ static void ggml_compute_forward_mul_mat_id(
 
     GGML_ASSERT(params->wsize >= (size_t)((char *) wdata_cur - (char *) params->wdata));
 
+    // Fast-path: when MoE cache leaves zero CPU misses in this layer (all ids < 0),
+    // skip from_float, atomic resets, barrier, and expert loop completely.
+    bool mmid_any_active = false;
+    for (int64_t iid1 = 0; iid1 < ids->ne[1] && !mmid_any_active; ++iid1) {
+        const char * id_row = (const char *) ids->data + iid1*ids->nb[1];
+        for (int id = 0; id < n_ids; ++id) {
+            if (*(const int32_t *) (id_row + id*ids->nb[0]) >= 0) {
+                mmid_any_active = true;
+                break;
+            }
+        }
+    }
+    if (!mmid_any_active) {
+        const int64_t total_out_rows = ids->ne[1] * n_ids;
+        for (int64_t r = ith; r < total_out_rows; r += nth) {
+            const int64_t id   = r % n_ids;
+            const int64_t iid1 = r / n_ids;
+            memset((char *) dst->data + id*nb1 + iid1*nb2, 0, ne0*sizeof(float));
+        }
+        return;
+    }
+
     if (src1->type != vec_dot_type) {
         char * wdata = params->wdata;
 
@@ -1723,6 +1745,7 @@ static void ggml_compute_forward_mul_mat_id(
             }
         }
 #else
+        const bool can_filter_rows = (ne13 == 1 && ne12 == ids->ne[1] && (ne11 == n_ids || ne11 == 1));
         const int64_t n_rows_ff = ne13 * ne12 * ne11;
         if (n_rows_ff >= nth) {
             for (int64_t r = ith; r < n_rows_ff; r += nth) {
@@ -1730,6 +1753,22 @@ static void ggml_compute_forward_mul_mat_id(
                 const int64_t t   = r / ne11;
                 const int64_t i12 = t % ne12;
                 const int64_t i13 = t / ne12;
+                if (can_filter_rows) {
+                    if (ne11 == n_ids) {
+                        if (*(const int32_t *) ((const char *) ids->data + i12*ids->nb[1] + i11*ids->nb[0]) < 0) {
+                            continue;
+                        }
+                    } else {
+                        bool tok_active = false;
+                        const char * id_row = (const char *) ids->data + i12*ids->nb[1];
+                        for (int id = 0; id < n_ids; ++id) {
+                            if (*(const int32_t *) (id_row + id*ids->nb[0]) >= 0) { tok_active = true; break; }
+                        }
+                        if (!tok_active) {
+                            continue;
+                        }
+                    }
+                }
                 from_float((float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11),
                            (void *)               (wdata + i13*nbw3 + i12*nbw2 + i11*nbw1),
                            ne10);
@@ -1738,7 +1777,22 @@ static void ggml_compute_forward_mul_mat_id(
             size_t bs = ggml_blck_size(vec_dot_type);
             for (int64_t i13 = 0; i13 < ne13; ++i13) {
                 for (int64_t i12 = 0; i12 < ne12; ++i12) {
+                    if (can_filter_rows && ne11 == 1) {
+                        bool tok_active = false;
+                        const char * id_row = (const char *) ids->data + i12*ids->nb[1];
+                        for (int id = 0; id < n_ids; ++id) {
+                            if (*(const int32_t *) (id_row + id*ids->nb[0]) >= 0) { tok_active = true; break; }
+                        }
+                        if (!tok_active) {
+                            continue;
+                        }
+                    }
                     for (int64_t i11 = 0; i11 < ne11; ++i11) {
+                        if (can_filter_rows && ne11 == n_ids) {
+                            if (*(const int32_t *) ((const char *) ids->data + i12*ids->nb[1] + i11*ids->nb[0]) < 0) {
+                                continue;
+                            }
+                        }
                         int64_t ne10_block_start = (ith * ne10/bs) / nth;
                         int64_t ne10_block_end   = ((ith + 1) * ne10/bs) / nth;
                         from_float((float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11 + ne10_block_start*bs*nb10),
