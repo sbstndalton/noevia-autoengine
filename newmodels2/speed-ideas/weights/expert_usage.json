@@ -1,0 +1,191 @@
+{
+ "decode_tokens": 3591,
+ "prefill_tokens": 15277,
+ "expert_bytes_mean_MB": 1.7461333333333333,
+ "layer_bytes_GiB_mean": 0.8326212565104166,
+ "top_fraction_route_share": {
+  "0.05": 0.2451707973637798,
+  "0.1": 0.39731098579782786,
+  "0.2": 0.6007460781583589,
+  "0.3": 0.7365166388192703,
+  "0.5": 0.9008209180358303
+ },
+ "entropy_bits_mean_of_9": 8.097863370783434,
+ "decode_never_routed_share": 0.0628662109375,
+ "decode_routed_le1_share": 0.0966796875,
+ "never_in_decode_or_prefill_share": 0.041951497395833336,
+ "never_decode_bytes_GiB": 2.6233434677124023,
+ "never_anywhere_bytes_GiB": 1.7818689346313477,
+ "decode_vs_prefill_freq_corr_mean": 0.35111282326037757,
+ "per_layer_top10pct_share": [
+  0.3508493455861877,
+  0.35213032581453635,
+  0.31893622946254524,
+  0.46438318017265384,
+  0.43600668337510445,
+  0.3848510164299638,
+  0.31556669451406294,
+  0.32820941241993873,
+  0.4068783068783069,
+  0.3998329156223893,
+  0.3840155945419103,
+  0.3773322194374826,
+  0.35959342801448063,
+  0.34859370648844334,
+  0.37644110275689224,
+  0.46814257866889447,
+  0.4038150932887775,
+  0.3330270119743804,
+  0.3646895015316068,
+  0.3689501531606795,
+  0.3677805625174046,
+  0.3548315232525759,
+  0.34132553606237814,
+  0.417181843497633,
+  0.41147312726260094,
+  0.3840434419381788,
+  0.3894736842105263,
+  0.3768031189083821,
+  0.3761904761904762,
+  0.3651629072681704,
+  0.3704817599554442,
+  0.4692007797270955,
+  0.40710108604845446,
+  0.3392369813422445,
+  0.3604566972988026,
+  0.3887496519075466,
+  0.40971874129768865,
+  0.3986911723753829,
+  0.3542467279309385,
+  0.45160122528543584,
+  0.46585909217488164,
+  0.43213589529379004,
+  0.4061264271790588,
+  0.4755499860763019,
+  0.4843776106934002,
+  0.4988025619604567,
+  0.49699248120300754,
+  0.5350877192982456
+ ],
+ "reuse_prev_token_mean": 0.36541620072686604,
+ "pair_lift_p99_sampled_layers": 31.466277024923,
+ "next_layer_pred_recall20_table_vs_static": [
+  0.318255846325167,
+  0.23656041202672606
+ ],
+ "cache_sim": [
+  {
+   "gib": 4,
+   "static_hit": 0.19067487936154418,
+   "static_all_hit_layers": 0.0013455827765404603,
+   "static_miss_layers_per_token": 47.935412026726056,
+   "layerfit_hit": 0.08333333333333333,
+   "layerfit_miss_layers_per_token": 44.0,
+   "lru_hit": 0.7193265126206384,
+   "lru_all_hit_layers": 0.20358899406087602
+  },
+  {
+   "gib": 8,
+   "static_hit": 0.3334725315515961,
+   "static_all_hit_layers": 0.015021807720861173,
+   "static_miss_layers_per_token": 47.27895322939867,
+   "layerfit_hit": 0.1875,
+   "layerfit_miss_layers_per_token": 39.0,
+   "lru_hit": 0.8505985523385301,
+   "lru_all_hit_layers": 0.38473227542687455
+  },
+  {
+   "gib": 12,
+   "static_hit": 0.45083286933927247,
+   "static_all_hit_layers": 0.050934948032665184,
+   "static_miss_layers_per_token": 45.55512249443207,
+   "layerfit_hit": 0.2916666666666667,
+   "layerfit_miss_layers_per_token": 34.0,
+   "lru_hit": 0.9077603006681515,
+   "lru_all_hit_layers": 0.519580549368968
+  },
+  {
+   "gib": 16,
+   "static_hit": 0.5657073589458055,
+   "static_all_hit_layers": 0.11039578693392725,
+   "static_miss_layers_per_token": 42.70100222717149,
+   "layerfit_hit": 0.3958333333333333,
+   "layerfit_miss_layers_per_token": 29.0,
+   "lru_hit": 0.9441907943578323,
+   "lru_all_hit_layers": 0.6561920007423905
+  },
+  {
+   "gib": 20,
+   "static_hit": 0.6743968077208612,
+   "static_all_hit_layers": 0.19796306607275427,
+   "static_miss_layers_per_token": 38.49777282850779,
+   "layerfit_hit": 0.5,
+   "layerfit_miss_layers_per_token": 24.0,
+   "lru_hit": 0.9646007331106162,
+   "lru_all_hit_layers": 0.7531087602078693
+  },
+  {
+   "gib": 24,
+   "static_hit": 0.7712010486265776,
+   "static_all_hit_layers": 0.3063868782479584,
+   "static_miss_layers_per_token": 33.29342984409799,
+   "layerfit_hit": 0.5833333333333334,
+   "layerfit_miss_layers_per_token": 20.0,
+   "lru_hit": 0.9774591685226429,
+   "lru_all_hit_layers": 0.8256194320712695
+  },
+  {
+   "gib": 28,
+   "static_hit": 0.852679565701559,
+   "static_all_hit_layers": 0.42660773942093544,
+   "static_miss_layers_per_token": 27.5228285077951,
+   "layerfit_hit": 0.6875,
+   "layerfit_miss_layers_per_token": 15.0,
+   "lru_hit": 0.9875266796585004,
+   "lru_all_hit_layers": 0.8943137527839644
+  },
+  {
+   "gib": 32,
+   "static_hit": 0.9210166109873794,
+   "static_all_hit_layers": 0.5903512435040832,
+   "static_miss_layers_per_token": 19.66314031180401,
+   "layerfit_hit": 0.7916666666666666,
+   "layerfit_miss_layers_per_token": 10.0,
+   "lru_hit": 0.9935655623608017,
+   "lru_all_hit_layers": 0.9429519302152932
+  },
+  {
+   "gib": 40,
+   "static_hit": 1.0,
+   "static_all_hit_layers": 1.0,
+   "static_miss_layers_per_token": 0.0,
+   "layerfit_hit": 1.0,
+   "layerfit_miss_layers_per_token": 0.0,
+   "lru_hit": 0.9974375927988122,
+   "lru_all_hit_layers": 0.976104305864885
+  }
+ ],
+ "per_request_pin": [
+  {
+   "gib": 8,
+   "n_requests": 12,
+   "prefill_pin": 0.5868011048827763,
+   "oracle_own_decode_pin": 0.8719303718324901,
+   "global_other_requests_pin": 0.4746083322284791
+  },
+  {
+   "gib": 16,
+   "n_requests": 12,
+   "prefill_pin": 0.751935202340828,
+   "oracle_own_decode_pin": 0.9852922046193048,
+   "global_other_requests_pin": 0.705800126250615
+  },
+  {
+   "gib": 24,
+   "n_requests": 12,
+   "prefill_pin": 0.8511329452007992,
+   "oracle_own_decode_pin": 0.9997429830287207,
+   "global_other_requests_pin": 0.8566998752333967
+  }
+ ]
+}

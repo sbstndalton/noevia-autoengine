@@ -59,3 +59,18 @@ Rules: real engine code with measured gain; every test prompt >= 49,152 tokens; 
 | `speed-r5-k` `MMID_GLU_FUSED` + `MMID_GROUPED` (`15a/15b`) | FN 262K 49K | `15.56 / 15.62 tg` (`+9.9% / +12.4% ms/vtok`) vs `base-k` `17.10 tg` | Near-tie tok 22 | **DROP as default** (Xe2 GRF spill on dual-weight IQ3/IQ2) |
 | **`speed-r5-l` `FA_ONEDNN_NOSYNC` + Xe2 DPAS `INDEXER_DPAS`** (building N5) | **Priority #1: BOTH 27B 241K & FN 262K** | Removes multi-GPU `fattn-onednn` serialization + 1× K-read Xe2 XMX DPAS `LIGHTNING_INDEXER` | Queuing `17a/17b` & `18a/18b` | **BUILDING** |
 | **Next CPU MoE (`speed-r5-m` planned)** | **Priority #1: FN 262K** | Route `nr1==1` (50–65% decode experts!) to existing 256-bit AVX-VNNI `_mr_n(..., 1)` + row-parallel `from_float` + `chunk_size=32` | Bitwise-exact | **READY TO BUILD AFTER r5-l** |
+
+## Weight-analysis track verdicts (2026-11-22, Sonnet, branch `weight-analysis`; details in `RESULT-weights.md`)
+
+| # | Source | Idea | Verdict | Evidence |
+|---|---|---|---|---|
+| W1 | Basalt / XeMaya / Maya `HY4_HOT` | Pin globally hot Flash-Next experts (`PIN_FRAC`, `flashnext-0300-hot.tsv`) | **DROP as main mechanism; set PIN_FRAC 0-0.25** | Sim @16 GiB: global pin 57% hit vs LRU 94%; own-prefill pin 75%; measured 94.08% (pin 0.5) vs 86.5% (pin 0.9) |
+| W2 | weights/trace | Why 94% hit gave no tg gain | **NEEDS TEST**: count layers with a miss per token + time per miss layer | At 94% route hit only 66% of layers are all-hit (16/48 layers still on the miss path); GPU byte floor 10 ms vs 60 ms measured |
+| W3 | Maya / MoE-Infinity lookahead | Predict layer l+1 experts from layer l | **NEEDS TEST (weak)** | recall@20 of 10 used: 0.32 (table) vs 0.24 (static top-20) |
+| W4 | weights | Prune cold Flash-Next experts | **DROP for now** | 6.3% never routed in 3,591 decode tokens (14 short chats), 4.2% in decode+prefill; need a 48K trace |
+| W5 | weights | Merge similar experts | **DROP** | max pairwise cosine 0.016-0.037 (orthogonal), norm unrelated to usage |
+| W6 | weights | BF16 -> Q8_0 load-time repack of Flash-Next `hc_*` (1.2 GiB/token), router, indexer | **NEEDS TEST** | rel RMSE 0.6-0.9%; -0.6 GiB of 4.4 GiB read per decode token; needs KL check, token parity will not hold |
+| W7 | imatrix-style | 27B equal-bytes mixed-bit re-allocation | **DROP until imatrix+KL** | Uniform-importance model gives -24% weight noise at equal bytes, but ignores activation importance the Unsloth mix likely used |
+| W8 | outlier channels | Special outlier-channel handling in quant kernels | **DROP** | Top 1% input channels hold 1-2% of energy/error in all big matrices; only tiny Q8_0 ssm_alpha/beta show 10-15x peaks |
+| W9 | layer redundancy | Layer skip in draft/MTP passes via cosine | **NEEDS TEST**: weights show no dead layer (writer norm +-15%); probe `llama-layer-cos` written, uncompiled | N5 build + one 49K job |
+| W10 | PLE table | `per_layer_token_embd` 26.8 GiB (38% of file) | **NO ACTION** | Hashed n-gram row gather (160 values/row), already prefetched; no VRAM or decode-bandwidth cost |
