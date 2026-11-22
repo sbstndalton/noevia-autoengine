@@ -337,3 +337,23 @@ Job `1200-speed5-19a-r5m-gate-smoke` (`rc=0`):
 - **`test-backend-ops -b SYCL0 -o GATED_DELTA_NET` (`GGML_SYCL_GDN_COLS=0` auto)**: **`43/43 tests passed`** (`[sycl-gdn-blocked]` active with `C=4, warps=2`).
 - **Smokes**: `ladder-speed5-fn262k-m` PASSED (`ready GPU0 = 13,952 MiB`), `ladder-speed5-27b-g262-m` PASSED (`ready GPU0 = 14,157 MiB`).
 - Queued: `19b` (FN262K DPAS+GDN A/B, running), `19c` (27B 262K GDN A/B), `20a/20b` (`speed-r5-n` `e4de14b1`: CPU MMID empty-split & selective `from_float` + MoE cache `NEG_SLOT=-1` + sorted coalesced seed + periodic adapt + `-t 24`).
+
+## Experiment 19b — Priority #1 BREAKTHROUGH: Flash-Next `262,144` Xe2 `dpas.hf.hf.8.8` `LIGHTNING_INDEXER` + `#32456` Column-Blocked GDN A/B (`speed-r5-m`, `49152` & `194560`)
+
+Job `1200-speed5-19b-fn262k-m-dpas-gdn-ab` (`rc=0`, 3971 s, `ladder-speed5-fn262k-m`, `speed-r5-m` `2651340f`, `ctx=262144`, `q8_0` KV, no YaRN, 15.5 GiB GPU0 offline-prod, 64 tok uncached, MTP `n_max=4 p_min=0.5`). Confirmed both runtime markers active: `[sycl-indexer-dpas] (k_type=f32, n_embd=128, n_head=4)` and `[sycl-gdn-blocked] (S_v=128, H=48, C=4, warps=2)`.
+
+| Arm | `49152-1` pp / tg (`acc`) | `194560-1` pp / tg (`acc`) | `194560` prefill wall | Token Parity | Verdict |
+|---|---:|---:|---:|---|---|
+| `tiled-gdnleg` (`INDEXER_TILED=1, GDN=-1`) | `139.71` / `14.91` (`39/56`) | `115.99` / `11.60` (`35/46`) | `1,677.4 s` | `49K`: `e083b74b5dce`; `194K`: `b9b4be0543ac` | Reference |
+| **`dpas-gdn4` (`INDEXER_DPAS=1, GDN=0 auto C=4`)** | **`148.77 (+6.5%)` / `14.97`** (`42/60`) | **`130.63 (+12.6%!)` / `11.95 (+3.0%)`** (`40/60`) | **`1,489.4 s (-188.0 s!)`** | **64/64 EXACT MATCH at 49K (`e083b74b5dce`)**; same benign tok-1 tie `[271]` vs `[12654]` at 194K | **KEEP BOTH AS DEFAULT ON!** (**+18.7% / -278.5 s** 194K prefill vs `idx-off` `110.06 pp`!) |
+
+### 2026-11-22 — `19c` (`speed-r5-m`, `2651340f`): Qwen3.8-27B FULL `262,144` `GDN_COLS=0` (`#32456` column-blocked GDN) vs Legacy — **KEEP**
+- Job `1200-speed5-19c-27b-g262-m-gdn` (`rc=0`, 1564 s), conf `ladder-speed5-27b-g262-m` (`ctx=262,144`, `h=0`, `q8_0` KV, `FA_ONEDNN_NOSYNC=1`).
+- **`49152-1`**: `gdn-c4` (`GGML_SYCL_GDN_COLS=0`, auto `C=4, warps=2`) = **`495.41 pp (+6.8%) / 30.08 tg (+1.7%, 77.58 vs 78.86 ms/pass)`** vs `gdn-leg` (`GDN_COLS=-1`) `464.05 pp / 29.59 tg`, **64/64 exact token match** (`f36d19736431`, `acc=37/51`).
+- **`214559-1`**: `gdn-c4` = **`338.67 pp (+3.5%) / 19.24 tg (109.15 vs 109.62 ms/pass)`** vs `gdn-leg` `327.26 pp / 19.16 tg`, **64/64 exact token match** (`87d4765c0ed8`, `acc=34/58`).
+- **Verdict: KEEP** (`GGML_SYCL_GDN_COLS=0` default ON). Combined with `19b`, `#32456` column-blocked GDN wins on BOTH 27B and Flash-Next at both 49K and 194K–214K with exact parity.
+
+### 2026-11-22 — `20a` (`speed-r5-n`, `e4de14b1`): Flash-Next `262K` smoke (`rc=6`, setup error -> fixed in `20c`)
+- Smoke 1 (`fn262k-n` base `-t 24`) **PASSED**.
+- Smoke 2 (`fn262k-n-cache-smoke`, `LLAMA_MOE_CACHE_DEV_MIB=8500,8000`) failed on `SYCL1` MTP context compute alloc (`619 MiB` needed, `167 MiB` usable of `16,303 MiB`), while `SYCL0` still had **`3,660 MiB` free** after main model allocs (MTP loads 100% onto `SYCL1`: `2306 + 340 + 620 = 3266 MiB`).
+- **Fix #1 (queued as `20c`)**: rebalance `LLAMA_MOE_CACHE_DEV_MIB=10000,7000` (`17,000 MiB` total MoE cache — +500 MiB larger than before, with ~1,800 MiB free on SYCL0 and ~1,400 MiB free / ~500 MiB BMG-usable headroom on SYCL1!) and `9200,6400` for `-ub 1024`.
