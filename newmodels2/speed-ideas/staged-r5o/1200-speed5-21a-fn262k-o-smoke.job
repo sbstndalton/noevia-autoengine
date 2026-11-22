@@ -1,0 +1,12 @@
+#!/bin/bash
+# evalq: timeout=1200 est=5 idle=1200 lock=yes containers=eval-srv-ladder-speed5-fn262k-o
+set -euo pipefail
+GPU2=/home/sebastian/noevia-work/agents/newmodels2/ladder/gpu2.sh
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+# Smoke 1: base (IQ3_XXS SLM + CPU flat MMID + DPAS + GDN)
+EXTRA_DOCKER_ARGS="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_CPU_MMID_FLAT=1 -e GGML_SYCL_MOE_IQ3_SLM=1" \
+  bash "$GPU2" smoke ladder-speed5-fn262k-o fn262k-o-base-smoke
+# Smoke 2: prompt-warm MoE cache (10000,6800)
+EXTRA_DOCKER_ARGS="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_CPU_MMID_FLAT=1 -e GGML_SYCL_MOE_IQ3_SLM=1 -e LLAMA_MOE_CACHE_DEV_MIB=10000,6800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e LLAMA_MOE_CACHE_PROMPT_WARM=1" \
+  EXTRA_SERVER_ARGS="--cpu-moe --moe-cache-mib 16800 --moe-cache-cpu-share 1.0 -ts 50,50 -t 16" \
+  bash "$GPU2" smoke ladder-speed5-fn262k-o fn262k-o-pwarm-smoke
