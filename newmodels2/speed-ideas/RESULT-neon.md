@@ -274,3 +274,46 @@ Job `1200-speed5-16a-27b-214k-skv` (`rc=0`, 1985 s, `ladder-speed5-27b-g241-h0`,
 |---|---:|---:|---:|---|---|
 | `vp2-st0` (`SHARED_KV=0`, `VERIFY_PLAN=2`) | `222.51` / `18.36` | `110.69` | `33/58` | Baseline (`4bedbc437653`, exact match to `12d`) | Reference |
 | **`skv2-st1` (`SHARED_KV=2`, `ST=1` 16B SLM staging)** | `221.94` / **`18.69 (+1.80%)`** | **`108.75 (-1.94 ms/pass)`** | `33/58` | **64/64 EXACT BIT-FOR-BIT MATCH (`4bedbc437653`)** | **KEEP for 241K deep ctx** (retest with `SHARED_KV_MIN_Q=2` to avoid `ne01=1` MTP draft overhead) |
+
+## Experiment 14 — Priority #1: 27B `241,664` `h=0` `-ub 512 --spec-draft-n-ubatch 24` (`16b/16c`, `speed-r5-g`)
+
+Jobs `1200-speed5-16b` (smoke `rc=0`, 31 s, `ready GPU0 = 15,170 MiB`) and `16c` (`rc=0`, 962 s, `ladder-speed5-27b-g241-h0-ub512`, `speed-r5-g`, `ctx=241664`, `h=0`, `q8_0` KV, 64 tok uncached, MTP d=2):
+
+| Depth | `12d` (`-ub 256, draft_ub=64`) pp / tg | **`16c` (`-ub 512, draft_ub=24`) pp / tg** | Delta | Parity | Verdict |
+|---|---:|---:|---|---|---|
+| `49,152` (`49152-1`) | `341.78` / `29.52` | **`430.46` / `29.31`** | **`+25.9% pp`**, flat tg | **64/64 EXACT MATCH (`f36d19736431`)** | **KEEP `-ub 512 --spec-draft-n-ubatch 24`** |
+| `214,559` (`214559-1`) | `221.66` / `18.42` | **`261.18` / `19.81`** | **`+17.8% pp` / `+7.5% tg`** | `87d4765c0ed8` (drafted 56; peak GPU0 `15,297 MiB`) | **KEEP** |
+
+## Experiment 15 — Priority #1: 27B `241,664` `h=0` `GGML_SYCL_FA_ONEDNN_NOSYNC=1` A/B (`17a/17b`, `speed-r5-l`)
+
+Image `autoengine-llama:5f60181-speed-r5-l` (`ff71c24a`, `+ GGML_SYCL_FA_ONEDNN_NOSYNC`, `+ GGML_SYCL_FA_DPAS_SHARED_KV=2`, `-ub 512 --spec-draft-n-ubatch 24`, `ctx=241664`, `h=0`, `q8_0` KV). Smoke `17a` passed (`rc=0`, 30 s, `ready GPU0 = 13,735 MiB`). Job `17b` (`rc=0`, 1744 s):
+
+| Arm | `49152-1` pp / tg (`ms/pass`) | `214559-1` pp / tg (`ms/pass`) | Parity (`49K` / `214K`) | GPU0 Peak | Verdict |
+|---|---:|---:|---|---:|---|
+| `sync-on` (`NOSYNC=0`) | `422.60` / `29.55` (`78.96`) | `260.68` / `20.33` (`106.87`) | `f36d19736431` / `87d4765c0ed8` | `13,861 MiB` | Reference |
+| **`sync-off` (`NOSYNC=1`)** | **`477.82 (+13.1%)` / `29.89` (`78.05`)** | **`329.67 (+26.5%)` / `19.83` (`109.57`)** | **64/64 EXACT BIT-FOR-BIT MATCH ON BOTH (`suite sha=b448f4005ddc`)** | `13,861 MiB` | **KEEP DEFAULT ON** (`-173 s` off 214K prefill!) |
+
+## Experiment 16 — Priority #1 BREAKTHROUGH: Qwen3.8-27B FULL NATIVE MAX CONTEXT `262,144` (`100% n_ctx_train`, `h=0`, ZERO Host-KV, `17c/17d`, `speed-r5-l`)
+
+Image `autoengine-llama:5f60181-speed-r5-l` (`ff71c24a`), conf `ladder-speed5-27b-g262-l` (`ctx=262144`, NO YaRN, `q8_0` KV, `LLAMA_KV_HOST_LAYERS=0`, `FA_ONEDNN_NOSYNC=1`, `SHARED_KV=2`, `FA_SHRINK_SCRATCH=1`, `-ub 512 --spec-draft-n-ubatch 24`, `-ts 14255,14255`, `PROD-LLAMA-OFFLINE` 15.5 GiB GPU0):
+
+- **`17c` smoke (`rc=0`, 45 s)**: booted cleanly at **FULL `262,144` native context** (`ready GPU0 = 14,157 MiB` — 1.3 GiB headroom under 15.5 GiB budget!).
+- **`17d` deep timing screen (`rc=0`, 781 s, 64 tok uncached)**:
+  - `49,152` (`49152-1`): **`pp = 482.84 tok/s`, `tg = 30.13 tok/s`** (**64/64 exact match `f36d19736431`** vs stock/kvhost-o/`17b`!)
+  - `214,559` (`214559-1`): **`pp = 331.67 tok/s`, `tg = 19.84 tok/s`** (**64/64 exact match `87d4765c0ed8`** vs `17b`, `GPU0 peak = 14,283 MiB`!)
+- **`17e` official `ctx-test.py` `262,144` needle recall (`rc=0`, 752 s, `232,782` uncached prompt tokens)**:
+  - **VERDICT: `PASS 10/10 needles` (`status=pass`, `kv=gpu`, `q8_0`, NO YaRN, `100% n_ctx_train`, `finish_reason=stop`, `cut_off=false`)**!
+  - **Prefill**: **`322.19 tok/s`** (`first_answer_s = 722.74 s`, **+45.1% faster prefill than `12e` 241K `222.07 tok/s`**, **3.12× faster TTFA than `kvhost-o` `2,255 s`**!).
+  - **Decode at 232.8K depth**: **`25.40 tok/s`** (`39.38 ms/tok`, `161` tokens, `106/108` drafts accepted = `2.96` mean len, `acc/pos = 0.981 / 0.981`, `0` graph reallocs)!
+  - **Memory**: `GPU0 peak = 14,281 MiB` (1.2 GiB headroom under 15.5G cap), `46.6 GB` free host RAM. **KEEP AS NEW 27B PRIORITY #1 CHAMPION!**
+
+## Experiment 17 — Flash-Next `262,144` `speed-r5-l` Failure Triage (`18a`, `18b`) & CPU MoE `r5-l` Gain
+
+- **`18a` (`1200-speed5-18a-fn262k-l-dpas-gate`, FAILED `rc=1`, 15 s)**:
+  - **Root cause #1**: `lightning_indexer_q8_0_dpas_sycl` quantized F32 `Q` to `s8` (127 levels), causing `NMSE = 9.4e-6..1.57e-5` on `nb=1` (`test_lightning_indexer::max_nmse_err() == 1e-6`), failing `3/6` tests (`nb=1` failed, `nb=512` passed).
+- **`18b` (`1200-speed5-18b-fn262k-l-idx-dpas-ab`, FAILED `rc=6`, 4258 s)**:
+  - **Root cause #2**: `idx-dpas` arm ran to completion (`49152-1 pp=141.91 tg=16.16`, `194560-1 pp=110.04 tg=13.63`), then failed `runtime feature marker missing: sycl-indexer-dpas`. Code audit of `engine/llama/src/models/qwen4exp.cpp:856` + `llama-memory-hybrid-idx.cpp:593` proved `kpool_cache.gather_pooled()` calls `ggml_get_rows`, which ALWAYS outputs **`GGML_TYPE_F32`**, whereas `lightning-indexer.cpp:618` gated DPAS on `k->type == GGML_TYPE_Q8_0`! Thus Flash-Next never entered the DPAS kernel and fell back to untiled ref (`110.04 pp` == `14b idx-off 110.06 pp`).
+  - **Bonus measured result from `18b` Arm 2 (`idx-tiled`, `speed-r5-l` CPU MoE `nr1>=1` AVX-VNNI + row-parallel `from_float` + `chunk_size=32`)**:
+    - `49152-1`: **`pp = 141.14`, `tg = 16.68` (`171.65 ms/pass`, `acc=42/56`, `sha=e083b74b5dce`)** vs `14d` (`r5-j`): `140.48 / 15.74` (`174.07 ms/pass`) -> **`+6.0% tg`, `-1.4% ms/pass`**.
+    - `194560-1`: **`pp = 116.18`, `tg = 11.44` (`183.57 ms/pass`, `acc=34/49`, `sha=d2032bcfcb5e`)** vs `14d` (`r5-j`): `116.89 / 10.46` (`200.81 ms/pass`) -> **`-8.6% ms/pass` (`-17.24 ms/pass`), `+9.4% tg`!** **KEEP `r5-l` CPU MoE changes!**
+- **Fix #1 (building in `speed-r5-m`)**: Replaced `s8 x s8` Q8_0-only DPAS with **Xe2 XMX `dpas.hf.hf.8.8` (`fp16 x fp16 -> fp32`, `<1e-7` NMSE)** supporting **`GGML_TYPE_F32` (Flash-Next!), `F16`, `BF16`, AND `Q8_0`** + ported upstream PR `#32456` column-blocked `gated_delta_net` (`GGML_SYCL_GDN_COLS`, B50 auto threshold `>=512` warps).

@@ -1,28 +1,27 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-- Updated: 2026-11-21T19:35Z
-- **Owner Priority Order (binding)**: #1 MAX NATIVE CONTEXT (no YaRN, `q8_0` KV) + speed AT depth for BOTH 27B (`241,664`) & Flash-Next (`262,144`) -> #2 speed at 49,152 -> #3 cheap/relevant bisect only.
-- Branch / pushed head: `speed-ideas-5` @ `03c9d5e3` (local WIP `speed-r5-l` building on N5: `GGML_SYCL_FA_ONEDNN_NOSYNC` + Xe2 DPAS `GGML_SYCL_INDEXER_DPAS`).
-- Built & verified Docker images (ALL ABI + symbol + unit-test verified, pulled via `n5run --pull`):
-  - `speed-r5-g` (`c12227e4`): unified `speed-ideas-5` + `kvhost-split` + `GGML_SYCL_FA_SHRINK_SCRATCH=1` + `LLAMA_KV_HOST_SYCL_PINNED=1` + coalesced `pool1d` + `LLAMA_KV_HOST_GPU_DIRECT_F16=1`.
-  - `speed-r5-h` (`2b2bae85`): + `GGML_SYCL_SPARSE_FA_MAX_ROWS=5`, `GGML_SYCL_BF16_NCOLS`, `GGML_SYCL_MMID_Q2_0`, and 7-quant bitwise-exact `GGML_CPU_MMID_MULTIROW`.
-  - `speed-r5-i` (`8653d635`): + `GGML_SYCL_INDEXER_TILED=1` (batch-tiled `BQ=16` + causal `-inf` skip SYCL `LIGHTNING_INDEXER`) + `-DGGML_AVX_VNNI=ON` in `libggml-cpu.so`.
-  - `speed-r5-j` (`e1bbc117`): + AVX-VNNI `vpdpwssd`/`vpdpbusd` across all 7 Flash-Next CPU multi-row dots + lifted `nr1 <= 7` cap (chunked `blck_1=16`) + software weight prefetch.
-  - `speed-r5-k` (`03c9d5e3`): + fused MoE Gate+Up+SwiGLU SYCL kernel (`GGML_SYCL_MMID_GLU_FUSED`) + zero-host-sync multi-token expert weight deduplication (`GGML_SYCL_MMID_GROUPED`) — **DROP as default** (measured regression in `15b` due to Xe2 GRF pressure).
-  - `speed-r5-l` (building on N5): + **`GGML_SYCL_FA_ONEDNN_NOSYNC`** (removes multi-GPU `stream->wait_and_throw()` in `fattn-onednn.cpp` that hard-serialized GPU0/GPU1 across all 16 FA layers × 838 ubatches!) + **Xe2 XMX `dpas.s8.s8.8.8` `LIGHTNING_INDEXER` (`GGML_SYCL_INDEXER_DPAS`)** (reads each Q8_0 K row ONCE/ubatch + coalesced K/dst + decode+prefill!).
+- Updated: 2026-11-22T00:31Z
+- **Owner Priority Order (binding)**: #1 MAX NATIVE CONTEXT (no YaRN, `q8_0` KV) + speed AT depth for BOTH 27B (`262,144`!) & Flash-Next (`262,144`) -> #2 speed at 49,152 (Flash-Next gap vs XeMaya 28 tok/s) -> #3 cheap/relevant bisect only.
+- Branch / pushed head: `speed-ideas-5` @ `ff71c24a` (WIP `speed-r5-m` building on N5: Xe2 `dpas.hf.hf.8.8` `LIGHTNING_INDEXER` fixing `18a`/`18b` + upstream PR `#32456` column-blocked `gated_delta_net` with B50 `>=512`-warp threshold).
+- Built & verified Docker images:
+  - `speed-r5-g` (`c12227e4`): unified `speed-ideas-5` + `kvhost-split` + `FA_SHRINK_SCRATCH=1`.
+  - `speed-r5-j` (`e1bbc117`): + AVX-VNNI across all 7 Flash-Next CPU multi-row dots + lifted prefill cap.
+  - `speed-r5-l` (`ff71c24a`): + **`GGML_SYCL_FA_ONEDNN_NOSYNC=1`** (**+26.5% 214K prefill, 64/64 exact parity!**) + CPU MoE `nr1>=1` AVX-VNNI & row-parallel `from_float` (**-8.6% ms/pass at 194K Flash-Next**).
+  - `speed-r5-m` (building on N5): + **`dpas.hf.hf.8.8` `LIGHTNING_INDEXER`** (fixes `18a` `s8` NMSE `1.5e-5 > 1e-6` AND `18b` Flash-Next `k->type == F32` mismatch!) + **upstream `#32456` column-blocked `gated_delta_net`** (`GGML_SYCL_GDN_COLS`, B50 auto `C=4`).
 - Key measured milestones:
-  - **`12c/12d/12e` (27B NATIVE MAX CTX `241,664`, `h=0` ZERO host-KV, `q8_0` KV, 15.5G offline-prod, `speed-r5-g`)**: **PASS `10/10` needles (`kv=gpu`, `966.4 s` TTFA = 2.33× faster than `kvhost-o`, `222.07 pp / 25.96 tg` at 214.6K = 2.63× `kvhost-o` decode; `GPU0 peak 15,136 MiB`, `47.1 GB` free RAM)**. Deep screen (`12d`): `49,152` **`341.78 pp / 29.52 tg`** (**64/64 exact parity `f36d19736431` vs `kvhost-o` & stock**, 2.00× `kvhost-o`), `102,400` **`289.20 pp / 25.49 tg`** (2.64× `kvhost-o`), `214,559` **`221.66 pp / 18.42 tg`**.
-  - **`14c/14d/14e` (Flash-Next NATIVE MAX CTX `262,144`, `q8_0` KV, 15.5G offline-prod, `speed-r5-j`, 21/48 MoE layers in VRAM)**:
-    - **Official `262,144` recall (`14e`, `232,782` prompt tokens): PASS `9/10` needles (`kv=gpu`, `106.57 pp / 18.31 tg` at 232.8K depth = 2.15× old 196K scorecard `8.5 tg`! `118/120` drafts accepted = `4.93` mean len; `GPU0 peak 15,239 MiB`, `46.7 GB` free RAM)!**
-    - Deep screen (`14d`): `49,152` **`140.48 pp / 15.74 tg`** (`174.07 ms/pass`, `-7.5% ms/pass` vs `r5-i`), `194,560` **`116.89 pp` (`+6.2%` / `-103.3 s` vs `idx-off`) / `10.46 tg`** (`200.81 ms/pass`, `-11.5% ms/pass` vs `r5-i`).
-  - **`15a/15b` (Flash-Next `262,144`, `speed-r5-k`, `49,152-1` A/B)**: `base-k` (`r5-j` AVX-VNNI base, `INDEXER_TILED=0`) **`142.44 pp / 17.10 tg`** (`184.17 ms/pass`, `+4.4% tg` vs `14b idx-off 16.38`); `glu-only` `139.30 / 15.56` (`52.59 ms/vtok`, **DROP**); `glu-grouped` `140.60 / 15.62` (`192.06 ms/pass`, **DROP**).
-  - **`13a/13b` (Flash-Next `262,144`, prod-safe 4.5G cap, `speed-r5-h`)**: `49,152` `117.17 pp / 12.87 tg` (`mean acc len 2.90`, `GPU0 3,539 MiB`).
-- Production GPU0 status: `PROD-LLAMA-OFFLINE` active (`15.5 GiB` GPU0 available; Diary window warning >=1h ahead).
+  - **`17c/17d/17e` (27B FULL NATIVE MAX CTX `262,144` = `100% n_ctx_train`, `h=0` ZERO host-KV, `q8_0` KV, 15.5G offline-prod, `speed-r5-l`)**:
+    - **Official `262,144` recall (`17e`, `232,782` prompt tokens): PASS `10/10` needles (`kv=gpu`, `322.19 pp` / `722.74 s` TTFA = +45.1% faster than 241K `12e` & 3.12× faster than `kvhost-o`; `25.40 tg` at 232.8K depth, `106/108` drafts = `2.96` mean len; `GPU0 peak 14,281 MiB`, `46.6 GB` free RAM)!**
+    - Deep screen (`17d`): `49,152` **`482.84 pp / 30.13 tg`** (64/64 exact `f36d19736431`), `214,559` **`331.67 pp / 19.84 tg`** (64/64 exact `87d4765c0ed8`).
+    - `17b` `FA_ONEDNN_NOSYNC=1` A/B: `+13.1% pp` @ 49K (`422.60 -> 477.82`), **`+26.5% pp` @ 214K (`260.68 -> 329.67`)**, 64/64 exact parity on BOTH!
+  - **`14c/14d/14e` & `18b` (Flash-Next FULL NATIVE MAX CTX `262,144`, `q8_0` KV, 15.5G offline-prod, `speed-r5-j`/`r5-l`)**:
+    - Official `262,144` recall (`14e`, `232,782` prompt tokens): **PASS `9/10` needles (`106.57 pp / 18.31 tg` at 232.8K depth = 2.15× old 196K scorecard `8.5 tg`)**.
+    - `18b` Arm 2 (`speed-r5-l` `idx-tiled` + `nr1>=1` AVX-VNNI): `49,152` **`141.14 pp / 16.68 tg` (`171.65 ms/pass`)**, `194,560` **`116.18 pp / 11.44 tg` (`183.57 ms/pass`, `-8.6%` vs `14d`)**.
+- Production GPU0 status: `PROD-LLAMA-OFFLINE` active (`15.5 GiB` GPU0 available).
 - Active / Queued GPU jobs:
-  - Running: `16a` (27B `241,664` `h=0` at `214,559`: Arm 1 `vp2-st0` DONE `222.51 pp / 18.36 tg / 110.69 ms/pass`; Arm 2 `skv2-st1` running, ~19:45Z).
-  - Queued: `16b/16c` (27B `241,664` `h=0` `-ub 512 --spec-draft-n-ubatch 24` smoke + `49152`/`214559` deep screen).
-- Next step: finish N5 build `speed-r5-l`, verify ABI + `test-backend-ops -o LIGHTNING_INDEXER`, queue `17a/17b` (27B `241K` `FA_ONEDNN_NOSYNC=1` A/B at `49152` & `214559`) and `18a/18b` (Flash-Next `262K` `INDEXER_DPAS=1` A/B at `49152` & `194560`), and record `16a/16b/16c`.
+  - Running: `18c` (Flash-Next `262K` `49152-1` with `GGML_SCHED_TIMELINE=16` microsecond attribution).
+  - Staged for `speed-r5-m`: `19a` (`test-backend-ops` `LIGHTNING_INDEXER` F32+F16+BF16+Q8_0 + `GATED_DELTA_NET` gate + smokes), `19b` (Flash-Next `262K` `INDEXER_DPAS=1` + `GDN_COLS=0` A/B), `19c` (27B `262K` `GDN_COLS=0` vs legacy A/B).
+- Next step: finish `speed-r5-m` N5 build, queue `19a/19b/19c`, read `18c` `sched_timeline` breakdown, and build `speed-r5-n` (Priority #2 Flash-Next 49K breakthrough: prompt-warmed adaptive MoE cache + zero-slot skip + empty-CPU fast-path to close gap toward XeMaya 28 tok/s).
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
 Job order: (1) refresh memory with IDEAS-INDEX.md; build/continue speed-ideas/IDEAS-MATRIX.md (every idea: source, status, verification, hardware fit, next action; double-check what is marked implemented via trace + 49152-token re-measure + token parity; PORT ideas that do not fit Intel Arc to SYCL/oneDNN/ESIMD/Level Zero); (2) implement ranked items by gain/effort with the fast keep/drop loop (build on N5, one 49152-token screening request, token-ID check, keep or drop in 30-40 min, push the branch after each kept step, short progress message to the B50 manager thread 059d5c27-2b35-4639-aa6d-207027d2960f by t3_thread_send); (3) first assigned item: shared long q8 KV reads across the MTP verifier rows (branch speed-ideas-5 from speed-ideas-4 tip 23e10c2d).

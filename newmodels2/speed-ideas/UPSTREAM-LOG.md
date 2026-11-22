@@ -9,3 +9,8 @@ Updated: 2026-11-21T09:21Z
 - 2026-11-21 [inferzero `34209c9b`, `a3a026be`, `60907693`, `f44337d5`, `356fa75a`, `07397072`, `1cae017d`, releases `2026.11.21.06/07`] Bench/PowerShell/doc/queue updates -> **SKIP** (no Xe2 kernel change).
 - 2026-11-21 [ik_llama.cpp #2962 `2ecf12dd`] Raon-1 nano CUDA MTP fix -> **SKIP** (CUDA/Raon-1 specific).
 - 2026-11-21 [OpenArc #200/#201/#203] Metrics/docs/tool-call -> **SKIP** (not SYCL/llama.cpp engine).
+- 2026-11-21 [llama.cpp #32456 `44c20b1c`] `sycl: column-blocked gated_delta_net kernel` -> **PORTED (building `speed-r5-m`)** into `gated_delta_net.cpp` with B50-tuned `GGML_SYCL_GDN_COLS` (`>=512` warps auto `C=4`, covers both 27B 24-head/GPU and Flash-Next 48-head/GPU; A/B testable).
+- 2026-11-21 [llama.cpp #31753 `a818a46f`] `sycl: add fused ADD, RMS_NORM, MUL and vectorize rms norm` -> **ALREADY_IN_TREE** (`add_rms_norm_mul_f32_sycl` already present in `norm.cpp`).
+- 2026-11-21 [llama.cpp #32650 `e412c6f4`] `llama: remove fused lightning indexer gating` -> **SKIP** (we keep fused lightning indexer active for Flash-Next QSA).
+- 2026-11-21 [inferzero `8ecffa86`/`b851d20a`] `ARC_GEMV_DEEP=D` (multi-window in-flight GEMV reads) & `ARC_GEMM_XW_PFL=1` -> **QUEUED_IDEA** (check Xe2 B50 MMVQ bandwidth utilization vs `GEMV_DEEP`).
+- 2026-11-21 [Strata `6e38f588`/`bde1682d`] `hy4flash` AVX-VNNI + S8_K CPU kernels & 8-thread hybrid prefill -> **NOTED** (we already shipped AVX-VNNI across all 7 Flash-Next CPU multi-row dots in `speed-r5-j`/`r5-l`).
