@@ -271,3 +271,11 @@ Link: https://github.com/mw00/project-maya  | releases (v1.1.68-73, 19-22 Nov) |
 Have the engine agent write tools that analyze the actual weights of Qwen3.8-27B and Flash-Next: per-tensor quant sensitivity (imatrix-style) -> mixed-bit allocation; Flash-Next expert usage/overlap -> prune/merge cold experts or pin hot ones (raises expert-cache hit rate; cf. Maya HY4_HOT, Basalt); layer redundancy -> layer skip in draft passes / better MTP head acceptance; outlier channels -> special handling in quant kernels. Gates: >=48K prompts, token/quality parity, native max-ctx recall.
 
 - STATUS 2026-11-22: weight-analysis track STARTED with a Sonnet agent (owner: log it, start with Sonnet; owner will upgrade plans before Neon returns). Branch weight-analysis, report RESULT-weights.md.
+
+## Oceanus adaptive KV streaming (owner idea 2026-11-22)
+https://github.com/RaymondHuang210129/llama.cpp-adaptive-kv-streaming/tree/feature/adaptive-kv-stream-v3 (MIT, llama.cpp fork, CUDA only, no SYCL)
+- Full KV history lives in system RAM; VRAM holds a resident KV pool plus a shared prefetch ring buffer, sized by a "max arena" finder (benchmarks/find-max-arena.py).
+- V2: drafting (MTP, DFlash2 1-7 proposals) shares the same KV storage and arena. V3: parallel slots packed into one working set.
+- Reported: Qwen3.8-27B UD-IQ4_XS on one 16 GB RTX 5070 Ti, 262K context, Q8V8/Q8V4/Q4V4 KV.
+- Relevance to B50: compare with our kvhost-split host-KV layers (27B 241K: 26 tok/s at 214K). Idea to port: ring-buffer prefetch of per-layer KV from RAM overlapped with compute, instead of fixed host layers. Owner rule: no 4-bit KV, so only the q8_0 path counts.
+STATUS: logged, not started (inference paused by owner). Read source + compare to kvhost-split when the engine agent restarts.
