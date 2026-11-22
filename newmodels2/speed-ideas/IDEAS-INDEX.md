@@ -279,3 +279,11 @@ https://github.com/RaymondHuang210129/llama.cpp-adaptive-kv-streaming/tree/featu
 - Reported: Qwen3.8-27B UD-IQ4_XS on one 16 GB RTX 5070 Ti, 262K context, Q8V8/Q8V4/Q4V4 KV.
 - Relevance to B50: compare with our kvhost-split host-KV layers (27B 241K: 26 tok/s at 214K). Idea to port: ring-buffer prefetch of per-layer KV from RAM overlapped with compute, instead of fixed host layers. Owner rule: no 4-bit KV, so only the q8_0 path counts.
 STATUS: logged, not started (inference paused by owner). Read source + compare to kvhost-split when the engine agent restarts.
+
+## arcint (owner idea 2026-11-22)
+https://github.com/marfrit/arcint (Apache-2.0, C++, active 2026-11-22). Intel Arc Pro B70 (32 GB) / B60 (24 GB) inference server on llama.cpp + its own OpenCL kernels (published patch series contrib/llama.cpp/patches, XMX K-quant/i-quant matmuls, gated delta-net, decode+prompt attention, quantized KV, MoE expert cache in VRAM + host RAM), MTP speculation, context checkpoints.
+- Qwen3.8-Flash-Next 512-expert at full 262,144 context on ONE B70: decode 53.8 / 34.9 / 24.6 / 15.9 tok/s at 4k / 65k / 131k / 261k (needle found at 104k). Compare ours: ~14-15 tok/s at 49K, 18.3 at 233K on 2x B50.
+- Also serves dense Qwen3.8-27B and Inkling 2 Mini (since 1.8.0) on the B60; image gen, vision, speech.
+- Follows Strata and FreeToken for MoE expert serving. Key docs: docs/concepts.md (engine ideas by mechanism with measured effect, code location, what was tried and rejected), docs/llama-engine.md, DESIGN.md, docs/campaigns/research-reference-audit.md.
+- Relevance: same hardware family and same model as our Flash-Next work. OpenCL backend, not SYCL, but kernels/patches may port. Read concepts.md first.
+STATUS: logged, not started (inference paused). HIGH PRIORITY read when engine restarts: Flash-Next 53.8 tok/s at 4k, 24.6 at 131k on one B70 vs our 14-15 at 49K.
