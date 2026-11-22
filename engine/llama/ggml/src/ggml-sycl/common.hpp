@@ -105,6 +105,7 @@ extern int g_ggml_sycl_iq4nl_ncols;
 extern int g_ggml_sycl_bf16_ncols;
 extern int g_ggml_sycl_indexer_tiled;
 extern int g_ggml_sycl_indexer_dpas;
+extern int g_ggml_sycl_gdn_cols;
 // the BF16 multi-column mat-vec takes this call (row length a multiple of 8 bf16 = 16-byte loads)
 static inline bool ggml_sycl_bf16_ncols_ok(const ggml_tensor * src0, int64_t ncols_dst) {
     return g_ggml_sycl_bf16_ncols > 0 && src0->ne[0] % 8 == 0 && ncols_dst <= 8 &&

@@ -138,6 +138,7 @@ int g_ggml_sycl_iq4_reorder = 0;      // GGML_SYCL_IQ4_REORDER: SoA reorder + re
 int g_ggml_sycl_bf16_ncols = 0;
 int g_ggml_sycl_indexer_tiled = 0;
 int g_ggml_sycl_indexer_dpas = 0;
+int g_ggml_sycl_gdn_cols = 0;
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_mmid_q2_0 = 0;
@@ -508,6 +509,7 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_bf16_ncols = ggml_sycl_get_env("GGML_SYCL_BF16_NCOLS", 0);
         g_ggml_sycl_indexer_tiled = ggml_sycl_get_env("GGML_SYCL_INDEXER_TILED", 0);
         g_ggml_sycl_indexer_dpas = ggml_sycl_get_env("GGML_SYCL_INDEXER_DPAS", 0);
+        g_ggml_sycl_gdn_cols = ggml_sycl_get_env("GGML_SYCL_GDN_COLS", 0);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_mmid_q2_0 = ggml_sycl_get_env("GGML_SYCL_MMID_Q2_0", 0);
         g_ggml_sycl_mmid_stats = ggml_sycl_get_env("GGML_SYCL_MMID_STATS", 0);
@@ -649,6 +651,7 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_BF16_NCOLS: %d\n", g_ggml_sycl_bf16_ncols);
         GGML_LOG_INFO("  GGML_SYCL_INDEXER_TILED: %d\n", g_ggml_sycl_indexer_tiled);
         GGML_LOG_INFO("  GGML_SYCL_INDEXER_DPAS: %d\n", g_ggml_sycl_indexer_dpas);
+        GGML_LOG_INFO("  GGML_SYCL_GDN_COLS: %d\n", g_ggml_sycl_gdn_cols);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_MMID_Q2_0: %d\n", g_ggml_sycl_mmid_q2_0);
         GGML_LOG_INFO("  GGML_SYCL_MMID_STATS: %d\n", g_ggml_sycl_mmid_stats);

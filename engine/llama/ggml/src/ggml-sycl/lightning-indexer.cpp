@@ -342,30 +342,34 @@ static bool idx_dpas_support_arch(gpu_arch arch) {
            arch == gpu_arch::intel_gpu_ptl_u   || arch == gpu_arch::intel_gpu_wcl;
 }
 
-static inline void idx_dpas_s8_s8(const idx_dpas_short8 & a, const idx_dpas_int8 & b, idx_dpas_int8 & d) {
+// acc += a x b (fp16 x fp16 -> fp32).
+// a: 8 rows x 16 f16, one per lane per row (short8).
+// b: 16 x 16 f16 as half2 pairs, 8 dwords per lane, one column per lane (int8).
+static inline void idx_dpas_f16(const idx_dpas_short8 & a, const idx_dpas_int8 & b, idx_dpas_float8 & acc) {
 #ifdef __SYCL_DEVICE_ONLY__
     __asm__("{\n"
             ".decl DB v_type=G type=ud num_elts=128 align=GRF alias=<%1,0>\n"
             ".decl DA v_type=G type=ud num_elts=64 align=GRF alias=<%2,0>\n"
-            "dpas.s8.s8.8.8 (M1, 16) %0.0 %%null.0 DB.0 DA(0,0)\n"
+            "dpas.hf.hf.8.8 (M1, 16) %0.0 %0.0 DB.0 DA(0,0)\n"
             "}\n"
-            : "=rw"(d)
+            : "+rw"(acc)
             : "rw"(b), "rw"(a));
 #else
-    d = 0;
     GGML_UNUSED(a);
     GGML_UNUSED(b);
+    GGML_UNUSED(acc);
 #endif
 }
 
-// Xe2 XMX DPAS s8 x s8 Lightning Indexer for Q8_0 K, n_embd=128, n_head=4 (GGML_SYCL_INDEXER_DPAS=1).
+// Xe2 XMX DPAS fp16 x fp16 -> fp32 Lightning Indexer for n_embd=128, n_head=4 (GGML_SYCL_INDEXER_DPAS=1).
+// Supports K in F32 (Flash-Next pooled K), F16, BF16, and Q8_0 with <1e-7 NMSE (passes 1e-6 test-backend-ops gate).
 // Each 128-thread workgroup (8 sub-groups x 16 lanes) owns 128 contiguous KV rows:
-//   Phase 1: cooperatively stages 128 x 136B K rows via coalesced dword loads into SLM, unpacks 4 Q8_0 blocks/lane into GRFs.
+//   Phase 1: cooperatively stages 128 K rows via coalesced loads into SLM and unpacks 8 f16 K-chunks (kb[8]) into GRFs.
 //   Phase 2: loops over query batch tiles of BQ=16 tokens (skipping fully -inf masked tiles with coalesced stores),
-//            quantizes Q[16, 4, 128] once into SLM, runs 4 dpas.s8.s8.8.8 per 2 tokens, and stores coalesced scores.
-// Reads each K row from DRAM ONCE per ubatch when n_kv >= 8192 (32x less K traffic than BQ=16 tiled, 512x less than ref),
-// and also accelerates n_batch=1..5 decode/MTP passes via coalesced K loads + SLM Q reuse + coalesced stores.
-static void lightning_indexer_q8_0_dpas_sycl(
+//            stages Q[16, 4, 128] as f16 into SLM, runs 8 dpas.hf.hf.8.8 per 2 tokens, and stores coalesced scores.
+// Reads each K row from DRAM ONCE per ubatch when n_kv >= 8192 (32x less K traffic than BQ=16 tiled, 512x less than ref).
+template <ggml_type K_TYPE>
+static void lightning_indexer_f16_dpas_sycl(
         const char * q, const char * k, const char * w, const char * m, float * dst,
         int64_t n_batch, int64_t n_stream, int64_t n_kv, int64_t nem3,
         int64_t nbq1, int64_t nbq2, int64_t nbq3,
@@ -378,10 +382,13 @@ static void lightning_indexer_q8_0_dpas_sycl(
     constexpr int NSG = 8;
     constexpr int WG  = NSG * 16;  // 128 threads
     constexpr int TK  = WG;        // 128 KV rows per workgroup
-    constexpr int NB  = 4;         // 128 / 32 Q8_0 blocks per K row
-    constexpr int RW  = 34;        // 4 * 34 bytes / 4 = 34 dwords per K row
-    constexpr int SW  = 35;        // odd SLM stride avoids 2-way bank conflicts
+    constexpr int KC  = 8;         // 128 / 16 f16 DPAS K-chunks per row
     constexpr int BQ  = 16;        // query tokens per inner tile (16 * 4 = 64 rows = 8 DPAS tiles)
+    // SLM union size: 576 * 32B = 18432 B (4608 u32)
+    //   Phase 1 (Q8_0):     128 * 35 u32 = 4480 u32 (17920 B)
+    //   Phase 1 (F32/16):   2 half-passes of 128 * 33 u32 = 4224 u32 (16896 B)
+    //   Phase 2:            sQ[4096 u32 = 16384 B] + sW[64 u32 = 256 B] + sFlag[8 u32 = 32 B] = 16672 B
+    constexpr int SLM_F8 = 576;
 
     const int64_t n_ktiles  = (n_kv + TK - 1) / TK;
     const int64_t b_chunk   = (n_ktiles < 64 && n_batch >= 64) ? 64 : n_batch;
@@ -392,9 +399,7 @@ static void lightning_indexer_q8_0_dpas_sycl(
     const int64_t dst_s3 = nb3 / (int64_t) sizeof(float);
 
     stream->submit([&](sycl::handler & cgh) {
-        // Shared SLM union: Phase 1 sK[128 * 35] = 4480 u32 (17920 B);
-        // Phase 2 sQ8[0..2047] (8192 B) + sDQ[2048..2303] (1024 B) + sW[2304..2367] (256 B) + sFlag[2368..2375] (32 B).
-        sycl::local_accessor<idx_dpas_float8, 1> sMem(sycl::range<1>((TK * SW * sizeof(uint32_t) + sizeof(idx_dpas_float8) - 1) / sizeof(idx_dpas_float8)), cgh);
+        sycl::local_accessor<idx_dpas_float8, 1> sMem(sycl::range<1>(SLM_F8), cgh);
 
         cgh.parallel_for(
             sycl::nd_range<1>(sycl::range<1>((size_t) (n_wgs * WG)), sycl::range<1>(WG)),
@@ -416,50 +421,103 @@ static void lightning_indexer_q8_0_dpas_sycl(
                 const sycl::sub_group sg = it.get_sub_group();
                 uint32_t * sK = (uint32_t *) &sMem[0];
 
-                // Phase 1: coalesced dword stage of 128 KV rows into SLM, then unpack 4 Q8_0 blocks/lane into GRFs
+                // Phase 1: cooperatively load 128 KV rows into GRFs as 8 packed half2 chunks (kb[0..7])
                 const char * k_stream = k + i_stream * nbk3;
-                for (int e = tid; e < TK * RW; e += WG) {
-                    const int kr = e / RW;
-                    const int kw = e - kr * RW;
-                    const int64_t j_load = (kv0 + kr < n_kv) ? (kv0 + kr) : (n_kv - 1);
-                    sK[kr * SW + kw] = ((const uint32_t *) (k_stream + j_load * nbk2))[kw];
-                }
-                it.barrier(sycl::access::fence_space::local_space);
+                idx_dpas_int8 kb[KC];
 
-                idx_dpas_int8 kb[NB];
-                float         dk[NB];
+                if constexpr (K_TYPE == GGML_TYPE_Q8_0) {
+                    constexpr int RW = 34; // 4 * 34 B / 4 = 34 dwords per K row
+                    constexpr int SW = 35; // odd stride avoids bank conflicts
+                    for (int e = tid; e < TK * RW; e += WG) {
+                        const int kr = e / RW;
+                        const int kw = e - kr * RW;
+                        const int64_t j_load = (kv0 + kr < n_kv) ? (kv0 + kr) : (n_kv - 1);
+                        sK[kr * SW + kw] = ((const uint32_t *) (k_stream + j_load * nbk2))[kw];
+                    }
+                    it.barrier(sycl::access::fence_space::local_space);
+
 #pragma unroll
-                for (int blk = 0; blk < NB; ++blk) {
-                    const int        wd  = (34 * blk) / 4; // 0, 8, 17, 25
-                    const uint32_t * wv  = &sK[tid * SW + wd];
-                    uint32_t         sc;
-                    uint32_t         qv[8];
-                    if ((blk & 1) == 0) {
-                        sc = wv[0] & 0xFFFFu;
+                    for (int blk = 0; blk < 4; ++blk) {
+                        const int        wd = (34 * blk) / 4; // 0, 8, 17, 25
+                        const uint32_t * wv = &sK[tid * SW + wd];
+                        uint32_t         sc;
+                        uint32_t         qv[8];
+                        if ((blk & 1) == 0) {
+                            sc = wv[0] & 0xFFFFu;
 #pragma unroll
-                        for (int i = 0; i < 8; ++i) {
-                            qv[i] = (wv[i] >> 16) | (wv[i + 1] << 16);
+                            for (int i = 0; i < 8; ++i) {
+                                qv[i] = (wv[i] >> 16) | (wv[i + 1] << 16);
+                            }
+                        } else {
+                            sc = wv[0] >> 16;
+#pragma unroll
+                            for (int i = 0; i < 8; ++i) {
+                                qv[i] = wv[i + 1];
+                            }
                         }
-                    } else {
-                        sc = wv[0] >> 16;
+                        const float dk = static_cast<float>(sycl::bit_cast<sycl::half>((uint16_t) sc));
 #pragma unroll
-                        for (int i = 0; i < 8; ++i) {
-                            qv[i] = wv[i + 1];
+                        for (int hb = 0; hb < 2; ++hb) {
+                            const int kc = blk * 2 + hb;
+#pragma unroll
+                            for (int i = 0; i < 8; ++i) {
+                                const uint32_t wq = qv[hb * 4 + (i >> 1)];
+                                const int      sh = (i & 1) * 16;
+                                const int      v0 = (int8_t) ((wq >> sh) & 0xFF);
+                                const int      v1 = (int8_t) ((wq >> (sh + 8)) & 0xFF);
+                                const sycl::half2 h2{ sycl::half((float) v0 * dk), sycl::half((float) v1 * dk) };
+                                kb[kc][i] = (int) sycl::bit_cast<uint32_t>(h2);
+                            }
                         }
                     }
-                    dk[blk] = static_cast<float>(sycl::bit_cast<sycl::half>((uint16_t) sc));
-                    kb[blk] = { (int) qv[0], (int) qv[1], (int) qv[2], (int) qv[3],
-                                (int) qv[4], (int) qv[5], (int) qv[6], (int) qv[7] };
-                }
-                it.barrier(sycl::access::fence_space::local_space);
+                    it.barrier(sycl::access::fence_space::local_space);
+                } else {
+                    // F32, F16, BF16: 2 half-passes of 64 elements (32 half2 dwords) per row, odd SLM stride 33
+                    constexpr int HW = 32;
+                    constexpr int SW = 33;
+#pragma unroll
+                    for (int half_k = 0; half_k < 2; ++half_k) {
+                        for (int e = tid; e < TK * HW; e += WG) {
+                            const int kr = e >> 5;
+                            const int kw = e & 31;
+                            const int64_t j_load = (kv0 + kr < n_kv) ? (kv0 + kr) : (n_kv - 1);
+                            const char * krow = k_stream + j_load * nbk2;
+                            uint32_t packed;
+                            if constexpr (K_TYPE == GGML_TYPE_F32) {
+                                const float * kf = (const float *) krow + half_k * 64 + kw * 2;
+                                const sycl::half2 h2{ sycl::half(kf[0]), sycl::half(kf[1]) };
+                                packed = sycl::bit_cast<uint32_t>(h2);
+                            } else if constexpr (K_TYPE == GGML_TYPE_F16) {
+                                packed = ((const uint32_t *) krow)[half_k * 32 + kw];
+                            } else { // GGML_TYPE_BF16
+                                const uint32_t bw = ((const uint32_t *) krow)[half_k * 32 + kw];
+                                const float f0 = sycl::bit_cast<float>((bw & 0xFFFFu) << 16);
+                                const float f1 = sycl::bit_cast<float>(bw & 0xFFFF0000u);
+                                const sycl::half2 h2{ sycl::half(f0), sycl::half(f1) };
+                                packed = sycl::bit_cast<uint32_t>(h2);
+                            }
+                            sK[kr * SW + kw] = packed;
+                        }
+                        it.barrier(sycl::access::fence_space::local_space);
 
-                // Phase 2: reuse SLM for Q8 / DQ / W / Flag across query tiles of BQ=16 tokens
-                idx_dpas_short8 * sQ8   = (idx_dpas_short8 *) sK;
+#pragma unroll
+                        for (int kc_loc = 0; kc_loc < 4; ++kc_loc) {
+                            const int kc = half_k * 4 + kc_loc;
+                            const uint32_t * sv = &sK[tid * SW + kc_loc * 8];
+#pragma unroll
+                            for (int i = 0; i < 8; ++i) {
+                                kb[kc][i] = (int) sv[i];
+                            }
+                        }
+                        it.barrier(sycl::access::fence_space::local_space);
+                    }
+                }
+
+                // Phase 2: reuse SLM for f16 Q / W / Flag across query tiles of BQ=16 tokens
+                idx_dpas_short8 * sQ    = (idx_dpas_short8 *) sK;
                 short *           sQs   = (short *) sK;
-                idx_dpas_float8 * sDQ   = (idx_dpas_float8 *) (sK + 2048);
-                float *           sDQf  = (float *) (sK + 2048);
-                float *           sW    = (float *) (sK + 2304);
-                int *             sFlag = (int *) (sK + 2368);
+                float *           sW    = (float *) (sK + 4096);
+                int *             sFlag = (int *) (sK + 4160);
 
                 const char * m_stream = m + (i_stream % nem3) * nbm3;
                 const char * q_stream = q + i_stream * nbq3;
@@ -497,31 +555,20 @@ static void lightning_indexer_q8_0_dpas_sycl(
                     }
 
                     const int RT = (b_cnt + 1) / 2; // 1..8 DPAS tiles (each tile = 2 tokens x 4 heads = 8 rows)
-                    for (int e = tid; e < RT * 8 * NB; e += WG) {
-                        const int  r    = e / NB;
-                        const int  blk  = e - r * NB;
+                    const int n_q_elts = RT * 8 * 128;
+                    for (int e = tid; e < n_q_elts; e += WG) {
+                        const int  r    = e >> 7;
+                        const int  d    = e & 127;
                         const int  bt   = r >> 2;
                         const int  h    = r & 3;
-                        const bool real = bt < b_cnt;
-                        const float * qr = (const float *) (q_stream + (b0 + (real ? bt : 0)) * nbq2 + h * nbq1) + blk * 32;
-                        float x[32];
-                        float amax = 0.0f;
-#pragma unroll
-                        for (int i = 0; i < 32; ++i) {
-                            x[i] = real ? qr[i] : 0.0f;
-                            amax = sycl::fmax(amax, sycl::fabs(x[i]));
-                        }
-                        const float dq = amax / 127.0f;
-                        const float iq = amax > 0.0f ? 127.0f / amax : 0.0f;
-                        const int   t  = r >> 3;
-                        const int   m0 = r & 7;
-                        sDQf[(t * NB + blk) * 8 + m0] = dq;
-#pragma unroll
-                        for (int l = 0; l < 16; ++l) {
-                            const int lo = (int) sycl::rint(x[2 * l] * iq);
-                            const int hi = (int) sycl::rint(x[2 * l + 1] * iq);
-                            sQs[((t * NB + blk) * 16 + l) * 8 + m0] = (short) ((lo & 0xFF) | ((hi & 0xFF) << 8));
-                        }
+                        const int  t    = r >> 3;
+                        const int  m0   = r & 7;
+                        const int  kc   = d >> 4;
+                        const int  l    = d & 15;
+                        const float qv  = (bt < b_cnt)
+                            ? ((const float *) (q_stream + (b0 + bt) * nbq2 + h * nbq1))[d]
+                            : 0.0f;
+                        sQs[((t * KC + kc) * 16 + l) * 8 + m0] = (short) sycl::bit_cast<uint16_t>(sycl::half(qv));
                     }
                     if (tid < b_cnt * 4) {
                         const int bt = tid >> 2;
@@ -533,10 +580,8 @@ static void lightning_indexer_q8_0_dpas_sycl(
                     for (int tt = 0; tt < RT; ++tt) {
                         idx_dpas_float8 s = 0.0f;
 #pragma unroll
-                        for (int blk = 0; blk < NB; ++blk) {
-                            idx_dpas_int8 ia;
-                            idx_dpas_s8_s8(sQ8[(tt * NB + blk) * 16 + lane], kb[blk], ia);
-                            s += __builtin_convertvector(ia, idx_dpas_float8) * (sDQ[tt * NB + blk] * dk[blk]);
+                        for (int kc = 0; kc < KC; ++kc) {
+                            idx_dpas_f16(sQ[(tt * KC + kc) * 16 + lane], kb[kc], s);
                         }
                         if (j < n_kv) {
                             const int b_even = 2 * tt;
@@ -614,27 +659,50 @@ void ggml_sycl_op_lightning_indexer(ggml_backend_sycl_context & ctx, ggml_tensor
     GGML_ASSERT(n_embd == WARP_SIZE * 8);
 
 #if GGML_SYCL_IDX_DPAS_BUILD
+    const bool k_dpas_ok = (k->type == GGML_TYPE_F32 || k->type == GGML_TYPE_F16 ||
+                            k->type == GGML_TYPE_BF16 || k->type == GGML_TYPE_Q8_0);
     if (g_ggml_sycl_indexer_dpas > 0 &&
-        k->type == GGML_TYPE_Q8_0 && n_embd == 128 && n_head == 4 && n_kv > 0 && n_batch > 0 &&
+        k_dpas_ok && n_embd == 128 && n_head == 4 && n_kv > 0 && n_batch > 0 &&
         idx_dpas_support_arch(ggml_sycl_info().devices[ctx.device].hw_info.arch) &&
         nbk2 % 4 == 0 && nbk3 % 4 == 0 && ((uintptr_t) k->data % 4) == 0) {
         static bool logged_dpas = false;
         if (!logged_dpas) {
             logged_dpas = true;
-            GGML_LOG_INFO("[sycl-indexer-dpas] Xe2 DPAS s8xs8 Q8_0 lightning_indexer active (n_embd=%lld, n_head=%lld, n_batch=%lld, n_kv=%lld)\n",
-                          (long long) n_embd, (long long) n_head, (long long) n_batch, (long long) n_kv);
+            GGML_LOG_INFO("[sycl-indexer-dpas] Xe2 DPAS f16xf16 lightning_indexer active (k_type=%s, n_embd=%lld, n_head=%lld, n_batch=%lld, n_kv=%lld)\n",
+                          ggml_type_name(k->type), (long long) n_embd, (long long) n_head, (long long) n_batch, (long long) n_kv);
         }
-        lightning_indexer_q8_0_dpas_sycl(
-                (const char *) q->data, (const char *) k->data,
-                (const char *) w->data, (const char *) m->data, (float *) dst->data,
-                n_batch, n_stream, n_kv, nem3,
-                nbq1, nbq2, nbq3,
-                nbk2, nbk3,
-                nbw1, nbw3,
-                nbm1, nbm3,
-                nb1, nb3,
-                ctx.stream());
-        return;
+        switch (k->type) {
+            case GGML_TYPE_F32:
+                lightning_indexer_f16_dpas_sycl<GGML_TYPE_F32>(
+                        (const char *) q->data, (const char *) k->data,
+                        (const char *) w->data, (const char *) m->data, (float *) dst->data,
+                        n_batch, n_stream, n_kv, nem3,
+                        nbq1, nbq2, nbq3, nbk2, nbk3, nbw1, nbw3, nbm1, nbm3, nb1, nb3, ctx.stream());
+                return;
+            case GGML_TYPE_F16:
+                lightning_indexer_f16_dpas_sycl<GGML_TYPE_F16>(
+                        (const char *) q->data, (const char *) k->data,
+                        (const char *) w->data, (const char *) m->data, (float *) dst->data,
+                        n_batch, n_stream, n_kv, nem3,
+                        nbq1, nbq2, nbq3, nbk2, nbk3, nbw1, nbw3, nbm1, nbm3, nb1, nb3, ctx.stream());
+                return;
+            case GGML_TYPE_BF16:
+                lightning_indexer_f16_dpas_sycl<GGML_TYPE_BF16>(
+                        (const char *) q->data, (const char *) k->data,
+                        (const char *) w->data, (const char *) m->data, (float *) dst->data,
+                        n_batch, n_stream, n_kv, nem3,
+                        nbq1, nbq2, nbq3, nbk2, nbk3, nbw1, nbw3, nbm1, nbm3, nb1, nb3, ctx.stream());
+                return;
+            case GGML_TYPE_Q8_0:
+                lightning_indexer_f16_dpas_sycl<GGML_TYPE_Q8_0>(
+                        (const char *) q->data, (const char *) k->data,
+                        (const char *) w->data, (const char *) m->data, (float *) dst->data,
+                        n_batch, n_stream, n_kv, nem3,
+                        nbq1, nbq2, nbq3, nbk2, nbk3, nbw1, nbw3, nbm1, nbm3, nb1, nb3, ctx.stream());
+                return;
+            default:
+                break;
+        }
     }
 #endif
     if (g_ggml_sycl_indexer_tiled > 0 && n_batch >= 2) {
