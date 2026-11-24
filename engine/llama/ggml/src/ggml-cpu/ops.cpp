@@ -10320,11 +10320,11 @@ static void ggml_compute_forward_flash_attn_ext_f16(
             !dst->src[4] && dst->op_params[1] == 0;
     static const bool f16_grouped_decode = [] {
         const char * flag = getenv("GGML_CPU_FA_F16_GROUPED_DECODE");
-        return !(flag && flag[0] == '0' && flag[1] == ' ');
+        return !(flag && flag[0] == '0' && flag[1] == '\0');
     }();
     const bool use_f16_grouped_decode = can_shard_keys && f16_grouped_decode && k->type == GGML_TYPE_F16 &&
             neq1 <= 8 && DK == 256 && DV == DK && nek2 > 0 && (neq2 % nek2 == 0) &&
-            nev2 == nek2 && (neq1 * (neq2 / nek2)) <= ggml_fa_tile_config::Q &&
+            nev2 == nek2 && (size_t)(neq1 * (neq2 / nek2)) <= ggml_fa_tile_config::Q &&
             !dst->src[4] && dst->op_params[1] == 0;
 
 #if defined(GGML_CPU_FA_X86_SIMD)

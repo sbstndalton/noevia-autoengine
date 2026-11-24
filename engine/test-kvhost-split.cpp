@@ -15,9 +15,7 @@ constexpr int kv_heads = 4;
 constexpr int kv_rows = 1024;
 constexpr int output_width = 32;
 
-static void check(bool ok) {
-    if (!ok) std::abort();
-}
+#define check(ok) do { if (!(ok)) { std::fprintf(stderr, "CHECK FAILED line %d: %s\n", __LINE__, #ok); std::abort(); } } while (0)
 
 static ggml_backend_meta_split_state split(const ggml_tensor * tensor, void *) {
     if (tensor->ne[1] == heads) {
@@ -52,6 +50,11 @@ static void store_kv(ggml_tensor * tensor, ggml_type kv_type, int seed) {
         ggml_fp16_t * dst = reinterpret_cast<ggml_fp16_t *>(bytes.data());
         for (size_t i = 0; i < data.size(); ++i) {
             dst[i] = ggml_fp32_to_fp16(data[i]);
+        }
+    } else if (kv_type == GGML_TYPE_F32) {
+        float * dst = reinterpret_cast<float *>(bytes.data());
+        for (size_t i = 0; i < data.size(); ++i) {
+            dst[i] = ggml_fp16_to_fp32(ggml_fp32_to_fp16(data[i]));
         }
     } else {
         check(ggml_quantize_chunk(kv_type, data.data(), bytes.data(), 0, kv_rows, width * kv_heads, nullptr) == bytes.size());
@@ -228,20 +231,29 @@ int main() {
     }
 
     // F16 host-KV grouped decode + 3D Kcur view_2d odd-token Meta regression (27B f16 262K h=6)
+    // Note: untiled F16 use_ref accumulates in VKQ16 (FP16, ~6e-3 error) and casts Q to F16,
+    // whereas grouped F16 decode accumulates in VKQ32 (FP32) and keeps Q in F32 (more accurate).
+    // Compare against F32-cast-from-F16 reference (exact FP32 math on identical F16 KV values) < 1e-5,
+    // AND against VKQ16 ref < 1e-2, AND Meta distributed diff < 1e-6.
     for (int tokens : {1, 2, 3, 5, 64}) {
         ggml_backend_cpu_set_use_ref(cpu, true);
-        const auto reference = run(meta, cpu, tokens, false, GGML_TYPE_F16, true);
+        const auto ref_vkq16 = run(meta, cpu, tokens, false, GGML_TYPE_F16, true);
+        const auto ref_f32   = run(meta, cpu, tokens, false, GGML_TYPE_F32, true);
         ggml_backend_cpu_set_use_ref(cpu, false);
         const auto candidate = run(meta, cpu, tokens, false, GGML_TYPE_F16, true);
         const auto dist_out  = run(meta, cpu, tokens, true,  GGML_TYPE_F16, true);
-        float max_err_cpu = 0.0f, max_err_meta = 0.0f;
+        float max_err_vkq16 = 0.0f, max_err_f32 = 0.0f, max_err_meta = 0.0f;
         for (size_t i = 0; i < candidate.size(); i++) {
             check(std::isfinite(candidate[i]) && std::isfinite(dist_out[i]));
-            max_err_cpu  = std::max(max_err_cpu,  std::abs(reference[i] - candidate[i]));
-            max_err_meta = std::max(max_err_meta, std::abs(candidate[i] - dist_out[i]));
+            max_err_vkq16 = std::max(max_err_vkq16, std::abs(ref_vkq16[i] - candidate[i]));
+            max_err_f32   = std::max(max_err_f32,   std::abs(ref_f32[i]   - candidate[i]));
+            max_err_meta  = std::max(max_err_meta,  std::abs(candidate[i] - dist_out[i]));
         }
-        std::printf("F16 grouped decode + 3D-Kcur Meta (%d rows): vs ref %.9g, Meta diff %.9g\n", tokens, max_err_cpu, max_err_meta);
-        check(max_err_cpu < 1e-4f);
+        std::printf("F16 grouped decode + 3D-Kcur Meta (%d rows): vs f32-exact %.9g, vs vkq16 %.9g, Meta diff %.9g\n",
+                    tokens, max_err_f32, max_err_vkq16, max_err_meta);
+        std::fflush(stdout);
+        check(max_err_f32 < 1e-5f);
+        check(max_err_vkq16 < 1e-2f);
         check(max_err_meta < 1e-6f);
     }
 
