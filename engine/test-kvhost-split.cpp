@@ -391,7 +391,7 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
         ggml_set_input(k_idxs); ggml_set_input(k_idxs_cold); ggml_set_input(kq_mask);
         ggml_set_name(k_idxs, "k_idxs"); ggml_set_name(k_idxs_cold, "k_idxs_cold"); ggml_set_name(kq_mask, "kq_mask");
 
-        auto * q     = q_m_src;
+        auto * q     = ggml_scale(ctx, q_m_src, 1.0f); // dynamic Meta compute op (like Qcur=rope_ext in 27B!)
         auto * k_cur = k_m_src;
         auto * v_cur = v_m_src;
 
@@ -410,10 +410,10 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
         auto * vc = ggml_view_4d(ctx, v_cold_store, D, HKV, n_cold, 1, ggml_row_size(kv_type, D), ggml_row_size(kv_type, D * HKV), ggml_row_size(kv_type, D * HKV * (n_cold + 1)), 0);
 
         // 1) Zero-Copy Meta Hot-Tier FA (matches llama-graph.cpp speed-r5-y!)
-        auto * q_h = ggml_permute(ctx, ggml_view_4d(ctx, q, q->ne[0], q->ne[1], q->ne[2], 1, q->nb[1], q->nb[2], q->nb[2]*q->ne[2], 0), 0, 2, 1, 3);
+        auto * q_h = ggml_permute(ctx, q, 0, 2, 1, 3);
         auto * k_h = ggml_permute(ctx, k, 0, 2, 1, 3);
         auto * v_h = ggml_permute(ctx, v, 0, 2, 1, 3);
-        auto * mask_hot = (hot_mstate > 0) ? ggml_cont(ctx, ggml_view_2d(ctx, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0)) : nullptr;
+        auto * mask_hot = (hot_mstate > 0) ? kq_mask : nullptr;
         auto * hot_lse = ggml_flash_attn_ext_lse(ctx, q_h, k_h, v_h, mask_hot, 0.125f, 0.0f, 0.0f);
         ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
         ggml_build_forward_expand(g, hot_lse);

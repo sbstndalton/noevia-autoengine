@@ -3351,12 +3351,10 @@ ggml_tensor * llm_graph_context::build_attn_mha(
 
             // 1) Hot tier in place on Meta via flash_attn_ext_lse (ZERO hot KV copy!)
             const int hot_mstate = mctx ? mctx->kv_tile_mask_state(0, (uint32_t) n_hot, ubatch) : 1;
-            ggml_tensor * q_h = ggml_permute(ctx0, ggml_view_4d(ctx0, q, q->ne[0], q->ne[1], q->ne[2], 1, q->nb[1], q->nb[2], q->nb[2]*q->ne[2], 0), 0, 2, 1, 3);
+            ggml_tensor * q_h = ggml_permute(ctx0, q, 0, 2, 1, 3);
             ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
             ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
-            ggml_tensor * mask_hot = (hot_mstate > 0)
-                    ? ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0))
-                    : nullptr;
+            ggml_tensor * mask_hot = (hot_mstate > 0) ? kq_mask : nullptr;
             ggml_tensor * hot_lse = ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f);
             ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
             ggml_build_forward_expand(gf, hot_lse);
@@ -3474,7 +3472,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
             ggml_build_forward_expand(gf, q_cpu);
             ggml_build_forward_expand(gf, mask_cold);
 
-            ggml_tensor * q_h = ggml_permute(ctx0, ggml_view_4d(ctx0, q, q->ne[0], q->ne[1], q->ne[2], 1, q->nb[1], q->nb[2], q->nb[2]*q->ne[2], 0), 0, 2, 1, 3);
+            ggml_tensor * q_h = ggml_permute(ctx0, q, 0, 2, 1, 3);
             ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
             ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
             ggml_tensor * mask_hot = ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0));
