@@ -3331,92 +3331,130 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         if (n_tokens >= kv_host_gpu_min && backend_kv_gpu != nullptr &&
                 (k->type == GGML_TYPE_F16 || k->type == GGML_TYPE_Q8_0) &&
                 (k_cold->type == GGML_TYPE_F16 || k_cold->type == GGML_TYPE_Q8_0)) {
+            // Zero-Copy Meta Hot-Tier + Cold-Only Tiled GPU Prefill (speed-r5-y):
+            // Hot VRAM KV [0..n_hot) runs in place on Meta (both GPUs in parallel via fattn-dpas-f16, 0 bytes hot KV copied);
+            // ONLY cold RAM KV [0..n_cold) streams in tiles to backend_kv_gpu; exact NaN-free online-softmax merge on CPU.
             static bool logged_split_pp = false;
             if (!logged_split_pp) {
                 logged_split_pp = true;
-                LLAMA_LOG_INFO("%s: [kv-split-hotcold] GPU tiled prefill active on %s (layer=%d, n_tokens=%" PRId64 ", n_hot=%" PRId64 ", n_cold=%" PRId64 ", tile=%" PRId64 ")\n",
+                LLAMA_LOG_INFO("%s: [kv-split-hotcold] zero-copy Meta hot-FA + %s cold-tiled prefill active (layer=%d, n_tokens=%" PRId64 ", n_hot=%" PRId64 ", n_cold=%" PRId64 ", tile=%" PRId64 ")\n",
                         __func__, ggml_backend_name(backend_kv_gpu), il, (int64_t) n_tokens, n_hot, n_cold, kv_host_gpu_tile);
             }
             auto on_gpu = [&](ggml_tensor * t) {
                 ggml_backend_sched_set_tensor_backend(sched, t, backend_kv_gpu);
                 return t;
             };
-            ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
-            ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
-            ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
-            ggml_tensor * q_grouped    = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
+            auto on_cpu = [&](ggml_tensor * t) {
+                ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
+                return t;
+            };
 
+            // 1) Hot tier in place on Meta via flash_attn_ext_lse (ZERO hot KV copy!)
+            const int hot_mstate = mctx ? mctx->kv_tile_mask_state(0, (uint32_t) n_hot, ubatch) : 1;
+            ggml_tensor * q_h = ggml_permute(ctx0, ggml_view_4d(ctx0, q, q->ne[0], q->ne[1], q->ne[2], 1, q->nb[1], q->nb[2], q->nb[2]*q->ne[2], 0), 0, 2, 1, 3);
+            ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
+            ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
+            ggml_tensor * mask_hot = (hot_mstate > 0)
+                    ? ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0))
+                    : nullptr;
+            ggml_tensor * hot_lse = ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f);
+            ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
+            ggml_build_forward_expand(gf, hot_lse);
+
+            // 2) Cold tier ONLY streamed in tiles to backend_kv_gpu
+            ggml_tensor * q_grouped   = nullptr;
             ggml_tensor * kq_mask_cpu = nullptr;
             ggml_tensor * m_acc = nullptr;
             ggml_tensor * l_acc = nullptr;
             ggml_tensor * O_acc = nullptr;
 
-            auto run_tier = [&](ggml_tensor * kt, ggml_tensor * vt, int64_t n_tier, int64_t mask_base) {
-                for (int64_t t0 = 0; t0 < n_tier; t0 += kv_host_gpu_tile) {
-                    const int64_t t_len = std::min(kv_host_gpu_tile, n_tier - t0);
-                    const int64_t g0 = mask_base + t0;
-                    const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) g0, (uint32_t) (g0 + t_len), ubatch) : 1;
-                    if (mstate < 0) continue;
+            for (int64_t t0 = 0; t0 < n_cold; t0 += kv_host_gpu_tile) {
+                const int64_t t_len = std::min(kv_host_gpu_tile, n_cold - t0);
+                const int64_t g0 = n_hot + t0;
+                const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) g0, (uint32_t) (g0 + t_len), ubatch) : 1;
+                if (mstate < 0) continue;
 
-                    ggml_tensor * kt_base = kt->view_src ? kt->view_src : kt;
-                    const size_t  kt_offs = (kt->view_src ? kt->view_offs : 0) + (size_t) t0 * kt->nb[2];
-                    ggml_tensor * k_raw   = ggml_view_3d(ctx0, kt_base, D, HKV, t_len, kt->nb[1], kt->nb[2], kt_offs);
-                    ggml_tensor * k_f16 = (kt->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, k_raw)) : on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F16));
-                    ggml_tensor * k_t   = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
-                    ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_grouped));
-
-                    if (mstate > 0) {
-                        if (kq_mask_cpu == nullptr) {
-                            kq_mask_cpu = ggml_dup(ctx0, kq_mask);
-                            ggml_backend_sched_set_tensor_backend(sched, kq_mask_cpu, backend_cpu);
-                        }
-                        ggml_tensor * mask_v = ggml_view_2d(ctx0, kq_mask_cpu, t_len, n_tokens,
-                                kq_mask_cpu->nb[1], (size_t) g0 * ggml_type_size(kq_mask_cpu->type));
-                        ggml_tensor * mask_c = ggml_cont(ctx0, mask_v);
-                        ggml_backend_sched_set_tensor_backend(sched, mask_c, backend_cpu);
-                        ggml_tensor * mask_f32 = on_gpu(ggml_cast(ctx0, mask_c, GGML_TYPE_F32));
-                        ggml_tensor * mask_b   = on_gpu(ggml_reshape_4d(ctx0, mask_f32, t_len, n_tokens, 1, 1));
-                        ggml_tensor * S_4d     = on_gpu(ggml_reshape_4d(ctx0, S, t_len, n_tokens, rk2, HKV));
-                        S = on_gpu(ggml_reshape_3d(ctx0, on_gpu(ggml_add(ctx0, S_4d, mask_b)), t_len, n_tokens * rk2, HKV));
-                    }
-
-                    ggml_tensor * m_tile = on_gpu(ggml_pool_1d(ctx0, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
-                    ggml_tensor * P      = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, S, m_tile))));
-                    ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
-
-                    ggml_tensor * vt_base = vt->view_src ? vt->view_src : vt;
-                    const size_t  vt_offs = (vt->view_src ? vt->view_offs : 0) + (size_t) t0 * vt->nb[2];
-                    ggml_tensor * v_raw   = ggml_view_3d(ctx0, vt_base, D, HKV, t_len, vt->nb[1], vt->nb[2], vt_offs);
-                    ggml_tensor * v_f16  = (vt->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, v_raw)) : on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F16));
-                    ggml_tensor * v_T    = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
-                    ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
-
-                    if (m_acc == nullptr) {
-                        m_acc = m_tile; l_acc = l_tile; O_acc = O_tile;
-                    } else {
-                        ggml_tensor * diff  = on_gpu(ggml_sub(ctx0, m_tile, m_acc));
-                        ggml_tensor * m_new = on_gpu(ggml_add(ctx0, m_acc, on_gpu(ggml_relu(ctx0, diff))));
-                        ggml_tensor * alpha = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_acc, m_new))));
-                        ggml_tensor * beta  = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_tile, m_new))));
-                        l_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, l_acc, alpha)), on_gpu(ggml_mul(ctx0, l_tile, beta))));
-                        O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
-                        m_acc = m_new;
-                    }
-                    ggml_build_forward_expand(gf, l_acc);
-                    ggml_build_forward_expand(gf, O_acc);
-                    ggml_build_forward_expand(gf, m_acc);
+                if (q_grouped == nullptr) {
+                    ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
+                    ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
+                    ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
+                    q_grouped = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
                 }
-            };
-            run_tier(k, v, n_hot, 0);
-            run_tier(k_cold, v_cold, n_cold, n_hot);
-            if (O_acc != nullptr) {
-                ggml_tensor * O       = on_gpu(ggml_div(ctx0, O_acc, l_acc));
-                ggml_tensor * O_3d    = on_gpu(ggml_reshape_3d(ctx0, O, D, n_tokens, H));
-                ggml_tensor * cur_gpu = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, O_3d, 0, 2, 1, 3)));
-                ggml_tensor * cur_cpu = ggml_cont(ctx0, cur_gpu);
-                ggml_backend_sched_set_tensor_backend(sched, cur_cpu, backend_cpu);
-                return ggml_reshape_2d(ctx0, cur_cpu, D * H, n_tokens);
+
+                ggml_tensor * kt_base = k_cold->view_src ? k_cold->view_src : k_cold;
+                const size_t  kt_offs = (k_cold->view_src ? k_cold->view_offs : 0) + (size_t) t0 * k_cold->nb[2];
+                ggml_tensor * k_raw   = ggml_view_3d(ctx0, kt_base, D, HKV, t_len, k_cold->nb[1], k_cold->nb[2], kt_offs);
+                ggml_tensor * k_f16 = (k_cold->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, k_raw)) : on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F16));
+                ggml_tensor * k_t   = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
+                ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_grouped));
+
+                if (mstate > 0) {
+                    if (kq_mask_cpu == nullptr) {
+                        kq_mask_cpu = on_cpu(ggml_dup(ctx0, kq_mask));
+                    }
+                    ggml_tensor * mask_v = ggml_view_2d(ctx0, kq_mask_cpu, t_len, n_tokens,
+                            kq_mask_cpu->nb[1], (size_t) g0 * ggml_type_size(kq_mask_cpu->type));
+                    ggml_tensor * mask_c = on_cpu(ggml_cont(ctx0, mask_v));
+                    ggml_tensor * mask_f32 = on_gpu(ggml_cast(ctx0, mask_c, GGML_TYPE_F32));
+                    ggml_tensor * mask_b   = on_gpu(ggml_reshape_4d(ctx0, mask_f32, t_len, n_tokens, 1, 1));
+                    ggml_tensor * S_4d     = on_gpu(ggml_reshape_4d(ctx0, S, t_len, n_tokens, rk2, HKV));
+                    S = on_gpu(ggml_reshape_3d(ctx0, on_gpu(ggml_add(ctx0, S_4d, mask_b)), t_len, n_tokens * rk2, HKV));
+                }
+
+                // Clamp m_tile >= -1e30f so fully-masked cold rows (e.g. ubatches straddling n_hot) yield P=0, l=0, O=0 (no -inf - (-inf) NaN)
+                ggml_tensor * m_raw  = on_gpu(ggml_pool_1d(ctx0, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
+                ggml_tensor * m_tile = on_gpu(ggml_clamp(ctx0, m_raw, -1.0e30f, 1.0e30f));
+                ggml_tensor * P      = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, S, m_tile))));
+                ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
+
+                ggml_tensor * vt_base = v_cold->view_src ? v_cold->view_src : v_cold;
+                const size_t  vt_offs = (v_cold->view_src ? v_cold->view_offs : 0) + (size_t) t0 * v_cold->nb[2];
+                ggml_tensor * v_raw   = ggml_view_3d(ctx0, vt_base, D, HKV, t_len, v_cold->nb[1], v_cold->nb[2], vt_offs);
+                ggml_tensor * v_f16  = (v_cold->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, v_raw)) : on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F16));
+                ggml_tensor * v_T    = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
+                ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
+
+                if (m_acc == nullptr) {
+                    m_acc = m_tile; l_acc = l_tile; O_acc = O_tile;
+                } else {
+                    ggml_tensor * diff  = on_gpu(ggml_sub(ctx0, m_tile, m_acc));
+                    ggml_tensor * m_new = on_gpu(ggml_add(ctx0, m_acc, on_gpu(ggml_relu(ctx0, diff))));
+                    ggml_tensor * alpha = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_acc, m_new))));
+                    ggml_tensor * beta  = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_tile, m_new))));
+                    l_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, l_acc, alpha)), on_gpu(ggml_mul(ctx0, l_tile, beta))));
+                    O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
+                    m_acc = m_new;
+                }
+                ggml_build_forward_expand(gf, l_acc);
+                ggml_build_forward_expand(gf, O_acc);
+                ggml_build_forward_expand(gf, m_acc);
             }
+
+            // 3) Exact NaN-free online-softmax LSE merge of (O_h, lse_h) [12.7 MiB] + (O_c, m_c, l_c) [12.7 MiB] on CPU
+            ggml_tensor * hot_lse_cpu = on_cpu(ggml_cont(ctx0, hot_lse));
+            ggml_tensor * O_h = on_cpu(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse_cpu, D, H, n_tokens,
+                    hot_lse_cpu->nb[1], hot_lse_cpu->nb[2], 0)));
+            if (O_acc == nullptr) {
+                return ggml_reshape_2d(ctx0, O_h, D * H, n_tokens);
+            }
+            ggml_tensor * lse_h = on_cpu(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse_cpu, 1, H, n_tokens,
+                    hot_lse_cpu->nb[1], hot_lse_cpu->nb[2], (size_t) D * sizeof(float))));
+            ggml_tensor * O_c_cpu = on_cpu(ggml_cont(ctx0, on_gpu(ggml_cont(ctx0,
+                    ggml_permute(ctx0, on_gpu(ggml_reshape_3d(ctx0, O_acc, D, n_tokens, H)), 0, 2, 1, 3)))));
+            ggml_tensor * m_c_cpu = on_cpu(ggml_cont(ctx0, on_gpu(ggml_cont(ctx0,
+                    ggml_permute(ctx0, on_gpu(ggml_reshape_3d(ctx0, m_acc, 1, n_tokens, H)), 0, 2, 1, 3)))));
+            ggml_tensor * l_c_cpu = on_cpu(ggml_cont(ctx0, on_gpu(ggml_cont(ctx0,
+                    ggml_permute(ctx0, on_gpu(ggml_reshape_3d(ctx0, l_acc, 1, n_tokens, H)), 0, 2, 1, 3)))));
+            ggml_tensor * diff  = on_cpu(ggml_sub(ctx0, m_c_cpu, lse_h));
+            ggml_tensor * m_new = on_cpu(ggml_add(ctx0, lse_h, on_cpu(ggml_relu(ctx0, diff))));
+            ggml_tensor * alpha = on_cpu(ggml_exp(ctx0, on_cpu(ggml_sub(ctx0, lse_h, m_new))));
+            ggml_tensor * beta  = on_cpu(ggml_exp(ctx0, on_cpu(ggml_sub(ctx0, m_c_cpu, m_new))));
+            ggml_tensor * l_tot = on_cpu(ggml_add(ctx0, alpha, on_cpu(ggml_mul(ctx0, l_c_cpu, beta))));
+            ggml_tensor * O_tot = on_cpu(ggml_add(ctx0,
+                    on_cpu(ggml_mul(ctx0, O_h, alpha)),
+                    on_cpu(ggml_mul(ctx0, O_c_cpu, beta))));
+            ggml_tensor * O_m   = on_cpu(ggml_div(ctx0, O_tot, l_tot));
+            return ggml_reshape_2d(ctx0, O_m, D * H, n_tokens);
         } else {
             // Decode: GPU computes hot VRAM partial (O_h, lse_h) via fattn-dpas-f16 IN PARALLEL with
             // CPU computing cold RAM partial (O_c, lse_c) via GGML_CPU_FA_F16_GROUPED_DECODE; exact LSE merge on CPU.

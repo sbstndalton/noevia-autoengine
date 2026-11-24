@@ -584,7 +584,7 @@ struct llama_moe_cache::impl {
             adapt_every = std::max(0, std::atoi(ae));
         }
         if (const char * as = getenv("LLAMA_MOE_CACHE_ADAPT_SWAPS"); as != nullptr && *as != '\0') {
-            adapt_swaps = std::max(1, std::atoi(as));
+            adapt_swaps = std::max(0, std::atoi(as));
         }
         if (const char * ag = getenv("LLAMA_MOE_CACHE_ADAPT_GAIN"); ag != nullptr && *ag != '\0') {
             adapt_gain = std::max(1.0f, (float) std::atof(ag));
