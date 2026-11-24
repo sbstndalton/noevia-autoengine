@@ -51,6 +51,8 @@ for spec in "$@"; do
     fi
     echo "=== VARIANT $label (denv=[$extra_denv] args=[$extra_args] strip_spec=$strip_spec) ==="
     arm_rc=0
+    # an early-aborted arm may still be tearing its container down: wait (max 120 s) so run-arm does not refuse to start
+    for _w in $(seq 1 60); do [[ -z $(docker ps -aq --filter name=^eval-srv-) ]] && break; sleep 2; done
     SPEED5_COMBINED=1 \
     SPEED5_STRIP_SPEC="$strip_spec" \
     REQUIRE_DRAFT="$arm_req_draft" \
@@ -58,8 +60,6 @@ for spec in "$@"; do
     SPEED5_EXTRA_ARGS="$extra_args" \
     REQUIRE_LOAD_MARKER="$req_load" \
     REQUIRE_RUNTIME_MARKER="$req_rt" \
-    # an early-aborted arm may still be tearing its container down: wait (max 120 s) so run-arm does not refuse to start
-    for _w in $(seq 1 60); do [[ -z $(docker ps -aq --filter name=^eval-srv-) ]] && break; sleep 2; done
     bash "$RUNNER" "$CONF" timing "$run_id" || arm_rc=$?
     if [[ -n $ea_pid ]]; then kill "$ea_pid" 2>/dev/null || true; wait "$ea_pid" 2>/dev/null || true; fi
 

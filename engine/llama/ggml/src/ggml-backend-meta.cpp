@@ -987,7 +987,12 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
         ggml_backend_meta_split_state split_state;
         switch (tensor->op) {
             case GGML_OP_NONE: {
-                if (tensor->view_src != nullptr) {
+                if (tensor->src[0] != nullptr && tensor->src[1] == nullptr && ggml_are_same_shape(tensor, tensor->src[0])) {
+                    // full-tensor dependency view (ggml_view_tensor + src[0] = input in ggml-backend.cpp):
+                    // preserve src[0] split state rather than view_src, which ggml_new_tensor_impl unwraps
+                    // to the base tensor (which may have a different shape/split axis, e.g. Kcur vs Kcur (view)).
+                    split_state = src_ss[0];
+                } else if (tensor->view_src != nullptr) {
                     // full-tensor view created with ggml_view_tensor, transparent for the split state
                     split_state = ggml_backend_meta_get_split_state(stc, tensor->view_src, assume_sync);
                 } else {
