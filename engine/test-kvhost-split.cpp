@@ -387,11 +387,19 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
 
         auto * k_idxs = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, n_tokens);
         auto * k_idxs_cold = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, n_tokens);
-        auto * kq_mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, n_hot + n_cold, n_tokens);
+        const int64_t n_mask_pad = n_hot + n_cold + 16; // padded mask width like llama-kv-cache
+        auto * kq_mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, n_mask_pad, n_tokens);
         ggml_set_input(k_idxs); ggml_set_input(k_idxs_cold); ggml_set_input(kq_mask);
         ggml_set_name(k_idxs, "k_idxs"); ggml_set_name(k_idxs_cold, "k_idxs_cold"); ggml_set_name(kq_mask, "kq_mask");
 
-        auto * q     = ggml_scale(ctx, q_m_src, 1.0f); // dynamic Meta compute op (like Qcur=rope_ext in 27B!)
+        // Strided Q slice (like Qwen3.8 fused Q+gate) made contiguous on Meta before q_h and cold downloads
+        auto * q_base = ggml_scale(ctx, q_m_src, 1.0f);
+        auto * q_strided = ggml_view_3d(ctx, q_base, D, H, n_tokens, q_base->nb[1], q_base->nb[2], 0);
+        auto * q = q_strided;
+        if (!ggml_is_contiguous(q)) {
+            q = ggml_cont(ctx, q);
+            ggml_backend_sched_set_tensor_backend(sched, q, meta);
+        }
         auto * k_cur = k_m_src;
         auto * v_cur = v_m_src;
 
@@ -415,12 +423,12 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
         auto * v_h = ggml_permute(ctx, v, 0, 2, 1, 3);
         auto * mask_hot = (hot_mstate > 0) ? kq_mask : nullptr;
         auto * hot_lse = ggml_flash_attn_ext_lse(ctx, q_h, k_h, v_h, mask_hot, 0.125f, 0.0f, 0.0f);
+        ggml_backend_sched_set_tensor_backend(sched, hot_lse, meta);
         ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
         ggml_build_forward_expand(g, hot_lse);
 
         // 2) Cold tier ONLY streamed in tiles to dev0
-        auto * q_meta_cont  = ggml_is_contiguous(q) ? q : ggml_cont(ctx, q);
-        auto * q_gpu_raw    = on_gpu(ggml_dup(ctx, q_meta_cont));
+        auto * q_gpu_raw    = on_gpu(ggml_dup(ctx, q));
         auto * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx, q_gpu_raw, 0.125f));
         auto * q_scaled_f16 = on_gpu(ggml_cast(ctx, ggml_permute(ctx, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
         auto * q_grouped    = on_gpu(ggml_reshape_3d(ctx, q_scaled_f16, D, n_tokens * rk2, HKV));
@@ -492,16 +500,15 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
         ggml_build_forward_expand(g, gated);
 
         check(ggml_backend_sched_alloc_graph(sched, g));
+        check(ggml_backend_sched_get_tensor_backend(sched, hot_lse) == meta);
         const int64_t n_tot = n_hot + n_cold;
-        std::vector<ggml_fp16_t> mask_v(n_tot * n_tokens, ggml_fp32_to_fp16(0.0f));
-        // Straddling causal mask: for hot_mstate==1, tok 0..1 see only hot[0..14+tok] (100% cold masked!),
+        std::vector<ggml_fp16_t> mask_v(n_mask_pad * n_tokens, ggml_fp32_to_fp16(-INFINITY));
+        // Straddling causal mask with padded mask rows: for hot_mstate==1, tok 0..1 see only hot[0..14+tok] (100% cold masked!),
         // tok 2..3 see all hot + cold[0..tok-2]. For hot_mstate==0, all hot visible, tok 0 has 100% cold masked!
         for (int64_t tok = 0; tok < n_tokens; ++tok) {
             const int64_t max_pos = (hot_mstate == 1) ? (n_hot - 2 + tok) : (n_hot - 1 + tok * 2);
             for (int64_t kv = 0; kv < n_tot; ++kv) {
-                if (kv > max_pos) {
-                    mask_v[tok * n_tot + kv] = ggml_fp32_to_fp16(-INFINITY);
-                }
+                mask_v[tok * n_mask_pad + kv] = (kv > max_pos) ? ggml_fp32_to_fp16(-INFINITY) : ggml_fp32_to_fp16(0.0f);
             }
         }
         ggml_backend_tensor_set(kq_mask, mask_v.data(), 0, mask_v.size() * sizeof(ggml_fp16_t));
@@ -542,7 +549,7 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
                 std::vector<float> sc(n_tot);
                 float m = -1e30f;
                 for (int64_t t = 0; t < n_tot; ++t) {
-                    const float mv = ggml_fp16_to_fp32(mask_v[tok * n_tot + t]);
+                    const float mv = ggml_fp16_to_fp32(mask_v[tok * n_mask_pad + t]);
                     float s = 0.0f;
                     for (int64_t d = 0; d < D; ++d) {
                         float qv = q_f[(tok * H + h) * D + d] * 0.125f;

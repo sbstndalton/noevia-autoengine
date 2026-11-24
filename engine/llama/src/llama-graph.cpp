@@ -3362,6 +3362,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
             ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
             ggml_tensor * mask_hot = (hot_mstate > 0) ? kq_mask : nullptr;
             ggml_tensor * hot_lse = ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f);
+            ggml_backend_sched_set_tensor_backend(sched, hot_lse, ggml_backend_sched_get_backend(sched, 0));
             ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
             ggml_build_forward_expand(gf, hot_lse);
 
@@ -3472,17 +3473,22 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                 ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
                 return t;
             };
+            auto on_meta = [&](ggml_tensor * t) {
+                ggml_backend_sched_set_tensor_backend(sched, t, ggml_backend_sched_get_backend(sched, 0));
+                return t;
+            };
             ggml_tensor * q_cpu = on_cpu(ggml_cont(ctx0, q));
-            ggml_tensor * mask_cold = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_cold, n_tokens,
-                    kq_mask->nb[1], (size_t) n_hot * ggml_type_size(kq_mask->type))));
+            ggml_tensor * kq_mask_cpu = on_cpu(ggml_dup(ctx0, kq_mask));
+            ggml_tensor * mask_cold = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask_cpu, n_cold, n_tokens,
+                    kq_mask_cpu->nb[1], (size_t) n_hot * ggml_type_size(kq_mask_cpu->type))));
             ggml_build_forward_expand(gf, q_cpu);
             ggml_build_forward_expand(gf, mask_cold);
 
             ggml_tensor * q_h = ggml_permute(ctx0, q, 0, 2, 1, 3);
             ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
             ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
-            ggml_tensor * mask_hot = ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0));
-            ggml_tensor * hot_lse = ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f);
+            ggml_tensor * mask_hot = on_meta(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0)));
+            ggml_tensor * hot_lse = on_meta(ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f));
             ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
             ggml_build_forward_expand(gf, hot_lse);
 

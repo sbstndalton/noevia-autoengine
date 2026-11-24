@@ -1606,10 +1606,12 @@ static void ggml_backend_meta_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
     const size_t n_bufs = ggml_backend_meta_buffer_n_bufs(buffer);
     const ggml_backend_meta_split_state split_state = ggml_backend_meta_get_split_state(tensor, /*assume_sync =*/ false);
     if (!(ggml_is_contiguous(tensor) || split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED)) {
-        fprintf(stderr, "META-GET-NONCONTIG: name=%s op=%s ne=(%lld,%lld,%lld,%lld) nb=(%zu,%zu,%zu,%zu) axis=%d\n",
+        fprintf(stderr, "META-SET-NONCONTIG: name=%s op=%s view_src=%s ne=(%lld,%lld,%lld,%lld) nb=(%zu,%zu,%zu,%zu) axis=%d\n",
                 tensor->name, ggml_op_name(tensor->op),
+                tensor->view_src ? tensor->view_src->name : "(null)",
                 (long long)tensor->ne[0], (long long)tensor->ne[1], (long long)tensor->ne[2], (long long)tensor->ne[3],
                 tensor->nb[0], tensor->nb[1], tensor->nb[2], tensor->nb[3], (int)split_state.axis);
+        fflush(stderr);
     }
     GGML_ASSERT(ggml_is_contiguous(tensor) || split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED);
 
@@ -1739,6 +1741,15 @@ static void ggml_backend_meta_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
 static void ggml_backend_meta_buffer_get_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
     const size_t n_bufs = ggml_backend_meta_buffer_n_bufs(buffer);
     const ggml_backend_meta_split_state split_state = ggml_backend_meta_get_split_state(tensor, /*assume_sync =*/ false);
+    if (!(ggml_is_contiguous(tensor) || split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED)) {
+        fprintf(stderr, "META-GET-NONCONTIG: name=%s op=%s view_src=%s ne=(%lld,%lld,%lld,%lld) nb=(%zu,%zu,%zu,%zu) axis=%d n_seg=%u nr0=%u off=%zu sz=%zu\n",
+                tensor->name, ggml_op_name(tensor->op),
+                tensor->view_src ? tensor->view_src->name : "(null)",
+                (long long)tensor->ne[0], (long long)tensor->ne[1], (long long)tensor->ne[2], (long long)tensor->ne[3],
+                tensor->nb[0], tensor->nb[1], tensor->nb[2], tensor->nb[3],
+                (int)split_state.axis, (unsigned)split_state.n_segments, (unsigned)split_state.nr[0], offset, size);
+        fflush(stderr);
+    }
     GGML_ASSERT(ggml_is_contiguous(tensor) || split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED);
 
     if (split_state.n_segments != 1 || split_state.nr[0] != 1) {
