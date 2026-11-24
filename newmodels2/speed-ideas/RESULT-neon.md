@@ -518,3 +518,27 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
 
 - Fit estimate: 27B at 262K q8_0 holds 14,157 MiB on GPU0 (KV ~4.6 GiB of it, tensor split). f16 at 262K would need ~18.2 GiB on GPU0 with h=0: **does not fit**. Estimated largest h=0 context ~172K (GPU0 ~9,533 MiB + 0.0332 MiB/token, budget 15,500), or 262K with ~6 of 16 attention layers' KV in host RAM (`LLAMA_KV_HOST_LAYERS=6`, ~6 GiB RAM). Flash-Next 262K f16 fits by giving 3.6 GiB of expert cache back (DEV_MIB 9200,5600 -> 7400,3800).
 - Queued `22a`: 27B q8 ref / f16 262K h=0 (expected OOM, logged) / f16 172,032 h=0 / f16 262K h=6; Flash-Next q8 ref / f16 262K; all 49,152, 64 tokens. Then: 233K recall and depth speed for the f16 configs that fit.
+
+### 2026-11-24 — `21i` (`speed-r5-q`, `-t 4 -tb 16`, q8_0 KV, Flash-Next 262K, 49,152, 64 tokens): CPU op profile + early-abort screens — **KEEP `OMP_WAIT_POLICY=active` (+23.4% tg, -14.9% ms/pass, exact)**
+| Arm | pp | tg | ms/pass | accepted / drafted | acceptance | parity |
+|---|---:|---:|---:|---:|---:|---|
+| `prof` (baseline, `GGML_CPU_OP_PROF=192`) | 176.57 | 17.93 | 167.31 | 43 / 56 | 76.8% | `9a9617000341` reference |
+| **`omp-active`** (`-e OMP_WAIT_POLICY=active`) | 179.30 | **22.13** | **142.37** | 44 / 55 | 80.0% | **64/64 MATCH** (base and long-standing reference) |
+| `share50` (`--moe-cache-cpu-share 0.5`) | n/a | n/a | 177.6 (first 3 passes) | n/a | n/a | **DROPPED-EARLY** vs 164.3 |
+| `nmax3` | n/a | n/a | n/a | n/a | n/a | FAILED rc=1 (harness race: early-aborted container still being removed; fixed `1bb2da19`, rerun queued) |
+- **Profile of the decode CPU splits** (per CPU graph, 49 per pass): `graph_us` 790-1,890 = MUL_MAT_ID (2.7 per graph) 370-980 us + GLU 44-186 us + GET_ROWS 75-255 us + **first_node_us 57-233 us**: the OpenMP worker threads sleep between the GPU parts of a layer and pay a wake-up on every CPU split (plus wake latency inside each barrier). During prefill the CPU graphs are one GET_ROWS (lazy `per_layer_token_embd` rows), 1.2-1.7 ms each.
+- `OMP_WAIT_POLICY=active` keeps the 4 decode threads spinning: **142.4 ms/pass vs 167.3** (outside the ~10% run noise), tokens identical. Cost: the OpenMP pool spins at 100% on its cores while the server is busy.
+- Verdict: KEEP (env in the run confs from now on). Next: confirm with repeats + 194K depth, then `-t 8` and n_max 3 on top, then the fused per-layer CPU miss op (remaining MUL_MAT_ID/GLU per-op barriers).
+
+### 2026-11-24 — `22a`: f16-KV track (owner rule: never quantise KV), 49,152 prompt, 64 tokens
+| Model / arm | context | host KV layers | pp | tg | ms/pass | accepted / drafted | acceptance | parity | result |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| 27B q8_0 (fallback ref) | 262,144 | 0 | 495.64 | 30.05 | 77.65 | 37 / 51 | 72.5% | `f36d19736431` | ref |
+| 27B f16 | 262,144 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | **does not fit**: SYCL0 cannot allocate the 8,192 MiB f16 KV buffer (7,926 MiB usable after 8,294 MiB of weights) |
+| **27B f16** | **172,032** | 0 | **496.99** | **26.07** | 89.51 | 37 / 51 | 72.5% | **64/64 MATCH** | **fits** (KV 10,752 + 672 MiB) |
+| 27B f16 | 262,144 | 6 (6,144 MiB in RAM) | n/a | n/a | n/a | n/a | n/a | n/a | loads (ready GPU0 14,693 MiB) but the prompt's compute-buffer alloc fails at 49,148 tokens (rc=2): needs h=7-8 or `-ub 256` (next GPU window) |
+| Flash-Next q8_0 (fallback ref) | 262,144 | 0 | 131.37 | 14.41 | 190.15 | 41 / 55 | 74.5% | `e083b74b5dce` | ref (no OMP fix in this job) |
+| **Flash-Next f16** | **262,144** | 0 | **136.59** | **16.31** | 167.95 | 41 / 53 | 77.4% | **64/64 MATCH** | **fits full native context** (expert cache 14.8 -> 11.2 GiB) |
+- **27B**: f16 costs **+15% ms/pass at 49K** (attention reads twice the KV bytes); largest native context with f16 and zero host layers measured so far: **172,032** (estimate ~176K). Full 262,144 needs host KV layers (h >= 7 likely).
+- **Flash-Next**: f16 fits the full 262,144 with zero host layers; the smaller expert cache did not cost speed in this pair (both arms are slow runs without `OMP_WAIT_POLICY=active`; noise +-10%).
+- Next (after the 04:30-06:20Z production window): f16 + `OMP_WAIT_POLICY=active` as the new Flash-Next baseline; 27B f16 262K with h=7/8 and `-ub 256`; 27B f16 h=0 max context bisect (172K-180K); 233K recall + 194K depth with f16 for the configs that fit.

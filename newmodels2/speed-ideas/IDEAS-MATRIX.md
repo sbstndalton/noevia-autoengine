@@ -88,3 +88,5 @@ Rules: real engine code with measured gain; every test prompt >= 49,152 tokens; 
 | D9 | Strata-HotRod | STRATA_DISJOINT_ADAPT (no duplicate slots across GPUs) | **N/A (checked in code)** | each layer is cached on exactly one card in llama_moe_cache; duplicates cannot occur |
 | D10 | thread sweep | -t 12 / -t 16 decode threads for CPU MoE misses | **DROP** | 21g: t16 167.8, t12 175.5 vs t4 157.9 ms/pass; CPU time flat across 4-16 threads |
 | D11 | memory | Container memory cap 54g instead of 40g (mmap expert eviction) | **DROP** | 21h: ~50 major faults / 15 s in decode at 40g; 54g 155.9 ms/pass = 21g 157.9 at 40g |
+| D12 | momoe | --moe-cache-cpu-share 0.5 (half the misses uploaded over PCIe) | **DROP (early)** | 21i: 177.6 ms/pass first 3 passes vs 164.3 baseline |
+| K1 | profiler (21i) | OMP_WAIT_POLICY=active (no OpenMP worker sleep between CPU splits) | **KEEP** | 21i: 142.4 vs 167.3 ms/pass, 22.13 vs 17.93 tg, exact |
