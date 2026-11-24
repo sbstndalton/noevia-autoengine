@@ -781,3 +781,7 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   - `glufused-t8` (`GGML_CPU_MMID_GLU_FUSED=1`): `171.20 pp / 21.60 tg / 126.83 ms/pass`, MTP `41/56`, `sha=e083b74b5dce` -> **DROP (`D27`, slower than `t8-adapt0` `185.03 pp / 25.28 tg / 124.62 ms/pass`)**.
   - `pmin-04` (`--spec-draft-p-min 0.4`): `181.52 pp / 22.74 tg / 131.95 ms/pass`, MTP `43/64` (`67.2%`, more wasted drafts) -> **DROP (`D28`, keep `p_min=0.5`)**.
   - (`ngram-mtp` interrupted mid-run by transient memwatch PSI spike.)
+
+### 25b10 (2026-11-24 16:02Z / 11:02 AM ET) — 27B 262K f16 Split-KV `split32k-49k` (`speed-r5-ac`, `5e0427c0`) — `BLOCKED`
+- `split32k-49k` (`LLAMA_KV_SPLIT_HOT_CELLS=32768`, `TILE=4096`, `f16` KV): ready `GPU0=10,310 MiB`, flew `0 -> 32,768` at **`523.60 pp`** (`62.58 s`), then aborted at token `32,769` (`ggml-backend-meta.cpp:1742: GGML_ASSERT(ggml_is_contiguous(tensor) || split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED) failed`, `rc=2`, `105s`).
+- **Status**: **`BLOCKED`** per 2-repair-round budget (non-contiguous Meta->SYCL0 download on a non-`Qcur` tensor at cold transition; `h6-194k` already passes 262K `f16` KV at `145.97 pp / 4.19 tg`). Pivoting GPU to Flash-Next `25.28 -> 30+ tok/s` (`25m`+`25n`).
