@@ -386,6 +386,9 @@ public:
 
     ggml_tensor * self_k_idxs = nullptr; // I64 [n_batch]
     ggml_tensor * self_v_idxs = nullptr; // I64 [n_batch] or [n_batch*n_embd_v_gqa]
+    ggml_tensor * self_k_idxs_cold = nullptr; // I64 [n_batch] (Owner Split-KV cold tier)
+    ggml_tensor * self_v_idxs_cold = nullptr; // I64 [n_batch]
+    bool          split_kv_active  = false;
 
     llm_attn_mask self_attn_mask;
 
@@ -1345,7 +1348,9 @@ struct llm_graph_context {
             ggml_tensor * v_mla,   // [n_embd_head_v_mla, n_embd_head_v, n_head_v]
                 int64_t   n_kv_max,
                   float   kq_scale,
-                    int   il) const;
+                    int   il,
+            ggml_tensor * k_cold = nullptr,
+            ggml_tensor * v_cold = nullptr) const;
 
     llm_graph_input_attn_no_cache * build_attn_inp_no_cache() const;
 

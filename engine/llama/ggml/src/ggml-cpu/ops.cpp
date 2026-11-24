@@ -8853,7 +8853,8 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
     const int64_t DV = nev0;
     const int64_t N  = neq1;
 
-    GGML_ASSERT(ne0 == DV);
+    const bool return_lse = ggml_flash_attn_ext_get_return_lse(dst);
+    GGML_ASSERT(ne0 == (return_lse ? DV + 2 : DV));
     GGML_ASSERT(ne2 == N);
 
     // input tensor rows must be contiguous
@@ -9066,7 +9067,12 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
             const int i3 = iq3;
 
             // permute(0, 2, 1, 3)
-            memcpy((char *) dst->data + (i3*ne2*ne1 + i2 + i1*ne1)*nb1, VKQ32, nb1);
+            float * dst_row = (float *) ((char *) dst->data + (i3*ne2*ne1 + i2 + i1*ne1)*nb1);
+            memcpy(dst_row, VKQ32, DV * sizeof(float));
+            if (return_lse) {
+                dst_row[DV]     = S > 0.0f ? (M + logf(S)) : -1.0e30f;
+                dst_row[DV + 1] = 0.0f;
+            }
         }
     }
 }
@@ -9788,7 +9794,12 @@ static void ggml_compute_forward_flash_attn_ext_q8_fast_decode(
         }
         const int64_t token = qr % neq1;
         const int64_t head  = qr / neq1;
-        memcpy(reinterpret_cast<char *>(dst->data) + (head + token * ne1) * nb1, vkq_final, nb1);
+        float * dst_row = reinterpret_cast<float *>(reinterpret_cast<char *>(dst->data) + (head + token * ne1) * nb1);
+        memcpy(dst_row, vkq_final, 256 * sizeof(float));
+        if (ggml_flash_attn_ext_get_return_lse(dst)) {
+            dst_row[256] = S_final > 0.0f ? (M_final + logf(S_final)) : -1.0e30f;
+            dst_row[257] = 0.0f;
+        }
     }
 
     if (ith == 0 && next_layer_pf && layer_pf_idx >= 0) {
@@ -9825,7 +9836,8 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
     const int64_t DV = nev0;
     const int64_t N  = neq1;
 
-    GGML_ASSERT(ne0 == DV);
+    const bool return_lse = ggml_flash_attn_ext_get_return_lse(dst);
+    GGML_ASSERT(ne0 == (return_lse ? DV + 2 : DV));
     GGML_ASSERT(ne2 == N);
 
     // input tensor rows must be contiguous
@@ -10175,7 +10187,12 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
             const int i3 = iq3;
 
             // permute(0, 2, 1, 3)
-            memcpy((char *) dst->data + (i3*ne2*ne1 + i2 + i1*ne1)*nb1, VKQ32 + tq * DV, nb1);
+            float * dst_row = (float *) ((char *) dst->data + (i3*ne2*ne1 + i2 + i1*ne1)*nb1);
+            memcpy(dst_row, VKQ32 + tq * DV, DV * sizeof(float));
+            if (ggml_flash_attn_ext_get_return_lse(dst)) {
+                dst_row[DV]     = S[tq] > 0.0f ? (M[tq] + logf(S[tq])) : -1.0e30f;
+                dst_row[DV + 1] = 0.0f;
+            }
         }
 
         ir += tile_rows;
@@ -10250,7 +10267,12 @@ static void ggml_flash_attn_ext_reduce_partials(
         }
         const int64_t token = q_row % n_q_tokens;
         const int64_t head  = q_row / n_q_tokens;
-        memcpy((char *) dst->data + (head + token * ne1)*nb1, VKQ_final, nb1);
+        float * dst_row = (float *) ((char *) dst->data + (head + token * ne1)*nb1);
+        memcpy(dst_row, VKQ_final, DV * sizeof(float));
+        if (ggml_flash_attn_ext_get_return_lse(dst)) {
+            dst_row[DV]     = S_final > 0.0f ? (M_final + logf(S_final)) : -1.0e30f;
+            dst_row[DV + 1] = 0.0f;
+        }
     }
 }
 
@@ -10276,7 +10298,8 @@ static void ggml_compute_forward_flash_attn_ext_f16(
     const int64_t N  = neq1;
 
 
-    GGML_ASSERT(ne0 == DV);
+    const bool return_lse = ggml_flash_attn_ext_get_return_lse(dst);
+    GGML_ASSERT(ne0 == (return_lse ? DV + 2 : DV));
     GGML_ASSERT(ne2 == N);
 
     // input tensor rows must be contiguous

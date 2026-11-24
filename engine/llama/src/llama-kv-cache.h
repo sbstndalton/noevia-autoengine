@@ -210,7 +210,15 @@ public:
     ggml_tensor * get_k_scale(int32_t il) const;
     ggml_tensor * get_v_scale(int32_t il) const;
     bool is_host_layer(int32_t il) const;
+    bool is_split_layer(int32_t il) const;
+    uint32_t get_split_hot_cells() const { return split_hot_cells; }
     bool is_swa() const { return swa_type != LLAMA_SWA_TYPE_NONE; }
+    ggml_tensor * get_k_cold(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const;
+    ggml_tensor * get_v_cold(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const;
+    ggml_tensor * cpy_k_cold(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs_cold, int32_t il, const slot_info & sinfo) const;
+    ggml_tensor * cpy_v_cold(ggml_context * ctx, ggml_tensor * v_cur, ggml_tensor * v_idxs_cold, int32_t il, const slot_info & sinfo) const;
+    void set_input_k_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch, const slot_info & sinfo) const;
+    void set_input_v_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch, const slot_info & sinfo) const;
     const llama_kv_cells & get_cells(uint32_t stream) const { return v_cells[stream]; }
 
     // store k_cur and v_cur in the cache based on the provided head location
@@ -284,7 +292,12 @@ private:
 
         ggml_tensor * k_rot = nullptr;
         ggml_tensor * v_rot = nullptr;
+
+        ggml_tensor * k_cold = nullptr;
+        ggml_tensor * v_cold = nullptr;
     };
+
+    uint32_t split_hot_cells = 0;
 
     bool v_trans = true;  // the value tensor is transposed
 
@@ -432,6 +445,14 @@ public:
     ggml_tensor * get_k_scale(int32_t il) const;
     ggml_tensor * get_v_scale(int32_t il) const;
     bool is_host_layer(int32_t il) const;
+    bool is_split_layer(int32_t il) const;
+    uint32_t get_split_hot_cells() const;
+    ggml_tensor * get_k_cold(ggml_context * ctx, int32_t il) const;
+    ggml_tensor * get_v_cold(ggml_context * ctx, int32_t il) const;
+    ggml_tensor * cpy_k_cold(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs_cold, int32_t il) const;
+    ggml_tensor * cpy_v_cold(ggml_context * ctx, ggml_tensor * v_cur, ggml_tensor * v_idxs_cold, int32_t il) const;
+    void set_input_k_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch) const;
+    void set_input_v_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch) const;
     int  kv_tile_mask_state(uint32_t t0, uint32_t t1, const llama_ubatch & ubatch) const override;
 
     // store k_cur and v_cur in the cache based on the provided head location

@@ -784,7 +784,8 @@ static void flash_attn_combine_results(const float * __restrict__ VKQ_parts,
                                        const sycl::float2 * __restrict__ VKQ_meta,
                                        float * __restrict__ dst,
                                        const int parallel_blocks,
-                                       uint8_t * dpct_local) {
+                                       uint8_t * dpct_local,
+                                       const bool return_lse = false) {
     // Dimension 0: threadIdx.x
     // Dimension 1: blockIdx.x
     // Dimension 2: blockIdx.y
@@ -803,7 +804,7 @@ static void flash_attn_combine_results(const float * __restrict__ VKQ_parts,
 
     VKQ_parts += j_dst_unrolled * parallel_blocks*D;
     VKQ_meta  += j_dst_unrolled * parallel_blocks;
-    dst       += j_dst_unrolled *                 D;
+    dst       += j_dst_unrolled * (return_lse ? (D + 2) : D);
 
     const int tid = item_ct1.get_local_id(2);
     __builtin_assume(tid < D);
@@ -829,7 +830,11 @@ static void flash_attn_combine_results(const float * __restrict__ VKQ_parts,
         VKQ_denominator += KQ_max_scale * meta[l].y();
     }
 
-    dst[tid] = VKQ_numerator / VKQ_denominator;
+    dst[tid] = VKQ_denominator > 0.0f ? (VKQ_numerator / VKQ_denominator) : 0.0f;
+    if (return_lse && tid == 0) {
+        dst[D]     = VKQ_denominator > 0.0f ? (kqmax + sycl::log(VKQ_denominator)) : -1.0e30f;
+        dst[D + 1] = 0.0f;
+    }
 }
 
 // Carries the sub-group size (and grf_size_automatic when use_large_grf) as

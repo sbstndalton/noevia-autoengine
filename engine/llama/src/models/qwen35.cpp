@@ -355,7 +355,7 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn(
     cb(gate_sigmoid, "gate_sigmoid", il);
 
     if (!cparams.training && cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR &&
-            inp->mctx->is_host_layer(il)) {
+            (inp->mctx->is_host_layer(il) || (inp->mctx->is_split_layer(il) && inp->mctx->get_n_kv() > inp->mctx->get_split_hot_cells()))) {
         cur = qwen35_host_attn_gate(ctx0, sched, model.dev_layer(il), gate, gate_sigmoid, cur);
     } else {
         cur = ggml_mul(ctx0, cur, gate_sigmoid);

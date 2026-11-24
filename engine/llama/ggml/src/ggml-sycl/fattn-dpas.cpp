@@ -207,6 +207,8 @@ struct fa_dpas_params {
     int            ne33;
     int            nsplit;
     int            chunk;  // keys per split
+    int            dst_stride;
+    int            return_lse;
     int64_t        nb01, nb02, nb03;
     int64_t        nb11, nb12, nb13;
     int64_t        nb21, nb22, nb23;
@@ -715,7 +717,11 @@ static void fattn_dpas_kernel(const fa_dpas_params p, const int nkvh, const int 
                             for (int m = 0; m < 8; ++m) {
                                 const int d = w * DPS + x * 8 + m;
                                 if (p.nsplit == 1) {
-                                    p.dst[jdu * D + d] = l > 0.0f ? o[t][x][m] / l : 0.0f;
+                                    p.dst[jdu * p.dst_stride + d] = l > 0.0f ? o[t][x][m] / l : 0.0f;
+                                    if (p.return_lse && w == 0 && x == 0 && m == 0) {
+                                        p.dst[jdu * p.dst_stride + D]     = l > 0.0f ? (sM[r] + sycl::log(l)) : -1.0e30f;
+                                        p.dst[jdu * p.dst_stride + D + 1] = 0.0f;
+                                    }
                                 } else {
                                     p.parts[(jdu * p.nsplit + split) * D + d] = o[t][x][m];
                                 }
@@ -789,11 +795,13 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
     p.chunk    = ((ntiles + nsplit - 1) / nsplit) * TK;
     nsplit     = (ne11 + p.chunk - 1) / p.chunk;
     p.nsplit   = nsplit;
+    p.return_lse = ggml_flash_attn_ext_get_return_lse(dst) ? 1 : 0;
+    p.dst_stride = p.return_lse ? (D + 2) : D;
 
     ggml_sycl_pool_alloc<float>        parts(ctx.pool());
     ggml_sycl_pool_alloc<sycl::float2> meta(ctx.pool());
     if (nsplit > 1) {
-        parts.alloc((size_t) nsplit * ggml_nelements(dst));
+        parts.alloc((size_t) nsplit * ggml_nrows(dst) * D);
         meta.alloc((size_t) nsplit * ggml_nrows(dst));
     }
     p.parts = parts.get();
@@ -818,8 +826,9 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
             cgh.parallel_for(
                 sycl::nd_range<3>(sycl::range<3>(Q->ne[3], Q->ne[2], (size_t) ne01 * D), sycl::range<3>(1, 1, D)),
                 [=](sycl::nd_item<3>) [[sycl::reqd_sub_group_size(16)]] {
+                    const bool ret_lse = p.return_lse != 0;
                     flash_attn_combine_results<D>(parts_p, meta_p, dst_p, nsplit,
-                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get());
+                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get(), ret_lse);
                 });
         });
     }
@@ -1301,7 +1310,11 @@ static void fattn_dpas_f16_kernel(const fa_dpas_params p, const int nkvh, const 
                         for (int m = 0; m < 8; ++m) {
                             const int d = w * DPS + x * 8 + m;
                             if (p.nsplit == 1) {
-                                p.dst[jdu * D + d] = l > 0.0f ? o[t][x][m] / l : 0.0f;
+                                p.dst[jdu * p.dst_stride + d] = l > 0.0f ? o[t][x][m] / l : 0.0f;
+                                if (p.return_lse && w == 0 && x == 0 && m == 0) {
+                                    p.dst[jdu * p.dst_stride + D]     = l > 0.0f ? (sM[r] + sycl::log(l)) : -1.0e30f;
+                                    p.dst[jdu * p.dst_stride + D + 1] = 0.0f;
+                                }
                             } else {
                                 p.parts[(jdu * p.nsplit + split) * D + d] = o[t][x][m];
                             }
@@ -1372,11 +1385,13 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
     p.chunk    = ((ntiles + nsplit - 1) / nsplit) * TK;
     nsplit     = (ne11 + p.chunk - 1) / p.chunk;
     p.nsplit   = nsplit;
+    p.return_lse = ggml_flash_attn_ext_get_return_lse(dst) ? 1 : 0;
+    p.dst_stride = p.return_lse ? (D + 2) : D;
 
     ggml_sycl_pool_alloc<float>        parts(ctx.pool());
     ggml_sycl_pool_alloc<sycl::float2> meta(ctx.pool());
     if (nsplit > 1) {
-        parts.alloc((size_t) nsplit * ggml_nelements(dst));
+        parts.alloc((size_t) nsplit * ggml_nrows(dst) * D);
         meta.alloc((size_t) nsplit * ggml_nrows(dst));
     }
     p.parts = parts.get();
@@ -1394,8 +1409,9 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
             cgh.parallel_for(
                 sycl::nd_range<3>(sycl::range<3>(Q->ne[3], Q->ne[2], (size_t) ne01 * D), sycl::range<3>(1, 1, D)),
                 [=](sycl::nd_item<3>) [[sycl::reqd_sub_group_size(16)]] {
+                    const bool ret_lse = p.return_lse != 0;
                     flash_attn_combine_results<D>(parts_p, meta_p, dst_p, nsplit,
-                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get());
+                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get(), ret_lse);
                 });
         });
     }

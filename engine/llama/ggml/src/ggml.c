@@ -5640,6 +5640,35 @@ struct ggml_tensor * ggml_flash_attn_ext(
     return ggml_flash_attn_ext_impl(ctx, q, k, v, mask, NULL, scale, max_bias, logit_softcap);
 }
 
+struct ggml_tensor * ggml_flash_attn_ext_lse(
+        struct ggml_context * ctx,
+        struct ggml_tensor  * q,
+        struct ggml_tensor  * k,
+        struct ggml_tensor  * v,
+        struct ggml_tensor  * mask,
+        float                 scale,
+        float                 max_bias,
+        float                 logit_softcap) {
+    struct ggml_tensor * result = ggml_flash_attn_ext_impl(ctx, q, k, v, mask, NULL, scale, max_bias, logit_softcap);
+    // Replace with [DV + 2, n_head, n_tokens, n_stream] and mark op_params[5] = 1
+    int64_t ne[4] = { v->ne[0] + 2, q->ne[2], q->ne[1], q->ne[3] };
+    struct ggml_tensor * out = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
+    memcpy(out->op_params, result->op_params, sizeof(out->op_params));
+    ggml_set_op_params_i32(out, 5, 1);
+    out->op     = GGML_OP_FLASH_ATTN_EXT;
+    out->src[0] = q;
+    out->src[1] = k;
+    out->src[2] = v;
+    out->src[3] = mask;
+    return out;
+}
+
+bool ggml_flash_attn_ext_get_return_lse(
+        const struct ggml_tensor * a) {
+    GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT);
+    return ggml_get_op_params_i32(a, 5) != 0;
+}
+
 struct ggml_tensor * ggml_flash_attn_ext_rows(
         struct ggml_context * ctx,
         struct ggml_tensor  * q,

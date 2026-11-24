@@ -2538,9 +2538,22 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
         int split_backend_id = split->backend_id;
         ggml_backend_t split_backend = sched->backends[split_backend_id];
 
+        // Allow a CPU split-KV cold attention split (return_lse) whose inputs are already in host memory
+        // (n_inputs == 0) to overlap concurrently with the preceding async GPU hot-KV attention split.
+        bool skip_cross_wait = false;
+        if (split->n_inputs == 0 && prev_backend_id >= 0 && prev_backend_id != split_backend_id &&
+                ggml_backend_dev_type(ggml_backend_get_device(split_backend)) == GGML_BACKEND_DEVICE_TYPE_CPU) {
+            for (int j = 0; j < split->graph.n_nodes; ++j) {
+                const struct ggml_tensor * nd = split->graph.nodes[j];
+                if (nd->op == GGML_OP_FLASH_ATTN_EXT && ggml_flash_attn_ext_get_return_lse(nd)) {
+                    skip_cross_wait = true;
+                    break;
+                }
+            }
+        }
         // ensure the previous split's async work has completed before we start
         // this split, the allocator may have reused buffer regions across splits
-        if (split->n_inputs == 0 && prev_backend_id >= 0 && prev_backend_id != split_backend_id) {
+        if (!skip_cross_wait && split->n_inputs == 0 && prev_backend_id >= 0 && prev_backend_id != split_backend_id) {
             const int64_t t0 = tl ? ggml_sched_tl_now() : 0;
             if (sched->events[prev_backend_id][sched->cur_copy] != NULL) {
                 ggml_backend_event_synchronize(sched->events[prev_backend_id][sched->cur_copy]);

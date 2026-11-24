@@ -129,6 +129,12 @@ static best_fattn_kernel ggml_sycl_get_best_fattn_kernel(const int device, const
     float logit_softcap = 0.0f;
     memcpy(&logit_softcap, (const float *) KQV->op_params + 2, sizeof(float));
 
+    if (ggml_flash_attn_ext_get_return_lse(dst)) {
+        return ggml_sycl_flash_attn_ext_dpas_supported(device, dst)
+            ? BEST_FATTN_KERNEL_DPAS
+            : BEST_FATTN_KERNEL_NONE;
+    }
+
     bool gqa_opt_applies = gqa_ratio >= 2 && mask && max_bias == 0.0f && K->ne[1] % FATTN_KQ_STRIDE == 0;
 
     // XMX-accelerated path: oneDNN SDPA (native F16 and dequant+non-F16).
