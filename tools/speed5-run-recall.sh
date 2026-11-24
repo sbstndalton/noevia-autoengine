@@ -16,12 +16,19 @@ if (( now >= 858 && now < 930 )); then exit 75; fi
 
 . "$W/evals/models/$CONF.conf"
 [[ -f "/srv/noevia-models/$GGUF" ]]
-# Enforce no YaRN / RoPE scaling and q8_0 KV
-case " $EXTRA " in
+# Enforce no YaRN / RoPE scaling; allow f16 or q8_0 KV (f16 is owner default)
+ALL_EXTRA=" $EXTRA ${SPEED5_EXTRA_ARGS:-} "
+case "$ALL_EXTRA" in
   *" --rope-scaling "*|*" --yarn-"*) echo "REFUSING: YaRN/RoPE scaling forbidden" >&2; exit 2;;
-  *" -ctk q8_0 "*|*" -ctk q8_0") ;;
-  *) echo "REFUSING: require q8_0 KV" >&2; exit 2;;
 esac
+KV_TYPE="${SPEED5_KV_TYPE:-}"
+if [[ -z "$KV_TYPE" ]]; then
+  case "$ALL_EXTRA" in
+    *" -ctk f16 "*) KV_TYPE=f16 ;;
+    *" -ctk q8_0 "*) KV_TYPE=q8_0 ;;
+    *) echo "REFUSING: require f16 or q8_0 KV" >&2; exit 2;;
+  esac
+fi
 native=$(python3 -B "$LAD/ctx-plan.py" native "/srv/noevia-models/$GGUF")
 (( CTX <= native )) || { echo "REFUSING: CTX=$CTX > native=$native" >&2; exit 2; }
 
@@ -78,9 +85,9 @@ echo "ready GPU0 VRAM $m0 MiB"
 if (( m0 > GPU2_GPU0_BUDGET_MIB )); then exit 96; fi
 
 python3 -B "$LAD/ctx-test.py" --base "http://127.0.0.1:$PORT" --model "$CONF" --conf "$CONF" \
-  --ctx "$CTX" --native "$native" --out "$OUT" --kv-location "$KVLOC" --kv-type q8_0 \
+  --ctx "$CTX" --native "$native" --out "$OUT" --kv-location "$KVLOC" --kv-type "$KV_TYPE" \
   --deadline "$DEADLINE" --container "$NAME" --min-free-gb 8 \
-  --note "native max ctx $CTX (no YaRN), q8_0 KV, speed-ideas-5 $RUN"
+  --note "native max ctx $CTX (no YaRN), $KV_TYPE KV, speed-ideas-5 $RUN"
 
 m=$(gpu2_mine_gpu0_mib "$NAME")
 echo "final GPU0 VRAM $m MiB"
