@@ -852,3 +852,21 @@ cache12g-nmax5   | 49152-1: pp=182.87 tg=20.37 ms/pass=140.57 acc=42/60 sha=e083
 
 ### 25t (2026-11-24 17:58Z) — N4 `kv_stream` Payoff Probe (`moecache15600` @ 49,152, `f16` KV) — **KEY INSIGHT**
 - Freeing `4.5 GiB` KV VRAM (`-c 65536`) to expand MoE cache `11.2 -> 15.6 GiB` raised decode hit rate **`63.60% -> 78.77%`** (`-40%` CPU misses, `pp=190.78 +3.1%`), **yet slowed decode `124.62 -> 134.61 ms/pass` (`25.28 -> 22.29 tg`)** because Flash-Next decode is **GPU-bound (`70.2 ms` GPU vs `22.0 ms` CPU)** and 94.2% of layers still incur a CPU split. **DROP N4 `kv_stream` for Flash-Next speed** (262K `f16` KV already fits at `h=0`); pivot to **overlapping CPU cold MoE (`22 ms`) behind GPU hot MoE (`70 ms`)**!
+
+### 25u (2026-11-24 18:15Z) — Flash-Next 262K `f16` KV GPU||CPU MoE Load-Balance Sweep (`49,152` tok)
+- `cache7000` (`48.7%` GPU): `173.18 pp / 24.23 tg / 123.81 ms/pass`, `acc=43/59`, `sha=1439490f09b7`.
+- `cache4800` (`36.6%` GPU): `176.23 pp / 24.96 tg / 126.19 ms/pass`, `acc=44/56`, `sha=5051ae388106`, `GPU0=10,324 MiB`.
+- **`cache2800` (`23.3%` GPU): `173.75 pp / 23.80 tg / 115.08 ms/pass (-9.54 ms/pass vs 25j 124.62!)`**, `acc=41/54 (len 3.16)`, `sha=e083b74b5dce`. Monotonic `ms/pass` drop as experts move off GPU (`134.6 -> 124.6 -> 123.8 -> 115.1 ms/pass`)! Testing `cache0` (`0%` GPU MoE) in `25v`.
+
+### 25v (2026-11-24 18:27Z) — Flash-Next 262K `f16` KV `cache0` Endpoint (`49,152` tok)
+- `cache0-t8` (`0%` GPU MoE): `166.11 pp / 22.61 tg / 132.67 ms/pass`, `acc=43/59`, `GPU0=7,326 MiB`.
+- `cache0-t12` (`0%` GPU MoE): `170.78 pp / 20.53 tg / 133.43 ms/pass`, `acc=41/60`, `GPU0=7,326 MiB`.
+- **Full GPU||CPU MoE U-curve**: `15.6 GiB (79% GPU)=134.61 ms` -> `11.2 GiB (64% GPU)=124.62 ms` -> `7.0 GiB (49% GPU)=123.81 ms` -> **`2.8 GiB (23% GPU / 77% CPU)=115.08 ms/pass (-9.54 ms/pass!)`** -> `0 GiB (0% GPU)=132.67 ms`. Next highest-leverage Flash-Next step: `LLAMA_MOE_CACHE_DECODE_FRAC=0.25` (keep `11.2 GiB` GPU cache for `185+ pp` prefill, cap decode `ubatch<=8` GPU hits to ~23% for `~115 ms/pass`).
+
+### Chain 1200-speed5-26a-fn-f16-decfrac (2026-11-24T18:42:57Z) — DONE
+df025            | 49152-1: pp=184.95 tg=9.35 ms/pass=337.05 acc=44/57 sha=5051ae388106 | BASELINE | NO_REF
+df025            | 49152-1: pp=184.95 tg=9.35 ms/pass=337.05 acc=44/57 sha=5051ae388106 | BASELINE | NO_REF
+4.43.009.565 I slot print_timing: id  0 | task 0 | prompt eval time =  265764.89 ms / 49152 tokens (    5.41 ms per token,   184.95 tokens per second)
+4.43.009.567 I slot print_timing: id  0 | task 0 |        eval time =    6741.09 ms /    64 tokens (  107.00 ms per token,     9.35 tokens per second)
+4.43.009.598 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     18     18, #gen drafts =     18, #acc drafts =    16, #gen tokens =     57, #acc tokens =    44, #mean acc len = 3.44, #acc rate/pos = (0.889, 0.722, 0.500, 0.333), dur(b,g,a) = 0.013, 252.768, 0.246 ms
+=== 2026-11-24T18:42:47Z end rc=0 reason=none dur=301s
