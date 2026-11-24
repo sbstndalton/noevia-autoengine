@@ -339,6 +339,230 @@ static void test_split_kv_lse_merge(ggml_backend_t meta, ggml_backend_t cpu) {
     }
 }
 
+
+static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0, ggml_backend_t cpu) {
+    const int64_t D = 64, HKV = 4, H = 8, rk2 = H / HKV;
+    const int64_t n_hot = 16, n_cold = 8, n_tokens = 4, tile = 8;
+    const ggml_type kv_type = GGML_TYPE_F16;
+
+    // Allocate hot KV on Meta (split along dim 0 = D*HKV), cold KV on CPU
+    ggml_init_params hp { ggml_tensor_overhead() * 16, nullptr, true };
+    ggml_context * hctx = ggml_init(hp);
+    auto * k_cold_store = ggml_new_tensor_3d(hctx, kv_type, D * HKV, n_cold + 1, 1);
+    auto * v_cold_store = ggml_new_tensor_3d(hctx, kv_type, D * HKV, n_cold + 1, 1);
+    ggml_set_name(k_cold_store, "cache_k_cold");
+    ggml_set_name(v_cold_store, "cache_v_cold");
+    auto * hbuf = ggml_backend_alloc_ctx_tensors(hctx, cpu);
+
+    ggml_init_params mp { ggml_tensor_overhead() * 16, nullptr, true };
+    ggml_context * mctx = ggml_init(mp);
+    auto * k_hot_store = ggml_new_tensor_3d(mctx, kv_type, D * HKV, n_hot + 1, 1);
+    auto * v_hot_store = ggml_new_tensor_3d(mctx, kv_type, D * HKV, n_hot + 1, 1);
+    auto * q_m_src     = ggml_new_tensor_3d(mctx, GGML_TYPE_F32, D, H, n_tokens);
+    auto * k_m_src     = ggml_new_tensor_3d(mctx, GGML_TYPE_F32, D, HKV, n_tokens);
+    auto * v_m_src     = ggml_new_tensor_3d(mctx, GGML_TYPE_F32, D, HKV, n_tokens);
+    ggml_set_name(k_hot_store, "cache_k_hot");
+    ggml_set_name(v_hot_store, "cache_v_hot");
+    ggml_set_name(q_m_src, "Qcur");
+    ggml_set_name(k_m_src, "Kcur");
+    ggml_set_name(v_m_src, "Vcur");
+    auto * mbuf = ggml_backend_alloc_ctx_tensors(mctx, meta);
+    ggml_backend_buffer_clear(hbuf, 0);
+    ggml_backend_buffer_clear(mbuf, 0);
+
+    // Scheduler with [Meta, dev0 (explicit-only), CPU]
+    ggml_backend_t backs[3] = { meta, dev0, cpu };
+    ggml_backend_buffer_type_t bufts[3] = {
+        ggml_backend_get_default_buffer_type(meta),
+        ggml_backend_get_default_buffer_type(dev0),
+        ggml_backend_get_default_buffer_type(cpu),
+    };
+    auto * sched = ggml_backend_sched_new(backs, bufts, 3, 4096, false, true);
+
+    ggml_init_params gp { ggml_tensor_overhead() * 512 + ggml_graph_overhead_custom(4096, false), nullptr, true };
+    ggml_context * ctx = ggml_init(gp);
+    auto * g = ggml_new_graph_custom(ctx, 4096, false);
+
+    auto on_gpu = [&](ggml_tensor * t) { ggml_backend_sched_set_tensor_backend(sched, t, dev0); return t; };
+
+    auto * q_in = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, D, H, n_tokens);
+    auto * k_in = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, D, HKV, n_tokens);
+    auto * v_in = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, D, HKV, n_tokens);
+    auto * k_idxs = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, n_tokens);
+    auto * k_idxs_cold = ggml_new_tensor_1d(ctx, GGML_TYPE_I64, n_tokens);
+    auto * kq_mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, n_hot + n_cold, n_tokens);
+    
+    ggml_set_input(k_idxs); ggml_set_input(k_idxs_cold); ggml_set_input(kq_mask);
+    ggml_set_name(q_in, "q_in"); ggml_set_name(k_in, "k_in"); ggml_set_name(v_in, "v_in");
+    ggml_set_name(k_idxs, "k_idxs"); ggml_set_name(k_idxs_cold, "k_idxs_cold"); ggml_set_name(kq_mask, "kq_mask");
+
+    // Use Meta-allocated Qcur/Kcur/Vcur (split along heads, matching 27B)
+    auto * q     = q_m_src;
+    auto * k_cur = k_m_src;
+    auto * v_cur = v_m_src;
+
+    // cpy_k (Meta) + cpy_k_cold (CPU)
+    auto * k_cur_v1 = ggml_view_2d(ctx, k_cur, D * HKV, n_tokens, k_cur->nb[2], 0);
+    ggml_build_forward_expand(g, ggml_set_rows(ctx, k_hot_store, k_cur_v1, k_idxs));
+    auto * v_cur_v1 = ggml_view_2d(ctx, v_cur, D * HKV, n_tokens, v_cur->nb[2], 0);
+    ggml_build_forward_expand(g, ggml_set_rows(ctx, v_hot_store, v_cur_v1, k_idxs));
+    auto * k_cur_v2 = ggml_view_2d(ctx, k_cur, D * HKV, n_tokens, k_cur->nb[2], 0);
+    ggml_build_forward_expand(g, ggml_set_rows(ctx, k_cold_store, k_cur_v2, k_idxs_cold));
+    auto * v_cur_v2 = ggml_view_2d(ctx, v_cur, D * HKV, n_tokens, v_cur->nb[2], 0);
+    ggml_build_forward_expand(g, ggml_set_rows(ctx, v_cold_store, v_cur_v2, k_idxs_cold));
+
+    // Views like get_k / get_v / get_k_cold / get_v_cold
+    auto * k = ggml_view_4d(ctx, k_hot_store, D, HKV, n_hot, 1, ggml_row_size(kv_type, D), ggml_row_size(kv_type, D * HKV), ggml_row_size(kv_type, D * HKV * (n_hot + 1)), 0);
+    auto * v = ggml_view_4d(ctx, v_hot_store, D, HKV, n_hot, 1, ggml_row_size(kv_type, D), ggml_row_size(kv_type, D * HKV), ggml_row_size(kv_type, D * HKV * (n_hot + 1)), 0);
+    auto * kc = ggml_view_4d(ctx, k_cold_store, D, HKV, n_cold, 1, ggml_row_size(kv_type, D), ggml_row_size(kv_type, D * HKV), ggml_row_size(kv_type, D * HKV * (n_cold + 1)), 0);
+    auto * vc = ggml_view_4d(ctx, v_cold_store, D, HKV, n_cold, 1, ggml_row_size(kv_type, D), ggml_row_size(kv_type, D * HKV), ggml_row_size(kv_type, D * HKV * (n_cold + 1)), 0);
+
+    // Exact run_tier prefill graph from llama-graph.cpp!
+    auto * q_gpu_raw    = on_gpu(ggml_dup(ctx, q));
+    auto * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx, q_gpu_raw, 0.125f));
+    auto * q_scaled_f16 = on_gpu(ggml_cast(ctx, ggml_permute(ctx, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
+    auto * q_grouped    = on_gpu(ggml_reshape_3d(ctx, q_scaled_f16, D, n_tokens * rk2, HKV));
+
+    ggml_tensor * kq_mask_cpu = nullptr;
+    ggml_tensor * m_acc = nullptr, * l_acc = nullptr, * O_acc = nullptr;
+    auto run_tier = [&](ggml_tensor * kt, ggml_tensor * vt, int64_t n_tier, int64_t mask_base) {
+        for (int64_t t0 = 0; t0 < n_tier; t0 += tile) {
+            const int64_t t_len = std::min(tile, n_tier - t0);
+            const int64_t g0 = mask_base + t0;
+            auto * kt_base = kt->view_src ? kt->view_src : kt; auto * k_raw = ggml_view_3d(ctx, kt_base, D, HKV, t_len, kt->nb[1], kt->nb[2], (kt->view_src ? kt->view_offs : 0) + (size_t) t0 * kt->nb[2]);
+            auto * k_f16 = on_gpu(ggml_dup(ctx, k_raw));
+            auto * k_t   = on_gpu(ggml_cont(ctx, ggml_permute(ctx, k_f16, 0, 2, 1, 3)));
+            auto * S     = on_gpu(ggml_mul_mat(ctx, k_t, q_grouped));
+            if (g0 + t_len >= n_hot + n_cold) {
+                if (!kq_mask_cpu) { kq_mask_cpu = ggml_dup(ctx, kq_mask); ggml_backend_sched_set_tensor_backend(sched, kq_mask_cpu, cpu); }
+                auto * mask_v = ggml_view_2d(ctx, kq_mask_cpu, t_len, n_tokens, kq_mask_cpu->nb[1], (size_t) g0 * ggml_type_size(kq_mask_cpu->type));
+                auto * mask_c = ggml_cont(ctx, mask_v); ggml_backend_sched_set_tensor_backend(sched, mask_c, cpu);
+                auto * mask_f32 = on_gpu(ggml_cast(ctx, mask_c, GGML_TYPE_F32));
+                auto * mask_b   = on_gpu(ggml_reshape_4d(ctx, mask_f32, t_len, n_tokens, 1, 1));
+                auto * S_4d     = on_gpu(ggml_reshape_4d(ctx, S, t_len, n_tokens, rk2, HKV));
+                S = on_gpu(ggml_reshape_3d(ctx, on_gpu(ggml_add(ctx, S_4d, mask_b)), t_len, n_tokens * rk2, HKV));
+            }
+            auto * m_tile = on_gpu(ggml_pool_1d(ctx, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
+            auto * P      = on_gpu(ggml_exp(ctx, on_gpu(ggml_sub(ctx, S, m_tile))));
+            auto * l_tile = on_gpu(ggml_sum_rows(ctx, P));
+            auto * vt_base = vt->view_src ? vt->view_src : vt; auto * v_raw = ggml_view_3d(ctx, vt_base, D, HKV, t_len, vt->nb[1], vt->nb[2], (vt->view_src ? vt->view_offs : 0) + (size_t) t0 * vt->nb[2]);
+            auto * v_f16  = on_gpu(ggml_dup(ctx, v_raw));
+            auto * v_T    = on_gpu(ggml_cont(ctx, ggml_permute(ctx, v_f16, 1, 2, 0, 3)));
+            auto * O_tile = on_gpu(ggml_mul_mat(ctx, v_T, P));
+            if (!m_acc) { m_acc = m_tile; l_acc = l_tile; O_acc = O_tile; }
+            else {
+                auto * diff = on_gpu(ggml_sub(ctx, m_tile, m_acc));
+                auto * m_new = on_gpu(ggml_add(ctx, m_acc, on_gpu(ggml_relu(ctx, diff))));
+                auto * alpha = on_gpu(ggml_exp(ctx, on_gpu(ggml_sub(ctx, m_acc, m_new))));
+                auto * beta  = on_gpu(ggml_exp(ctx, on_gpu(ggml_sub(ctx, m_tile, m_new))));
+                l_acc = on_gpu(ggml_add(ctx, on_gpu(ggml_mul(ctx, l_acc, alpha)), on_gpu(ggml_mul(ctx, l_tile, beta))));
+                O_acc = on_gpu(ggml_add(ctx, on_gpu(ggml_mul(ctx, O_acc, alpha)), on_gpu(ggml_mul(ctx, O_tile, beta))));
+                m_acc = m_new;
+            }
+            ggml_build_forward_expand(g, l_acc);
+            ggml_build_forward_expand(g, O_acc);
+            ggml_build_forward_expand(g, m_acc);
+        }
+    };
+    run_tier(k, v, n_hot, 0);
+    run_tier(kc, vc, n_cold, n_hot);
+    auto * O = on_gpu(ggml_div(ctx, O_acc, l_acc));
+    auto * O_3d = on_gpu(ggml_reshape_3d(ctx, O, D, n_tokens, H));
+    auto * cur_gpu = on_gpu(ggml_cont(ctx, ggml_permute(ctx, O_3d, 0, 2, 1, 3)));
+    auto * cur_cpu = ggml_cont(ctx, cur_gpu);
+    ggml_backend_sched_set_tensor_backend(sched, cur_cpu, cpu);
+    auto * cur = ggml_reshape_2d(ctx, cur_cpu, D * H, n_tokens);
+    // Downstream Meta consumer (like qwen35_host_attn_gate!)
+    auto * gate = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, D * H, n_tokens);
+    ggml_set_input(gate);
+    auto * gated = ggml_mul(ctx, gate, cur);
+    gated->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+    ggml_backend_sched_set_tensor_backend(sched, gate, meta);
+    ggml_backend_sched_set_tensor_backend(sched, gated, meta);
+    ggml_build_forward_expand(g, gated);
+
+    std::printf("Allocating split-KV prefill Meta+dev0+CPU graph...\n");
+    std::fflush(stdout);
+    check(ggml_backend_sched_alloc_graph(sched, g));
+    std::printf("Split-KV prefill Meta+dev0+CPU alloc PASSED! Running compute...\n");
+    std::fflush(stdout);
+    std::vector<int64_t> idx_hot(n_tokens, n_hot), idx_cold(n_tokens, 0);
+    for (int i = 0; i < n_tokens; ++i) idx_cold[i] = i;
+    ggml_backend_tensor_set(k_idxs, idx_hot.data(), 0, idx_hot.size() * sizeof(int64_t));
+    ggml_backend_tensor_set(k_idxs_cold, idx_cold.data(), 0, idx_cold.size() * sizeof(int64_t));
+    std::vector<ggml_fp16_t> mask_v((n_hot + n_cold) * n_tokens, ggml_fp32_to_fp16(0.0f));
+    ggml_backend_tensor_set(kq_mask, mask_v.data(), 0, mask_v.size() * sizeof(ggml_fp16_t));
+    std::vector<float> gate_v(D * H * n_tokens, 1.0f);
+    ggml_backend_tensor_set(gate, gate_v.data(), 0, gate_v.size() * sizeof(float));
+    // Fill non-zero deterministic Q, K_hot, V_hot, K_cold, V_cold and verify exact numerical output vs CPU ref!
+    const int64_t n_tot = n_hot + n_cold;
+    std::vector<float> q_f(D * H * n_tokens), kf(D * HKV * n_tot), vf(D * HKV * n_tot);
+    for (size_t i = 0; i < q_f.size(); ++i) q_f[i] = 0.05f * sinf((float) (i * 13 + 7));
+    for (size_t i = 0; i < kf.size();  ++i) kf[i]  = 0.05f * cosf((float) (i * 17 + 3));
+    for (size_t i = 0; i < vf.size();  ++i) vf[i]  = 0.05f * sinf((float) (i * 23 + 5));
+    std::vector<ggml_fp16_t> kh16(D * HKV * (n_hot + 1), 0), vh16(D * HKV * (n_hot + 1), 0);
+    std::vector<ggml_fp16_t> kc16(D * HKV * (n_cold + 1), 0), vc16(D * HKV * (n_cold + 1), 0);
+    for (int64_t t = 0; t < n_hot; ++t) for (int64_t j = 0; j < D * HKV; ++j) {
+        kh16[t * D * HKV + j] = ggml_fp32_to_fp16(kf[t * D * HKV + j]);
+        vh16[t * D * HKV + j] = ggml_fp32_to_fp16(vf[t * D * HKV + j]);
+    }
+    for (int64_t t = 0; t < n_cold; ++t) for (int64_t j = 0; j < D * HKV; ++j) {
+        kc16[t * D * HKV + j] = ggml_fp32_to_fp16(kf[(n_hot + t) * D * HKV + j]);
+        vc16[t * D * HKV + j] = ggml_fp32_to_fp16(vf[(n_hot + t) * D * HKV + j]);
+    }
+    // Overwrite dummy sink rows only (avoid changing filled rows during set_rows)
+    std::fill(idx_hot.begin(), idx_hot.end(), n_hot);
+    std::fill(idx_cold.begin(), idx_cold.end(), n_cold);
+    ggml_backend_tensor_set(k_idxs, idx_hot.data(), 0, idx_hot.size() * sizeof(int64_t));
+    ggml_backend_tensor_set(k_idxs_cold, idx_cold.data(), 0, idx_cold.size() * sizeof(int64_t));
+    ggml_backend_tensor_set(q_m_src, q_f.data(), 0, q_f.size() * sizeof(float));
+    ggml_backend_tensor_set(k_hot_store, kh16.data(), 0, kh16.size() * sizeof(ggml_fp16_t));
+    ggml_backend_tensor_set(v_hot_store, vh16.data(), 0, vh16.size() * sizeof(ggml_fp16_t));
+    ggml_backend_tensor_set(k_cold_store, kc16.data(), 0, kc16.size() * sizeof(ggml_fp16_t));
+    ggml_backend_tensor_set(v_cold_store, vc16.data(), 0, vc16.size() * sizeof(ggml_fp16_t));
+    check(ggml_backend_sched_graph_compute(sched, g) == GGML_STATUS_SUCCESS);
+    std::vector<float> got(D * H * n_tokens);
+    ggml_backend_tensor_get(gated, got.data(), 0, got.size() * sizeof(float));
+    // Exact FP32 reference over all n_hot + n_cold tokens (f16-rounded K,V)
+    float max_err = 0.0f;
+    for (int64_t tok = 0; tok < n_tokens; ++tok) {
+        for (int64_t h = 0; h < H; ++h) {
+            const int64_t hk = h / rk2;
+            std::vector<float> sc(n_tot);
+            float m = -1e30f;
+            for (int64_t t = 0; t < n_tot; ++t) {
+                float s = 0.0f;
+                for (int64_t d = 0; d < D; ++d) {
+                    float qv = q_f[(tok * H + h) * D + d] * 0.125f;
+                    float kv = ggml_fp16_to_fp32(ggml_fp32_to_fp16(kf[(t * HKV + hk) * D + d]));
+                    s += qv * kv;
+                }
+                sc[t] = s; m = std::max(m, s);
+            }
+            float l = 0.0f;
+            for (int64_t t = 0; t < n_tot; ++t) { sc[t] = expf(sc[t] - m); l += sc[t]; }
+            for (int64_t d = 0; d < D; ++d) {
+                float acc = 0.0f;
+                for (int64_t t = 0; t < n_tot; ++t) {
+                    float vv = ggml_fp16_to_fp32(ggml_fp32_to_fp16(vf[(t * HKV + hk) * D + d]));
+                    acc += sc[t] * vv;
+                }
+                float ref = acc / l;
+                float gval = got[(tok * H + h) * D + d];
+                max_err = std::max(max_err, std::abs(ref - gval));
+            }
+        }
+    }
+    std::printf("Split-KV prefill Meta+dev0+CPU numerical parity: max_err=%.9g\n", max_err);
+    std::fflush(stdout);
+    check(max_err < 1e-3f);
+    std::fflush(stdout);
+    ggml_backend_sched_free(sched);
+    ggml_free(ctx);
+    ggml_backend_buffer_free(mbuf); ggml_free(mctx);
+    ggml_backend_buffer_free(hbuf); ggml_free(hctx);
+}
+
 int main() {
     auto * cpu = ggml_backend_cpu_init();
     // Simulate device-only buffers backed by CPU allocations.
@@ -405,6 +629,7 @@ int main() {
     }
 
     test_split_kv_lse_merge(meta, cpu);
+    test_split_kv_prefill_meta(meta, ggml_backend_meta_simple_backend(meta, 0), cpu);
     test_split_state_reuse(meta, cpu);
     std::puts("Split-state cache reuse: exact output for both graphs");
     ggml_backend_free(meta);

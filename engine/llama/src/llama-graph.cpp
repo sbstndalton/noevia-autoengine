@@ -3347,7 +3347,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                     const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) g0, (uint32_t) (g0 + t_len), ubatch) : 1;
                     if (mstate < 0) continue;
 
-                    ggml_tensor * k_raw = ggml_view_3d(ctx0, kt, D, HKV, t_len, kt->nb[1], kt->nb[2], (size_t) t0 * kt->nb[2]);
+                    ggml_tensor * kt_base = kt->view_src ? kt->view_src : kt;
+                    const size_t  kt_offs = (kt->view_src ? kt->view_offs : 0) + (size_t) t0 * kt->nb[2];
+                    ggml_tensor * k_raw   = ggml_view_3d(ctx0, kt_base, D, HKV, t_len, kt->nb[1], kt->nb[2], kt_offs);
                     ggml_tensor * k_f16 = (kt->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, k_raw)) : on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F16));
                     ggml_tensor * k_t   = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
                     ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_grouped));
@@ -3371,7 +3373,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                     ggml_tensor * P      = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, S, m_tile))));
                     ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
 
-                    ggml_tensor * v_raw  = ggml_view_3d(ctx0, vt, D, HKV, t_len, vt->nb[1], vt->nb[2], (size_t) t0 * vt->nb[2]);
+                    ggml_tensor * vt_base = vt->view_src ? vt->view_src : vt;
+                    const size_t  vt_offs = (vt->view_src ? vt->view_offs : 0) + (size_t) t0 * vt->nb[2];
+                    ggml_tensor * v_raw   = ggml_view_3d(ctx0, vt_base, D, HKV, t_len, vt->nb[1], vt->nb[2], vt_offs);
                     ggml_tensor * v_f16  = (vt->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, v_raw)) : on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F16));
                     ggml_tensor * v_T    = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
                     ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));

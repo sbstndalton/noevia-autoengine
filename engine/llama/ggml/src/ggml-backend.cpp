@@ -2046,7 +2046,7 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                         src_root = src_root->view_src;
                     }
                     const bool is_weight_offload = (src->buffer != NULL && src->buffer->usage == GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-                    const bool is_host_kv_tile   = (split_host_kv_tiles && split->n_inputs >= 2 && src_root->buffer != NULL && ggml_backend_buffer_is_host(src_root->buffer));
+                    const bool is_host_kv_tile   = (split_host_kv_tiles && split->n_inputs >= 2 && src_root->buffer != NULL && (ggml_backend_buffer_is_host(src_root->buffer) || cur_backend_id == explicit_only_id));
                     if (is_weight_offload || is_host_kv_tile) {
                         int src_backend_id = tensor_backend_id(src);
                         if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {

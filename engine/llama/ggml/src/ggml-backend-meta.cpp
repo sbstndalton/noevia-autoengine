@@ -980,6 +980,13 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
                 src_ss[i] = {GGML_BACKEND_SPLIT_AXIS_UNKNOWN, {0}, {1}, 1};
                 continue;
             }
+            if (tensor->src[i]->buffer == nullptr || !ggml_backend_buffer_is_meta(tensor->src[i]->buffer)) {
+                fprintf(stderr, "META-NONMETA-SRC: node=%s op=%s buf=%s src[%zu]=%s src_op=%s src_buf=%s\n",
+                        tensor->name, ggml_op_name(tensor->op),
+                        tensor->buffer ? ggml_backend_buffer_name(tensor->buffer) : "NULL",
+                        i, tensor->src[i]->name, ggml_op_name(tensor->src[i]->op),
+                        tensor->src[i]->buffer ? ggml_backend_buffer_name(tensor->src[i]->buffer) : "NULL");
+            }
             src_ss[i] = ggml_backend_meta_get_split_state(stc, tensor->src[i], /*assume_sync =*/ true);
             GGML_ASSERT(src_ss[i].axis != GGML_BACKEND_SPLIT_AXIS_UNKNOWN);
         }
