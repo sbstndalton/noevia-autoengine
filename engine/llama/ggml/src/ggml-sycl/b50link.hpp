@@ -24,6 +24,7 @@ void ggml_sycl_b50link_devring_free(ggml_sycl_b50link_devring * r);
 // measure the sync overhead the report subtracts.
 struct ggml_tensor;
 bool ggml_sycl_b50link_prof_on();
+bool ggml_sycl_b50link_prof_node_on(const ggml_tensor * node);
 void ggml_sycl_b50link_prof_record(const char * op, const ggml_tensor * node, int fused, int dev, uint64_t ns, uint64_t over_ns);
 
 struct ggml_sycl_op_prof_scope {
@@ -35,7 +36,7 @@ struct ggml_sycl_op_prof_scope {
     const int             dev;
     std::chrono::steady_clock::time_point t0;
     ggml_sycl_op_prof_scope(sycl::queue * q_, const ggml_tensor * node_, const int & i_, int dev_)
-        : on(ggml_sycl_b50link_prof_on()), q(q_), node(node_), start(i_), i(i_), dev(dev_) {
+        : on(ggml_sycl_b50link_prof_node_on(node_)), q(q_), node(node_), start(i_), i(i_), dev(dev_) {
         if (on) t0 = std::chrono::steady_clock::now();
     }
     ~ggml_sycl_op_prof_scope() {

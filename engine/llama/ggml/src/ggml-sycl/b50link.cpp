@@ -270,49 +270,74 @@ void ggml_sycl_b50link_devring_free(ggml_sycl_b50link_devring * r) {
 namespace {
 struct prof_api {
     bool on = false;
+    int max_rows = 0;
     void (*add)(const char *, uint64_t, uint64_t) = nullptr;
+    void (*dump)() = nullptr;
 };
 const prof_api & prof() {
     static const prof_api p = [] {
         prof_api a;
         const char * e = std::getenv("GGML_SYCL_OP_PROFILE");
         if (!e || std::strcmp(e, "1") != 0) return a;
+        if (const char * mr = std::getenv("GGML_SYCL_OP_PROFILE_MAX_ROWS")) {
+            a.max_rows = std::atoi(mr);
+        }
         const char * env = std::getenv("B50LINK_LIB");
         void * h = dlopen((env && *env) ? env : "/app/libb50link.so", RTLD_NOW | RTLD_LOCAL);
         if (!h) h = dlopen("libb50link.so", RTLD_NOW | RTLD_LOCAL);
-        a.add = h ? (void (*)(const char *, uint64_t, uint64_t)) dlsym(h, "b50l_prof_add") : nullptr;
+        a.add  = h ? (void (*)(const char *, uint64_t, uint64_t)) dlsym(h, "b50l_prof_add") : nullptr;
+        a.dump = h ? (void (*)()) dlsym(h, "b50l_prof_dump") : nullptr;
         a.on = a.add != nullptr;
-        std::fprintf(stderr, "b50link op profile: %s\n", a.on ? "ON (queue synced after every op: timings only)" : "requested but libb50link.so/b50l_prof_add missing");
+        std::fprintf(stderr, "b50link op profile: %s (max_rows=%d)\n",
+                     a.on ? "ON (queue synced after every op: timings only)" : "requested but libb50link.so/b50l_prof_add missing",
+                     a.max_rows);
         return a;
     }();
     return p;
+}
+static inline long long prof_node_rows(const ggml_tensor * node) {
+    if (!node) return 0;
+    if (node->op == GGML_OP_MUL_MAT_ID && node->src[1]) return node->src[1]->ne[2];
+    if (node->op == GGML_OP_MUL_MAT && node->src[1]) return node->src[1]->ne[1];
+    if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[0]) return node->src[0]->ne[1];
+    return node->ne[1];
 }
 }  // namespace
 
 bool ggml_sycl_b50link_prof_on() { return prof().on; }
 
+bool ggml_sycl_b50link_prof_node_on(const ggml_tensor * node) {
+    const auto & p = prof();
+    if (!p.on) return false;
+    if (p.max_rows > 0 && node && prof_node_rows(node) > p.max_rows) return false;
+    return true;
+}
+
 void ggml_sycl_b50link_prof_record(const char * op, const ggml_tensor * node, int fused, int dev, uint64_t ns, uint64_t over_ns) {
-    if (!prof().on) return;
+    const auto & p = prof();
+    if (!p.on) return;
     char key[256];
     if (op) {   // caller-labelled span (the allreduce)
         std::snprintf(key, sizeof key, "%s|dev%d|rows%lld|%lldB", op, dev, node ? (long long) node->ne[1] : 0LL,
                       node ? (long long) ggml_nbytes(node) : 0LL);
     } else {
-        long long rows = node->ne[1];
+        long long rows = prof_node_rows(node);
         char detail[96] = "";
         if ((node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && node->src[0] && node->src[1]) {
-            rows = node->src[1]->ne[1];
             std::snprintf(detail, sizeof detail, "%s %lldx%lld", ggml_type_name(node->src[0]->type),
                           (long long) node->src[0]->ne[0], (long long) node->src[0]->ne[1]);
         } else if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[0]) {
-            rows = node->src[0]->ne[1];
             std::snprintf(detail, sizeof detail, "kv%lld", node->src[1] ? (long long) node->src[1]->ne[1] : 0LL);
         }
         char fz[16] = "";
         if (fused) std::snprintf(fz, sizeof fz, "+fused%d", fused);
         std::snprintf(key, sizeof key, "%s%s|dev%d|rows%lld|%s", ggml_op_name(node->op), fz, dev, rows, detail);
     }
-    prof().add(key, ns, over_ns);
+    p.add(key, ns, over_ns);
+    static std::atomic<uint64_t> rec_cnt{0};
+    if (p.dump && (rec_cnt.fetch_add(1, std::memory_order_relaxed) & 255u) == 255u) {
+        p.dump();
+    }
 }
 
 // ---- S2.1 event-ordered exchange glue ------------------------------------------------------------------------------

@@ -3279,8 +3279,8 @@ struct ggml_cplan ggml_graph_plan(
                             (node->src[1]->type == GGML_TYPE_F16 && neq1 <= 8 && DK == 256 && DV == DK &&
                                 nek2 > 0 && (neq2 % nek2 == 0) && (neq1 * (neq2 / nek2)) <= GGML_FA_TILE_Q)) {
                             // One tile workspace per thread plus partials for each Q row and KV chunk / thread.
-                            size_t group_chunks = MAX(1, n_tasks / MAX(1, nek2));
-                            size_t partials_grouped = CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*group_chunks*(2+DV);
+                            size_t group_chunks = MAX(64, n_tasks / MAX(1, nek2));
+                            size_t partials_grouped = 2*CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*group_chunks*(2+DV);
                             size_t partials_fast    = 8*CACHE_LINE_SIZE + (size_t)n_tasks*(CACHE_LINE_SIZE + sizeof(float)*neq1*neq2*(2+DV));
                             prefill += MAX(partials_grouped, partials_fast);
                         }
@@ -3587,6 +3587,8 @@ static int ggml_cpu_try_fuse_ops(
 static int      ggml_cpu_prof_every = -1;
 static uint64_t ggml_cpu_prof_ns[GGML_OP_COUNT + 1];
 static uint64_t ggml_cpu_prof_cnt[GGML_OP_COUNT + 1];
+static uint64_t ggml_cpu_prof_q_ns[GGML_TYPE_COUNT];
+static uint64_t ggml_cpu_prof_q_cnt[GGML_TYPE_COUNT];
 static uint64_t ggml_cpu_prof_graph_ns;   // whole ggml_graph_compute call (fork/join included)
 static uint64_t ggml_cpu_prof_first_ns;   // call start -> thread 0 starts node 0
 static uint64_t ggml_cpu_prof_graphs;
@@ -3621,9 +3623,21 @@ static void ggml_cpu_prof_report(void) {
         n += snprintf(line + n, sizeof(line) - n, " %s:%.1fus/graph(n=%.2f)", name,
             ggml_cpu_prof_ns[op] / 1e3 / ggml_cpu_prof_graphs, (double) ggml_cpu_prof_cnt[op] / ggml_cpu_prof_graphs);
     }
+    bool any_q = false;
+    for (int t = 0; t < GGML_TYPE_COUNT; ++t) { if (ggml_cpu_prof_q_cnt[t]) { any_q = true; break; } }
+    if (any_q && n < (int) sizeof(line) - 32) {
+        n += snprintf(line + n, sizeof(line) - n, " | by_quant:");
+        for (int t = 0; t < GGML_TYPE_COUNT && n < (int) sizeof(line) - 64; ++t) {
+            if (!ggml_cpu_prof_q_cnt[t]) continue;
+            n += snprintf(line + n, sizeof(line) - n, " %s:%.1fus(n=%.2f)", ggml_type_name((enum ggml_type) t),
+                ggml_cpu_prof_q_ns[t] / 1e3 / ggml_cpu_prof_graphs, (double) ggml_cpu_prof_q_cnt[t] / ggml_cpu_prof_graphs);
+        }
+    }
     GGML_LOG_INFO("%s\n", line);
     memset(ggml_cpu_prof_ns, 0, sizeof(ggml_cpu_prof_ns));
     memset(ggml_cpu_prof_cnt, 0, sizeof(ggml_cpu_prof_cnt));
+    memset(ggml_cpu_prof_q_ns, 0, sizeof(ggml_cpu_prof_q_ns));
+    memset(ggml_cpu_prof_q_cnt, 0, sizeof(ggml_cpu_prof_q_cnt));
     ggml_cpu_prof_graph_ns = ggml_cpu_prof_first_ns = ggml_cpu_prof_graphs = ggml_cpu_prof_nodes = 0;
 }
 
@@ -3694,9 +3708,14 @@ static thread_ret_t ggml_graph_compute_thread(void * data) {
             ggml_barrier(state->threadpool);
         }
         if (prof) {
-            ggml_cpu_prof_ns[prof_op]  += ggml_cpu_prof_now() - prof_t0;
+            const uint64_t dt = ggml_cpu_prof_now() - prof_t0;
+            ggml_cpu_prof_ns[prof_op]  += dt;
             ggml_cpu_prof_cnt[prof_op] += 1;
             ggml_cpu_prof_nodes        += 1;
+            if ((node->op == GGML_OP_MUL_MAT_ID || node->op == GGML_OP_MUL_MAT) && node->src[0] && (int) node->src[0]->type < GGML_TYPE_COUNT) {
+                ggml_cpu_prof_q_ns[node->src[0]->type]  += dt;
+                ggml_cpu_prof_q_cnt[node->src[0]->type] += 1;
+            }
         }
     }
 

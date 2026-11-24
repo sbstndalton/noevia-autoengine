@@ -10329,13 +10329,31 @@ static void ggml_compute_forward_flash_attn_ext_f16_fast_decode(
         }
     }
 
-    const int n_chunks = std::max<int>(1, nth / (int) nek2);
+    // Dynamic P/E work-stealing chunking: fine ~1024-token chunks (up to 64/group)
+    // so faster P-cores steal extra chunks while deterministic 0..n_chunks-1 reduction keeps exactness.
+    static const int dyn_chunk_tok = [] {
+        const char * e = getenv("GGML_CPU_FA_F16_CHUNK_TOK");
+        int v = e ? atoi(e) : 1024;
+        return v > 0 ? v : 1024;
+    }();
+    const int min_chunks = std::max<int>(1, nth / (int) nek2);
+    const int dyn_chunks = (int) ((nek1 + dyn_chunk_tok - 1) / dyn_chunk_tok);
+    const int n_chunks = std::min<int>(std::max<int>(64, min_chunks), std::max<int>(min_chunks, dyn_chunks));
     const int64_t chunk_size = (nek1 + n_chunks - 1) / n_chunks;
     const int64_t partial_size = 2 + DV;
     const size_t workspace = ggml_fa_tile_workspace(DK, DV);
     float * partials_base = (float *) params->wdata + nth * workspace;
     const int group_rows = (int) (neq1 * (neq2 / nek2));
     constexpr int KV_TILE = 32;
+
+    // Shared atomic task counter placed right after partials_base (covered by 2*CACHE_LINE_SIZE slack)
+    const size_t partials_floats = (size_t) neq1 * (size_t) neq2 * (size_t) n_chunks * (size_t) partial_size;
+    uintptr_t ctr_addr = ((uintptr_t) (partials_base + partials_floats) + 63u) & ~(uintptr_t) 63u;
+    std::atomic<int> * next_task = reinterpret_cast<std::atomic<int> *>(ctr_addr);
+    if (ith == 0) {
+        next_task->store(0, std::memory_order_relaxed);
+    }
+    ggml_barrier(params->threadpool);
 
     alignas(32) float q_buf[ggml_fa_tile_config::Q * DK];
     alignas(32) float vkq[ggml_fa_tile_config::Q * DV];
@@ -10346,8 +10364,13 @@ static void ggml_compute_forward_flash_attn_ext_f16_fast_decode(
     float S[ggml_fa_tile_config::Q];
 
     const __m256 vscale = _mm256_set1_ps(scale);
+    const int total_tasks = (int) nek2 * n_chunks;
 
-    for (int task = ith; task < (int) nek2 * n_chunks; task += nth) {
+    for (;;) {
+        const int task = next_task->fetch_add(1, std::memory_order_relaxed);
+        if (task >= total_tasks) {
+            break;
+        }
         const int group = task / n_chunks;
         const int chunk = task % n_chunks;
         const int64_t begin = (int64_t) chunk * chunk_size;

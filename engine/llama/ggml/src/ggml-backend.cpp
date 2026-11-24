@@ -2057,6 +2057,32 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                 }
             }
 
+            // Keep a CPU split-KV cold attention (return_lse, n_inputs == 0) in its own split
+            // before any downstream CPU merge node that consumes GPU hot_lse, so skip_cross_wait
+            // fires and CPU cold FA truly overlaps with async GPU hot FA.
+            if (!need_new_split && node_backend_id == cur_backend_id && split->n_inputs == 0 &&
+                ggml_backend_dev_type(ggml_backend_get_device(sched->backends[cur_backend_id])) == GGML_BACKEND_DEVICE_TYPE_CPU) {
+                bool has_lse_fa = false;
+                for (int k = split->i_start; k < i; ++k) {
+                    const struct ggml_tensor * prev_nd = graph->nodes[k];
+                    if (prev_nd->op == GGML_OP_FLASH_ATTN_EXT && ggml_flash_attn_ext_get_return_lse(prev_nd)) {
+                        has_lse_fa = true;
+                        break;
+                    }
+                }
+                if (has_lse_fa) {
+                    for (int j = 0; j < GGML_MAX_SRC; j++) {
+                        struct ggml_tensor * src = node->src[j];
+                        if (src == NULL) continue;
+                        int src_backend_id = tensor_backend_id(src);
+                        if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {
+                            need_new_split = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
             if (node_backend_id != cur_backend_id || need_new_split) {
                 split->i_end = i;
                 i_split++;
