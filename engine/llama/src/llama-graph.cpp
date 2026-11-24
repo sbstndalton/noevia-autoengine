@@ -1217,6 +1217,12 @@ void llm_graph_input_attn_cross::set_input(const llama_ubatch * ubatch) {
 void llm_graph_input_mem_hybrid::set_input(const llama_ubatch * ubatch) {
     mctx->get_attn()->set_input_k_idxs(inp_attn->self_k_idxs, ubatch);
     mctx->get_attn()->set_input_v_idxs(inp_attn->self_v_idxs, ubatch);
+    if (inp_attn->self_k_idxs_cold && inp_attn->self_k_idxs_cold->buffer) {
+        mctx->get_attn()->set_input_k_idxs_cold(inp_attn->self_k_idxs_cold, ubatch);
+    }
+    if (inp_attn->self_v_idxs_cold && inp_attn->self_v_idxs_cold->buffer) {
+        mctx->get_attn()->set_input_v_idxs_cold(inp_attn->self_v_idxs_cold, ubatch);
+    }
 
     // kv_rows and the mask stay unallocated if all attention layers have their own (e.g. qwen4exp QSA)
     mctx->get_attn()->set_input_attn_mask(inp_attn->self_attn_mask, ubatch, cparams.causal_attn);
@@ -1245,6 +1251,11 @@ bool llm_graph_input_mem_hybrid::can_reuse(const llm_graph_params & params) {
   //res &= inp_attn->self_v_idxs->ne[0] == params.ubatch.n_tokens; // TODO: need to move this to the unified cache and check there
 
     res &= can_reuse_attn_mask(inp_attn->self_attn_mask, mctx->get_attn(), params.ubatch, params.cparams);
+    {
+        const auto * actx = mctx->get_attn();
+        const bool want_split = actx->get_split_hot_cells() > 0 && actx->get_n_kv() > actx->get_split_hot_cells();
+        res &= (inp_attn->split_kv_active == want_split);
+    }
 
     res &= inp_rs->s_copy->ne[0] == mctx->get_recr()->get_n_rs();
 
