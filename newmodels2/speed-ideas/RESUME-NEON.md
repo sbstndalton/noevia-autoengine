@@ -1,21 +1,16 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-24T06:06Z (01:06 AM ET; Gemini 4 Neon active; ready for GPU hold release)
-- **Owner priority order (binding, updated 2026-11-24)**: #1 max NATIVE context up to 262,144 with **f16/bf16 KV (never quantise KV; q8_0 = fallback comparison only; no YaRN; no 4-bit KV)**, zero or few host-KV layers, speed at depth, for 27B and Flash-Next -> #2 decode speed at 49,152+ (Flash-Next target 30+, 27B) -> #3 cheap bisect. Owner rules: early-abort flat arms (`EARLY_ABORT=1`), log MTP `accepted/drafted/%` on every run, one line per dropped arm in `IDEAS-MATRIX.md`, token parity for every kept change.
-- **Branch `speed-ideas-5`** (worktree `~/noevia-work/wt/speed-ideas-5`) @ **`49023e40`**, pushed, clean.
-- **3 unit-tested, verified Docker images ready on disk before GPU opens** (all built on N5 with `--pull`; all `.so` SHA256s + runtime markers verified inside images; `test-hot-experts`, `test-moe-cpu-mr`, `test-moe-cpu-glu-fused`, and `test-kvhost-split` incl. F16/Q8_0 Split-KV exact LSE merge `<2e-6` all PASS):
-  1. **`autoengine-llama:5f60181-speed-r5-s`** (`cc81096d`): `tools/speed5-screen.sh` fix; 27B f16 `h=6` Meta odd-token fix + F16 GPU tiled prefill + `GGML_CPU_FA_F16_GROUPED_DECODE` (18x less DDR5 traffic); SYCL `GGML_SYCL_ASYNC_EVENT_WAIT=1` + 32 MiB pinned-USM `GGML_SYCL_ASYNC_H2D=1` + `IQ2_XXS/S dp4a` + all-96 SLM MoE MMVQ (`GGML_SYCL_MOE_IQ_SLM=1`); Flash-Next `LLAMA_MTP_DRAFT_VOCAB` (default off).
-  2. **`autoengine-llama:5f60181-speed-r5-t`** (`c0b0a831`): + **`S5` `fattn-dpas-f16`** (`GGML_SYCL_FA_DPAS_F16=1`, native Xe2 `dpas.hf.hf.8.8` FP16 KV decode for `D=128/256`, 2 WGs/Xe2 core) + **`GGML_SYCL_MOE_MMV_Y=4`** (4x fewer WGs on all 97 `Q2_0`/`IQ4_NL` Flash-Next down-expert tensors).
-  3. **`autoengine-llama:5f60181-speed-r5-u`** (`49023e40`): + **`S1` Owner Split-KV Stage 2** (`LLAMA_KV_SPLIT_HOT_CELLS`, `ggml_flash_attn_ext_lse`, `skip_cross_wait` true GPU/CPU overlap, GPU tiled prefill across hot+cold, parallel GPU hot-KV || CPU cold-KV decode + exact LSE merge; verified `<2e-6` vs full contiguous KV on both F16 & Q8_0 across `Meta`+`CPU`).
-- **Running / queued GPU jobs: NONE.** Standing by for manager thread `059d5c27` GPU-free announcement (Diary window ~01:00–01:20 AM ET).
-- **Staged jobs ready to queue in order on GPU free**:
-  1. `staged-r5s/1200-speed5-23a-r5s-gate-smoke.job` (est 10m): SYCL `MUL_MAT_ID` gate + Flash-Next f16 & 27B f16 `h=6` smokes.
-  2. `staged-r5s/1200-speed5-23b-fn-f16-r5s-ab.job` (est 45m, `EARLY_ABORT=1`): Flash-Next 262K f16 + OMP active A/B (`r5-q` -> `r5-r` -> `r5-s` async/SLM -> `mtp40k` -> `n_max=3`).
-  3. `staged-r5t/1200-speed5-24a-r5t-gate-27b-f16-dpas.job` (est 25m): `fattn-dpas-f16` `test-backend-ops` gate + 27B f16 172K `fattn-tile` vs `fattn-dpas-f16` A/B.
-  4. `staged-r5t/1200-speed5-24b-fn-f16-r5t-mmvy4.job` (est 25m): Flash-Next 262K f16 `MMV_Y=4/8` + `fattn-dpas-f16` A/B.
-  5. `staged-r5s/1200-speed5-23c-27b-f16-fit.job` (est 45m): 27B f16 `172k/180k h=0` bisect + `262k h=6`/`h=5`.
-  6. `staged-r5u/1200-speed5-25a-27b-f16-splitkv.job` (est 45m): Owner Split-KV Stage 2 (`LLAMA_KV_SPLIT_HOT_CELLS=163840`) vs `h=6` at 49,152 & 194,560 tokens!
+ACTIVE-NEON 2026-11-24T07:11Z (02:11 AM ET; Gemini 4 Neon active; GPU released until >=10:00Z / 5:00 AM ET with 1 h notice)
+- **Owner priority order (binding)**: #1 max NATIVE context up to `262,144` with **unquantised `f16`/`bf16` KV** (no YaRN, no 4-bit KV; `q8_0` fallback comparison only), zero/few host-KV layers, speed at depth, for 27B & Flash-Next -> #2 decode speed at `>= 49,152` tokens (Flash-Next target 30+, 27B) -> #3 cheap bisect.
+- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`1395d6f2`** (`autoengine-llama:5f60181-speed-r5-v`, pushed, clean).
+- **Verified Keeps (2026-11-24, `speed-r5-v`)**:
+  - **`K2` (`r5s-async`)**: `GGML_SYCL_ASYNC_EVENT_WAIT=1 + GGML_SYCL_ASYNC_H2D=1` -> Flash-Next `-9.07 ms/pass`, `+5.1% pp`, 64/64 bitwise exact (`24b2`).
+  - **`K3` (`fattn-dpas-f16`)**: Xe2 `dpas.hf.hf.8.8` FP16 KV decode -> **965/965 `FLASH_ATTN_EXT` PASS**, 27B f16 172K `26.70 -> 29.63 tg` (`+11.0%`, `-8.66 ms/pass`, within 1.4% of `q8_0`!) (`24a`, `25a`).
+  - **`K4` (Owner Split-KV Stage 2, `LLAMA_KV_SPLIT_HOT_CELLS=163840`)**: **27B full 262,144 native `f16` KV** fits at `GPU0 15,256 MiB` and runs at **`484.89 pp / 29.09 tg` (`80.21 ms/pass`), 64/64 bitwise exact vs `172k-h0`** (**2.18x faster tg & 1.69x faster pp than `h=6`** `287.16 / 13.34`) (`25a`). Also `f16-180k-h0` fits pure VRAM (`495.55 pp / 29.19 tg`, exact).
+  - **Flash-Next 262K `f16` KV** beats `q8_0` (`22.71–22.93 tg` vs `22.13 tg`, `24b2`); `GGML_CPU_MMID_GLU_FUSED=1` (`D13`), `MTP_DRAFT_VOCAB=40960` (`D14`), `n_max=3` (`D15`) dropped.
+- **Currently running on GPU (`evalq`)**: **`1200-speed5-25b-27b-f16-deep194k`** (27B f16 262K @ **194,560 tokens**: `h6-194k` vs Owner Split-KV `split160k-194k` live parallel GPU 163,840 hot || CPU 30,720 cold + exact LSE merge).
+- **Next staged job**: `staged-r5v/1200-speed5-25c-fn-f16-clean-isolate.job` (Flash-Next 262K f16 clean `GLU_FUSED=0 + r5s-async` + isolated `MMV_Y=4`, `IQ_SLM=1`, `fattn-dpas-f16`, `mtp98k`, `n_max=5`, `EARLY_ABORT=1`, `GGML_SCHED_TIMELINE=3`).
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

@@ -624,3 +624,16 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   | `r5v-slm-mmvy4` | `+ IQ_SLM=1 + MMV_Y=4 + fattn-dpas-f16=1` | **`184.47`** | **`22.93`** | `137.37` (`+6.18 ms` vs `r5s-async`) | `44/53 (83.0%)` | `340.2 ms` | DIFF tok 22 (`[80513]` vs `[11]`) | **ISOLATE** (`MMV_Y=4` vs `IQ_SLM=1` vs `dpas-f16` separately on clean `GLU_FUSED=0 + ASYNC=1` base) |
   | `r5v-mtp40k` | `+ LLAMA_MTP_DRAFT_VOCAB=40960` | `183.47` | `20.61` | `138.93` | `42/58 (72.4%)` | **`235.0 ms (-31%)`** | **64/64 EXACT vs `r5v-slm-mmvy4`** | **DROP 40960** (acc dropped 83% -> 72%); test **`98304`** sweet spot! |
   | `r5v-nmax3` | `+ --spec-draft-n-max 3` | `183.97` | `21.87` | `120.01` | `40/51 (78.4%)` | `234.7 ms` | **64/64 EXACT vs `r5v-slm-mmvy4`** | **DROP** (mean acc len 3.75 -> 2.82, net slower tg) |
+
+---
+
+## 2026-11-24 06:56–07:07Z (`01:56–02:07 AM ET`): `25a` **MASSIVE BREAKTHROUGH — 27B Full Unquantised `f16` KV @ 262,144 Native Context via Owner Split-KV Stage 2 (`29.09 tok/s`, 64/64 Bitwise Exact!)**
+- **Gate (`test-backend-ops -b SYCL0 -o FLASH_ATTN_EXT -p "hsk=(128|256),.*type_K=f16,type_V=f16"`)**: **965/965 tests passed (3/3 backends passed, OK)** — validates `fattn-dpas-f16` across all D=128/256 F16 shapes.
+- **27B `f16` KV @ `49,152` prompt, 64 tok (`speed-r5-v`, `fattn-dpas-f16=1`, `OMP_WAIT_POLICY=active`)**:
+  | Arm | Context / KV Split | Ready / Final GPU0 | `pp` (tok/s) | `tg` (tok/s) | `ms/pass` | MTP `acc/drafted (%)` | Parity | Verdict |
+  |---|---|---|---:|---:|---:|---:|---|---|
+  | `f16-172k-h0` | `172,032` pure VRAM (`h=0`) | `14,675 / 14,792 MiB` | `504.70` | **`29.63`** | `78.74` | `37/52 (71.2%)` | baseline (`4a4b133fcf26`) | Pure-VRAM baseline |
+  | **`f16-180k-h0`** | **`180,224` pure VRAM (`h=0`)** | `14,956 / 15,072 MiB` | `495.55` | **`29.19`** | `79.92` | `37/52 (71.2%)` | **64/64 EXACT (`MATCH_BASE`)** | Max pure-VRAM `f16` fit |
+  | `f16-262k-h6` | `262,144` whole-layer `h=6` + GPU F16 tiled prefill + grouped F16 CPU decode | `14,933 / 15,052 MiB` | `287.16` (**2.18x** old `131.83`) | `13.34` | `174.87` | `37/52 (71.2%)` | **64/64 EXACT (`MATCH_BASE`)** | First full 262K `f16` completion; whole-layer floor |
+  | `f16-262k-h5` | `262,144` whole-layer `h=5` | `15,445 / 15,562 MiB` | — | — | — | — | `FAILED rc=96` (`>15,500` cap) | Proves `h=6` is exact whole-layer floor |
+  | **`f16-262k-split160k`** | **`262,144` Owner Split-KV Stage 2 (`LLAMA_KV_SPLIT_HOT_CELLS=163840`: 163,840 hot VRAM + 98,304 cold RAM)** | **`15,092 / 15,256 MiB`** | **`484.89` (1.69x vs h=6!)** | **`29.09` (2.18x vs h=6!)** | **`80.21` (within 1.5 ms of h=0!)** | `37/52 (71.2%)` | **64/64 BITWISE EXACT (`MATCH_BASE`)** | **KEEP CHAMPION** (verify 194,560-tok live parallel GPU||CPU LSE merge in `25b`!) |
