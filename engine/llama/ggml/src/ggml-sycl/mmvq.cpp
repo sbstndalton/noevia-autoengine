@@ -2865,10 +2865,11 @@ static void launch_mul_mat_vec_q_moe_iq3_xxs_slm(
     const int n_tokens, const size_t ids_token_stride,
     const size_t dst_token_stride, const size_t src1_token_stride,
     const bool grouped) {
-    constexpr int MMV_Y_IQ3 = 4;
+    static const int s_mmv_y_iq3 = std::max(1, std::min(32, ggml_sycl_get_env("GGML_SYCL_MOE_IQ_SLM_Y", 4)));
+    const int MMV_Y_IQ3 = s_mmv_y_iq3;
     const int block_num_y = (nrows + MMV_Y_IQ3 - 1) / MMV_Y_IQ3;
     const sycl::range<3> block_nums((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) block_num_y);
-    const sycl::range<3> block_dims(1, MMV_Y_IQ3, WARP_SIZE);
+    const sycl::range<3> block_dims(1, (unsigned) MMV_Y_IQ3, WARP_SIZE);
     static bool logged = false;
     if (!logged) {
         logged = true;
@@ -2882,7 +2883,7 @@ static void launch_mul_mat_vec_q_moe_iq3_xxs_slm(
             [=](sycl::nd_item<3> item_ct1) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
                 // Cooperatively fill 256-entry iq3xxs_grid into SLM BEFORE any early return (no barrier divergence)
                 const int lid = (int) (item_ct1.get_local_id(1) * WARP_SIZE + item_ct1.get_local_id(2));
-                constexpr int lsize = MMV_Y_IQ3 * WARP_SIZE;
+                const int lsize = MMV_Y_IQ3 * WARP_SIZE;
                 for (int k = lid; k < 256; k += lsize) {
                     grid_slm[k] = iq3xxs_grid[k];
                 }
@@ -3013,7 +3014,7 @@ static void launch_mul_mat_vec_q_moe(
     const int n_tokens = 1, const size_t ids_token_stride = 0,
     const size_t dst_token_stride = 0, const size_t src1_token_stride = 0,
     const bool grouped = false) {
-    static const int moe_mmv_y = std::max(1, std::min(8, ggml_sycl_get_env("GGML_SYCL_MOE_MMV_Y", 4)));
+    static const int moe_mmv_y = std::max(1, std::min(32, ggml_sycl_get_env("GGML_SYCL_MOE_MMV_Y", 4)));
     static bool logged_mmv_y = false;
     if (!logged_mmv_y) {
         logged_mmv_y = true;
@@ -3067,10 +3068,11 @@ static void launch_mul_mat_vec_q_moe_iq_slm(
     const int n_tokens, const size_t ids_token_stride,
     const size_t dst_token_stride, const size_t src1_token_stride,
     const bool grouped) {
-    constexpr int MMV_Y_IQ = 4;
+    static const int s_mmv_y_iq = std::max(1, std::min(32, ggml_sycl_get_env("GGML_SYCL_MOE_IQ_SLM_Y", 4)));
+    const int MMV_Y_IQ = s_mmv_y_iq;
     const int block_num_y = (nrows + MMV_Y_IQ - 1) / MMV_Y_IQ;
     const sycl::range<3> block_nums((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) block_num_y);
-    const sycl::range<3> block_dims(1, MMV_Y_IQ, WARP_SIZE);
+    const sycl::range<3> block_dims(1, (unsigned) MMV_Y_IQ, WARP_SIZE);
     static bool logged = false;
     if (!logged) {
         logged = true;
@@ -3083,7 +3085,7 @@ static void launch_mul_mat_vec_q_moe_iq_slm(
             sycl::nd_range<3>(block_nums * block_dims, block_dims),
             [=](sycl::nd_item<3> item_ct1) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
                 const int lid = (int) (item_ct1.get_local_id(1) * WARP_SIZE + item_ct1.get_local_id(2));
-                constexpr int lsize = MMV_Y_IQ * WARP_SIZE;
+                const int lsize = MMV_Y_IQ * WARP_SIZE;
                 for (int k = lid; k < GridN; k += lsize) {
                     grid_slm[k] = GridLoader::load(k);
                 }
