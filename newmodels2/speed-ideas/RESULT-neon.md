@@ -637,3 +637,23 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   | `f16-262k-h6` | `262,144` whole-layer `h=6` + GPU F16 tiled prefill + grouped F16 CPU decode | `14,933 / 15,052 MiB` | `287.16` (**2.18x** old `131.83`) | `13.34` | `174.87` | `37/52 (71.2%)` | **64/64 EXACT (`MATCH_BASE`)** | First full 262K `f16` completion; whole-layer floor |
   | `f16-262k-h5` | `262,144` whole-layer `h=5` | `15,445 / 15,562 MiB` | — | — | — | — | `FAILED rc=96` (`>15,500` cap) | Proves `h=6` is exact whole-layer floor |
   | **`f16-262k-split160k`** | **`262,144` Owner Split-KV Stage 2 (`LLAMA_KV_SPLIT_HOT_CELLS=163840`: 163,840 hot VRAM + 98,304 cold RAM)** | **`15,092 / 15,256 MiB`** | **`484.89` (1.69x vs h=6!)** | **`29.09` (2.18x vs h=6!)** | **`80.21` (within 1.5 ms of h=0!)** | `37/52 (71.2%)` | **64/64 BITWISE EXACT (`MATCH_BASE`)** | **KEEP CHAMPION** (verify 194,560-tok live parallel GPU||CPU LSE merge in `25b`!) |
+
+---
+
+## 2026-11-24 07:12–08:42Z (`02:12–03:42 AM ET`): `25b` (27B 194K `h=6` Baseline + `r5-w` Fix) & `25c` (Flash-Next 262K `f16` Isolated Kernel Wins!)
+
+### `25b` (27B `f16` KV `262,144` @ **`194,560` prompt**, 64 tok)
+- **`h6-194k`** (whole-layer host-KV floor): `pp=145.97` (`1332.9s` = 22.2m), **`tg=4.19`** (`ms/pass=501.44`!), MTP `34/57 (59.6%, mean len 2.17)`, `sha=87ab5d90d5ec`, `GPU0=15,052 MiB`.
+- **`split160k-194k` (`r5-v`)**: flew through `0..163,840` tokens at **`378.08 pp` (7.2 min, 2.59x faster than `h=6`!)**, then hit `ggml-backend-meta.cpp:516` at token 163,841 (`cache_k_hot (view) (view)` view-of-view had `src[0]->buffer == NULL`).
+- **Fix (`speed-r5-w`, commit `752f4a64`)**: fixed `run_tier` view-of-view (`kt->view_src`), added `explicit_only_id` tile-split VRAM reuse in `ggml-backend.cpp`, and fixed Qwen35 MTP layer split-KV gate (`qwen35.cpp:653`). Verified on N5 CPU with full `Meta+dev0+CPU` `graph_compute` numerical parity **`max_err=2.79e-9`**; rebuilt `autoengine-llama:5f60181-speed-r5-w`, queued `25b2`.
+
+### `25c` (Flash-Next 262K `f16` KV + `OMP_WAIT_POLICY=active` Clean Isolation @ `49,152` prompt, 64 tok, `GGML_SCHED_TIMELINE=3`)
+- Note: `GGML_SCHED_TIMELINE=3` adds ~20–25 ms/pass sync tax across all arms equally; apples-to-apples relative deltas isolate every single kernel cleanly:
+  | Arm | Isolated Delta | `pp` (tok/s) | `tg` (tok/s) | `ms/pass` | Delta `ms/pass` | MTP `acc/drafted` (len) | Draft dur | Parity | Verdict |
+  |---|---|---:|---:|---:|---:|---|---:|---|---|
+  | `clean-async` | `GLU_FUSED=0 + ASYNC=1` (`TIMELINE=3`) | `173.05` | `18.87` | `158.96` | base | `43/57 (3.53)` | `583.8 ms` | base (`1439490f09b7`) | Clean baseline (with TL=3 tax) |
+  | **`iso-iqslm`** | **`+ GGML_SYCL_MOE_IQ_SLM=1`** | **`186.53` (`+7.8%`)** | **`21.74` (`+15.2%`)** | **`126.01`** | **`-32.95 ms (-20.7%)`** | `41/53 (3.16)` | `358.3 ms` | near-tie tok 38 (`e083b74b5dce`) | **KEEP (`K5`) — BIGGEST FN KERNEL WIN!** |
+  | **`iso-mtp98k`** | **`+ LLAMA_MTP_DRAFT_VOCAB=98304`** | `184.54` (`+6.6%`) | **`21.52` (`+14.0%`)** | `139.44` | **`-19.52 ms (-12.3%)`** | **`43/63 (3.39)`** | **`266.4 ms (-54%)`** | **64/64 EXACT (`MATCH_BASE`)** | **KEEP (`K6`) — exact, same 43 acc, draft -54%!** |
+  | **`iso-mmvy4`** | **`+ GGML_SYCL_MOE_MMV_Y=4`** | `179.60` (`+3.8%`) | `20.24` (`+7.3%`) | `141.47` | **`-17.49 ms (-11.0%)`** | `42/56 (3.21)` | `374.7 ms` | near-tie tok 38 (`e083b74b5dce`) | **KEEP (`K7`)** |
+  | **`iso-dpasf16`** | **`+ GGML_SYCL_FA_DPAS_F16=1`** | `183.10` (`+5.8%`) | `19.99` (`+5.9%`) | `137.00` | **`-21.96 ms (-13.8%)`** | `41/56 (3.05)` | `386.7 ms` | near-tie tok 38 (`e083b74b5dce`) | **KEEP (`K3` confirmed on FN too!)** |
+  | **`iso-nmax5`** | **`+ --spec-draft-n-max 5`** | `186.29` (`+7.7%`) | **`21.19` (`+12.3%`)** | `148.64` | **`-10.32 ms (-6.5%)`** | **`44/57 (3.44)`** | `385.3 ms` | **64/64 EXACT (`MATCH_BASE`)** | **KEEP candidate (stack in `25d` at `TIMELINE=0`)** |

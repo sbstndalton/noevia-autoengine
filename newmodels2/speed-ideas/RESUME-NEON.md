@@ -1,16 +1,17 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-24T07:11Z (02:11 AM ET; Gemini 4 Neon active; GPU released until >=10:00Z / 5:00 AM ET with 1 h notice)
-- **Owner priority order (binding)**: #1 max NATIVE context up to `262,144` with **unquantised `f16`/`bf16` KV** (no YaRN, no 4-bit KV; `q8_0` fallback comparison only), zero/few host-KV layers, speed at depth, for 27B & Flash-Next -> #2 decode speed at `>= 49,152` tokens (Flash-Next target 30+, 27B) -> #3 cheap bisect.
-- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`1395d6f2`** (`autoengine-llama:5f60181-speed-r5-v`, pushed, clean).
-- **Verified Keeps (2026-11-24, `speed-r5-v`)**:
-  - **`K2` (`r5s-async`)**: `GGML_SYCL_ASYNC_EVENT_WAIT=1 + GGML_SYCL_ASYNC_H2D=1` -> Flash-Next `-9.07 ms/pass`, `+5.1% pp`, 64/64 bitwise exact (`24b2`).
-  - **`K3` (`fattn-dpas-f16`)**: Xe2 `dpas.hf.hf.8.8` FP16 KV decode -> **965/965 `FLASH_ATTN_EXT` PASS**, 27B f16 172K `26.70 -> 29.63 tg` (`+11.0%`, `-8.66 ms/pass`, within 1.4% of `q8_0`!) (`24a`, `25a`).
-  - **`K4` (Owner Split-KV Stage 2, `LLAMA_KV_SPLIT_HOT_CELLS=163840`)**: **27B full 262,144 native `f16` KV** fits at `GPU0 15,256 MiB` and runs at **`484.89 pp / 29.09 tg` (`80.21 ms/pass`), 64/64 bitwise exact vs `172k-h0`** (**2.18x faster tg & 1.69x faster pp than `h=6`** `287.16 / 13.34`) (`25a`). Also `f16-180k-h0` fits pure VRAM (`495.55 pp / 29.19 tg`, exact).
-  - **Flash-Next 262K `f16` KV** beats `q8_0` (`22.71–22.93 tg` vs `22.13 tg`, `24b2`); `GGML_CPU_MMID_GLU_FUSED=1` (`D13`), `MTP_DRAFT_VOCAB=40960` (`D14`), `n_max=3` (`D15`) dropped.
-- **Currently running on GPU (`evalq`)**: **`1200-speed5-25b-27b-f16-deep194k`** (27B f16 262K @ **194,560 tokens**: `h6-194k` vs Owner Split-KV `split160k-194k` live parallel GPU 163,840 hot || CPU 30,720 cold + exact LSE merge).
-- **Next staged job**: `staged-r5v/1200-speed5-25c-fn-f16-clean-isolate.job` (Flash-Next 262K f16 clean `GLU_FUSED=0 + r5s-async` + isolated `MMV_Y=4`, `IQ_SLM=1`, `fattn-dpas-f16`, `mtp98k`, `n_max=5`, `EARLY_ABORT=1`, `GGML_SCHED_TIMELINE=3`).
+ACTIVE-NEON 2026-11-24T08:44Z (03:44 AM ET; Gemini 4 Neon active; GPU released until >=10:00Z / 5:00 AM ET with 1 h notice)
+- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`752f4a64`** (`autoengine-llama:5f60181-speed-r5-w`, pushed, clean).
+- **Verified Keeps (2026-11-24)**:
+  - **`K2` (`r5s-async`)**: `ASYNC_EVENT_WAIT=1 + ASYNC_H2D=1` -> FN `-9.07 ms/pass`, `+5.1% pp`, 64/64 exact (`24b2`).
+  - **`K3` (`fattn-dpas-f16`)**: **965/965 `FLASH_ATTN_EXT` PASS**, 27B f16 172K `26.70 -> 29.63 tg (+11.0%)` (`24a`/`25a`); FN `-22.0 ms/pass` (`25c`).
+  - **`K4` (Owner Split-KV Stage 2, `LLAMA_KV_SPLIT_HOT_CELLS=163840`)**: 27B full 262,144 native `f16` KV @ 49K **`484.89 pp / 29.09 tg` (`80.21 ms/pass`), 64/64 exact, GPU0 15,256 MiB** (`2.18x` h=6); `r5-w` (`752f4a64`) fixed `194,560` Meta view-of-view (`max_err=2.79e-9` N5 verified); `25b2` running now vs `h6-194k` (`145.97 pp / 4.19 tg / 501.44 ms/pass / sha=87ab5d90d5ec`).
+  - **`K5` (`GGML_SYCL_MOE_IQ_SLM=1`)**: FN `-32.95 ms/pass (-20.7%)`, `+15.2% tg`, `+7.8% pp` (`25c`).
+  - **`K6` (`LLAMA_MTP_DRAFT_VOCAB=98304`)**: FN `+14.0% tg`, draft `-54%`, same 43 acc, **64/64 exact** (`25c`).
+  - **`K7` (`GGML_SYCL_MOE_MMV_Y=4`)**: FN `-17.49 ms/pass (-11.0%)`, `+7.3% tg` (`25c`).
+- **Currently running on GPU (`evalq`)**: **`1200-speed5-25b2-27b-f16-deep194k`** (27B `f16` 262K `split160k-194k` on `speed-r5-w` vs `h6-194k`).
+- **Next staged job**: `staged-r5v/1200-speed5-25d-fn-f16-champion-stack.job` (Flash-Next 262K `f16` KV champion stack with `GGML_SCHED_TIMELINE=0`: `base-noTL` -> `async-noTL` -> `champ-stack (IQ_SLM+MMV_Y=4+dpasf16+mtp98k)` -> `champ-nmax5` -> `champ-mmvy8`).
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
