@@ -414,3 +414,29 @@ Cloned read-only to `/srv/noevia-models/b50-scratch/speed5/ref/project-maya` and
 - arcint (docs/concepts.md section 4): our scheduler already overlaps GPU hits with CPU misses (sched prefetch of the next split's inputs); the lazy read of the 27 GiB `per_layer_token_embd` is already on (`lazy read enabled` in the log). Ports still open: on-device residency lookup (cuts the 48 host round trips per pass when a layer has no miss), doorbell CPU-miss tier, pair ordering. Decide after the 21d miss-layer counts.
 - Oceanus (adaptive KV streaming): SKIP. It is CUDA-only; q8_0 KV already fits on-card at 262,144 for both models; streaming dense KV per token over PCIe would cost more than the expert room it frees at 49K.
 - `speed-r5-p` (`1de4d4fb` + `5474f1ed`, N5 build, `test-moe-cpu-mr` 43,008,000 bytes bitwise equal): Project Maya AVX2 rows_mr CPU expert kernels (`GGML_CPU_MMID_MAYA`, default on with MULTIROW) + `llama_moe_cache` miss-layer counters. Queued `21d` (maya off / on / on+flat, 20c2 best config, t16).
+
+### 2026-11-24 — `21d` (`speed-r5-p`, `5474f1ed`): Project Maya AVX2 CPU expert kernels A/B, Flash-Next 262K, 15.5G, 20c2 best config (`DEV_MIB=9200,5600`, `--moe-cache-mib 14800`, `-ts 50,50`, `-b 2048 -ub 1024`, `-t 16`) — **KEEP**
+- Job `1200-speed5-21d-fn262k-p-maya-ab` rc=0, 948 s (smoke passed, new conf `ladder-speed5-fn262k-p`).
+
+| Arm | pp | tg | ms/pass | acc | parity |
+|---|---:|---:|---:|---|---|
+| `maya-off` (`GGML_CPU_MMID_MAYA=0`) | 175.28 | 16.98 | 176.70 | 43/54 | baseline `9a9617000341` |
+| **`maya-on`** | 174.30 | **17.81 (+4.9%)** | **168.40 (-8.3 ms)** | 43/54 | 64/64 MATCH |
+| `maya-on-flat` | 173.05 | 17.75 | 169.02 | 43/53 | 64/64 MATCH |
+
+- **Verdict: KEEP `GGML_CPU_MMID_MAYA` (default on)**; FLAT adds nothing on top in the cache config. New Flash-Next 49K best: **174.3 pp / 17.81 tg** (was 172.23 / 17.56 in 20c2).
+- **Miss-layer counts (RESULT-weights follow-up #1, answered)**: decode-size ubatches hit only **77-80%** of routes (not 94%), and **92-95% of (layer, pass) lookups have at least one miss, 90-95% have a CPU expert**. So nearly every layer goes to the CPU each pass; an on-device residency lookup would save almost nothing at this cache size. The lever is the hit rate (cache adaptation and size) and CPU miss speed. PCIe uploads are only 0.4-0.5% of routes.
+
+### 2026-11-24 — `21e` (`speed-r5-p`): MoE cache adaptation speed screen, Flash-Next 262K, 49,152 prompt, 256 decode tokens — **NEUTRAL, keep defaults**
+- Job `1200-speed5-21e-fn262k-p-adapt` rc=0, 1264 s. Base = 21d maya-on config.
+
+| Arm | tg | ms/pass | acc | decode hit | layers with CPU miss | uploaded |
+|---|---:|---:|---|---:|---:|---:|
+| `ref-p60-e8s2` (21d settings) | 16.58 | 180.90 | 171/233 | 74.2% | 92.3% | 1.3 GiB |
+| `p60-e2s8` (ADAPT_EVERY 2, SWAPS 8) | 17.08 | 179.92 | 173/243 | 84.6% | 71.8% | 5.2 GiB |
+| `p20-e2s8` (+ PIN_FRAC 0.20) | 17.81 | 181.29 | 177/229 | 84.2% | 75.4% | 4.2 GiB |
+| `p20-e2s8-pw` (+ prompt-warm) | 16.14 | 188.09 | 172/241 | 70.4% | 88.4% | 3.8 GiB |
+
+- Parity: all three new arms equal the established 64-token reference `9a9617000341` (21d maya-on/off, 18d, 20b, 20c2) over all 64 tokens; the `ref` arm itself (same settings as 21d) flipped a near-tie at token 27 (extra token 2450 inserted), so the cache path is not run-to-run bit-stable over long answers. Beyond token 64 the arms diverge from each other (75 / 154).
+- **Verdict**: faster adaptation lifts the decode hit rate by ~10 points but **ms/pass does not move** (179.9-181.3 vs 180.9): the extra 3-4 GiB of PCIe uploads cost what the CPU saves. The tok/s spread is draft-acceptance noise, not engine speed. Keep defaults. Prompt-warm loses again (hit 70%, +7 ms/pass): DROP prompt-warm.
+- Next: timeline of the best config (where the ~170-180 ms/pass go) + the 194,560 depth run of the best config (priority #1).
