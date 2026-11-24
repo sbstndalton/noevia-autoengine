@@ -1,0 +1,146 @@
+#!/bin/bash
+# evalq: timeout=4800 est=30 idle=4200 lock=yes containers=eval-srv-vllm-fn,eval-srv-vllm-27b
+# Task 5a: Concurrent --parallel 1 vs 2 baseline + stall TTFT at 49,152 tokens, >=256 decode tokens (Flash-Next & 27B f16 KV)
+set -euo pipefail
+IMG=autoengine-llama:5f60181-speed-r5-ai
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: prod llama-1 running" >&2; exit 1
+fi
+
+run_bench() {
+  local tag=$1 np=$2 port=$3 name=$4
+  shift 4
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  echo "=== START $tag (np=$np) ==="
+  docker run -d --rm --name "$name" --device /dev/dri \
+    -v /srv/noevia-models:/m:ro -p "127.0.0.1:${port}:8080" \
+    "$@" --port 8080 --host 0.0.0.0 -np "$np" >/dev/null
+  # Wait for health
+  for i in $(seq 1 180); do
+    if curl -sf "http://127.0.0.1:${port}/health" >/dev/null 2>&1; then break; fi
+    sleep 2
+  done
+  curl -sf "http://127.0.0.1:${port}/health" >/dev/null
+
+  python3 - "$tag" "$np" "$port" << 'PY'
+import concurrent.futures, json, sys, time, urllib.request
+
+tag, np_slots, port = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+base = f"http://127.0.0.1:{port}"
+
+def make_prompt(seed_id, target_words=36500):
+    # ~49,152 tokens with unique prefix per slot so no prefix cache collision
+    topics = ["astronomy", "botany", "cartography", "metallurgy"]
+    t = topics[seed_id % len(topics)]
+    hdr = f"Document {seed_id} about {t} research and historical records. "
+    chunk = f"In study {seed_id} on {t}, careful observation of samples reveals structured patterns across decades of archival data. "
+    reps = max(1, (target_words - 10) // len(chunk.split()))
+    return hdr + (chunk * reps) + f"\nSummarize the main themes of Document {seed_id} in detail:"
+
+def call_one(slot_idx, max_tok=256, stream=True):
+    prompt = make_prompt(slot_idx)
+    body = json.dumps({
+        "prompt": prompt, "n_predict": max_tok, "temperature": 0.0, "seed": 42,
+        "stream": stream, "cache_prompt": False
+    }).encode()
+    req = urllib.request.Request(f"{base}/completion", data=body, headers={"Content-Type": "application/json"})
+    t0 = time.monotonic()
+    ttft = None
+    timings = {}
+    tok_cnt = 0
+    with urllib.request.urlopen(req, timeout=1800) as resp:
+        if stream:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"): continue
+                js = line[5:].strip()
+                if not js or js == "[DONE]": continue
+                obj = json.loads(js)
+                if obj.get("content") and ttft is None:
+                    ttft = time.monotonic() - t0
+                if obj.get("content"):
+                    tok_cnt += 1
+                if "timings" in obj:
+                    timings = obj["timings"]
+        else:
+            obj = json.loads(resp.read().decode())
+            timings = obj.get("timings", {})
+            ttft = timings.get("prompt_ms", 0) / 1000.0
+    wall = time.monotonic() - t0
+    return {
+        "slot": slot_idx, "wall_s": wall, "ttft_s": ttft or wall,
+        "prompt_n": timings.get("prompt_n", 0), "prompt_tps": timings.get("prompt_per_second", 0),
+        "pred_n": timings.get("predicted_n", tok_cnt), "pred_tps": timings.get("predicted_per_second", 0),
+        "pred_ms": timings.get("predicted_ms", 0),
+    }
+
+# 1. Concurrent N-slot run (all N slots submitted together)
+t_start = time.monotonic()
+with concurrent.futures.ThreadPoolExecutor(max_workers=np_slots) as ex:
+    futs = [ex.submit(call_one, i, 256, True) for i in range(np_slots)]
+    res = [f.result() for f in futs]
+t_span = time.monotonic() - t_start
+tot_pred = sum(r["pred_n"] for r in res)
+# Decode-only aggregate: sum of per-slot pred_tps (when overlapping) and wall-span decode rate
+max_pred_s = max((r["pred_ms"] / 1000.0 for r in res), default=1.0)
+agg_dec_tps = tot_pred / max_pred_s if max_pred_s > 0 else 0.0
+print(f"RESULT {tag} np={np_slots}: span={t_span:.1f}s agg_dec_tps={agg_dec_tps:.2f} sum_pred_tps={sum(r[\"pred_tps\"] for r in res):.2f}")
+for r in res:
+    print(f"  slot={r[\"slot\"]}: prompt_n={r[\"prompt_n\"]} pp={r[\"prompt_tps\"]:.2f} tg={r[\"pred_tps\"]:.2f} ttft={r[\"ttft_s\"]:.1f}s pred_n={r[\"pred_n\"]} pred_ms={r[\"pred_ms\"]:.0f}")
+
+# 2. If np==2: Stall test (slot 0 starts decoding 512 tokens; 5s after slot 0 prefill finishes -> submit 49K prompt on slot 1)
+if np_slots == 2:
+    print(f"--- STALL TEST {tag} (slot A decoding while slot B prefills 49K) ---")
+    def call_stall_a():
+        # Short prompt so A enters decode quickly, then generates 300 tokens while B prefills 49K
+        body = json.dumps({
+            "prompt": "Write a detailed 400-word essay on the history of marine navigation and celestial instruments.",
+            "n_predict": 300, "temperature": 0.0, "seed": 42, "stream": True, "cache_prompt": False
+        }).encode()
+        req = urllib.request.Request(f"{base}/completion", data=body, headers={"Content-Type": "application/json"})
+        t0 = time.monotonic()
+        gaps = []
+        last = None
+        timings = {}
+        with urllib.request.urlopen(req, timeout=1800) as resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"): continue
+                js = line[5:].strip()
+                if not js or js == "[DONE]": continue
+                obj = json.loads(js)
+                now = time.monotonic()
+                if obj.get("content"):
+                    if last is not None: gaps.append(now - last)
+                    last = now
+                if "timings" in obj: timings = obj["timings"]
+        return {"wall_s": time.monotonic() - t0, "max_gap_s": max(gaps) if gaps else 0.0,
+                "p95_gap_s": sorted(gaps)[int(len(gaps)*0.95)] if gaps else 0.0,
+                "tg": timings.get("predicted_per_second", 0), "pred_n": timings.get("predicted_n", 0)}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        fa = ex.submit(call_stall_a)
+        time.sleep(2.0)
+        fb = ex.submit(call_one, 3, 64, True)
+        ra = fa.result()
+        rb = fb.result()
+    print(f"STALL {tag}: slotA tg={ra[\"tg\"]:.2f} max_tok_gap={ra[\"max_gap_s\"]:.2f}s p95_gap={ra[\"p95_gap_s\"]:.3f}s wall={ra[\"wall_s\"]:.1f}s | slotB ttft={rb[\"ttft_s\"]:.1f}s pp={rb[\"prompt_tps\"]:.2f} tg={rb[\"pred_tps\"]:.2f}")
+PY
+  docker rm -f "$name" >/dev/null 2>&1 || true
+}
+
+# Flash-Next champion args (total ctx=131072 for np=2 so 2x 49K fits easily in VRAM)
+FN_DENV=(--memory=40g --memory-swap=40g -e GGML_SYCL_SPARSE_FA=1 -e GGML_SYCL_SPARSE_FA_MAX_ROWS=5 -e GGML_SYCL_TOP_K_MASK=1 -e GGML_SYCL_BF16_NCOLS=1 -e GGML_SYCL_MMID_Q2_0=1 -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=5 -e GGML_CPU_MMID_MULTIROW=1 -e GGML_SYCL_FA_SHRINK_SCRATCH=1 -e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800)
+FN_ARGS=("$IMG" -m /m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-gpu-layers auto -fa on -c 262144 --jinja --reasoning off -sm layer --fit on --fit-target 1240,1024 --cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -lm mmap --no-warmup --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-p-min 0.5 --spec-draft-n-ubatch 64 --model-draft /m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf)
+
+run_bench "fn-np1" 1 18081 eval-srv-vllm-fn "${FN_DENV[@]}" "${FN_ARGS[@]}"
+run_bench "fn-np2" 2 18081 eval-srv-vllm-fn "${FN_DENV[@]}" "${FN_ARGS[@]}"
+
+# 27B f16 KV Split-KV champion (HOT_CELLS=176128, -c 262144 -> 2x 49K = 98K fits 100% in hot VRAM!)
+M27_DENV=(--memory=36g --memory-swap=36g -e GGML_SYCL_ZERO_PADDING_KERNEL=1 -e LLAMA_KV_HOST_LAYERS=0 -e GGML_SYCL_DEV2DEV_MEMCPY=2 -e SYCL_ENABLE_DEFAULT_CONTEXTS=0 -e GGML_SYCL_IQ4NL_NCOLS=1 -e GGML_SYCL_IQ4_REORDER=1 -e GGML_SYCL_XCHG_CHUNKS=4 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e GGML_SYCL_DNN_DETERMINISTIC=1 -e LLAMA_QWEN35_ALIGN_PREFILL_FFN=1 -e GGML_SYCL_XMX_FIXED_DECODE_TILE=1 -e GGML_SYCL_ALIGN_PLAIN_GLU=1 -e GGML_SYCL_ALIGN_FFN_DECODE=1 -e GGML_SYCL_B50LINK=3 -e GGML_SYCL_FA_DPAS_VERIFY_PLAN=2 -e GGML_SYCL_FA_DPAS_SHARED_KV=2 -e LLAMA_QWEN35_MTP_KV_ONLY=1 -e GGML_SYCL_REORDER_IQ4_GLU=1 -e GGML_SYCL_FA_SHRINK_SCRATCH=1 -e GGML_SYCL_FA_ONEDNN_NOSYNC=1 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_CPU_FA_F16_FAST_DECODE=1 -e OMP_WAIT_POLICY=active -e LLAMA_KV_SPLIT_HOT_CELLS=176128)
+M27_ARGS=("$IMG" -m /m/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-gpu-layers auto -fa on -c 262144 --jinja --reasoning off -sm tensor -ts 14255,14255 --fit on --fit-target 1240,1024 -b 1024 -ub 512 --spec-draft-n-ubatch 24 -t 16 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16 --spec-type draft-mtp --spec-draft-n-max 2)
+
+run_bench "27b-np1" 1 18082 eval-srv-vllm-27b "${M27_DENV[@]}" "${M27_ARGS[@]}"
+run_bench "27b-np2" 2 18082 eval-srv-vllm-27b "${M27_DENV[@]}" "${M27_ARGS[@]}"
