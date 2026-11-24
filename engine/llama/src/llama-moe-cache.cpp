@@ -469,6 +469,9 @@ struct llama_moe_cache::impl {
         size_t misses = 0;
         size_t cpu    = 0; // misses computed on the CPU
         size_t bytes  = 0;
+        size_t lookups      = 0; // (layer, ubatch) lookups
+        size_t miss_lookups = 0; // lookups with at least one miss (upload or CPU)
+        size_t cpu_lookups  = 0; // lookups with at least one expert computed on the CPU
     };
 
     static constexpr int64_t max_batch = 32;
@@ -1363,6 +1366,9 @@ struct llama_moe_cache::impl {
         st.misses += fills.size() + cpu.size();
         st.cpu    += cpu.size();
         st.bytes  += bytes;
+        st.lookups      += 1;
+        st.miss_lookups += (fills.size() + cpu.size()) > 0 ? 1 : 0;
+        st.cpu_lookups  += cpu.size() > 0 ? 1 : 0;
 
         // the next copy synchronizes the backend before it changes the slot map again
         ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
@@ -1386,6 +1392,10 @@ struct llama_moe_cache::impl {
             const size_t pcie_uploads = st.misses >= st.cpu ? (st.misses - st.cpu) : 0;
             LLAMA_LOG_INFO("llama_moe_cache: %s: hits = %zu, misses = %zu (%zu on the CPU), hit_rate = %.2f%%, pcie_share = %.2f%%, uploaded = %.2f MiB\n",
                 name, st.hits, st.misses, st.cpu, 100.0*st.hits/n, 100.0*pcie_uploads/n, st.bytes/1024.0/1024.0);
+            if (st.lookups > 0) {
+                LLAMA_LOG_INFO("llama_moe_cache: %s: miss_layers: lookups = %zu, with_miss = %zu (%.2f%%), with_cpu = %zu (%.2f%%)\n",
+                    name, st.lookups, st.miss_lookups, 100.0*st.miss_lookups/st.lookups, st.cpu_lookups, 100.0*st.cpu_lookups/st.lookups);
+            }
         };
         log("ubatch <= 8", stats_small);
         log("ubatch  > 8", stats_large);
