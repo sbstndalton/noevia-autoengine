@@ -1,0 +1,31 @@
+#!/bin/bash
+# evalq: timeout=3600 est=25 idle=3000 lock=yes containers=eval-srv-ladder-speed5-27b-g262-t
+# Gate + A/B for speed-r5-t: (1) SYCL test-backend-ops FLASH_ATTN_EXT F16 (D=128,256) + MUL_MAT_ID MMV_Y=4;
+# (2) 27B f16 172K h=0 A/B: fattn-tile (FA_DPAS_F16=0) vs fattn-dpas-f16 (FA_DPAS_F16=1) at 49,152 tokens, 64 tok, parity.
+set -euo pipefail
+IMG=autoengine-llama:5f60181-speed-r5-t
+
+echo "=== Gate 1: SYCL test-backend-ops FLASH_ATTN_EXT F16 (hsk=128|256) ==="
+docker run --rm --device=/dev/dri --group-add render --group-add video \
+  -e GGML_SYCL_FA_DPAS=1 -e GGML_SYCL_FA_DPAS_F16=1 \
+  --entrypoint /app/test-backend-ops "$IMG" \
+  test -b SYCL0 -o FLASH_ATTN_EXT -p "hsk=(128|256),type_K=f16,type_V=f16"
+
+echo "=== Gate 2: SYCL test-backend-ops MUL_MAT_ID (Q2_0, IQ4_NL, MMV_Y=4) ==="
+docker run --rm --device=/dev/dri --group-add render --group-add video \
+  -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=5 -e GGML_SYCL_MOE_MMV_Y=4 \
+  --entrypoint /app/test-backend-ops "$IMG" \
+  test -b SYCL0 -o MUL_MAT_ID -p "type_a=(q2_0|iq4_nl)"
+
+echo "=== Arm A/B: 27B f16 172K h=0: fattn-tile vs fattn-dpas-f16 (49,152 prompt, 64 tok) ==="
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -c 172032"
+E0="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e OMP_WAIT_POLICY=active"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 EARLY_ABORT=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-t 27b-f16-dpas \
+  "tile-base|$E0 -e GGML_SYCL_FA_DPAS_F16=0|$F16|sycl-gdn-blocked|" \
+  "dpas-f16|$E0 -e GGML_SYCL_FA_DPAS_F16=1|$F16|sycl-gdn-blocked|fattn-dpas-f16"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-t
+for a in tile-base dpas-f16; do
+  echo "=== $a ==="
+  grep -hE "\[fattn-dpas-f16\]|statistics        draft-mtp:|sched_timeline: sched=2" "$RES/timing-27b-f16-dpas-$a/server.log" 2>/dev/null | head -n 10 || true
+done
