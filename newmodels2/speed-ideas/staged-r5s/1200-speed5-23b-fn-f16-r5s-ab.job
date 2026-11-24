@@ -1,0 +1,19 @@
+#!/bin/bash
+# evalq: timeout=5400 est=45 idle=4800 lock=yes containers=eval-srv-ladder-speed5-fn262k-s
+# Flash-Next 262K f16 KV (owner rule) + OMP_WAIT_POLICY=active A/B of r5-r CPU fusion + r5-s SYCL async/SLM + Flash-Next MTP vocab trim + n_max 3 + SYCL op profile. 49,152 prompt, 64 tokens.
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active"
+A="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 4 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 SPEED5_CONTINUE_ON_ERR=1 EARLY_ABORT=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-s fn-f16-r5s \
+  "base-r5q|$C0 -e GGML_CPU_MMID_GLU_FUSED=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=0 -e GGML_SYCL_ASYNC_H2D=0 -e GGML_SYCL_MOE_IQ_SLM=0|$A|llama_moe_cache|" \
+  "r5r-cpufused|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=0 -e GGML_SYCL_ASYNC_H2D=0 -e GGML_SYCL_MOE_IQ_SLM=0|$A|llama_moe_cache|cpu-mmid-glu-fused|decode" \
+  "r5s-async-slm|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1|$A|llama_moe_cache|sycl-async-h2d|decode" \
+  "r5s-mtp40k|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e LLAMA_MTP_DRAFT_VOCAB=40960|$A|MTP draft head trimmed|sycl-async-h2d|decode" \
+  "r5s-nmax3|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e LLAMA_MTP_DRAFT_VOCAB=40960|$A --spec-draft-n-max 3|MTP draft head trimmed|sycl-async-h2d|decode"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-s
+for a in base-r5q r5r-cpufused r5s-async-slm r5s-mtp40k r5s-nmax3; do
+  echo "=== TL $a ==="
+  grep -hE "sched_timeline: sched=(2|4) rows=[1-6] |statistics        draft-mtp:|\[sycl-async|\[sycl-moe-iq|\[cpu-mmid-glu" "$RES/timing-fn-f16-r5s-$a/server.log" "$RES/timing-fn-f16-r5s-$a/server-early.log" 2>/dev/null | tail -n 8 || true
+done

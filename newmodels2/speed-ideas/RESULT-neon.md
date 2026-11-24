@@ -542,3 +542,49 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
 - **27B**: f16 costs **+15% ms/pass at 49K** (attention reads twice the KV bytes); largest native context with f16 and zero host layers measured so far: **172,032** (estimate ~176K). Full 262,144 needs host KV layers (h >= 7 likely).
 - **Flash-Next**: f16 fits the full 262,144 with zero host layers; the smaller expert cache did not cost speed in this pair (both arms are slow runs without `OMP_WAIT_POLICY=active`; noise +-10%).
 - Next (after the 04:30-06:20Z production window): f16 + `OMP_WAIT_POLICY=active` as the new Flash-Next baseline; 27B f16 262K with h=7/8 and `-ub 256`; 27B f16 h=0 max context bisect (172K-180K); 233K recall + 194K depth with f16 for the configs that fit.
+
+### 2026-11-24 — `speed-r5-r` (`ecc46521`, N5 build, CPU-only during the 04:30-06:20Z production window): fused CPU gate+up MUL_MAT_ID + SWIGLU
+- New `ggml_cpu_try_fuse_ops` case (`GGML_CPU_MMID_GLU_FUSED`, default on): `MUL_MAT_ID(a) + MUL_MAT_ID(b) + GLU(SWIGLU)` with the same activation and ids (decode-size batches <= 8 tokens, quantized experts) run as one pass: the activation is quantized once, rows grouped once, both projections of an (expert, row chunk) task computed back to back and SWIGLU applied to that chunk (chunk starts are multiples of 16, so the SIMD/tail split matches the per-row op). Removes 2 barriers, one `from_float`, one row grouping and the full-tensor GLU pass (which also ran over the GPU-hit rows) per CPU split. Falls back to the unfused nodes if the work buffer is too small.
+- Exactness: new `test-moe-cpu-glu-fused` (gate/up/swiglu/down at Flash-Next shapes, all 7 expert quants, 1-8 tokens, ids with -1 hits incl. all -1, both GLU input orders, 1 and 4 threads): **436,531,200 bytes bitwise equal** fused vs unfused; `test-moe-cpu-mr` and `test-hot-experts` (fusion also active on q8_0 there) pass.
+- Staged for after the window: `23a` (r5-r smoke; Flash-Next 262K f16 KV + `OMP_WAIT_POLICY=active`: fused off (baseline) vs on, + n_max 3, + `-t 8`, + profile; early abort), `23b` (27B f16 fit: 172K / 180K h=0, 262K h6 + `-ub 256`, 262K h8).
+
+### 2026-11-24 — Gemini 4 Neon takeover: Claude commit review (`1de4d4fb..ecc46521`), `21i omp-active` bottleneck shift, 27B f16 `h=6` root cause, and Owner Split-KV CPU Cold-KV design (`speed-r5-s` building on N5)
+
+#### 1. Review of Claude Opus 5.5 commits (`1de4d4fb..ecc46521`)
+- `1de4d4fb` (Maya AVX2 CPU kernels), `5474f1ed` (miss-layer counters), `85ba891d` (early-abort watcher), `3a2a3d3a` (CPU op prof), `ecc46521` (fused CPU gate+up+SWIGLU): all clean and unit-tested.
+- **BUG CAUGHT & FIXED in `1bb2da19` (`tools/speed5-screen.sh:60-63`)**: `for _w in $(seq 1 60)...` + comment were inserted *after* the trailing backslash `REQUIRE_RUNTIME_MARKER="$req_rt" \` and *before* `bash "$RUNNER"`, detaching all `SPEED5_EXTRA_DENV`/`SPEED5_EXTRA_ARGS` from `bash "$RUNNER"`. Fixed in `aafb0a39` (moved the cleanup wait loop above `SPEED5_COMBINED=1 \`).
+
+#### 2. `21i omp-active` timeline discovery — bottleneck shifted from CPU to GPU + SYCL scheduler stalls
+- Reading the raw `sched_timeline` of `21i omp-active` (`OMP_WAIT_POLICY=active`) shows why CPU is NO LONGER the main bottleneck:
+  - Without `OMP_WAIT_POLICY=active` (`21i prof`): `wall=164.3 ms` = `cpu 77.7` + `gpu_wait 65.2` + `launch 13.4` + `other 8.0`.
+  - **With `OMP_WAIT_POLICY=active`**: `wall=132.2–145.3 ms` = **`gpu_wait 93.6–105.1 ms (72%)`** + **`launch 15.7–16.5 ms (12%)`** + `cpu 12.5–14.6 ms (10%)` + `h2d 2.7 ms` + `upload 0.9–4.1 ms` + `tail_wait 3.0 ms`; plus **MTP draft (`sched=4`) = `334.8 ms` over 16 passes (`20.9 ms/pass = 14.7%` of decode!)**.
+  - At `0.25 ms/layer`, CPU MoE misses are already 8x faster than the GPU split (`~2.2 ms/layer`) and overlapped behind GPU hits.
+- **Three SYCL/engine root causes found & fixed in `speed-r5-s`**:
+  1. **`ggml_backend_sycl_event_wait` blocked the host (`sycl_event->wait()`) + `cpy_tensor_async` was `NULL`**: every CPU->SYCL copy (`n_h2d=80`/pass) stalled the host waiting for GPU MoE hits to finish before copying and launching the next GPU split (`launch 16.5 ms` + `h2d 2.7 ms` exposed with GPU idle). Fixed with `GGML_SYCL_ASYNC_EVENT_WAIT=1` (device-side `ext_oneapi_submit_barrier` on same device) + `GGML_SYCL_ASYNC_H2D=1` (32 MiB per-device pinned USM staging ring in `ggml_backend_sycl_cpy_tensor_async`), default ON.
+  2. **`vec_dot_iq2_xxs_q8_1` lacked `dp4a` + 84/96 gate/up Flash-Next expert tensors lacked SLM LUTs**: `IQ2_XXS` (18 tensors) ran a naive 32-iter scalar byte loop with 68 global LUT reads; `IQ2_XXS/XS/S` and `IQ3_S` (84/96 gate/up tensors) used `MMV_Y=1` + global LUTs. Fixed with carry-free `dp4a` + `MMV_Y=4` SLM LUT staging (`GGML_SYCL_MOE_IQ_SLM=1`, default ON).
+  3. **Flash-Next MTP draft head (`248,320` vocab)**: `LLAMA_MTP_DRAFT_VOCAB` was only wired for `QWEN35/QWEN35MOE`, not `LLM_ARCH_QWEN4EXP`. Wired in `llama-model.cpp` + `qwen4exp.cpp` (with K-wide logits spread on host, cutting 248K -> 40,960 = 6.06x smaller head, default OFF until G2 parity check).
+
+#### 3. Priority #1 — 27B f16 KV 262,144 (`h=6`) root-cause diagnosis & fix
+- `22a` `27b-f16-262k-h6` did **NOT** OOM on the prompt compute buffer! It completed all 49,148 prefill tokens (at 131.83 tok/s) and aborted on decode token 1 (`n_tokens=3` MTP verify) at `ggml-backend-meta.cpp:1220`:
+  `non-integral split for Kcur-3 (view) (view) (NONE, dim 1) from Kcur-3 (view) (dim 0), device 0: 1536 / 1024`.
+- **Root cause**: `ggml_backend_sched` creates `input_dep = ggml_view_tensor(sched->ctx, Kcur-3 (view)); input_dep->src[0] = Kcur-3 (view)`. `ggml_new_tensor_impl` unwraps `view_src` to the 3D root `Kcur-3` (split on dim 1), and `ggml-backend-meta.cpp:992` read `view_src`'s split axis (1) instead of `src[0]`'s split axis (0) — succeeding on even prefill batches (`512*512/1024 = 256`) and crashing on the first odd batch (`3*512/1024 = 1.5`). Fixed in `aafb0a39`.
+- **Two F16 host-KV speed bugs fixed**:
+  1. `kv_host_gpu_prefill` (`llama-graph.cpp:3298`) only accepted `Q8_0`, forcing 27B f16 `h=6` onto CPU prefill (`131.8 pp` instead of `~400+ pp`). Extended to `F16` (`ggml_dup` tile H2D + GPU permute/XMX GEMM).
+  2. CPU `flash_attn_ext` (`ggml-cpu/ops.cpp:10316`) only enabled single-pass grouped-GQA decode for `Q8_0`, forcing F16 MTP decode (`neq1=3, 6 GQA heads`) to read host F16 KV **18x** per pass! Added `GGML_CPU_FA_F16_GROUPED_DECODE` (default ON, AVX2+F16C K-pack, active-row tightening, sharded chunked LSE reduction).
+
+#### 4. Evaluation of Owner New Idea (2026-11-24): Split-KV CPU Cold-KV + GPU Hot-KV + Exact Log-Sum-Exp Merge (27B f16 262K)
+- **Current `kvhost` measurements on MS02** (from `kvhost/RESULT.md`): `kvhost-o` (`6` host `q8_0` layers, `-t 8`, no `OMP_WAIT_POLICY=active`) ran prefill via GPU-tiled streaming (`190 pp` @ 49K, `144 pp` @ 102K, `95 pp` @ 214K) and decode on CPU (`14.77 tg` @ 49K, `9.66 tg` / `210 ms/step` @ 102K, `9.87 tg` @ 214K — ~35 GB/s effective DDR5 at `-t 8`).
+- **27B f16 262K byte & bandwidth comparison (16 FA layers, 4 KV heads x 256, 4 MiB / 1K tokens / layer, 16,384 MiB total)**:
+  - GPU VRAM holds ~172K tokens (`10,752 MiB` across all 16 layers, `672 MiB/layer`, `~1.5 ms/layer` on 2x B50 @ 448 GB/s aggregate).
+  - Cold KV in RAM beyond 172K at 262K = `90K` tokens = **`352 MiB/layer` (`5,760 MiB` total)**.
+  - **Streaming cold KV over PCIe to GPU**: GPU0 Gen5 x8 (~25 GB/s) = `~230 ms/pass`; GPU1 Gen4 x4 (~6.9 GB/s) = `~835 ms/pass` -> **impractical for decode**.
+  - **CPU computing partial attention over cold KV in DDR5 + exact LSE merge**:
+    - Traffic across PCIe = only `Q` (`24*256*3*4 = 72 KB`) + partial `(O, m, l)` (`72 KB`) = **`144 KB/layer` (`2.3 MB/pass`, 2,500x less PCIe)**!
+    - CPU DDR5 read (single-pass grouped GQA x 3 verify rows = 18 queries sharing 1 read, `OMP_WAIT_POLICY=active`, `-t 16` P+E cores ~55-65 GB/s): `5.76 GB / 60 GB/s` = **`~96 ms/pass` (`~6.0 ms/layer`)**, **OVERLAPPED** with GPU hot-KV (`1.5 ms/layer` = 24 ms)!
+  - **Why Split-KV beats whole-layer `LLAMA_KV_HOST_LAYERS=6` decisively**:
+    1. **0..172K depth**: **0 cold tokens -> 0 CPU work -> full 26+ tok/s GPU speed** (whole-layer `h=6` slows down 49K-172K unnecessarily).
+    2. **194K depth** (22K cold = `86 MiB/layer`): CPU `~1.3 ms/layer` **100% hides behind** GPU hot-KV `~1.5 ms/layer`!
+    3. **262K depth** (90K cold = `352 MiB/layer`): CPU overlaps GPU (`max(96, 24) = 96 ms` vs serial `102 + 24 = 126 ms`, **-30..40 ms/pass**), while prefill stays 100% GPU-tiled.
+- **Two-stage execution plan**:
+  - **Stage 1 (building in `speed-r5-s`)**: `GGML_CPU_FA_F16_GROUPED_DECODE=1` + F16 `kv_host_gpu_prefill` + Meta odd-token fix -> immediate working & fast 27B f16 262K `h=6` baseline at 49K & 194K/214K, plus measured MS02 CPU F16 DDR5 GB/s!
+  - **Stage 2 (next)**: per-layer split hot-VRAM (`0..N_hot`) + cold-RAM (`N_hot..N`) in `llama-kv-cache` + parallel CPU cold partial `(O, m, l)` op overlapped with GPU hot FA + exact GPU log-sum-exp merge (`m = max(m_h, m_c); O = (l_h*e^(m_h-m)*O_h + l_c*e^(m_c-m)*O_c) / (l_h*e^(m_h-m) + l_c*e^(m_c-m))`).

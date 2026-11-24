@@ -15,3 +15,11 @@ Updated: 2026-11-21T09:21Z
 - 2026-11-21 [inferzero `8ecffa86`/`b851d20a`] `ARC_GEMV_DEEP=D` (multi-window in-flight GEMV reads) & `ARC_GEMM_XW_PFL=1` -> **QUEUED_IDEA** (check Xe2 B50 MMVQ bandwidth utilization vs `GEMV_DEEP`).
 - 2026-11-21 [Strata `6e38f588`/`bde1682d`] `hy4flash` AVX-VNNI + S8_K CPU kernels & 8-thread hybrid prefill -> **NOTED** (we already shipped AVX-VNNI across all 7 Flash-Next CPU multi-row dots in `speed-r5-j`/`r5-l`).
 - 2026-11-22 [Project Maya `mw00/project-maya` v1.1.73] Audited `iq3v_avx2.inc`, `iq2v_avx2.inc`, `iq_avx2.cpp`, `q2_avx2.cpp`, `hy4_model.cu` (`HY4_HOT`), `glm_heat_evict.cpp`, `draft_policy.cpp`, `hy4_spill.hpp` -> **ADOPT_EXACT**: port all 7 AVX2/AVX-VNNI CPU MoE kernels (`speed-r5-p`), balanced per-GPU `-ts` + prompt-warm + live cache stats, and MTP `n_max`/ngram draft sweep; **SKIP** `hy4_spill` (both 27B & FN fit 100% 262K `q8_0` KV in VRAM) and **DROP** lossy `MISS_SKIP_W`/`ROUTE_AFFINITY`/`DEFER_CPU` (violate parity).
+
+### 2026-11-24 (Neon triage of 2026-11-23 digest)
+- 2026-11-23 [llama.cpp #32740 `23924232`] `ggml-sycl: compact bias on FLASH_ATTN_EXT` -> **SKIP** (ALiBi/kq_b bias only; neither 27B nor Flash-Next uses attention bias).
+- 2026-11-23 [llama.cpp #15550 `30ec35ae`, b12650/b12651] `quantize: auto bpw` -> **SKIP** (offline quantizer, not engine runtime).
+- 2026-11-23 [inferzero `90871ce8`..`2026.11.24.01`] Inkling-2 DSpark / fused OpenCL ops / `ARC_HEAD_Q` -> **NOTED/SKIP** (Inkling-2 specific; `ARC_HEAD_Q` is lossy head requant vs our lossless `LLAMA_MTP_DRAFT_VOCAB`; fused norm+quant/residual tracked in SYCL fusion backlog).
+- 2026-11-23 [basalt #596/#604 `66e05112`] `qwen35: --kv nvfp4` -> **SKIP** (violates Owner Rule #1: never quantise KV cache, no 4-bit KV).
+- 2026-11-23 [basalt #489 `edd52bdc`] `prefill: skip unused pinned expert copies` -> **NOTED** (verify Flash-Next prefill expert copy path; our hot-expert cache already stays resident).
+- 2026-11-23 [ik_llama.cpp #2975/#2976/#2980] CPU FA GQA=3 / tok_embd dup / clamp -> **NOTED** (27B uses GQA=6, covered by our new `GGML_CPU_FA_F16_GROUPED_DECODE` in `speed-r5-s`).
