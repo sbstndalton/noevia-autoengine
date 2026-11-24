@@ -419,7 +419,8 @@ static void test_split_kv_prefill_meta(ggml_backend_t meta, ggml_backend_t dev0,
         ggml_build_forward_expand(g, hot_lse);
 
         // 2) Cold tier ONLY streamed in tiles to dev0
-        auto * q_gpu_raw    = on_gpu(ggml_dup(ctx, q));
+        auto * q_meta_cont  = ggml_is_contiguous(q) ? q : ggml_cont(ctx, q);
+        auto * q_gpu_raw    = on_gpu(ggml_dup(ctx, q_meta_cont));
         auto * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx, q_gpu_raw, 0.125f));
         auto * q_scaled_f16 = on_gpu(ggml_cast(ctx, ggml_permute(ctx, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
         auto * q_grouped    = on_gpu(ggml_reshape_3d(ctx, q_scaled_f16, D, n_tokens * rk2, HKV));

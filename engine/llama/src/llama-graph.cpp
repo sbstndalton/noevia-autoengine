@@ -3373,7 +3373,8 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                 if (mstate < 0) continue;
 
                 if (q_grouped == nullptr) {
-                    ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
+                    ggml_tensor * q_meta_cont  = ggml_is_contiguous(q) ? q : ggml_cont(ctx0, q);
+                    ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q_meta_cont));
                     ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
                     ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
                     q_grouped = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
@@ -3466,7 +3467,8 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                 ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
                 return t;
             };
-            ggml_tensor * q_cpu = on_cpu(ggml_cont(ctx0, q));
+            ggml_tensor * q_meta_cont = ggml_is_contiguous(q) ? q : ggml_cont(ctx0, q);
+            ggml_tensor * q_cpu = on_cpu(ggml_cont(ctx0, q_meta_cont));
             ggml_tensor * mask_cold = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_cold, n_tokens,
                     kq_mask->nb[1], (size_t) n_hot * ggml_type_size(kq_mask->type))));
             ggml_build_forward_expand(gf, q_cpu);
