@@ -882,3 +882,17 @@ prof152k-194k    | 194560-1: pp=219.09 tg=7.77 ms/pass=241.24 acc=8/12 sha=ba0c3
 15.04.943.235 I slot print_timing: id  0 | task 0 | prompt eval time =  888041.38 ms / 194560 tokens (    4.56 ms per token,   219.09 tokens per second)
 15.04.943.237 I slot print_timing: id  0 | task 0 |        eval time =    1929.94 ms /    16 tokens (  128.66 ms per token,     7.77 tokens per second)
 === 2026-11-24T19:26:18Z end rc=0 reason=none dur=917s
+
+### Chain 1200-speed5-26d-fn-f16-decfrac-pinned (2026-11-24T20:20:24Z) — DONE
+df025            | 49152-1: pp=170.16 tg=7.56 ms/pass=362.14 acc=41/58 sha=e083b74b5dce | BASELINE | NO_REF
+df025            | 49152-1: pp=170.16 tg=7.56 ms/pass=362.14 acc=41/58 sha=e083b74b5dce | BASELINE | NO_REF
+5.34.832.137 I slot print_timing: id  0 | task 0 | prompt eval time =  288854.07 ms / 49152 tokens (    5.88 ms per token,   170.16 tokens per second)
+5.34.832.139 I slot print_timing: id  0 | task 0 |        eval time =    8329.18 ms /    64 tokens (  132.21 ms per token,     7.56 tokens per second)
+5.34.836.881 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     22     20, #gen drafts =     20, #acc drafts =    17, #gen tokens =     58, #acc tokens =    41, #mean acc len = 3.05, #acc rate/pos = (0.850, 0.550, 0.350, 0.300), dur(b,g,a) = 0.009, 316.705, 0.301 ms
+=== 2026-11-24T20:20:12Z end rc=0 reason=none dur=362s
+
+### Chain 1200-speed5-26e-fn-f16-recall233k (2026-11-24T20:48:25Z) — DONE
+27.09.680.001 I slot print_timing: id  0 | task 0 | prompt eval time = 1608650.71 ms / 232782 tokens (    6.91 ms per token,   144.71 tokens per second)
+27.09.680.004 I slot print_timing: id  0 | task 0 |        eval time =    5660.85 ms /   148 tokens (   38.51 ms per token,    25.97 tokens per second)
+27.09.680.050 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     30     30, #gen drafts =     30, #acc drafts =    30, #gen tokens =    117, #acc tokens =   117, #mean acc len = 4.90, #acc rate/pos = (1.000, 1.000, 0.967, 0.933), dur(b,g,a) = 0.011, 1100.365, 0.924 ms
+=== 2026-11-24T20:48:21Z end rc=0 reason=none dur=1639s
