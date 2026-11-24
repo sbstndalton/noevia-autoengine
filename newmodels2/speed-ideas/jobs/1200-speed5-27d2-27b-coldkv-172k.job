@@ -1,0 +1,19 @@
+#!/bin/bash
+# evalq: timeout=4800 est=35 idle=4200 lock=yes containers=eval-srv-ladder-speed5-27b-g262-ah
+# Task 4 rerun (fixing rc=96 at 180224 which hit 15501/15500 MiB): HOT_CELLS=176128 (172K) & 172032 (168K) at 194,560
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_CPU_FA_F16_FAST_DECODE=1 -e OMP_WAIT_POLICY=active -e LLAMA_KV_HOST_LAYERS=0 -e GGML_SCHED_TIMELINE=8"
+REF_JSON="/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ah/timing-27b-27d-194k-hot152k-dyn/tokens.json"
+
+EARLY_ABORT=0 TIMING_SIZES="194560" SPEED5_RUNS=1 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=2400 SPEED5_CONTINUE_ON_ERR=1 SPEED5_REF_JSON="$REF_JSON" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-ah 27b-27d2-194k \
+  "hot172k-dyn|$EBASE -e LLAMA_KV_SPLIT_HOT_CELLS=176128|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV" \
+  "hot168k-dyn|$EBASE -e LLAMA_KV_SPLIT_HOT_CELLS=172032|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ah
+for a in hot172k-dyn hot168k-dyn; do
+  echo "=== $a ==="
+  grep -hE "sched_timeline: sched=0 rows=3|cpu-fa-f16-fast|kv-split-hotcold|statistics        draft-mtp:|prompt eval time|eval time|GPU0 VRAM" \
+    "$RES/timing-27b-27d2-194k-$a/server.log" 2>/dev/null | tail -n 15 || true
+done

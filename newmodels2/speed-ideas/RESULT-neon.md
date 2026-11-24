@@ -919,3 +919,36 @@ fast-t24         | 194560-1: pp=218.65 tg=10.03 ms/pass=216.52 acc=35/56 sha=010
 - `26e` (Flash-Next 262K `f16` KV `t8-adapt0` @ 232,782, 10 needles): **PASS `9/10`** (`pp=144.71 / tg=25.97 / acc=117/117 len=4.90 / GPU0=14,724 MiB`).
 - `26c` (27B Split-KV @ 194,560 decode profile, `TIMELINE=1 + CPU_OP_PROF=1`): `rows=3` wall `245.51 ms` = CPU cold FA `162.52 ms` (66.2%, `~8.5-10.1 ms/layer` @ 18.8 GB/s; tiled F16->F32 transpose+scratch bottleneck), `gpu_wait=38.96 ms` (hot FA hides behind CPU cold FA), `launch=30.85 ms`, `d2h=6.00 ms`, `h2d=3.59 ms`, CPU merge `0.37 ms`.
 - `26f` (27B Split-KV @ 194,560, `GGML_CPU_FA_F16_FAST_DECODE=1`, `speed-r5-ag` `37c4052d`): `fast-t16` **`pp=220.20 / tg=10.82 (+66.7% vs 25q 6.49) / ms/pass=200.76 (-122.6 ms) / acc=35/56 / GPU0=14,661 MiB`** (`fast-t24`: `10.03 tg / 216.52 ms/pass`, `sha=010d46a30cca`) — **KEEP CHAMPION**.
+
+### Chain 1200-speed5-27a-os-latency (2026-11-24T21:55:52Z) — DONE
+os-base          | 49152-1: pp=165.53 tg=25.77 ms/pass=128.52 acc=179/234 sha=dd2b6c7bc20f ; 49152-2: pp=192.77 tg=25.66 ms/pass=125.81 acc=177/241 sha=63212173619c ; 49152-3: pp=194.99 tg=26.97 ms/pass=127.79 acc=182/235 sha=ed3825c66163 | BASELINE | NO_REF
+os-base          | 49152-1: pp=165.53 tg=25.77 ms/pass=128.52 acc=179/234 sha=dd2b6c7bc20f ; 49152-2: pp=192.77 tg=25.66 ms/pass=125.81 acc=177/241 sha=63212173619c ; 49152-3: pp=194.99 tg=26.97 ms/pass=127.79 acc=182/235 sha=ed3825c66163 | BASELINE | NO_REF
+os-tuned         | 49152-1: pp=182.10 tg=25.17 ms/pass=128.25 acc=177/249 sha=6a83cf71b2c7 ; 49152-2: pp=194.21 tg=28.64 ms/pass=127.18 acc=186/228 sha=45a92233fe61 ; 49152-3: pp=174.21 tg=26.35 ms/pass=122.51 acc=177/234 sha=2016159d48c1 | BASELINE | DIFF_REF(49152-1: differ at token 28, [2450] vs [1970] (lengths 256/256) 49152-2: differ at token 2, [760] vs [248068] (lengths 256/256) )
+os-tuned         | 49152-1: pp=182.10 tg=25.17 ms/pass=128.25 acc=177/249 sha=6a83cf71b2c7 ; 49152-2: pp=194.21 tg=28.64 ms/pass=127.18 acc=186/228 sha=45a92233fe61 ; 49152-3: pp=174.21 tg=26.35 ms/pass=122.51 acc=177/234 sha=2016159d48c1 | BASELINE | DIFF_REF(49152-1: differ at token 28, [2450] vs [1970] (lengths 256/256) 49152-2: differ at token 2, [760] vs [248068] (lengths 256/256) )
+5.46.906.773 I slot print_timing: id  0 | task 0 | prompt eval time =  296933.55 ms / 49152 tokens (    6.04 ms per token,   165.53 tokens per second)
+5.46.906.777 I slot print_timing: id  0 | task 0 |        eval time =    9896.33 ms /   256 tokens (   38.81 ms per token,    25.77 tokens per second)
+5.46.914.466 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     76     72, #gen drafts =     72, #acc drafts =    65, #gen tokens =    234, #acc tokens =   179, #mean acc len = 3.49, #acc rate/pos = (0.903, 0.708, 0.500, 0.375), dur(b,g,a) = 0.013, 994.590, 1.002 ms
+10.12.870.706 I slot print_timing: id  0 | task 103 | prompt eval time =  254981.70 ms / 49152 tokens (    5.19 ms per token,   192.77 tokens per second)
+10.12.870.711 I slot print_timing: id  0 | task 103 |        eval time =    9938.81 ms /   256 tokens (   38.98 ms per token,    25.66 tokens per second)
+10.12.870.731 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    2    154    143, #gen drafts =    143, #acc drafts =   129, #gen tokens =    475, #acc tokens =   356, #mean acc len = 3.49, #acc rate/pos = (0.902, 0.720, 0.503, 0.364), dur(b,g,a) = 0.021, 1830.916, 1.959 ms
+14.35.410.258 I slot print_timing: id  0 | task 208 | prompt eval time =  252070.30 ms / 49152 tokens (    5.13 ms per token,   194.99 tokens per second)
+14.35.410.261 I slot print_timing: id  0 | task 208 |        eval time =    9456.32 ms /   256 tokens (   37.08 ms per token,    26.97 tokens per second)
+14.35.410.282 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    3    226    209, #gen drafts =    209, #acc drafts =   190, #gen tokens =    710, #acc tokens =   538, #mean acc len = 3.57, #acc rate/pos = (0.909, 0.746, 0.536, 0.383), dur(b,g,a) = 0.028, 2629.507, 3.406 ms
+5.01.288.212 I slot print_timing: id  0 | task 0 | prompt eval time =  269910.61 ms / 49152 tokens (    5.49 ms per token,   182.10 tokens per second)
+5.01.288.216 I slot print_timing: id  0 | task 0 |        eval time =   10131.78 ms /   256 tokens (   39.73 ms per token,    25.17 tokens per second)
+5.01.289.982 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     78     73, #gen drafts =     73, #acc drafts =    62, #gen tokens =    249, #acc tokens =   177, #mean acc len = 3.42, #acc rate/pos = (0.849, 0.671, 0.534, 0.370), dur(b,g,a) = 0.013, 976.588, 1.152 ms
+9.24.324.246 I slot print_timing: id  0 | task 105 | prompt eval time =  253093.33 ms / 49152 tokens (    5.15 ms per token,   194.21 tokens per second)
+9.24.324.251 I slot print_timing: id  0 | task 105 |        eval time =    8902.87 ms /   256 tokens (   34.91 ms per token,    28.64 tokens per second)
+9.24.324.276 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    2    146    137, #gen drafts =    137, #acc drafts =   121, #gen tokens =    477, #acc tokens =   363, #mean acc len = 3.65, #acc rate/pos = (0.883, 0.723, 0.591, 0.453), dur(b,g,a) = 0.020, 1735.923, 1.712 ms
+14.17.165.626 I slot print_timing: id  0 | task 201 | prompt eval time =  282144.18 ms / 49152 tokens (    5.74 ms per token,   174.21 tokens per second)
+14.17.165.629 I slot print_timing: id  0 | task 201 |        eval time =    9678.41 ms /   256 tokens (   37.95 ms per token,    26.35 tokens per second)
+14.17.165.648 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    3    224    204, #gen drafts =    204, #acc drafts =   182, #gen tokens =    711, #acc tokens =   540, #mean acc len = 3.65, #acc rate/pos = (0.892, 0.725, 0.578, 0.451), dur(b,g,a) = 0.027, 2539.353, 2.595 ms
+=== 2026-11-24T21:55:41Z end rc=0 reason=none dur=1760s
+
+### Chain 1200-speed5-27b-fn-op-prof (2026-11-24T22:01:52Z) — DONE
+opprof           | 49152-1: pp=174.80 tg=14.44 ms/pass=159.32 acc=14/22 sha=28fc8179e6c2 | BASELINE | NO_REF
+opprof           | 49152-1: pp=174.80 tg=14.44 ms/pass=159.32 acc=14/22 sha=28fc8179e6c2 | BASELINE | NO_REF
+4.57.480.396 I slot print_timing: id  0 | task 0 | prompt eval time =  281186.05 ms / 49152 tokens (    5.72 ms per token,   174.80 tokens per second)
+4.57.480.398 I slot print_timing: id  0 | task 0 |        eval time =    1593.16 ms /    24 tokens (   69.27 ms per token,    14.44 tokens per second)
+4.57.483.140 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1      9      7, #gen drafts =      7, #acc drafts =     6, #gen tokens =     22, #acc tokens =    14, #mean acc len = 3.00, #acc rate/pos = (0.857, 0.571, 0.286, 0.286), dur(b,g,a) = 0.013, 166.779, 0.097 ms
+=== 2026-11-24T22:01:47Z end rc=0 reason=none dur=316s
