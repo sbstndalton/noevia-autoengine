@@ -687,3 +687,25 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
 - **Key findings from `champ-y8` log**:
   1. `SYCL1` still has **`1,865 MiB` free VRAM** (`SYCL0` peak `14,724 MiB`, `776 MiB` under cap) -> raise MoE cache `7400,3800` -> `7900,5100` (`13,000 MiB`, `+1.8 GiB` resident experts) + test `PIN_FRAC=0.25` in `25f`.
   2. `sycl-moe-iq-slm` and `sycl-moe-iq3-slm` (all 96 gate/up tensors) are still hardcoded at `mmv_y=4`! Extending `mmv_y=8` to both SLM kernels in `speed-r5-x` halves WG count + SLM codebook reloads across the other 2/3 of MoE ops.
+
+---
+
+## 2026-11-24 10:39–10:54Z (`05:39–05:54 AM ET`): `25f` Flash-Next 262K `f16` KV — `13 GiB` Cache & `PIN_FRAC=0.25` Sweep (DROP `D18`/`D19`)
+- 49,152 prompt, 64 tok, `TIMELINE=0`, `OMP active`, `MMV_Y=8 + IQ_SLM=1 + DPAS_F16=1 + mtp98k`, `n_max=4`:
+  | Arm | Cache (`DEV_MIB`) | `PIN_FRAC` | `pp` | `tg` | `ms/pass` | MTP `acc/drafted` (len) | Draft dur | Verdict |
+  |---|---|---:|---:|---:|---:|---|---:|---|
+  | **`c11g-p60`** | `7400,3800` (`11.2 GiB`, 6,989 exp) | `0.60` | **`183.49`** | **`21.81`** | **`131.28`** | `42/60 (3.10)` | `284.1 ms` | **KEEP CHAMPION (`131.28 ms/pass`, new best!)** |
+  | `c13g-p60` | `7900,5100` (`13.0 GiB`, 8,029 exp) | `0.60` | `183.88` | `20.50` | `146.36` (`+15.1 ms`) | `43/59 (3.26)` | `292.6 ms` | **DROP (`D18`)** (tight VRAM headroom hurts L0 residency) |
+  | `c13g-p25` | `7900,5100` (`13.0 GiB`, 8,029 exp) | `0.25` | `178.34` | `21.52` | `139.38` (`+8.1 ms`) | `43/53 (3.53)` | `255.2 ms` | **DROP (`D19`)** |
+
+---
+
+## 2026-11-24 10:56–11:17Z (`05:56–06:17 AM ET`): `25g` (`speed-r5-x` `IQ_SLM_Y=8/16` & `MMV_Y=16` Sweep — DROP `D20..D22`)
+- **Gate (`test-backend-ops -b SYCL0 -o MUL_MAT_ID`, `IQ_SLM_Y=16, MMV_Y=16`)**: **PASSED (206/206 OK)**.
+- 49,152 prompt, 64 tok, Flash-Next 262K `f16` KV (`TIMELINE=0`, `7400,3800`, `p0.60`, `n_max=4`):
+  | Arm | `MMV_Y` / `IQ_SLM_Y` | `pp` | `tg` | `ms/pass` | MTP `acc/drafted` (len) | Draft dur | Verdict |
+  |---|---|---:|---:|---:|---|---:|---|
+  | **`y8-slmy4`** | `8 / 4` | `181.14` | **`21.77`** | **`137.80`** | `43/59 (3.53)` | `267.6 ms` | **KEEP CHAMPION** (`IQ_SLM_Y=4` + `MMV_Y=8` is exact Xe2 GRF sweet spot) |
+  | `y8-slmy8` | `8 / 8` | `185.48` | `20.67` | `138.57` | `42/55 (3.10)` | `289.5 ms` | **DROP (`D20`, flat)** |
+  | `y16-slmy16` | `16 / 16` | `182.12` | `19.78` | `144.75` | `42/56 (3.21)` | `275.1 ms` | **DROP (`D21`, regressed)** |
+  | `y8-slmy16` | `8 / 16` | `183.35` | `18.03` | `151.91` | `41/53 (2.95)` | `281.0 ms` | **DROP (`D22`, GRF spill)** |

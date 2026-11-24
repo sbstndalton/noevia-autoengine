@@ -1,0 +1,28 @@
+#!/bin/bash
+# evalq: timeout=2400 est=18 idle=1800 lock=yes containers=eval-srv-ladder-speed5-fn262k-x
+# Gate + Flash-Next 262K f16 KV A/B for speed-r5-x (GGML_SYCL_MOE_IQ_SLM_Y=8/16 + GGML_SYCL_MOE_MMV_Y=16)!
+set -euo pipefail
+
+echo "=== GATE: test-backend-ops MUL_MAT_ID (IQ_SLM_Y=16, MMV_Y=16) ==="
+docker run --rm --device /dev/dri --group-add 993 --group-add 44 \
+  -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_IQ_SLM_Y=16 -e GGML_SYCL_MOE_MMV_Y=16 \
+  -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 \
+  --entrypoint /app/test-backend-ops autoengine-llama:5f60181-speed-r5-x test \
+  -b SYCL0 -o MUL_MAT_ID -p "type_a=(iq2_xxs|iq2_xs|iq2_s|iq3_xxs|iq3_s|q2_0|iq4_nl)"
+
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304"
+A="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 4 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-x fn-f16-slmy \
+  "y8-slmy4|$C0 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_IQ_SLM_Y=4|$A|MTP draft head trimmed|mmv_y=4" \
+  "y8-slmy8|$C0 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_IQ_SLM_Y=8|$A|MTP draft head trimmed|mmv_y=8" \
+  "y16-slmy16|$C0 -e GGML_SYCL_MOE_MMV_Y=16 -e GGML_SYCL_MOE_IQ_SLM_Y=16|$A|MTP draft head trimmed|mmv_y=16" \
+  "y8-slmy16|$C0 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_IQ_SLM_Y=16|$A|MTP draft head trimmed|mmv_y=16"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-x
+for a in y8-slmy4 y8-slmy8 y16-slmy16 y8-slmy16; do
+  echo "=== $a ==="
+  grep -hE "sycl-moe-iq|sycl-moe-mmvy|statistics        draft-mtp:|prompt eval time|eval time" "$RES/timing-fn-f16-slmy-$a/server.log" 2>/dev/null | tail -n 10 || true
+done

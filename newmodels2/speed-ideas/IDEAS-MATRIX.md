@@ -112,3 +112,8 @@ Rules: real engine code with measured gain; every test prompt >= 49,152 tokens; 
 | K7 | r5-t (Neon) | `GGML_SYCL_MOE_MMV_Y=4` (4x fewer WGs on Q2_0/IQ4_NL FN down-experts) | **KEEP** | 25c FN 262K f16 @ 49K: **`-17.49 ms/pass (-11.0%)`, `+7.3% tg`, `+3.8% pp`** (87/87 `MUL_MAT_ID` OK; near-tie tok 38) |
 | D17 | r5-v | `--spec-draft-n-max 5` stacked on Flash-Next champion | **DROP** | 25d3 FN 262K f16 (`TIMELINE=0`): 19.37 tg / 147.87 ms/pass (acc 42/60, len 3.10) vs `n_max=4` 21.49 tg / 139.58 ms/pass (len 3.39) |
 | K8 | r5-t/v (Neon) | `GGML_SYCL_MOE_MMV_Y=8` (8x fewer WGs on Q2_0/IQ4_NL FN down-experts) | **KEEP CHAMPION** | 25e FN 262K f16 @ 49K (`n_max=4`, `TIMELINE=0`): **`132.67 vs 143.17 ms/pass (-10.50 ms / -7.3%)`**, **`183.90 pp / 21.58 tg`** (`-27.9 ms/pass` vs `base-notl`!) |
+| D18 | r5-v | Flash-Next 262K f16 `LLAMA_MOE_CACHE_DEV_MIB=7900,5100` (13 GiB, `PIN_FRAC=0.60`) | **DROP** | 25f @ 49K: 146.36 ms/pass / 20.50 tg vs 11.2 GiB (`7400,3800`) 131.28 ms/pass / 21.81 tg (+15.1 ms regression) |
+| D19 | W1/r5-v | Flash-Next 262K f16 `7900,5100` + `PIN_FRAC=0.25` | **DROP** | 25f @ 49K: 139.38 ms/pass / 21.52 tg / 178.34 pp vs 11.2 GiB `p0.60` 131.28 ms/pass / 21.81 tg / 183.49 pp |
+| D20 | r5-x | `GGML_SYCL_MOE_IQ_SLM_Y=8` (8 warps/WG on SLM IQ2/IQ3 gate/up) | **DROP (flat)** | 25g FN 262K f16 @ 49K: 138.57 ms/pass / 20.67 tg vs `IQ_SLM_Y=4` 137.80 ms/pass / 21.77 tg |
+| D21 | r5-x | `GGML_SYCL_MOE_MMV_Y=16 + IQ_SLM_Y=16` | **DROP** | 25g FN 262K f16 @ 49K: 144.75 ms/pass / 19.78 tg vs `y8-slmy4` 137.80 ms/pass / 21.77 tg |
+| D22 | r5-x | `GGML_SYCL_MOE_MMV_Y=8 + IQ_SLM_Y=16` | **DROP** | 25g FN 262K f16 @ 49K: 151.91 ms/pass / 18.03 tg (SLM IQ kernels GRF-bound past 4 warps/WG) |
