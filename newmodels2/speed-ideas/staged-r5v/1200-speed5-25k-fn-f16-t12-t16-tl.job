@@ -1,0 +1,26 @@
+#!/bin/bash
+# evalq: timeout=2400 est=16 idle=1800 lock=yes containers=eval-srv-ladder-speed5-fn262k-y
+# Priority #2 push toward 30+ tok/s on Flash-Next 262K f16 KV @ 49,152 (speed-r5-y, ADAPT_SWAPS=0):
+#   1) t8-adapt0-ref: clean -t 8 baseline (~25.28 tg / 124.6 ms/pass)
+#   2) t12-adapt0:    -t 12 (8 P + 4 E cores on 285HX with OMP active)
+#   3) t16-adapt0:    -t 16 (8 P + 8 E cores on 285HX with OMP active)
+#   4) t8-tl3:        GGML_SCHED_TIMELINE=3 on our 25.28 tg champion to measure exact gpu_wait/launch/cpu/draft split
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304"
+ACMN="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-y fn-f16-t12 \
+  "t8-adapt0-ref|$CBASE -e GGML_SCHED_TIMELINE=0|$ACMN -t 8|adapt_swaps=0|MTP draft head trimmed" \
+  "t12-adapt0|$CBASE -e GGML_SCHED_TIMELINE=0|$ACMN -t 12|adapt_swaps=0|MTP draft head trimmed" \
+  "t16-adapt0|$CBASE -e GGML_SCHED_TIMELINE=0|$ACMN -t 16|adapt_swaps=0|MTP draft head trimmed" \
+  "t8-tl3|$CBASE -e GGML_SCHED_TIMELINE=3|$ACMN -t 8|adapt_swaps=0|sched_timeline:"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-y
+for a in t8-adapt0-ref t12-adapt0 t16-adapt0; do
+  echo "=== $a ==="
+  grep -hE "statistics        draft-mtp:|prompt eval time|eval time" "$RES/timing-fn-f16-t12-$a/server.log" 2>/dev/null | tail -n 6 || true
+done
+echo "=== t8-tl3 TIMELINE ==="
+grep -E "sched_timeline:|statistics        draft-mtp:|prompt eval time|eval time" "$RES/timing-fn-f16-t12-t8-tl3/server.log" 2>/dev/null | tail -n 25 || true

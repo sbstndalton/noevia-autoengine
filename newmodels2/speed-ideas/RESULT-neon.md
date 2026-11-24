@@ -717,3 +717,50 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   - **Prefill**: **`155.34 tok/s`** (`1252.5s` = 20.9 min — **+34.2% faster / 7.1 min saved** vs old `q8_0` 194K `115.79 tok/s`!)
   - **Decode**: **`12.41 tok/s`** (`+7.4%` vs old `q8_0` `11.56 tok/s`), **`158.68 ms/pass`** (only `+27.4 ms/pass` over 49K across +145K tokens!), MTP `32/49 (65.3%, mean len 2.39)`, draft `543.6 ms`, `sha=0d33e79d02a4`.
   - **VRAM**: **`GPU0 = 14,725 MiB` (`1,527 MiB` free)** across entire run — zero VRAM growth at 194K.
+
+---
+
+## 2026-11-24 11:40–12:42Z (`06:40–07:42 AM ET`): `25b4` (Split-KV 194K Crash-Free Diagnosis) & `25i` (**NEW FN 262K `f16` RECORD: `22.48 tg`, `active-t8` + `adapt_swaps=1`**)
+
+### `25b4` (`speed-r5-w3`, 27B `f16` 262K `split160k-194k` @ `194,560` tokens, `TILE=16384`)
+- **ZERO CRASHES!** Flew `0 -> 163,840` at **`381.15 pp` (7.2 min)**, crossed cleanly into cold KV (`nodes=9690, splits=290, realloc=8 ms`, `ready GPU0=14,662 MiB`), processed 18 cold ubatches (`163,840 -> 173,056`), then hit `SPEED5_REQUEST_TIMEOUT=2400` because `run_tier(k, v)` streamed all `10.75 GiB` of hot VRAM KV via `Meta -> CPU -> SYCL0` (`107.4s/ubatch`).
+- **Next fix (building on N5 during PB19)**: run hot tier (`0..163,840`) directly on `Meta` (2 GPUs in parallel, ZERO copy of hot KV!), stream ONLY cold RAM tier (`30,720` tokens) to `SYCL0`, and merge `(O_hot, m_hot, l_hot)` + `(O_cold, m_cold, l_cold)` with exact online-softmax LSE merge -> cuts cold ubatches `107.4s -> ~2s` (`43x+` faster!).
+
+### `25i` (Flash-Next 262K `f16` KV @ `49,152` prompt, 64 tok, `TIMELINE=0`, `OMP_WAIT_POLICY=active`)
+| Arm | Delta | `pp` | `tg` | `ms/pass` | MTP `acc/drafted` (len) | Draft dur | Parity | Verdict |
+|---|---|---:|---:|---:|---|---:|---|---|
+| `base-t4` | `-t 4`, `ADAPT_SWAPS=2`, `GROUPED=0` | `172.23` | `18.03` | `151.93` | `41/58 (3.05)` | `308.3 ms` | base (`e083b74b5dce`) | Baseline |
+| **`active-t8`** | **`-t 8` w/ `OMP_WAIT_POLICY=active`** | **`177.54 (+3.1%)`** | **`21.02 (+16.6%)`** | **`136.24 (-15.69 ms / -10.3%)`** | `42/55 (3.21)` | `274.0 ms` | **64/64 EXACT (`MATCH_BASE`)** | **KEEP (`K9`) — all 8 P-cores active!** |
+| **`adapt-off`** | **`ADAPT_SWAPS=1`** (clamped from `0`!) | **`185.48 (+7.7%)`** | **`22.48 (+24.7% NEW RECORD!)`** | **`133.44 (-18.49 ms / -12.2%)`** | `43/58 (3.53)` | `270.1 ms` | exact vs `25e` `champ-y4` (`9a9617000341`) | **KEEP (`K10`)** + allow true `0` in `r5-y`! |
+| `grouped-slm` | `GGML_SYCL_MMID_GROUPED=1` | `182.70` | `19.97` | `150.25` | `43/55 (3.69)` | `253.0 ms` | exact vs `adapt-off` | **DROP (`D23`, flat)** |
+
+---
+
+## 2026-11-24 07:45 AM ET: Owner Flash-Next Q&A (MTP Draft Head Location/Cost, GPU0 vs GPU1 Arm, Strata-HotRod 28.8 GB SSD N-gram Table)
+- **Q1 — Where does the Flash-Next MTP draft head live today (GPU & buffer type), and what is its per-pass cost?**
+  - **Device & buffer type** (verified from `25i` `adapt-off` `server.log`, `-sm layer -ts 50,50`, 262,144 ctx `f16` KV):
+    - Flash-Next uses a separate 34-tensor Q4_K_M MTP draft model (`mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf`, `--spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-p-min 0.5`).
+    - It lives **100% on `SYCL1`** (`SYCL1` device VRAM buffer, **0 MiB on `SYCL0`**):
+      - `SYCL1` draft weights: **`2,305.68 MiB`** (`+` trimmed `mtp_head_trim` / `h_nextn` = `2,503 MiB` fit estimate), `SYCL1` draft `f16` KV (1 layer, 262K ctx): **`640.00 MiB`** (`512 K + 128 V`), `SYCL1` draft compute: **`228.28 MiB`**, `SYCL_Host` draft compute/output: **`58.63 MiB`** — **`3,371 MiB` total on `SYCL1`**, **`0 MiB` on `SYCL0`**.
+    - **Card balance & hops**: Target uses `SYCL0 = 14,436 MiB` (`1,659.9` model + `3,840` KV + `297.9` RS + **`7,397.1` MoE cache** + `1,241.2` compute; `1,787 MiB` free) and `SYCL1 = 11,006 MiB` (`2,004.8` model + `3,840` KV + `265.0` RS + **`3,783.2` MoE cache** + `1,113.8` compute) + **`3,371 MiB` draft = `14,378 MiB`** (`1,865 MiB` free). Because target layer 47 (final trunk layer) runs on `SYCL1`, placing the draft head on **`SYCL1` has ZERO cross-GPU hop** from trunk output `h_nextn` -> draft input.
+  - **Draft cost per pass** (49,152 prompt, 64 tok, `TIMELINE=0`, `n_max=4`):
+    - Full 248,320 vocab (before `K6`): `360.7–397.8 ms` total across `16–17` rounds (`54` drafted) = **`22.5–23.4 ms/pass`** (~14–15% of decode time).
+    - With `K6` `LLAMA_MTP_DRAFT_VOCAB=98304` (64/64 exact): **`264.3–282.2 ms`** total across `17–19` rounds (`56–60` drafted, `42–43` accepted = **72–75%**, mean len `3.21–3.53`) = **`14.7–15.9 ms/pass`** (~10.8–11.9% of `133.4 ms/pass` decode time, **-31% to -38% draft cost**).
+- **Q2 — Staged early-abort arm: draft head pinned to `SYCL0` vs `SYCL1` (`25j`)**:
+  - `common/arg.cpp:4306` already exposes `--spec-draft-device SYCL0` (`-devd`). Because `SYCL0` only has `1,787 MiB` free under default `7400,3800` cache split, pinning the `3.37 GiB` draft model to `SYCL0` swaps MoE cache to `LLAMA_MOE_CACHE_DEV_MIB=4000,7200` (giving `SYCL0` `~5.2 GiB` headroom for draft while moving cache pressure to `SYCL1`; note it adds 1 `h_nextn` cross-GPU hop `SYCL1->SYCL0`, whereas `SYCL0` has faster PCIe Gen5 x8). Staged in `25j` at `49,152` tokens (logging `drafted/accepted/%` and `dur(b,g,a)` draft ms), ready to queue once PB19 releases the GPU.
+- **Q3 — Strata-HotRod 28.8 GB SSD n-gram table (from `strata-hotrod/docs/INTEL.md:118`, `UNSLOTH_Q4.md:12`, `CODE-READ/sfnx.md:21-22`, `arcint.md:87`)**:
+  - **Key distinction**: Strata-HotRod's **28.8 GB SSD n-gram table is NOT a speculative-decoding drafter** — it is **Flash-Next's own mandatory model weight tensor (`per_layer_token_embd.weight`, 27,465 MiB in GGUF shard 2)**, the per-layer hashed n-gram embedding table (PLE table) looked up on every token of every forward pass.
+  - **Already lazy-paged from SSD in our fork**: confirmed in `25i` `server.log`: `add: tensor per_layer_token_embd.weight (size = 27465 MiB) lazy read enabled` + `load_tensors: enabling prefetch for 'per_layer_token_embd.weight'` (`-lm mmap` + `MADV_RANDOM`, faulting only touched rows from NVMe into OS page cache and evicting cleanly under `--memory=40g`).
+  - **Verdict on a *separate* persistent SSD n-gram table for *speculative drafting***: **DROP for general/reasoning text** (MTP already gets 72–75% acceptance / mean len 3.2–3.5 at 49K from live hidden states; static corpus n-grams on SSD have far lower hit rates on novel text and add random NVMe I/O or compete for our 40 GiB RAM budget). **WORTH TESTING (zero SSD!)**: **in-memory prompt-copy n-gram chained ahead of MTP (`--spec-type ngram-mod,draft-mtp`)**, already in `common/speculative.cpp:3106`, which `MTPLX`/`Halogen` showed adds +46–71% decode on code-edit / tool-call turns where output copies the 49K prompt (~0% on free text).
+
+---
+
+## 2026-11-24 13:05–13:18Z (`08:05–08:18 AM ET`): `25b5` (`rc=96` VRAM fix -> `25b6`) & `25j` **NEW FLASH-NEXT 262K `f16` RECORD `25.28 tok/s` (`124.62 ms/pass`)** + Owner Q2 `draft-gpu0` Verdict (`D25`)
+- **`speed-r5-y` (`ed58ca49`, `autoengine-llama:5f60181-speed-r5-y`)**: Built & N5-verified (`test-kvhost-split` Zero-Copy Meta hot-FA + cold-tiled + NaN-free LSE merge: `max_err = 5.13e-6` non-straddling, `5.31e-6` straddling with 100%-masked cold rows; `test-hot-experts`, `test-moe-cpu-mr`, `test-moe-cpu-glu-fused` all PASS).
+- **`25b5` (`split160k-194k`, `TILE=16384`)**: Activated `[kv-split-hotcold] zero-copy Meta hot-FA + SYCL0 cold-tiled prefill` cleanly at startup, hit `15,994 MiB > 15,500 MiB` cap (`rc=96`) because `TILE=16384` `S` scratch (`768 MiB`) + `mask_hot` (`160 MiB`) overlapped in `sched_reserve`. Fixed with zero rebuild in `25b6`: `LLAMA_KV_HOST_GPU_TILE=4096` (`-576 MiB`) + `LLAMA_KV_SPLIT_HOT_CELLS=155648` (`-256 MiB`).
+- **`25j` (Flash-Next 262K unquantised `f16` KV @ `49,152`, 64 tok, `TIMELINE=0`, `speed-r5-y`)**:
+  | Arm | Draft GPU / Cache Split | `pp` | `tg` | `ms/pass` | MTP `acc/drafted` (len) | Draft dur (`ms/pass`) | GPU0 | Verdict |
+  |---|---|---:|---:|---:|---|---:|---:|---|
+  | `t8-adapt1` | `SYCL1` / `7400,3800` | — | — | — | — | — | `14,700` | Interrupted by 13:07Z transient memwatch PSI=9 spike (host 47 GiB free -> `PAUSE.cleared-1308`) |
+  | **`t8-adapt0`** | **`SYCL1` (`2305.7 MiB`) / `7400,3800`** | **`185.03`** | **`25.28`** | **`124.62`** | **`44/54 (81.5%, len 3.59)`** | **`252.2 ms (14.84)`** | `14,725` | **KEEP CHAMPION (`K11`) — +28.8% tg / -35.9 ms/pass vs `base-notl`! Only 4.7 tok/s from 30+!** |
+  | `draft-gpu0` | `SYCL0` (`2305.7 MiB`) / `4000,7200` | `177.78` | `22.83` | `131.43` | `43/59 (72.9%, len 3.39)` | `274.3 ms (15.24)` | `14,729` | **DROP (`D25`) — `-9.7% tg / +6.81 ms/pass / -7.25 pp` (cross-GPU `h_nextn` hop + loses 3.4 GiB Gen5 x8 cache on `SYCL0`)** |
