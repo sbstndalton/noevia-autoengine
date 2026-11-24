@@ -49,11 +49,25 @@ bool ggml_sycl_flash_attn_ext_dpas_supported(int device, const ggml_tensor * dst
     const ggml_tensor * mask  = dst->src[3];
     const ggml_tensor * sinks = dst->src[4];
 
-    if (Q->type != GGML_TYPE_F32 || (K->type != GGML_TYPE_Q4_0 && K->type != GGML_TYPE_Q8_0) || V->type != K->type ||
+    static const bool enable_dpas_f16 = ggml_sycl_get_env("GGML_SYCL_FA_DPAS_F16", 1) != 0;
+    const bool is_f16_kv = (K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16);
+    if (Q->type != GGML_TYPE_F32 ||
+        (K->type != GGML_TYPE_Q4_0 && K->type != GGML_TYPE_Q8_0 && !(enable_dpas_f16 && is_f16_kv)) ||
+        V->type != K->type ||
         (sinks && sinks->type != GGML_TYPE_F32)) {
         return false;
     }
-    if (!fattn_dpas_head_ok(K->ne[0]) || V->ne[0] != K->ne[0] || Q->ne[0] != K->ne[0]) {
+    if (is_f16_kv) {
+        if ((K->ne[0] != 256 && K->ne[0] != 128) || V->ne[0] != K->ne[0] || Q->ne[0] != K->ne[0]) {
+            return false;
+        }
+        for (const ggml_tensor * t : { K, V }) {
+            if (t->nb[0] != sizeof(sycl::half) || t->nb[1] % 16 != 0 || t->nb[2] % 16 != 0 || t->nb[3] % 16 != 0 ||
+                (uintptr_t) t->data % 16 != 0) {
+                return false;
+            }
+        }
+    } else if (!fattn_dpas_head_ok(K->ne[0]) || V->ne[0] != K->ne[0] || Q->ne[0] != K->ne[0]) {
         return false;
     }
     if (Q->ne[1] < 1 || Q->ne[1] > FA_DPAS_MAX_Q || K->ne[1] < 1) {
@@ -922,8 +936,488 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
 #undef FATTN_DPAS_D
 }
 
+
+// Native Xe2 FP16 KV decode kernel using dpas.hf.hf.8.8 for both S = Q K^T and O^T += V^T P^T.
+// Stages 16-byte coalesced K/V rows in SLM (SW = D/2 + 1 avoids bank conflicts) and aliases S/P
+// so D=256 (KG=4, TK=64, 57.6 KiB SLM) and D=128 (KG=8, TK=128, 57.6 KiB SLM) fit 2 WGs per Xe2 core.
+template <int D, int NR16, int KG, int TC, bool SPLIT_NB>
+static void fattn_dpas_f16_kernel(const fa_dpas_params p, const int nkvh, const int ne03, dpct::queue_ptr stream) {
+    constexpr int RMAX     = 16 * NR16;
+    constexpr int RTMAX    = RMAX / 8;
+    constexpr int TK       = 16 * KG;
+    constexpr int NB       = D / 16;                    // 16-f16 blocks along head dim
+    constexpr int DPS      = D / FA_DPAS_NSG;           // head dims per sub-group in P.V (16 for D=256, 8 for D=128)
+    constexpr int XT       = DPS / 8;                   // 8-dim tiles per sub-group in P.V
+    constexpr int S_STRIDE = TK + 8;                    // float row stride of S
+    constexpr int PS       = 2 * S_STRIDE;              // f16 row stride of P (shared with S)
+    constexpr int RW       = D / 2;                     // dwords per f16 row (128 for D=256, 64 for D=128)
+    constexpr int SW       = RW + 1;                    // odd SLM stride: bank-conflict free
+    constexpr int RV       = RW / 4;                    // uint4s per row
+    constexpr int NV       = TK * RV;
+    constexpr int PER      = (NV + FA_DPAS_WG - 1) / FA_DPAS_WG;
+    static_assert(D % 16 == 0 && RW % 4 == 0 && D % FA_DPAS_NSG == 0 && DPS % 8 == 0, "fattn-dpas-f16 shape");
+    static_assert(!SPLIT_NB || (KG == 4 && NB % 2 == 0), "SPLIT_NB requires KG=4 and even NB");
+
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<fa_dpas_short8, 1> sQ(sycl::range<1>(RTMAX * NB * 16), cgh);
+        sycl::local_accessor<fa_dpas_int8, 1>   sP(sycl::range<1>(RMAX * PS / 16), cgh);
+        sycl::local_accessor<float, 1>          sM(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<float, 1>          sL(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<float, 1>          sA(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<uint32_t, 1>       sKV(sycl::range<1>(TK * SW), cgh);
+        const sycl::nd_range<3> ndr(sycl::range<3>((size_t) ne03 * p.nqc, nkvh, (size_t) p.nsplit * FA_DPAS_WG),
+                                    sycl::range<3>(1, 1, FA_DPAS_WG));
+        auto kern = [=](sycl::nd_item<3> it) [[sycl::reqd_sub_group_size(16)]] {
+            const int tid  = it.get_local_id(2);
+            const int split = it.get_group(2);
+            const int kvh  = it.get_group(1);
+            const int seq  = it.get_group(0) / p.nqc;
+            const int c0   = (it.get_group(0) % p.nqc) * p.nq;
+            const int G    = p.G;
+            const int R    = p.nq * G;
+            const int RT   = (R + 7) / 8;
+            auto      sg   = it.get_sub_group();
+            const int w    = tid / 16;
+            const int lane = tid % 16;
+            short *   sQs  = (short *) &sQ[0];
+            short *   sPs  = (short *) &sP[0];
+            float *   sSf  = (float *) &sP[0];
+
+            // Pack scaled Q directly to f16 in SLM: lane l holds dim b*16 + l for 8 rows t*8 + m
+            for (int e = tid; e < RT * 8 * NB; e += FA_DPAS_WG) {
+                const int  r    = e / NB;
+                const int  b    = e % NB;
+                const int  c    = c0 + r / G;
+                const bool real = r < R && c < p.ne01;
+                const float * qr = (const float *) (p.Q + seq * p.nb03 + (int64_t) (real ? c : 0) * p.nb01 +
+                                                    (int64_t) (kvh * G + (real ? r % G : 0)) * p.nb02) + b * 16;
+                const int t = r / 8;
+                const int m = r % 8;
+#pragma unroll
+                for (int l = 0; l < 16; ++l) {
+                    const float val = real ? qr[l] * p.scale : 0.0f;
+                    sQs[((t * NB + b) * 16 + l) * 8 + m] = (short) sycl::bit_cast<uint16_t>(sycl::half(val));
+                }
+            }
+            for (int e = tid; e < RMAX * PS; e += FA_DPAS_WG) {
+                sPs[e] = 0;
+            }
+            if (tid < RMAX) {
+                const bool sink = p.sinks && split == 0 && tid < R;
+                sM[tid] = sink ? p.sinks[kvh * G + tid % G] : FA_DPAS_MINF;
+                sL[tid] = sink ? 1.0f : 0.0f;
+                sA[tid] = 1.0f;
+            }
+            it.barrier(sycl::access::fence_space::local_space);
+
+            const int          k_begin = split * p.chunk;
+            const int          k_end   = sycl::min(k_begin + p.chunk, p.ne11);
+            const char *       Kh      = p.K + seq * p.nb13 + kvh * p.nb12;
+            const char *       Vh      = p.V + seq * p.nb23 + kvh * p.nb22;
+            const sycl::half * mrow    = p.mask ? (const sycl::half *) (p.mask + (seq % p.ne33) * p.nb33) : nullptr;
+
+            fa_dpas_float8 o[NR16][XT];
+#pragma unroll
+            for (int t = 0; t < NR16; ++t) {
+#pragma unroll
+                for (int x = 0; x < XT; ++x) {
+                    o[t][x] = 0.0f;
+                }
+            }
+
+            auto stage = [&](const char * base, int64_t nb, int t0) {
+                sycl::uint4 v[PER];
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e = tid + i * FA_DPAS_WG;
+                    if (e < NV) {
+                        const int key = e / RV;
+                        const int q   = e - key * RV;
+                        const int j   = t0 + key < k_end ? t0 + key : k_begin;
+                        v[i] = ((const sycl::uint4 *) (base + (int64_t) j * nb))[q];
+                    }
+                }
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e = tid + i * FA_DPAS_WG;
+                    if (e < NV) {
+                        const int key = e / RV;
+                        const int q   = e - key * RV;
+                        const int off = key * SW + 4 * q;
+                        sKV[off + 0] = v[i][0];
+                        sKV[off + 1] = v[i][1];
+                        sKV[off + 2] = v[i][2];
+                        sKV[off + 3] = v[i][3];
+                    }
+                }
+            };
+
+            auto prefetch_rows = [&](const char * base, int64_t nb, int t0) {
+                constexpr int NL = RW * 4 / 64;
+                for (int e = tid; e < TK * NL; e += FA_DPAS_WG) {
+                    const int j = t0 + e / NL;
+                    if (j < k_end) {
+                        char * pa = const_cast<char *>(base) + (int64_t) j * nb + (e % NL) * 64;
+                        sycl::ext::oneapi::experimental::prefetch(pa, sycl::ext::oneapi::experimental::properties{ sycl::ext::oneapi::experimental::prefetch_hint_L1 });
+                    }
+                }
+            };
+
+            for (int t0 = k_begin; t0 < k_end; t0 += TK) {
+                stage(Kh, p.nb11, t0);
+                it.barrier(sycl::access::fence_space::local_space);
+                prefetch_rows(Vh, p.nb21, t0);
+
+                // S = Q K^T via native f16 DPAS
+                if constexpr (SPLIT_NB) {
+                    // KG=4, 16 sub-groups: kg = w % 4, part = (w / 4) % 2, ch = w / 8 (handles RT <= 4)
+                    const int  nch  = (RT + TC - 1) / TC;
+                    const int  kg   = w % KG;
+                    const int  part = (w / KG) % 2;
+                    const int  ch   = w / (KG * 2);
+                    const int  b0   = part * (NB / 2);
+                    const int  b1   = b0 + (NB / 2);
+                    const int  kk   = kg * 16 + lane;
+                    const int  j    = t0 + kk;
+                    const bool jv   = j < k_end;
+                    fa_dpas_float8 s[TC];
+#pragma unroll
+                    for (int tt = 0; tt < TC; ++tt) {
+                        s[tt] = 0.0f;
+                    }
+                    if (ch < nch) {
+#pragma unroll
+                        for (int b = b0; b < b1; ++b) {
+                            const int kbase = kk * SW + b * 8;
+                            const fa_dpas_int8 bv = {
+                                (int) sKV[kbase + 0], (int) sKV[kbase + 1], (int) sKV[kbase + 2], (int) sKV[kbase + 3],
+                                (int) sKV[kbase + 4], (int) sKV[kbase + 5], (int) sKV[kbase + 6], (int) sKV[kbase + 7]
+                            };
+#pragma unroll
+                            for (int tt = 0; tt < TC; ++tt) {
+                                const int t = ch * TC + tt;
+                                if (t < RT) {
+                                    fa_dpas_f16(sQ[(t * NB + b) * 16 + lane], bv, s[tt]);
+                                }
+                            }
+                        }
+                        if (part == 0) {
+#pragma unroll
+                            for (int tt = 0; tt < TC; ++tt) {
+                                const int t = ch * TC + tt;
+                                if (t < RT) {
+#pragma unroll
+                                    for (int m = 0; m < 8; ++m) {
+                                        const int r = t * 8 + m;
+                                        if (r < R) {
+                                            sSf[r * S_STRIDE + kk] = s[tt][m];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    it.barrier(sycl::access::fence_space::local_space);
+                    if (ch < nch && part == 1) {
+#pragma unroll
+                        for (int tt = 0; tt < TC; ++tt) {
+                            const int t = ch * TC + tt;
+                            if (t < RT) {
+#pragma unroll
+                                for (int m = 0; m < 8; ++m) {
+                                    const int r = t * 8 + m;
+                                    const int c = c0 + r / G;
+                                    if (r < R) {
+                                        const bool  ok = jv && c < p.ne01;
+                                        const float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                        const float s0 = sSf[r * S_STRIDE + kk];
+                                        sSf[r * S_STRIDE + kk] = ok ? (s0 + s[tt][m]) + mv : -INFINITY;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    const int nch = (RT + TC - 1) / TC;
+                    for (int job = w; job < KG * nch; job += FA_DPAS_NSG) {
+                        const int  kg = job % KG;
+                        const int  ch = job / KG;
+                        const int  kk = kg * 16 + lane;
+                        const int  j  = t0 + kk;
+                        const bool jv = j < k_end;
+                        fa_dpas_float8 s[TC];
+#pragma unroll
+                        for (int tt = 0; tt < TC; ++tt) {
+                            s[tt] = 0.0f;
+                        }
+#pragma unroll
+                        for (int b = 0; b < NB; ++b) {
+                            const int kbase = kk * SW + b * 8;
+                            const fa_dpas_int8 bv = {
+                                (int) sKV[kbase + 0], (int) sKV[kbase + 1], (int) sKV[kbase + 2], (int) sKV[kbase + 3],
+                                (int) sKV[kbase + 4], (int) sKV[kbase + 5], (int) sKV[kbase + 6], (int) sKV[kbase + 7]
+                            };
+#pragma unroll
+                            for (int tt = 0; tt < TC; ++tt) {
+                                const int t = ch * TC + tt;
+                                if (t < RT) {
+                                    fa_dpas_f16(sQ[(t * NB + b) * 16 + lane], bv, s[tt]);
+                                }
+                            }
+                        }
+#pragma unroll
+                        for (int tt = 0; tt < TC; ++tt) {
+                            const int t = ch * TC + tt;
+                            if (t < RT) {
+#pragma unroll
+                                for (int m = 0; m < 8; ++m) {
+                                    const int r = t * 8 + m;
+                                    const int c = c0 + r / G;
+                                    if (r < R) {
+                                        const bool  ok = jv && c < p.ne01;
+                                        const float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                        sSf[r * S_STRIDE + kk] = ok ? s[tt][m] + mv : -INFINITY;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                // Overlap V global loads with online softmax
+                sycl::uint4 v_stage[PER];
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e = tid + i * FA_DPAS_WG;
+                    if (e < NV) {
+                        const int key = e / RV;
+                        const int q   = e - key * RV;
+                        const int j   = t0 + key < k_end ? t0 + key : k_begin;
+                        v_stage[i] = ((const sycl::uint4 *) (Vh + (int64_t) j * p.nb21))[q];
+                    }
+                }
+
+                // Online softmax per row -> P (in-place over S)
+                for (int r = w; r < R; r += FA_DPAS_NSG) {
+                    float sv[KG];
+                    float mt = -INFINITY;
+#pragma unroll
+                    for (int i = 0; i < KG; ++i) {
+                        sv[i] = sSf[r * S_STRIDE + i * 16 + lane];
+                        mt    = sycl::fmax(mt, sv[i]);
+                    }
+                    mt = sycl::reduce_over_group(sg, mt, sycl::maximum<float>());
+                    const float m_old = sM[r];
+                    const float m_new = sycl::fmax(m_old, mt);
+                    float       lt    = 0.0f;
+#pragma unroll
+                    for (int i = 0; i < KG; ++i) {
+                        const float pv = sycl::native::exp(sv[i] - m_new);
+                        sPs[r * PS + i * 16 + lane] = (short) sycl::bit_cast<uint16_t>(sycl::half(pv));
+                        lt += pv;
+                    }
+                    lt = sycl::reduce_over_group(sg, lt, sycl::plus<float>());
+                    if (lane == 0) {
+                        const float a = sycl::native::exp(m_old - m_new);
+                        sA[r] = a;
+                        sL[r] = sL[r] * a + lt;
+                        sM[r] = m_new;
+                    }
+                }
+
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e = tid + i * FA_DPAS_WG;
+                    if (e < NV) {
+                        const int key = e / RV;
+                        const int q   = e - key * RV;
+                        const int off = key * SW + 4 * q;
+                        sKV[off + 0] = v_stage[i][0];
+                        sKV[off + 1] = v_stage[i][1];
+                        sKV[off + 2] = v_stage[i][2];
+                        sKV[off + 3] = v_stage[i][3];
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                prefetch_rows(Kh, p.nb11, t0 + TK);
+
+                // O^T = diag(alpha) O^T + V^T P^T
+#pragma unroll
+                for (int t = 0; t < NR16; ++t) {
+                    const float a = sA[t * 16 + lane];
+#pragma unroll
+                    for (int x = 0; x < XT; ++x) {
+                        o[t][x] *= a;
+                    }
+                }
+#pragma unroll 1
+                for (int kg = 0; kg < KG; ++kg) {
+                    const int  kk = kg * 16 + lane;
+                    const int  j  = t0 + kk;
+                    const bool jv = j < k_end;
+                    fa_dpas_short8 va[XT];
+#pragma unroll
+                    for (int x = 0; x < XT; ++x) {
+                        if (jv) {
+                            const int vbase = kk * SW + (w * DPS + x * 8) / 2;
+                            const uint32_t w0 = sKV[vbase + 0];
+                            const uint32_t w1 = sKV[vbase + 1];
+                            const uint32_t w2 = sKV[vbase + 2];
+                            const uint32_t w3 = sKV[vbase + 3];
+                            va[x] = {
+                                (short) (w0 & 0xFFFFu), (short) (w0 >> 16),
+                                (short) (w1 & 0xFFFFu), (short) (w1 >> 16),
+                                (short) (w2 & 0xFFFFu), (short) (w2 >> 16),
+                                (short) (w3 & 0xFFFFu), (short) (w3 >> 16)
+                            };
+                        } else {
+                            va[x] = 0;
+                        }
+                    }
+#pragma unroll
+                    for (int t = 0; t < NR16; ++t) {
+                        const fa_dpas_int8 pb = sP[((t * 16 + lane) * PS + kg * 16) / 16];
+#pragma unroll
+                        for (int x = 0; x < XT; ++x) {
+                            fa_dpas_f16(va[x], pb, o[t][x]);
+                        }
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+            }
+
+#pragma unroll
+            for (int t = 0; t < NR16; ++t) {
+                const int r = t * 16 + lane;
+                const int c = c0 + r / G;
+                if (r < R && c < p.ne01) {
+                    const int64_t jdu = ((int64_t) seq * p.ne01 + c) * p.ne02 + kvh * G + r % G;
+                    const float   l   = sL[r];
+#pragma unroll
+                    for (int x = 0; x < XT; ++x) {
+#pragma unroll
+                        for (int m = 0; m < 8; ++m) {
+                            const int d = w * DPS + x * 8 + m;
+                            if (p.nsplit == 1) {
+                                p.dst[jdu * D + d] = l > 0.0f ? o[t][x][m] / l : 0.0f;
+                            } else {
+                                p.parts[(jdu * p.nsplit + split) * D + d] = o[t][x][m];
+                            }
+                        }
+                    }
+                }
+            }
+            if (p.nsplit > 1 && tid < R && c0 + tid / G < p.ne01) {
+                const int64_t jdu = ((int64_t) seq * p.ne01 + c0 + tid / G) * p.ne02 + kvh * G + tid % G;
+                p.meta[jdu * p.nsplit + split] = sycl::float2(sM[tid], sL[tid]);
+            }
+        };
+        cgh.parallel_for(ndr, sycl::ext::oneapi::experimental::properties{ sycl::ext::intel::experimental::grf_size<256> }, kern);
+    });
+}
+
+template <int D, int NR16, int KG, int TC, bool SPLIT_NB>
+static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+    constexpr int TK = 16 * KG;
+
+    const ggml_tensor * Q    = dst->src[0];
+    const ggml_tensor * K    = dst->src[1];
+    const ggml_tensor * V    = dst->src[2];
+    const ggml_tensor * mask = dst->src[3];
+
+    const int ne01 = Q->ne[1];
+    const int ne11 = K->ne[1];
+    const int nkvh = K->ne[2];
+    const int ne03 = Q->ne[3];
+
+    static std::atomic<bool> logged_f16{ false };
+    if (!logged_f16.exchange(true, std::memory_order_relaxed)) {
+        GGML_LOG_INFO("[fattn-dpas-f16] Xe2 DPAS FP16 KV decode active (D=%d, G=%d, ne01=%d, ne11=%d, nkvh=%d, TK=%d)\n",
+                      D, (int)(Q->ne[2] / nkvh), ne01, ne11, nkvh, TK);
+    }
+
+    fa_dpas_params p;
+    p.Q     = (const char *) Q->data;
+    p.K     = (const char *) K->data;
+    p.V     = (const char *) V->data;
+    p.mask  = mask ? (const char *) mask->data : nullptr;
+    p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
+    p.dst   = (float *) dst->data;
+    memcpy(&p.scale, (const float *) dst->op_params + 0, sizeof(float));
+    p.G     = Q->ne[2] / K->ne[2];
+    p.nq    = std::max(1, std::min(ne01, 16 * NR16 / p.G));
+    p.nqc   = (ne01 + p.nq - 1) / p.nq;
+    p.ne01  = ne01;
+    p.ne02  = Q->ne[2];
+    p.ne11  = ne11;
+    p.ne33  = mask ? mask->ne[3] : 1;
+    p.nb01  = Q->nb[1];
+    p.nb02  = Q->nb[2];
+    p.nb03  = Q->nb[3];
+    p.nb11  = K->nb[1];
+    p.nb12  = K->nb[2];
+    p.nb13  = K->nb[3];
+    p.nb21  = V->nb[1];
+    p.nb22  = V->nb[2];
+    p.nb23  = V->nb[3];
+    p.nb31  = mask ? mask->nb[1] : 0;
+    p.nb33  = mask ? mask->nb[3] : 0;
+
+    const int xe_cores = std::max(1, ggml_sycl_info().devices[ctx.device].nsm * 2);
+    const int wave     = std::max(1, xe_cores * 2);
+    const int ntiles   = (ne11 + TK - 1) / TK;
+    int nsplit = std::max(1, std::min(wave / (nkvh * ne03 * p.nqc), ntiles));
+    p.chunk    = ((ntiles + nsplit - 1) / nsplit) * TK;
+    nsplit     = (ne11 + p.chunk - 1) / p.chunk;
+    p.nsplit   = nsplit;
+
+    ggml_sycl_pool_alloc<float>        parts(ctx.pool());
+    ggml_sycl_pool_alloc<sycl::float2> meta(ctx.pool());
+    if (nsplit > 1) {
+        parts.alloc((size_t) nsplit * ggml_nelements(dst));
+        meta.alloc((size_t) nsplit * ggml_nrows(dst));
+    }
+    p.parts = parts.get();
+    p.meta  = meta.get();
+
+    dpct::queue_ptr stream = ctx.stream();
+    fattn_dpas_f16_kernel<D, NR16, KG, TC, SPLIT_NB>(p, nkvh, ne03, stream);
+
+    if (nsplit > 1) {
+        float *        parts_p = parts.get();
+        sycl::float2 * meta_p  = meta.get();
+        float *        dst_p   = (float *) dst->data;
+        stream->submit([&](sycl::handler & cgh) {
+            sycl::local_accessor<uint8_t, 1> lm(sycl::range<1>(nsplit * sizeof(sycl::float2)), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(sycl::range<3>(Q->ne[3], Q->ne[2], (size_t) ne01 * D), sycl::range<3>(1, 1, D)),
+                [=](sycl::nd_item<3>) [[sycl::reqd_sub_group_size(16)]] {
+                    flash_attn_combine_results<D>(parts_p, meta_p, dst_p, nsplit,
+                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get());
+                });
+        });
+    }
+}
+
+static void fattn_dpas_f16_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+    const int D = dst->src[1]->ne[0];
+    if (D == 256) {
+        fattn_dpas_f16_case<256, 2, 4, 2, true>(ctx, dst);
+        return;
+    }
+    if (D == 128) {
+        fattn_dpas_f16_case<128, 2, 8, 2, false>(ctx, dst);
+        return;
+    }
+    GGML_ABORT("fattn-dpas-f16: unsupported head size %d", D);
+}
+
 void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
-    if (dst->src[1]->type == GGML_TYPE_Q8_0) {
+    if (dst->src[1]->type == GGML_TYPE_F16) {
+        fattn_dpas_f16_dispatch(ctx, dst);
+    } else if (dst->src[1]->type == GGML_TYPE_Q8_0) {
         fattn_dpas_dispatch<true>(ctx, dst);
     } else {
         fattn_dpas_dispatch<false>(ctx, dst);

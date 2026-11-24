@@ -3013,9 +3013,15 @@ static void launch_mul_mat_vec_q_moe(
     const int n_tokens = 1, const size_t ids_token_stride = 0,
     const size_t dst_token_stride = 0, const size_t src1_token_stride = 0,
     const bool grouped = false) {
-    const int            block_num_y = (nrows + GGML_SYCL_MMV_Y - 1) / GGML_SYCL_MMV_Y;
+    static const int moe_mmv_y = std::max(1, std::min(8, ggml_sycl_get_env("GGML_SYCL_MOE_MMV_Y", 4)));
+    static bool logged_mmv_y = false;
+    if (!logged_mmv_y) {
+        logged_mmv_y = true;
+        GGML_LOG_INFO("[sycl-moe-mmvy] MoE MMVQ active (mmv_y=%d, warp=%d)\n", moe_mmv_y, WARP_SIZE);
+    }
+    const int            block_num_y = (nrows + moe_mmv_y - 1) / moe_mmv_y;
     const sycl::range<3> block_nums((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) block_num_y);
-    const sycl::range<3> block_dims(1, GGML_SYCL_MMV_Y, WARP_SIZE);
+    const sycl::range<3> block_dims(1, (unsigned) moe_mmv_y, WARP_SIZE);
     stream->submit([&](sycl::handler & cgh) {
         cgh.parallel_for(
             sycl::nd_range<3>(block_nums * block_dims, block_dims),
