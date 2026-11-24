@@ -1,19 +1,24 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-24T18:28Z (01:28 PM ET; Task 1 27B 262K f16 Split-KV DONE & VERIFIED; N6/N1/N4 all screened; Flash-Next GPU||CPU MoE sweet spot found at 115.08 ms/pass)
-- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`1103f94d` (`speed-r5-ae`, `autoengine-llama:5f60181-speed-r5-ae`, pushed, clean)**.
-- **Champions (unquantised `f16` KV, 262,144 native context)**:
-  - **27B 262K `f16` KV Split-KV (`speed-r5-ae`, `1103f94d`, `HOT_CELLS=155648`, `TILE=4096`)**:
-    - @ 49,152 (`25a`): **`484.89 pp / 29.09 tg / 80.21 ms/pass`**, 64/64 exact (`f36d19736431`).
-    - @ 49,152 cold-boundary (`25p`, `HOT_CELLS=4096`, `45K` cold RAM): **`178.27 pp / 7.19 tg / 324.49 ms/pass`**, `GPU0=9,481 MiB`, **64/64 exact (`f36d19736431`)**.
-    - @ 194,560 (`25q`, `HOT_CELLS=155648`, `38.9K` cold RAM): **`220.29 pp (+50.9% vs h6) / 6.49 tg (+54.9% / 1.55x vs h6) / 323.38 ms/pass (-178 ms)`**, `acc=34/57`, `GPU0=14,661 MiB`, **64/64 exact (`87ab5d90d5ec`)**!
-  - **Flash-Next 262K `f16` KV (`K1..K3, K5..K11`, `h=0`, draft on `SYCL1`)**:
-    - @ 49,152 (`25j` `t8-adapt0`): **`185.03 pp / 25.28 tg / 124.62 ms/pass`**, MTP `44/54 (81.5%, len 3.59)`, `GPU0 14,725 MiB`. (`25m`/`25n`/`25r`: all slower, dropped.)
-    - @ 49,152 (`25u` `cache2800`, 23% GPU / 77% CPU): **`115.08 ms/pass (-9.54 ms/pass!)`**, `GPU0 ~8.3 GiB`.
-    - @ 194,560 (`25h`): **`155.34 pp / 12.41 tg / 158.68 ms/pass`**, `GPU0 14,725 MiB`.
-- **NInfer screens DONE**: N6 DFlash2 SWA already honored (45 MiB, 2304 cells -> keep DROP); N1 fixed `nmax=4, pmin=0.5` optimal (`25r`); N4 `kv_stream` CLOCK passed (`4.74%` @ 416 MiB, `25s2`) but payoff probe (`25t` `moecache15600`) slowed decode (`134.61 ms/pass`) -> DROP N4 for Flash-Next speed.
-- **Next**: Flash-Next `LLAMA_MOE_CACHE_DECODE_FRAC=0.25` (11.2 GiB GPU cache for `185+ pp` prefill, ~23% GPU / 77% CPU during decode for `~115 ms/pass`).
+ACTIVE-NEON 2026-11-24T21:22Z (04:22 PM ET; Tasks A/B/C DONE: f16 233K recall PASS 10/10 27B & 9/10 Flash-Next; 27B 194K decode +66.7% to 10.82 tok/s via AVX2+F16C FAST_DECODE)
+- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`37c4052d` (`speed-r5-ag`, `autoengine-llama:5f60181-speed-r5-ag`, pushed, clean)**.
+- **27B 262K `f16` KV Split-KV Champion (`speed-r5-ag`, `HOT_CELLS=155648`, `TILE=4096`, `-t 16 -tb 16`)**:
+  - @ 49,152 (`25a`): **`484.89 pp / 29.09 tg / 80.21 ms/pass`**, 64/64 exact (`f36d19736431`).
+  - @ 194,560 (`26f` `GGML_CPU_FA_F16_FAST_DECODE=1`): **`220.20 pp / 10.82 tg (+66.7% vs 25q 6.49, 2.58x vs h6) / 200.76 ms/pass (-122.6 ms)`**, `acc=35/56 (len 2.25)`, `GPU0=14,661 MiB`, `test-kvhost-split` `max_err=1.67e-6`.
+  - @ 232,782 Quality Gate (`26b`): **PASS `10/10` needles**, `153.66 pp / 4.73 tg`, `GPU0=14,661 MiB`.
+- **Flash-Next 262K `f16` KV Champion (`t8-adapt0`, `DECODE_FRAC` DROPPED in `26a/26d`)**:
+  - @ 49,152 (`25j`): **`185.03 pp / 25.28 tg / 124.62 ms/pass`**, MTP `44/54 (len 3.59)`, `GPU0=14,725 MiB`, `sha=5051ae388106`.
+  - @ 194,560 (`25h`): **`155.34 pp / 12.41 tg / 158.68 ms/pass`**, `GPU0=14,725 MiB`.
+  - @ 232,782 Quality Gate (`26e`): **PASS `9/10` needles**, `144.71 pp / 25.97 tg`, MTP `117/117 (len 4.90)`, `GPU0=14,724 MiB`.
+  - **Champion env**: `-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800`
+  - **Champion args**: `--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16`
+- **Next (COUNCIL-50TPS/SYNTHESIS.md work order 1–5 + owner-approved transient OS latency screen)**:
+  - Rule: >=256 decode tokens x3 repeats, screen on fixed-row verify ms, stop decode-frac/cache sweeps.
+  - (1) Per-op GPU time split of one rows=5 pass at 49K (`GGML_SYCL_OP_PROF=1` + quant-keyed `GGML_CPU_OP_PROF`).
+  - (2) 27B 194K: dynamic P/E chunking + real GPU||CPU overlap + `HOT_CELLS` up to ~180K (target 15–19 tok/s).
+  - (3) Flash-Next doorbell probe (<30 us) + fused per-layer CPU miss tier; (4) SYCL graph capture; (5) IQ3_XXS quality check vs 4-bit @ >=49K.
+  - (OS) Owner-approved transient MS02 OS latency screen (baseline + `os-latency-revert.sh`, `sudo -n`, revert after batch).
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

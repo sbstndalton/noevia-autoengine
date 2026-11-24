@@ -896,3 +896,26 @@ df025            | 49152-1: pp=170.16 tg=7.56 ms/pass=362.14 acc=41/58 sha=e083b
 27.09.680.004 I slot print_timing: id  0 | task 0 |        eval time =    5660.85 ms /   148 tokens (   38.51 ms per token,    25.97 tokens per second)
 27.09.680.050 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     30     30, #gen drafts =     30, #acc drafts =    30, #gen tokens =    117, #acc tokens =   117, #mean acc len = 4.90, #acc rate/pos = (1.000, 1.000, 0.967, 0.933), dur(b,g,a) = 0.011, 1100.365, 0.924 ms
 === 2026-11-24T20:48:21Z end rc=0 reason=none dur=1639s
+
+### Chain 1200-speed5-26f-27b-f16-fastdecode194k (2026-11-24T21:20:10Z) — DONE
+fast-t16         | 194560-1: pp=220.20 tg=10.82 ms/pass=200.76 acc=35/56 sha=010d46a30cca | BASELINE | NO_REF
+fast-t24         | 194560-1: pp=218.65 tg=10.03 ms/pass=216.52 acc=35/56 sha=010d46a30cca | MATCH_BASE | NO_REF
+fast-t16         | 194560-1: pp=220.20 tg=10.82 ms/pass=200.76 acc=35/56 sha=010d46a30cca | BASELINE | NO_REF
+fast-t24         | 194560-1: pp=218.65 tg=10.03 ms/pass=216.52 acc=35/56 sha=010d46a30cca | MATCH_BASE | NO_REF
+=== fast-t16 ===
+15.12.835.438 I slot print_timing: id  0 | task 0 | prompt eval time =  883574.99 ms / 194560 tokens (    4.54 ms per token,   220.20 tokens per second)
+15.12.835.442 I slot print_timing: id  0 | task 0 |        eval time =    5822.01 ms /    64 tokens (   92.41 ms per token,    10.82 tokens per second)
+15.12.835.479 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     28     28, #gen drafts =     28, #acc drafts =    24, #gen tokens =     56, #acc tokens =    35, #mean acc len = 2.25, #acc rate/pos = (0.857, 0.393), dur(b,g,a) = 0.009, 471.378, 0.080 ms
+=== fast-t24 ===
+15.09.067.898 I slot print_timing: id  0 | task 0 | prompt eval time =  889827.33 ms / 194560 tokens (    4.57 ms per token,   218.65 tokens per second)
+15.09.067.903 I slot print_timing: id  0 | task 0 |        eval time =    6278.97 ms /    64 tokens (   99.67 ms per token,    10.03 tokens per second)
+15.09.067.939 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     28     28, #gen drafts =     28, #acc drafts =    24, #gen tokens =     56, #acc tokens =    35, #mean acc len = 2.25, #acc rate/pos = (0.857, 0.393), dur(b,g,a) = 0.009, 774.434, 0.091 ms
+=== 2026-11-24T21:20:01Z end rc=0 reason=none dur=1850s
+
+### 26a..26f (2026-11-24 18:37–21:20Z) — Tasks A, B, C (`speed-r5-ag`, `37c4052d`)
+- `26a` (Flash-Next 49,152, `DECODE_FRAC=0.25` heap): `pp=184.95 / tg=9.35 / ms/pass=337.05 / acc=44/57 / sha=5051ae388106` — early-aborted `0.15/0.35`, **DROP**.
+- `26d` (Flash-Next 49,152, `DECODE_FRAC=0.25` pinned USM): `pp=170.16 / tg=7.56 / ms/pass=362.14 / acc=41/58 / sha=e083b74b5dce` — early-aborted `0.15/0.35`, **DROP** (reverted `llama-moe-cache.cpp`; `t8-adapt0` remains Flash-Next champion).
+- `26b` (27B `f16` Split-KV `HOT_CELLS=155648` @ 232,782, 10 needles): **PASS `10/10`** (`pp=153.66 / tg=4.73 / GPU0=14,661 MiB`).
+- `26e` (Flash-Next 262K `f16` KV `t8-adapt0` @ 232,782, 10 needles): **PASS `9/10`** (`pp=144.71 / tg=25.97 / acc=117/117 len=4.90 / GPU0=14,724 MiB`).
+- `26c` (27B Split-KV @ 194,560 decode profile, `TIMELINE=1 + CPU_OP_PROF=1`): `rows=3` wall `245.51 ms` = CPU cold FA `162.52 ms` (66.2%, `~8.5-10.1 ms/layer` @ 18.8 GB/s; tiled F16->F32 transpose+scratch bottleneck), `gpu_wait=38.96 ms` (hot FA hides behind CPU cold FA), `launch=30.85 ms`, `d2h=6.00 ms`, `h2d=3.59 ms`, CPU merge `0.37 ms`.
+- `26f` (27B Split-KV @ 194,560, `GGML_CPU_FA_F16_FAST_DECODE=1`, `speed-r5-ag` `37c4052d`): `fast-t16` **`pp=220.20 / tg=10.82 (+66.7% vs 25q 6.49) / ms/pass=200.76 (-122.6 ms) / acc=35/56 / GPU0=14,661 MiB`** (`fast-t24`: `10.03 tg / 216.52 ms/pass`, `sha=010d46a30cca`) — **KEEP CHAMPION**.
