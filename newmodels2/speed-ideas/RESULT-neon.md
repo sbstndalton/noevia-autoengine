@@ -709,3 +709,11 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   | `y8-slmy8` | `8 / 8` | `185.48` | `20.67` | `138.57` | `42/55 (3.10)` | `289.5 ms` | **DROP (`D20`, flat)** |
   | `y16-slmy16` | `16 / 16` | `182.12` | `19.78` | `144.75` | `42/56 (3.21)` | `275.1 ms` | **DROP (`D21`, regressed)** |
   | `y8-slmy16` | `8 / 16` | `183.35` | `18.03` | `151.91` | `41/53 (2.95)` | `281.0 ms` | **DROP (`D22`, GRF spill)** |
+
+---
+
+## 2026-11-24 11:18–11:40Z (`06:18–06:40 AM ET`): `25h` **PRIORITY #1 WIN — Flash-Next 262,144 Native Unquantised `f16` KV @ `194,560` Tokens (`155.34 pp` +34.2%!)**
+- 194,560 prompt, 64 tok, `h=0` (full 262K unquantised `f16` KV on-card!), `y8-slmy4` (`OMP active + ASYNC + IQ_SLM + MMV_Y=8 + DPAS_F16 + mtp98k`, `TIMELINE=0`):
+  - **Prefill**: **`155.34 tok/s`** (`1252.5s` = 20.9 min — **+34.2% faster / 7.1 min saved** vs old `q8_0` 194K `115.79 tok/s`!)
+  - **Decode**: **`12.41 tok/s`** (`+7.4%` vs old `q8_0` `11.56 tok/s`), **`158.68 ms/pass`** (only `+27.4 ms/pass` over 49K across +145K tokens!), MTP `32/49 (65.3%, mean len 2.39)`, draft `543.6 ms`, `sha=0d33e79d02a4`.
+  - **VRAM**: **`GPU0 = 14,725 MiB` (`1,527 MiB` free)** across entire run — zero VRAM growth at 194K.
