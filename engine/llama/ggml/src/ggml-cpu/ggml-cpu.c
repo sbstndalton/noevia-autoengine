@@ -1495,6 +1495,33 @@ struct mmid_row_mapping {
 // GGML_CPU_MMID_MULTIROW (default 0): an expert with 2..7 rows in a chunk decodes each weight row once for all its rows
 // (vec_dot_mr below); results are bitwise equal to the single-row path
 typedef void (*ggml_vec_dot_mr_t)(int n, float * GGML_RESTRICT s, const void * GGML_RESTRICT vx, const void * const * vy, int nr);
+typedef void (*ggml_vec_dot_rows_mr_t)(int n, int nrows, size_t bx, float * GGML_RESTRICT out16, const void * GGML_RESTRICT vx0, const void * const * vy, int nr);
+
+static ggml_vec_dot_rows_mr_t ggml_cpu_vec_dot_rows_mr(enum ggml_type type) {
+    static atomic_int enabled = -1;
+    int on = atomic_load_explicit(&enabled, memory_order_relaxed);
+    if (on < 0) {
+        const char * env_mr = getenv("GGML_CPU_MMID_MULTIROW");
+        const char * env_maya = getenv("GGML_CPU_MMID_MAYA");
+        on = (env_mr != NULL && atoi(env_mr) != 0) && (env_maya == NULL || atoi(env_maya) != 0);
+        atomic_store_explicit(&enabled, on, memory_order_relaxed);
+    }
+    if (!on) {
+        return NULL;
+    }
+    switch (type) {
+#if defined(__AVX2__)
+        case GGML_TYPE_IQ2_XXS: return ggml_vec_dot_iq2_xxs_q8_K_rows_mr;
+        case GGML_TYPE_Q2_0:    return ggml_vec_dot_q2_0_q8_0_rows_mr;
+        case GGML_TYPE_IQ4_NL:  return ggml_vec_dot_iq4_nl_q8_0_rows_mr;
+        case GGML_TYPE_IQ2_XS:  return ggml_vec_dot_iq2_xs_q8_K_rows_mr;
+        case GGML_TYPE_IQ2_S:   return ggml_vec_dot_iq2_s_q8_K_rows_mr;
+        case GGML_TYPE_IQ3_XXS: return ggml_vec_dot_iq3_xxs_q8_K_rows_mr;
+        case GGML_TYPE_IQ3_S:   return ggml_vec_dot_iq3_s_q8_K_rows_mr;
+#endif
+        default: return NULL;
+    }
+}
 
 #define GGML_MMID_MR_MAX_CALL 4 // rows per vec_dot_mr call
 #define GGML_MMID_MR_MAX_ROWS 7 // rows per expert chunk that take the multi-row path
@@ -1574,24 +1601,33 @@ static void ggml_compute_forward_mul_mat_id_one_chunk(
                 dst_cols[r] = (float *) ((char *) dst->data + (row_mapping.i1*nb1 + i12*nb2));
             }
 
+            ggml_vec_dot_rows_mr_t const vec_dot_rows_mr = ggml_cpu_vec_dot_rows_mr(type);
             for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
                 const int64_t iir0_end = MIN(iir0 + blck_0, ir0_end);
-                for (int64_t ir0 = iir0; ir0 < iir0_end; ++ir0) {
-#if defined(__SSE__)
-                    if (ir0 + 2 < iir0_end) {
-                        _mm_prefetch((const char *)(src0_cur + (ir0 + 2)*nb01), _MM_HINT_T0);
-                    }
-#endif
+                const int nrows_blk = (int) (iir0_end - iir0);
+                if (vec_dot_rows_mr != NULL) {
                     for (int64_t r0 = 0; r0 < nr_blk; r0 += GGML_MMID_MR_MAX_CALL) {
                         const int nr = (int) MIN(GGML_MMID_MR_MAX_CALL, nr_blk - r0);
-                        vec_dot_mr(ne00, s_mr, src0_cur + ir0*nb01, src1_cols + r0, nr);
-                        for (int r = 0; r < nr; ++r) {
-                            tmp_mr[r0 + r][ir0 - iir0] = s_mr[r];
+                        vec_dot_rows_mr(ne00, nrows_blk, nb01, &tmp_mr[r0][0], src0_cur + iir0*nb01, src1_cols + r0, nr);
+                    }
+                } else {
+                    for (int64_t ir0 = iir0; ir0 < iir0_end; ++ir0) {
+#if defined(__SSE__)
+                        if (ir0 + 2 < iir0_end) {
+                            _mm_prefetch((const char *)(src0_cur + (ir0 + 2)*nb01), _MM_HINT_T0);
+                        }
+#endif
+                        for (int64_t r0 = 0; r0 < nr_blk; r0 += GGML_MMID_MR_MAX_CALL) {
+                            const int nr = (int) MIN(GGML_MMID_MR_MAX_CALL, nr_blk - r0);
+                            vec_dot_mr(ne00, s_mr, src0_cur + ir0*nb01, src1_cols + r0, nr);
+                            for (int r = 0; r < nr; ++r) {
+                                tmp_mr[r0 + r][ir0 - iir0] = s_mr[r];
+                            }
                         }
                     }
                 }
                 for (int64_t r = 0; r < nr_blk; ++r) {
-                    memcpy(&dst_cols[r][iir0], tmp_mr[r], (iir0_end - iir0)*sizeof(float));
+                    memcpy(&dst_cols[r][iir0], tmp_mr[r], (size_t) nrows_blk * sizeof(float));
                 }
             }
         }

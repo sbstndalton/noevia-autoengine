@@ -478,6 +478,8 @@ struct llama_moe_cache::impl {
     stats stats_small; // up to 8 tokens per ubatch
     stats stats_large;
     stats stats_copy;  // experts copied from the cache for large batches
+    size_t live_log_calls = 0;
+    size_t live_log_every = 480;
 
     std::vector<device> devices;
     std::vector<group> groups;
@@ -583,6 +585,9 @@ struct llama_moe_cache::impl {
         }
         if (const char * ag = getenv("LLAMA_MOE_CACHE_ADAPT_GAIN"); ag != nullptr && *ag != '\0') {
             adapt_gain = std::max(1.0f, (float) std::atof(ag));
+        }
+        if (const char * v = getenv("LLAMA_MOE_CACHE_LOG_EVERY")) {
+            live_log_every = (size_t) std::max(0, std::atoi(v));
         }
         if (const char * pw = getenv("LLAMA_MOE_CACHE_PROMPT_WARM"); pw != nullptr && std::atoi(pw) != 0) {
             prompt_warm = true;
@@ -1353,6 +1358,7 @@ struct llama_moe_cache::impl {
         }
 
         stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
+        if (live_log_every > 0 && &st == &stats_small && (++live_log_calls % live_log_every == 0)) { log_stats(); }
         st.hits   += n_hit;
         st.misses += fills.size() + cpu.size();
         st.cpu    += cpu.size();
