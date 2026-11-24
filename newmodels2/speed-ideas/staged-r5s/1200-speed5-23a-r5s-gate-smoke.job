@@ -6,7 +6,7 @@ RUNARM="$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh"
 IMG=autoengine-llama:5f60181-speed-r5-s
 
 echo "=== Gate 1: SYCL test-backend-ops MUL_MAT_ID (IQ2_XXS/XS/S, IQ3_XXS/S, Q2_0, IQ4_NL) ==="
-docker run --rm --device=/dev/dri --group-add render --group-add video \
+docker run --rm --device=/dev/dri --group-add 993 --group-add 44 \
   -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=5 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_IQ3_SLM=1 \
   -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 \
   --entrypoint /app/test-backend-ops "$IMG" \

@@ -1,0 +1,18 @@
+#!/bin/bash
+# evalq: timeout=5400 est=45 idle=4800 lock=yes containers=eval-srv-ladder-speed5-27b-g262-v
+# Priority #1 deep-context test (194,560 tokens, 64 tok): 27B f16 262K h=6 vs Owner Split-KV Stage 2
+# (LLAMA_KV_SPLIT_HOT_CELLS=163840 -> hot=163,840 GPU fattn-dpas-f16 || cold=30,720 CPU grouped F16 + exact LSE merge!).
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e OMP_WAIT_POLICY=active"
+
+TIMING_SIZES="194560" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=2400 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-v 27b-f16-deep194k \
+  "h6-194k|$EBASE -e LLAMA_KV_HOST_LAYERS=6|$F16 -t 16 -tb 16|LLAMA_KV_HOST_LAYERS=6|cpu-fa-f16-grouped" \
+  "split160k-194k|$EBASE -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=163840|$F16 -t 16 -tb 16|kv-split-hotcold|parallel GPU hot-KV"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-v
+for a in h6-194k split160k-194k; do
+  echo "=== $a ==="
+  grep -hE "KV buffer size|\[kv-split-hotcold\]|\[fattn-dpas-f16\]|\[cpu-fa-f16-grouped\]|host-KV GPU tiled prefill|statistics        draft-mtp:|failed to allocate|out of memory" "$RES/timing-27b-f16-deep194k-$a/server.log" 2>/dev/null | head -n 14 || true
+done

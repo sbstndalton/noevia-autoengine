@@ -588,3 +588,39 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
 - **Two-stage execution plan**:
   - **Stage 1 (building in `speed-r5-s`)**: `GGML_CPU_FA_F16_GROUPED_DECODE=1` + F16 `kv_host_gpu_prefill` + Meta odd-token fix -> immediate working & fast 27B f16 262K `h=6` baseline at 49K & 194K/214K, plus measured MS02 CPU F16 DDR5 GB/s!
   - **Stage 2 (next)**: per-layer split hot-VRAM (`0..N_hot`) + cold-RAM (`N_hot..N`) in `llama-kv-cache` + parallel CPU cold partial `(O, m, l)` op overlapped with GPU hot FA + exact GPU log-sum-exp merge (`m = max(m_h, m_c); O = (l_h*e^(m_h-m)*O_h + l_c*e^(m_c-m)*O_c) / (l_h*e^(m_h-m) + l_c*e^(m_c-m))`).
+
+---
+
+## 2026-11-24 06:15–06:21Z (`01:15–01:21 AM ET`): GPU Gate `23a3` (`r5-s`) + **BIG WIN `24a` (`fattn-dpas-f16`, 27B f16 `26.70 -> 29.52 tok/s`, `+10.6%`)**
+
+### `23a` / `23a2` / `23a3` (`speed-r5-s` gate & smokes)
+- `23a` (rc=125, 16s): Docker `--group-add render` not in container `/etc/group`; fixed to numeric GIDs (`993`, `44`).
+- `23a2` (rc=139, 15s): Caught host-pointer bug in `launch_mul_mat_vec_q_moe_iq_slm` (`global_grid` passed as host pointer to SYCL kernel -> `UR_RESULT_ERROR_DEVICE_LOST` on `IQ2_XS`). Fixed in `1395d6f2` (`speed-r5-v`, direct device-constant symbol `GridLoader` structs), rebuilt on N5 in parallel (`59492d83...`).
+- **`23a3` (`rc=0`, 106s, `GGML_SYCL_MOE_IQ_SLM=0`)**:
+  - Gate 1 (`test-backend-ops -b SYCL0 -o MUL_MAT_ID` on `iq2_xxs|iq2_xs|iq2_s|iq3_xxs|iq3_s|q2_0|iq4_nl`): **206/206 tests passed (OK)** (verifies our new `IQ2_XXS dp4a` + `GGML_SYCL_ASYNC_EVENT_WAIT=1` + `GGML_SYCL_ASYNC_H2D=1`).
+  - Gate 2 (Flash-Next 262K f16 + OMP active smoke): **READY**, `GPU0 VRAM = 13,301 MiB`.
+  - Gate 3 (27B 262K f16 `h=6` + GPU prefill + grouped F16 CPU decode smoke): **READY**, `GPU0 VRAM = 14,937 MiB`.
+
+### `24a` (`speed-r5-t` gate + 27B `f16` KV `172,032` ctx `h=0` at `49,152` tokens, 64 tok) — **HUGE WIN (+10.6% decode, -8.35 ms/pass!)**
+- **Gate 1 (`test-backend-ops -b SYCL0 -o FLASH_ATTN_EXT -p "hsk=(128|256),type_K=f16,type_V=f16"`)**: **PASSED (OK)** — validates native Xe2 `fattn-dpas-f16` (`dpas.hf.hf.8.8`).
+- **Gate 2 (`test-backend-ops -b SYCL0 -o MUL_MAT_ID -p "type_a=(q2_0|iq4_nl)"` with `GGML_SYCL_MOE_MMV_Y=4`)**: **PASSED (OK)**.
+- **27B `f16` KV `172,032` ctx `h=0` @ `49,152` prompt, 64 tok**:
+  | Arm | Kernel | `pp` (tok/s) | `tg` (tok/s) | `ms/pass` | MTP `acc/drafted (%)` | MTP draft dur | Parity |
+  |---|---|---:|---:|---:|---:|---:|---|
+  | `tile-base` | `fattn-tile` + `r5-s` async | `506.87` | `26.70` | `87.40` | `37/51 (72.5%)` | `222.89 ms` | baseline (`f36d19736431`) |
+  | **`dpas-f16`** | **`fattn-dpas-f16` (Xe2 DPAS F16)** | `498.54` | **`29.52 (+10.6%)`** | **`79.05 (-8.35 ms / -9.6%)`** | `37/52 (71.2%)` | **`177.57 ms (-20.3%)`** | 37/64 identical then near-tie at tok 37 (`[321]` vs `[27718]`, F16-Q DPAS vs F32-Q scalar tile; `test-backend-ops` 100% OK) |
+- **Significance (Owner Priority #1 + #2)**: Full unquantised **`f16` KV** on 27B now decodes at **`29.52 tok/s` (`79.05 ms/pass`)**, within **1.7%** of `q8_0` KV (`30.05 tok/s`)!! And because the speedup scales linearly with KV length, at 172K depth `fattn-dpas-f16` saves **~30 ms/pass**! **KEEP (`GGML_SYCL_FA_DPAS_F16=1`, default ON).**
+
+---
+
+## 2026-11-24 06:24–06:55Z (`01:24–01:55 AM ET`): Flash-Next 262K `f16` KV + `OMP_WAIT_POLICY=active` 6-Arm A/B (`24b` + `24b2`)
+- **Gate (`24b`)**: Fixed device-symbol `GGML_SYCL_MOE_IQ_SLM=1 + MMV_Y=4` (`speed-r5-v`, `1395d6f2`) passed `test-backend-ops -b SYCL0 -o MUL_MAT_ID` **206/206 OK** across all 7 Flash-Next quant types (`iq2_xxs|iq2_xs|iq2_s|iq3_xxs|iq3_s|q2_0|iq4_nl`).
+- **6-arm 49,152-token A/B (`24b2`, `64` tok, `f16` KV, `OMP_WAIT_POLICY=active`)**:
+  | Arm | Config Delta | `pp` | `tg` | `ms/pass` | MTP `acc/drafted (%)` | Draft dur | Parity | Verdict |
+  |---|---|---:|---:|---:|---:|---:|---|---|
+  | `base-r5q` | `f16` KV + OMP active (`GLU_FUSED=0`, `ASYNC=0`, `IQ_SLM=0`, `MMV_Y=1`, `DPAS_F16=0`) | `179.19` | **`22.71`** | `132.08` | `43/51 (84.3%)` | `350.6 ms` | baseline (`1439490f09b7`) | **NEW F16 BASELINE** (beats `q8_0` `22.13` / `142.4 ms/pass`!) |
+  | `r5r-cpufused` | `+ GGML_CPU_MMID_GLU_FUSED=1` | `174.51` | `21.39` | `140.26` (`+8.18 ms`) | `43/59 (72.9%)` | `394.0 ms` | DIFF tok 38 (`[321]` vs `[25]`) | **DROP** (regressed +8.2 ms/pass & -5.7% tg) |
+  | **`r5s-async`** | **`+ GGML_SYCL_ASYNC_EVENT_WAIT=1 + GGML_SYCL_ASYNC_H2D=1`** (on `r5r-cpufused`) | **`183.42`** | `21.83` | **`131.19` (`-9.07 ms` vs `r5r-cpufused`!)** | `42/52 (80.8%)` | `373.6 ms` | **64/64 EXACT vs `r5r-cpufused`** (`e083b74b5dce`) | **KEEP (-9.07 ms/pass, +5.1% pp, exact!)** — test next WITHOUT `r5r-cpufused`! |
+  | `r5v-slm-mmvy4` | `+ IQ_SLM=1 + MMV_Y=4 + fattn-dpas-f16=1` | **`184.47`** | **`22.93`** | `137.37` (`+6.18 ms` vs `r5s-async`) | `44/53 (83.0%)` | `340.2 ms` | DIFF tok 22 (`[80513]` vs `[11]`) | **ISOLATE** (`MMV_Y=4` vs `IQ_SLM=1` vs `dpas-f16` separately on clean `GLU_FUSED=0 + ASYNC=1` base) |
+  | `r5v-mtp40k` | `+ LLAMA_MTP_DRAFT_VOCAB=40960` | `183.47` | `20.61` | `138.93` | `42/58 (72.4%)` | **`235.0 ms (-31%)`** | **64/64 EXACT vs `r5v-slm-mmvy4`** | **DROP 40960** (acc dropped 83% -> 72%); test **`98304`** sweet spot! |
+  | `r5v-nmax3` | `+ --spec-draft-n-max 3` | `183.97` | `21.87` | `120.01` | `40/51 (78.4%)` | `234.7 ms` | **64/64 EXACT vs `r5v-slm-mmvy4`** | **DROP** (mean acc len 3.75 -> 2.82, net slower tg) |

@@ -6,13 +6,13 @@ set -euo pipefail
 IMG=autoengine-llama:5f60181-speed-r5-t
 
 echo "=== Gate 1: SYCL test-backend-ops FLASH_ATTN_EXT F16 (hsk=128|256) ==="
-docker run --rm --device=/dev/dri --group-add render --group-add video \
+docker run --rm --device=/dev/dri --group-add 993 --group-add 44 \
   -e GGML_SYCL_FA_DPAS=1 -e GGML_SYCL_FA_DPAS_F16=1 \
   --entrypoint /app/test-backend-ops "$IMG" \
   test -b SYCL0 -o FLASH_ATTN_EXT -p "hsk=(128|256),type_K=f16,type_V=f16"
 
 echo "=== Gate 2: SYCL test-backend-ops MUL_MAT_ID (Q2_0, IQ4_NL, MMV_Y=4) ==="
-docker run --rm --device=/dev/dri --group-add render --group-add video \
+docker run --rm --device=/dev/dri --group-add 993 --group-add 44 \
   -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=5 -e GGML_SYCL_MOE_MMV_Y=4 \
   --entrypoint /app/test-backend-ops "$IMG" \
   test -b SYCL0 -o MUL_MAT_ID -p "type_a=(q2_0|iq4_nl)"

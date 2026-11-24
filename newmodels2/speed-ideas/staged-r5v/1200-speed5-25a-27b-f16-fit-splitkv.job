@@ -1,0 +1,30 @@
+#!/bin/bash
+# evalq: timeout=5400 est=45 idle=4800 lock=yes containers=eval-srv-ladder-speed5-27b-g262-v
+# Priority #1 (27B f16 KV): (0) explicit test-backend-ops FLASH_ATTN_EXT F16 (hsk=128|256);
+# (1) 49,152-token screen on speed-r5-v (fattn-dpas-f16=1): 172k-h0, 180k-h0, 262k-h6 (GPU prefill + grouped F16 CPU),
+# 262k-h5, and Owner Split-KV Stage 2 (262k, hot=163,840 VRAM + cold=98,304 RAM, verifying 0 cold overhead + parity at 49K!).
+set -euo pipefail
+IMG=autoengine-llama:5f60181-speed-r5-v
+
+echo "=== Gate: SYCL test-backend-ops FLASH_ATTN_EXT F16 (D=128/256, fixed regex) ==="
+docker run --rm --device=/dev/dri --group-add 993 --group-add 44 \
+  -e GGML_SYCL_FA_DPAS=1 -e GGML_SYCL_FA_DPAS_F16=1 \
+  --entrypoint /app/test-backend-ops "$IMG" \
+  test -b SYCL0 -o FLASH_ATTN_EXT -p "hsk=(128|256),.*type_K=f16,type_V=f16"
+
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e OMP_WAIT_POLICY=active"
+
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-v 27b-f16-r5v \
+  "f16-172k-h0|$EBASE -e LLAMA_KV_HOST_LAYERS=0|$F16 -c 172032||fattn-dpas-f16" \
+  "f16-180k-h0|$EBASE -e LLAMA_KV_HOST_LAYERS=0|$F16 -c 180224||fattn-dpas-f16" \
+  "f16-262k-h6|$EBASE -e LLAMA_KV_HOST_LAYERS=6|$F16 -t 16 -tb 16|LLAMA_KV_HOST_LAYERS=6|cpu-fa-f16-grouped" \
+  "f16-262k-h5|$EBASE -e LLAMA_KV_HOST_LAYERS=5|$F16 -t 16 -tb 16|LLAMA_KV_HOST_LAYERS=5|cpu-fa-f16-grouped" \
+  "f16-262k-split160k|$EBASE -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=163840|$F16 -t 16 -tb 16|kv-split-hotcold|fattn-dpas-f16"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-v
+for a in f16-172k-h0 f16-180k-h0 f16-262k-h6 f16-262k-h5 f16-262k-split160k; do
+  echo "=== $a ==="
+  grep -hE "KV buffer size|\[kv-split-hotcold\]|\[fattn-dpas-f16\]|\[cpu-fa-f16-grouped\]|host-KV GPU tiled prefill|statistics        draft-mtp:|failed to allocate|out of memory" "$RES/timing-27b-f16-r5v-$a/server.log" 2>/dev/null | head -n 14 || true
+done
