@@ -1542,6 +1542,8 @@ vec_dot_iq2_xxs_q8_1(const void *__restrict__ vbq,
                      const block_q8_1 *__restrict__ bq8_1, const int &iqs,
                      const uint64_t *iq2xxs_grid, const uint8_t *ksigns_iq2xs,
                      const uint8_t *kmask_iq2xs) {
+    (void) ksigns_iq2xs;
+    (void) kmask_iq2xs;
 #if QK_K == 256
     const block_iq2_xxs * bq2 = (const block_iq2_xxs *) vbq;
 
@@ -1551,12 +1553,16 @@ vec_dot_iq2_xxs_q8_1(const void *__restrict__ vbq,
     const int8_t   * q8 = bq8_1[ib32].qs;
     uint32_t aux32 = q2[2] | (q2[3] << 16);
     int sumi = 0;
+#pragma unroll
     for (int l = 0; l < 4; ++l) {
-        const uint8_t * grid = (const uint8_t *)(iq2xxs_grid + aux8[l]);
-        const uint8_t  signs = ksigns_iq2xs[aux32 & 127];
-        for (int j = 0; j < 8; ++j) {
-            sumi += q8[j] * grid[j] * (signs & kmask_iq2xs[j] ? -1 : 1);
-        }
+        const uint64_t grid = iq2xxs_grid[aux8[l]];
+        const uint32_t sign_bits = iq_sign_bits(aux32);
+        const uint32_t signs0 = iq_sign_mask(sign_bits);
+        const uint32_t signs1 = iq_sign_mask(sign_bits >> 4);
+        const int grid_l = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)grid ^ signs0) - sycl::bit_cast<sycl::uchar4>(signs0));
+        const int grid_h = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)(grid >> 32) ^ signs1) - sycl::bit_cast<sycl::uchar4>(signs1));
+        sumi = dpct::dp4a(grid_l, *((const int *)q8 + 0), sumi);
+        sumi = dpct::dp4a(grid_h, *((const int *)q8 + 1), sumi);
         q8 += 8;
         aux32 >>= 7;
     }
@@ -1625,8 +1631,9 @@ vec_dot_iq2_xs_q8_1(const void *__restrict__ vbq,
 #define VDR_IQ2_S_Q8_1_MMVQ 1
 
 static __dpct_inline__ float
-vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
-                   const block_q8_1 *__restrict__ bq8_1, const int &iqs) {
+vec_dot_iq2_s_q8_1_grid(const void *__restrict__ vbq,
+                        const block_q8_1 *__restrict__ bq8_1, const int &iqs,
+                        const uint64_t *grid_lut) {
 #if QK_K == 256
     const block_iq2_s * bq2 = (const block_iq2_s *) vbq;
 
@@ -1636,35 +1643,25 @@ vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
     const uint8_t ls1 = bq2->scales[ib32] & 0xf;
     const uint8_t ls2 = bq2->scales[ib32] >>  4;
     int sumi1 = 0;
+#pragma unroll
     for (int l = 0; l < 2; ++l) {
-        const uint32_t * grid = (const uint32_t *)(iq2s_grid + (bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)));
-        const uint32_t signs0 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] & 0xf) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const uint32_t signs1 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] >> 4) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const int grid_l = dpct::vectorized_binary<sycl::uchar4>(
-            grid[0] ^ signs0, signs0, std::minus<>());
-        const int grid_h = dpct::vectorized_binary<sycl::uchar4>(
-            grid[1] ^ signs1, signs1, std::minus<>());
+        const uint64_t grid = grid_lut[bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)];
+        const uint32_t signs0 = iq_sign_mask(signs[l]);
+        const uint32_t signs1 = iq_sign_mask(signs[l] >> 4);
+        const int grid_l = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)grid ^ signs0) - sycl::bit_cast<sycl::uchar4>(signs0));
+        const int grid_h = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)(grid >> 32) ^ signs1) - sycl::bit_cast<sycl::uchar4>(signs1));
         sumi1 = dpct::dp4a(grid_l, *((const int *)q8 + 0), sumi1);
         sumi1 = dpct::dp4a(grid_h, *((const int *)q8 + 1), sumi1);
         q8 += 8;
     }
     int sumi2 = 0;
+#pragma unroll
     for (int l = 2; l < 4; ++l) {
-        const uint32_t * grid = (const uint32_t *)(iq2s_grid + (bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)));
-        const uint32_t signs0 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] & 0xf) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const uint32_t signs1 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] >> 4) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const int grid_l = dpct::vectorized_binary<sycl::uchar4>(
-            grid[0] ^ signs0, signs0, std::minus<>());
-        const int grid_h = dpct::vectorized_binary<sycl::uchar4>(
-            grid[1] ^ signs1, signs1, std::minus<>());
+        const uint64_t grid = grid_lut[bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)];
+        const uint32_t signs0 = iq_sign_mask(signs[l]);
+        const uint32_t signs1 = iq_sign_mask(signs[l] >> 4);
+        const int grid_l = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)grid ^ signs0) - sycl::bit_cast<sycl::uchar4>(signs0));
+        const int grid_h = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)(grid >> 32) ^ signs1) - sycl::bit_cast<sycl::uchar4>(signs1));
         sumi2 = dpct::dp4a(grid_l, *((const int *)q8 + 0), sumi2);
         sumi2 = dpct::dp4a(grid_h, *((const int *)q8 + 1), sumi2);
         q8 += 8;
@@ -1674,6 +1671,12 @@ vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
 #else
     assert(false);
 #endif
+}
+
+static __dpct_inline__ float
+vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
+                   const block_q8_1 *__restrict__ bq8_1, const int &iqs) {
+    return vec_dot_iq2_s_q8_1_grid(vbq, bq8_1, iqs, iq2s_grid);
 }
 
 #define VDR_IQ3_XXS_Q8_1_MMVQ 1

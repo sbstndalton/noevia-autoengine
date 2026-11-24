@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <deque>
 #include <unordered_map>
 
 #include "base.hpp"
@@ -106,6 +107,8 @@ extern int g_ggml_sycl_bf16_ncols;
 extern int g_ggml_sycl_indexer_tiled;
 extern int g_ggml_sycl_indexer_dpas;
 extern int g_ggml_sycl_gdn_cols;
+extern int g_ggml_sycl_async_event_wait;
+extern int g_ggml_sycl_async_h2d;
 // the BF16 multi-column mat-vec takes this call (row length a multiple of 8 bf16 = 16-byte loads)
 static inline bool ggml_sycl_bf16_ncols_ok(const ggml_tensor * src0, int64_t ncols_dst) {
     return g_ggml_sycl_bf16_ncols > 0 && src0->ne[0] % 8 == 0 && ncols_dst <= 8 &&
@@ -705,7 +708,100 @@ struct ggml_backend_sycl_context {
         return (char *) c.buf;
     }
 
+    // Per-device pinned USM staging ring for non-blocking CPU/host -> SYCL H2D copies (GGML_SYCL_ASYNC_H2D).
+    struct h2d_staging_ring {
+        void *    base     = nullptr;
+        size_t    capacity = 0;
+        size_t    pos      = 0;
+        queue_ptr stream   = nullptr;
+        struct entry {
+            size_t      offset;
+            size_t      size;
+            sycl::event ev;
+        };
+        std::deque<entry> inflight;
+
+        char * acquire(queue_ptr q, size_t nbytes) {
+            static constexpr size_t kCap   = 32u << 20;
+            static constexpr size_t kAlign = 256;
+            const size_t need = (nbytes + kAlign - 1) & ~(kAlign - 1);
+            if (need == 0 || need > kCap / 2) {
+                return nullptr;
+            }
+            if (base == nullptr) {
+                base = sycl::malloc_host(kCap, *q);
+                if (base == nullptr) {
+                    return nullptr;
+                }
+                capacity = kCap;
+                pos      = 0;
+                stream   = q;
+            }
+            if (stream != q) {
+                for (auto & e : inflight) {
+                    e.ev.wait();
+                }
+                inflight.clear();
+                stream = q;
+            }
+            if (pos + need > capacity) {
+                pos = 0;
+            }
+            const size_t start = pos;
+            const size_t end   = start + need;
+            while (!inflight.empty()) {
+                if (inflight.front().ev.get_info<sycl::info::event::command_execution_status>() ==
+                    sycl::info::event_command_status::complete) {
+                    inflight.pop_front();
+                } else {
+                    break;
+                }
+            }
+            while (!inflight.empty()) {
+                bool overlap = false;
+                for (const auto & e : inflight) {
+                    if (e.offset < end && start < e.offset + e.size) {
+                        overlap = true;
+                        break;
+                    }
+                }
+                if (!overlap) {
+                    break;
+                }
+                inflight.front().ev.wait();
+                inflight.pop_front();
+            }
+            return (char *) base + start;
+        }
+
+        void commit(size_t offset, size_t nbytes, sycl::event ev) {
+            static constexpr size_t kAlign = 256;
+            const size_t need = (nbytes + kAlign - 1) & ~(kAlign - 1);
+            inflight.push_back({ offset, need, ev });
+            pos = offset + need;
+            if (pos >= capacity) {
+                pos = 0;
+            }
+        }
+
+        void destroy() {
+            if (base != nullptr && stream != nullptr) {
+                for (auto & e : inflight) {
+                    e.ev.wait();
+                }
+                inflight.clear();
+                sycl::free(base, *stream);
+                base     = nullptr;
+                capacity = 0;
+                pos      = 0;
+                stream   = nullptr;
+            }
+        }
+    };
+    h2d_staging_ring h2d_ring;
+
     ~ggml_backend_sycl_context() {
+        h2d_ring.destroy();
         for (int i = 0; i < GGML_SYCL_MAX_DEVICES; ++i) {
             if (q8_1_cache[i].buf != nullptr && q8_1_cache[i].stream != nullptr) {
                 sycl::free(q8_1_cache[i].buf, *q8_1_cache[i].stream);

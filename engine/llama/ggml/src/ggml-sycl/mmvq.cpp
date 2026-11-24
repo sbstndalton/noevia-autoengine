@@ -3029,6 +3029,155 @@ static void launch_mul_mat_vec_q_moe(
     });
 }
 
+static __dpct_inline__ float vec_dot_iq2_xxs_q8_1_slm(const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & iqs, const uint64_t * slm) {
+    return vec_dot_iq2_xxs_q8_1(vbq, bq8_1, iqs, slm, nullptr, nullptr);
+}
+static __dpct_inline__ float vec_dot_iq2_xs_q8_1_slm(const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & iqs, const uint64_t * slm) {
+    return vec_dot_iq2_xs_q8_1(vbq, bq8_1, iqs, slm);
+}
+static __dpct_inline__ float vec_dot_iq2_s_q8_1_slm(const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & iqs, const uint64_t * slm) {
+    return vec_dot_iq2_s_q8_1_grid(vbq, bq8_1, iqs, slm);
+}
+static __dpct_inline__ float vec_dot_iq3_s_q8_1_slm(const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & iqs, const uint32_t * slm) {
+    return vec_dot_iq3_s_q8_1(vbq, bq8_1, iqs, slm);
+}
+
+// Generic SLM codebook MoE MMVQ kernel for IQ2_XXS / IQ2_XS / IQ2_S / IQ3_S:
+// Cooperatively loads the LUT into work-group SLM (2..8 KiB) with MMV_Y=4 warps/WG to raise Xe2 occupancy
+// and eliminate global LUT traffic on all 96 Flash-Next gate/up expert tensors.
+template <typename GridT, int GridN, int qi, typename block_q_t, int vdr,
+          float (*vec_dot_slm)(const void * __restrict__, const block_q8_1 * __restrict__, const int &, const GridT *)>
+static void launch_mul_mat_vec_q_moe_iq_slm(
+    const GridT * global_grid,
+    const void * vx_base, const void * vy_base, const int32_t * ids_dev,
+    float * dst_base, const int ncols, const int nrows, const int n_experts_used,
+    const size_t expert_weight_stride, const size_t dst_row_stride,
+    const size_t src1_row_stride,
+    dpct::queue_ptr stream,
+    const int n_tokens, const size_t ids_token_stride,
+    const size_t dst_token_stride, const size_t src1_token_stride,
+    const bool grouped) {
+    constexpr int MMV_Y_IQ = 4;
+    const int block_num_y = (nrows + MMV_Y_IQ - 1) / MMV_Y_IQ;
+    const sycl::range<3> block_nums((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) block_num_y);
+    const sycl::range<3> block_dims(1, MMV_Y_IQ, WARP_SIZE);
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        GGML_LOG_INFO("[sycl-moe-iq-slm] IQ2/IQ3 SLM codebook MoE MMVQ active (mmv_y=%d, warp=%d, grid_bytes=%zu)\n",
+            MMV_Y_IQ, WARP_SIZE, (size_t) GridN * sizeof(GridT));
+    }
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<GridT, 1> grid_slm(sycl::range<1>(GridN), cgh);
+        cgh.parallel_for(
+            sycl::nd_range<3>(block_nums * block_dims, block_dims),
+            [=](sycl::nd_item<3> item_ct1) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
+                const int lid = (int) (item_ct1.get_local_id(1) * WARP_SIZE + item_ct1.get_local_id(2));
+                constexpr int lsize = MMV_Y_IQ * WARP_SIZE;
+                for (int k = lid; k < GridN; k += lsize) {
+                    grid_slm[k] = global_grid[k];
+                }
+                item_ct1.barrier(sycl::access::fence_space::local_space);
+
+                const int tok_idx    = item_ct1.get_group(0);
+                const int expert_idx = item_ct1.get_group(1);
+                const int i02        = *(const int32_t *) ((const char *) ids_dev + (size_t) tok_idx * ids_token_stride + (size_t) expert_idx * sizeof(int32_t));
+
+                const int row = item_ct1.get_group(2) * MMV_Y_IQ + item_ct1.get_local_id(1);
+                if (row >= nrows) {
+                    return;
+                }
+                if (i02 == -1) {
+                    if (item_ct1.get_local_id(2) == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row] = 0.0f;
+                    }
+                    return;
+                }
+
+                uint8_t m_tok[MMID_GROUP_MAX_TOK];
+                uint8_t m_slot[MMID_GROUP_MAX_TOK];
+                int cnt = 1;
+                m_tok[0]  = (uint8_t) tok_idx;
+                m_slot[0] = (uint8_t) expert_idx;
+                if (grouped && n_tokens > 1 && n_tokens <= MMID_GROUP_MAX_TOK && n_experts_used <= 16) {
+                    if (!mmid_group_collect(ids_dev, n_tokens, n_experts_used, ids_token_stride,
+                                            tok_idx, expert_idx, i02, m_tok, m_slot, cnt)) {
+                        return;
+                    }
+                }
+
+                const char * vx = (const char *) vx_base + (size_t) i02 * expert_weight_stride;
+                const int blocks_per_row = ncols / QK_K;
+                constexpr int blocks_per_warp = (vdr * WARP_SIZE + qi - 1) / qi;
+                const block_q_t * x = (const block_q_t *) vx;
+                const GridT * slm_ptr = grid_slm.template get_multi_ptr<sycl::access::decorated::no>().get();
+
+                if (cnt == 1) {
+                    const block_q8_1 * y = (const block_q8_1 *) ((const char *) vy_base + (size_t) tok_idx * src1_token_stride + (size_t) expert_idx * src1_row_stride);
+                    float tmp = 0.0f;
+                    for (int i = item_ct1.get_local_id(2) / (qi / vdr); i < blocks_per_row; i += blocks_per_warp) {
+                        const int ibx = row * blocks_per_row + i;
+                        const int iby = i * (QK_K / QK8_1);
+                        for (size_t elem = 0; elem < qi / vdr; elem += WARP_SIZE) {
+                            const int iqs = elem + vdr * (item_ct1.get_local_id(2) % (qi / vdr));
+                            tmp += vec_dot_slm(&x[ibx], &y[iby], iqs, slm_ptr);
+                        }
+                    }
+#pragma unroll
+                    for (int mask = WARP_SIZE / 2; mask > 0; mask >>= 1) {
+                        tmp += dpct::permute_sub_group_by_xor(item_ct1.get_sub_group(), tmp, mask);
+                    }
+                    if (item_ct1.get_local_id(2) == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row] = tmp;
+                    }
+                    return;
+                }
+
+                float tmp[MMID_GROUP_MAX_TOK] = {};
+                for (int i = item_ct1.get_local_id(2) / (qi / vdr); i < blocks_per_row; i += blocks_per_warp) {
+                    const int ibx = row * blocks_per_row + i;
+                    const int iby = i * (QK_K / QK8_1);
+                    const block_q_t * xb = &x[ibx];
+                    for (size_t elem = 0; elem < qi / vdr; elem += WARP_SIZE) {
+                        const int iqs = elem + vdr * (item_ct1.get_local_id(2) % (qi / vdr));
+                        for (int c = 0; c < cnt; ++c) {
+                            const block_q8_1 * yc = (const block_q8_1 *) ((const char *) vy_base +
+                                (size_t) m_tok[c] * src1_token_stride + (size_t) m_slot[c] * src1_row_stride);
+                            tmp[c] += vec_dot_slm(xb, &yc[iby], iqs, slm_ptr);
+                        }
+                    }
+                }
+                for (int c = 0; c < cnt; ++c) {
+                    float s = tmp[c];
+#pragma unroll
+                    for (int mask = WARP_SIZE / 2; mask > 0; mask >>= 1) {
+                        s += dpct::permute_sub_group_by_xor(item_ct1.get_sub_group(), s, mask);
+                    }
+                    if (item_ct1.get_local_id(2) == 0) {
+                        float * dst_c = (float *) ((char *) dst_base +
+                            (size_t) m_tok[c] * dst_token_stride + (size_t) m_slot[c] * dst_row_stride);
+                        dst_c[row] = s;
+                    }
+                }
+            });
+    });
+}
+
+static bool ggml_sycl_moe_iq_slm_enabled() {
+    static const bool on = []() {
+        if (const char * v = std::getenv("GGML_SYCL_MOE_IQ_SLM")) {
+            return std::atoi(v) != 0;
+        }
+        if (const char * v = std::getenv("GGML_SYCL_MOE_IQ3_SLM")) {
+            return std::atoi(v) != 0;
+        }
+        return true;
+    }();
+    return on;
+}
+
 bool ggml_sycl_mul_mat_vec_q_id_supports_type(enum ggml_type src0_type) {
     switch (src0_type) {
         case GGML_TYPE_Q4_0:
@@ -3164,19 +3313,37 @@ bool ggml_sycl_mul_mat_vec_q_id(
                 expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
             return true;
         case GGML_TYPE_IQ2_XXS:
-            launch_mul_mat_vec_q_moe<QK_K, QI2_XXS/2, block_iq2_xxs, VDR_IQ2_XXS_Q8_1_MMVQ, vec_dot_iq2_xxs_q8_1_moe>(
-                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
-                expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            if (ggml_sycl_moe_iq_slm_enabled()) {
+                launch_mul_mat_vec_q_moe_iq_slm<uint64_t, 256, QI2_XXS/2, block_iq2_xxs, VDR_IQ2_XXS_Q8_1_MMVQ, vec_dot_iq2_xxs_q8_1_slm>(
+                    iq2xxs_grid, vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            } else {
+                launch_mul_mat_vec_q_moe<QK_K, QI2_XXS/2, block_iq2_xxs, VDR_IQ2_XXS_Q8_1_MMVQ, vec_dot_iq2_xxs_q8_1_moe>(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            }
             return true;
         case GGML_TYPE_IQ2_XS:
-            launch_mul_mat_vec_q_moe<QK_K, QI2_XS/2, block_iq2_xs, VDR_IQ2_XS_Q8_1_MMVQ, vec_dot_iq2_xs_q8_1_moe>(
-                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
-                expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            if (ggml_sycl_moe_iq_slm_enabled()) {
+                launch_mul_mat_vec_q_moe_iq_slm<uint64_t, 512, QI2_XS/2, block_iq2_xs, VDR_IQ2_XS_Q8_1_MMVQ, vec_dot_iq2_xs_q8_1_slm>(
+                    iq2xs_grid, vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            } else {
+                launch_mul_mat_vec_q_moe<QK_K, QI2_XS/2, block_iq2_xs, VDR_IQ2_XS_Q8_1_MMVQ, vec_dot_iq2_xs_q8_1_moe>(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            }
             return true;
         case GGML_TYPE_IQ2_S:
-            launch_mul_mat_vec_q_moe<QK_K, QI2_S/2, block_iq2_s, VDR_IQ2_S_Q8_1_MMVQ, vec_dot_iq2_s_q8_1>(
-                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
-                expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            if (ggml_sycl_moe_iq_slm_enabled()) {
+                launch_mul_mat_vec_q_moe_iq_slm<uint64_t, 1024, QI2_S/2, block_iq2_s, VDR_IQ2_S_Q8_1_MMVQ, vec_dot_iq2_s_q8_1_slm>(
+                    iq2s_grid, vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            } else {
+                launch_mul_mat_vec_q_moe<QK_K, QI2_S/2, block_iq2_s, VDR_IQ2_S_Q8_1_MMVQ, vec_dot_iq2_s_q8_1>(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            }
             return true;
         case GGML_TYPE_IQ3_XXS: {
             static const bool use_slm = []() {
@@ -3195,9 +3362,15 @@ bool ggml_sycl_mul_mat_vec_q_id(
             return true;
         }
         case GGML_TYPE_IQ3_S:
-            launch_mul_mat_vec_q_moe<QK_K, QI3_S/2, block_iq3_s, VDR_IQ3_S_Q8_1_MMVQ, vec_dot_iq3_s_q8_1_adapter>(
-                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
-                expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            if (ggml_sycl_moe_iq_slm_enabled()) {
+                launch_mul_mat_vec_q_moe_iq_slm<uint32_t, 512, QI3_S/2, block_iq3_s, VDR_IQ3_S_Q8_1_MMVQ, vec_dot_iq3_s_q8_1_slm>(
+                    iq3s_grid, vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            } else {
+                launch_mul_mat_vec_q_moe<QK_K, QI3_S/2, block_iq3_s, VDR_IQ3_S_Q8_1_MMVQ, vec_dot_iq3_s_q8_1_adapter>(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            }
             return true;
         case GGML_TYPE_IQ1_S:
             launch_mul_mat_vec_q_moe<QK_K, QI1_S, block_iq1_s, VDR_IQ1_S_Q8_1_MMVQ, vec_dot_iq1_s_q8_1_moe>(

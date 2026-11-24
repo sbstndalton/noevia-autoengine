@@ -139,6 +139,8 @@ int g_ggml_sycl_bf16_ncols = 0;
 int g_ggml_sycl_indexer_tiled = 0;
 int g_ggml_sycl_indexer_dpas = 0;
 int g_ggml_sycl_gdn_cols = 0;
+int g_ggml_sycl_async_event_wait = 1;
+int g_ggml_sycl_async_h2d = 1;
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_mmid_q2_0 = 0;
@@ -510,6 +512,8 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_indexer_tiled = ggml_sycl_get_env("GGML_SYCL_INDEXER_TILED", 0);
         g_ggml_sycl_indexer_dpas = ggml_sycl_get_env("GGML_SYCL_INDEXER_DPAS", 0);
         g_ggml_sycl_gdn_cols = ggml_sycl_get_env("GGML_SYCL_GDN_COLS", 0);
+        g_ggml_sycl_async_event_wait = ggml_sycl_get_env("GGML_SYCL_ASYNC_EVENT_WAIT", 1);
+        g_ggml_sycl_async_h2d = ggml_sycl_get_env("GGML_SYCL_ASYNC_H2D", 1);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_mmid_q2_0 = ggml_sycl_get_env("GGML_SYCL_MMID_Q2_0", 0);
         g_ggml_sycl_mmid_stats = ggml_sycl_get_env("GGML_SYCL_MMID_STATS", 0);
@@ -652,6 +656,8 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_INDEXER_TILED: %d\n", g_ggml_sycl_indexer_tiled);
         GGML_LOG_INFO("  GGML_SYCL_INDEXER_DPAS: %d\n", g_ggml_sycl_indexer_dpas);
         GGML_LOG_INFO("  GGML_SYCL_GDN_COLS: %d\n", g_ggml_sycl_gdn_cols);
+        GGML_LOG_INFO("  GGML_SYCL_ASYNC_EVENT_WAIT: %d\n", g_ggml_sycl_async_event_wait);
+        GGML_LOG_INFO("  GGML_SYCL_ASYNC_H2D: %d\n", g_ggml_sycl_async_h2d);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_MMID_Q2_0: %d\n", g_ggml_sycl_mmid_q2_0);
         GGML_LOG_INFO("  GGML_SYCL_MMID_STATS: %d\n", g_ggml_sycl_mmid_stats);
@@ -7296,25 +7302,57 @@ catch (sycl::exception const &exc) {
   std::exit(1);
 }
 
-static bool ggml_backend_sycl_cpy_tensor_async(ggml_backend_t backend,
-                                               const ggml_tensor *src,
-                                               ggml_tensor *dst) try {
-    ggml_backend_sycl_context * sycl_ctx = (ggml_backend_sycl_context *)backend->context;
-    bool is_cpy_supported                = dst->buffer->buft == ggml_backend_sycl_buffer_type(sycl_ctx->device) &&
-                            ggml_backend_buffer_is_sycl(src->buffer);
-    GGML_SYCL_DEBUG("[SYCL] call %s", __func__);
-    GGML_SYCL_DEBUG("%s", debug_get_tensor_str(": dst", dst).c_str());
-    GGML_SYCL_DEBUG("%s", debug_get_tensor_str(" src", src).c_str());
-    GGML_SYCL_DEBUG(" is_cpy_supported=%d\n", is_cpy_supported);
-    if (is_cpy_supported) {
-        /*
-        DPCT1009:215: SYCL uses exceptions to report errors and does not use the
-        error codes. The original code was commented out and a warning string
-        was inserted. You need to rewrite this code.
-        */
-        const queue_ptr stream = sycl_ctx->stream(sycl_ctx->device, 0);
-        SYCL_CHECK(CHECK_TRY_ERROR((stream)->memcpy(
-            dst->data, src->data, ggml_nbytes(dst))));
+static bool ggml_backend_sycl_cpy_tensor_async(ggml_backend_t backend_src,
+                                               ggml_backend_t backend_dst,
+                                               const ggml_tensor * src,
+                                               ggml_tensor * dst) try {
+    if (!g_ggml_sycl_async_h2d || !ggml_backend_is_sycl(backend_dst)) {
+        return false;
+    }
+    if (!ggml_is_contiguous(src) || !ggml_is_contiguous(dst)) {
+        return false;
+    }
+    const size_t nbytes = ggml_nbytes(dst);
+    if (nbytes == 0 || nbytes != ggml_nbytes(src)) {
+        return false;
+    }
+    ggml_backend_sycl_context * dst_ctx = (ggml_backend_sycl_context *) backend_dst->context;
+    ggml_backend_buffer_t buf_src = src->view_src ? src->view_src->buffer : src->buffer;
+    ggml_backend_buffer_t buf_dst = dst->view_src ? dst->view_src->buffer : dst->buffer;
+    if (buf_src == nullptr || buf_dst == nullptr) {
+        return false;
+    }
+    if (buf_dst->buft != ggml_backend_sycl_buffer_type(dst_ctx->device)) {
+        return false;
+    }
+    const queue_ptr stream = dst_ctx->stream(dst_ctx->device, 0);
+
+    // Same-device SYCL -> SYCL async copy
+    if (ggml_backend_is_sycl(backend_src)) {
+        ggml_backend_sycl_context * src_ctx = (ggml_backend_sycl_context *) backend_src->context;
+        if (src_ctx->device == dst_ctx->device && buf_src->buft == ggml_backend_sycl_buffer_type(src_ctx->device)) {
+            SYCL_CHECK(CHECK_TRY_ERROR(stream->memcpy(dst->data, src->data, nbytes)));
+            return true;
+        }
+        return false;
+    }
+
+    // Synchronous CPU/host -> SYCL async H2D via per-device pinned USM staging ring
+    if (ggml_backend_dev_type(ggml_backend_get_device(backend_src)) == GGML_BACKEND_DEVICE_TYPE_CPU &&
+        ggml_backend_buffer_is_host(buf_src) && nbytes <= (4u << 20)) {
+        char * slot = dst_ctx->h2d_ring.acquire(stream, nbytes);
+        if (slot == nullptr) {
+            return false;
+        }
+        static bool logged_h2d = false;
+        if (!logged_h2d) {
+            logged_h2d = true;
+            GGML_LOG_INFO("[sycl-async-h2d] pinned USM staging ring active (32 MiB, max 4 MiB/copy)\n");
+        }
+        std::memcpy(slot, src->data, nbytes);
+        sycl::event ev;
+        SYCL_CHECK(CHECK_TRY_ERROR(ev = stream->memcpy(dst->data, slot, nbytes)));
+        dst_ctx->h2d_ring.commit((size_t) (slot - (char *) dst_ctx->h2d_ring.base), nbytes, ev);
         return true;
     }
 
@@ -7948,7 +7986,18 @@ static void ggml_backend_sycl_event_wait(ggml_backend_t backend, ggml_backend_ev
     sycl::event* sycl_event = static_cast<sycl::event*>(event->context);
 
     if (ggml_backend_is_sycl(backend)) {
-        SYCL_CHECK(CHECK_TRY_ERROR(sycl_event->wait()));
+        if (g_ggml_sycl_async_event_wait && event->device == backend->device) {
+            ggml_backend_sycl_context * sycl_ctx = (ggml_backend_sycl_context *) backend->context;
+            const queue_ptr & stream = sycl_ctx->stream(sycl_ctx->device, 0);
+            static bool logged_ew = false;
+            if (!logged_ew) {
+                logged_ew = true;
+                GGML_LOG_INFO("[sycl-async-event-wait] device-side ext_oneapi_submit_barrier active\n");
+            }
+            SYCL_CHECK(CHECK_TRY_ERROR(stream->ext_oneapi_submit_barrier({*sycl_event})));
+        } else {
+            SYCL_CHECK(CHECK_TRY_ERROR(sycl_event->wait()));
+        }
     } else
         GGML_ABORT("fatal error");
 } catch (sycl::exception const& exc) {
@@ -7964,9 +8013,7 @@ static ggml_backend_i ggml_backend_sycl_interface = {
     /* .get_tensor_async        = */ ggml_backend_sycl_get_tensor_async,
     /* .set_tensor_2d_async     = */ NULL,
     /* .get_tensor_2d_async     = */ NULL,
-    /* .cpy_tensor_async        = */ NULL, // ggml_backend_sycl_cpy_tensor_async,
-                                           // // TODO: update for the new
-                                           // interface
+    /* .cpy_tensor_async        = */ ggml_backend_sycl_cpy_tensor_async,
     /* .synchronize             = */ ggml_backend_sycl_synchronize,
     /* .graph_plan_create       = */ NULL,
     /* .graph_plan_free         = */ NULL,
