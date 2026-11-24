@@ -657,3 +657,33 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   | **`iso-mmvy4`** | **`+ GGML_SYCL_MOE_MMV_Y=4`** | `179.60` (`+3.8%`) | `20.24` (`+7.3%`) | `141.47` | **`-17.49 ms (-11.0%)`** | `42/56 (3.21)` | `374.7 ms` | near-tie tok 38 (`e083b74b5dce`) | **KEEP (`K7`)** |
   | **`iso-dpasf16`** | **`+ GGML_SYCL_FA_DPAS_F16=1`** | `183.10` (`+5.8%`) | `19.99` (`+5.9%`) | `137.00` | **`-21.96 ms (-13.8%)`** | `41/56 (3.05)` | `386.7 ms` | near-tie tok 38 (`e083b74b5dce`) | **KEEP (`K3` confirmed on FN too!)** |
   | **`iso-nmax5`** | **`+ --spec-draft-n-max 5`** | `186.29` (`+7.7%`) | **`21.19` (`+12.3%`)** | `148.64` | **`-10.32 ms (-6.5%)`** | **`44/57 (3.44)`** | `385.3 ms` | **64/64 EXACT (`MATCH_BASE`)** | **KEEP candidate (stack in `25d` at `TIMELINE=0`)** |
+
+---
+
+## 2026-11-24 09:31–10:20Z (`04:31–05:20 AM ET`): `25d3` Flash-Next 262K `f16` KV Champion Stack (`TIMELINE=0`) & `25b2`/`25b3` Split-KV 194K Status
+
+### `25d3` (Flash-Next 262K `f16` KV + `OMP_WAIT_POLICY=active`, `GGML_SCHED_TIMELINE=0`, `49,152` prompt, 64 tok)
+| Arm | Config | `pp` (tok/s) | `tg` (tok/s) | `ms/pass` | MTP `acc/drafted` (len) | Draft dur | Parity | Verdict |
+|---|---|---:|---:|---:|---|---:|---|---|
+| `base-notl` | `ASYNC=0, IQ_SLM=0, MMV_Y=1, DPAS_F16=0` | `160.31` | `19.62` | `160.55` | `44/54 (3.59)` | `397.8 ms` | base (`5051ae388106`) | Baseline (`TIMELINE=0`) |
+| `async-notl` | `+ ASYNC_EVENT_WAIT=1 + ASYNC_H2D=1` | **`177.80 (+10.9%)`** | `19.97` | `157.70` | `44/54 (3.75)` | `360.7 ms` | **64/64 EXACT (`MATCH_BASE`)** | **KEEP (`K2`)** |
+| **`champ-stack`** | **`+ IQ_SLM=1 + MMV_Y=4 + DPAS_F16=1 + mtp98k` (`n_max=4`)** | **`182.66 (+13.9%)`** | **`21.49 (+9.5%)`** | **`139.58 (-21.0 ms / -13.1%)`** | **`43/60 (3.39)`** | **`275.4 ms (-30.8%)`** | **64/64 EXACT vs `24b2` `base-r5q` (`1439490f09b7`)** | **NEW FN 262K `f16` CHAMPION** |
+| `champ-nmax5` | `+ --spec-draft-n-max 5` | `184.42` | `19.37` | `147.87` | `42/60 (3.10)` | `325.0 ms` | near-tie tok 22 (`e083b74b5dce`) | **DROP (`D17`)** |
+| `champ-mmvy8` | `+ MMV_Y=8` (`n_max=5`) | **`185.88 (+15.9%)`** | `20.43` | `140.18` (`-7.7 ms` vs `champ-nmax5`) | `42/60 (3.21)` | `282.3 ms` | **64/64 EXACT (`MATCH_BASE`)** | Test `MMV_Y=8` on `n_max=4` in `25e`! |
+
+### `25b2` / `25b3` (27B `f16` 262K Split-KV `split160k-194k` @ `194,560` tokens) — **`BLOCKED` (2 repair rounds spent; fix ready in `speed-r5-w3`)**
+- `25b2` (`r5-w`, `752f4a64`, Round 1): fixed `Meta` view-of-view + tile-split VRAM reuse (**ready GPU0 VRAM dropped `15,092 -> 14,662 MiB`, `-430 MiB`!**); failed at token 163,841 because `ggml-backend-meta.cpp:1910` `compute_headroom=16` (`1024` tensors = `376,832` B) missed by 1 tensor (`377,200` B needed).
+- `25b3` (`r5-w2`, `6f462d63`, Round 2): `Meta` `compute_headroom=128` fixed (`alloc_graph` passed, `nodes=24570, splits=770`, took `97s` at `tile=4096`), then hit `ggml-cpu/ops.cpp:5485` because `llm_graph_input_mem_hybrid::set_input` (27B hybrid memory) did not call `set_input_k/v_idxs_cold` or check `split_kv_active` in `can_reuse`.
+- **Root cause fixed & pushed (`speed-r5-w3`)**: updated `llm_graph_input_mem_hybrid::set_input` + `can_reuse`, rebuilt & SHA256-verified in `autoengine-llama:5f60181-speed-r5-w`, staged `25b4` with `LLAMA_KV_HOST_GPU_TILE=16384` (4x fewer splits, ~5s realloc). Holding `25b4` per 2-repair-round budget awaiting manager clearance.
+
+---
+
+## 2026-11-24 10:21–10:36Z (`05:21–05:36 AM ET`): `25e` Flash-Next 262K `f16` KV — **`GGML_SYCL_MOE_MMV_Y=8` (`K8`, `-10.50 ms/pass` / `-7.3%`)**
+- 49,152 prompt, 64 tok, `GGML_SCHED_TIMELINE=0`, `OMP_WAIT_POLICY=active`, `n_max=4`, `ASYNC=1 + IQ_SLM=1 + DPAS_F16=1 + mtp98k`:
+  | Arm | `MMV_Y` | `pp` (tok/s) | `tg` (tok/s) | `ms/pass` | MTP `acc/drafted` (len) | Draft dur | Verdict |
+  |---|---:|---:|---:|---:|---|---:|---|
+  | `champ-y4` | `4` | `182.87` | `20.95` | `143.17` | `43/60 (3.39)` | `264.3 ms` | baseline (`9a9617000341`) |
+  | **`champ-y8`** | **`8`** | **`183.90`** | **`21.58 (+3.0%)`** | **`132.67 (-10.50 ms / -7.3%)`** | `42/56 (3.21)` | `282.2 ms` | **KEEP (`K8`) — NEW FN 262K `f16` CHAMPION (`-27.9 ms/pass` vs `25d3` `base-notl`!)** |
+- **Key findings from `champ-y8` log**:
+  1. `SYCL1` still has **`1,865 MiB` free VRAM** (`SYCL0` peak `14,724 MiB`, `776 MiB` under cap) -> raise MoE cache `7400,3800` -> `7900,5100` (`13,000 MiB`, `+1.8 GiB` resident experts) + test `PIN_FRAC=0.25` in `25f`.
+  2. `sycl-moe-iq-slm` and `sycl-moe-iq3-slm` (all 96 gate/up tensors) are still hardcoded at `mmv_y=4`! Extending `mmv_y=8` to both SLM kernels in `speed-r5-x` halves WG count + SLM codebook reloads across the other 2/3 of MoE ops.
