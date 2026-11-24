@@ -870,3 +870,15 @@ df025            | 49152-1: pp=184.95 tg=9.35 ms/pass=337.05 acc=44/57 sha=5051a
 4.43.009.567 I slot print_timing: id  0 | task 0 |        eval time =    6741.09 ms /    64 tokens (  107.00 ms per token,     9.35 tokens per second)
 4.43.009.598 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     18     18, #gen drafts =     18, #acc drafts =    16, #gen tokens =     57, #acc tokens =    44, #mean acc len = 3.44, #acc rate/pos = (0.889, 0.722, 0.500, 0.333), dur(b,g,a) = 0.013, 252.768, 0.246 ms
 === 2026-11-24T18:42:47Z end rc=0 reason=none dur=301s
+
+### Chain 1200-speed5-26b-27b-f16-recall233k (2026-11-24T19:10:12Z) — DONE
+26.12.465.947 I slot print_timing: id  0 | task 0 | prompt eval time = 1514889.36 ms / 232782 tokens (    6.51 ms per token,   153.66 tokens per second)
+26.12.465.950 I slot print_timing: id  0 | task 0 |        eval time =   33822.40 ms /   161 tokens (  211.39 ms per token,     4.73 tokens per second)
+=== 2026-11-24T19:10:11Z end rc=0 reason=none dur=1594s
+
+### Chain 1200-speed5-26c-27b-f16-profile194k (2026-11-24T19:26:27Z) — DONE
+prof152k-194k    | 194560-1: pp=219.09 tg=7.77 ms/pass=241.24 acc=8/12 sha=ba0c30897998 | BASELINE | NO_REF
+prof152k-194k    | 194560-1: pp=219.09 tg=7.77 ms/pass=241.24 acc=8/12 sha=ba0c30897998 | BASELINE | NO_REF
+15.04.943.235 I slot print_timing: id  0 | task 0 | prompt eval time =  888041.38 ms / 194560 tokens (    4.56 ms per token,   219.09 tokens per second)
+15.04.943.237 I slot print_timing: id  0 | task 0 |        eval time =    1929.94 ms /    16 tokens (  128.66 ms per token,     7.77 tokens per second)
+=== 2026-11-24T19:26:18Z end rc=0 reason=none dur=917s
