@@ -398,3 +398,19 @@ Cloned read-only to `/srv/noevia-models/b50-scratch/speed5/ref/project-maya` and
    - Speculative verification is exact; test MTP `n_max=5..6` & hybrid `draft-mtp,ngram-mod` at 49K+ once CPU MoE + prompt-warm land.
 4. **KV-Spill (`src/hy4/hy4_spill.hpp`)** -> **N/A / SKIP**:
    - Both Qwen3.8-27B (`262,144`, `h=0`, `14.28 GiB` GPU0) and Flash-Next (`262,144`, `4.64 GiB` `q8_0` KV) already fit 100% of `q8_0` KV in GPU VRAM at full native max context without YaRN or SSD/host spill.
+
+### 2026-11-24 — Claude Opus 5.5 takes over (B50 engine speed agent). `21a` fix + `21c` (`speed-r5-o`, 15.5G offline-prod, Flash-Next 262K, `49152-1`)
+- **`21a` rc=6 root cause**: `[sycl-moe-iq3-slm]` is logged on the first MoE MMVQ launch (decode), but the job used it as a LOAD marker. Fix #1: moved it to the runtime marker (21c). Fix #2 (still needed): in the no-cache arms the marker never appears (the IQ3_XXS SLM path is only hit through the cache-slot path), so those arms ended rc=6 after a valid measurement; future no-cache arms check `sycl-indexer-dpas` only.
+- Results (all 64/64 token match, `sha=9a9617000341`):
+
+| Arm | pp | tg | ms/pass | acc |
+|---|---:|---:|---:|---|
+| `base-o-t16` (no cache, `--fit`, FLAT on) | 142.68 | **17.29** (+15.5% vs 19b r5-m 14.97) | n/a | 56 drafted |
+| `base-o-t24` | 149.33 | 15.54 | n/a | 56 drafted |
+| `pwarm-bal-t24` (cache, `-ts 58,42`, DEV 8800,6600, prompt-warm) | 124.76 | 13.79 | 217.61 | 43/59 |
+| `pwarm-ub1024-t24` | 172.12 | 14.78 | 202.94 | 43/53 |
+
+- **Verdicts**: `-t 24` still loses to `-t 16` on decode even with FLAT (E-cores). Prompt-warm at `-t 24` loses to 20c2 `cache-neg-ub1024 -t 16` (17.56): DROP prompt-warm at t24 (retest only at t16 if 21d shows cache headroom). KEEP r5-o base t16 (FLAT): new no-cache best, 17.29 tg.
+- arcint (docs/concepts.md section 4): our scheduler already overlaps GPU hits with CPU misses (sched prefetch of the next split's inputs); the lazy read of the 27 GiB `per_layer_token_embd` is already on (`lazy read enabled` in the log). Ports still open: on-device residency lookup (cuts the 48 host round trips per pass when a layer has no miss), doorbell CPU-miss tier, pair ordering. Decide after the 21d miss-layer counts.
+- Oceanus (adaptive KV streaming): SKIP. It is CUDA-only; q8_0 KV already fits on-card at 262,144 for both models; streaming dense KV per token over PCIe would cost more than the expert room it frees at 49K.
+- `speed-r5-p` (`1de4d4fb` + `5474f1ed`, N5 build, `test-moe-cpu-mr` 43,008,000 bytes bitwise equal): Project Maya AVX2 rows_mr CPU expert kernels (`GGML_CPU_MMID_MAYA`, default on with MULTIROW) + `llama_moe_cache` miss-layer counters. Queued `21d` (maya off / on / on+flat, 20c2 best config, t16).
