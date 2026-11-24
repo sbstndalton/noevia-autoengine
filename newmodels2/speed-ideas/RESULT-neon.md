@@ -764,3 +764,20 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
   | `t8-adapt1` | `SYCL1` / `7400,3800` | — | — | — | — | — | `14,700` | Interrupted by 13:07Z transient memwatch PSI=9 spike (host 47 GiB free -> `PAUSE.cleared-1308`) |
   | **`t8-adapt0`** | **`SYCL1` (`2305.7 MiB`) / `7400,3800`** | **`185.03`** | **`25.28`** | **`124.62`** | **`44/54 (81.5%, len 3.59)`** | **`252.2 ms (14.84)`** | `14,725` | **KEEP CHAMPION (`K11`) — +28.8% tg / -35.9 ms/pass vs `base-notl`! Only 4.7 tok/s from 30+!** |
   | `draft-gpu0` | `SYCL0` (`2305.7 MiB`) / `4000,7200` | `177.78` | `22.83` | `131.43` | `43/59 (72.9%, len 3.39)` | `274.3 ms (15.24)` | `14,729` | **DROP (`D25`) — `-9.7% tg / +6.81 ms/pass / -7.25 pp` (cross-GPU `h_nextn` hop + loses 3.4 GiB Gen5 x8 cache on `SYCL0`)** |
+
+---
+
+## 2026-11-24 13:25–13:41Z (`08:25–08:41 AM ET`): `25k` (Flash-Next 262K `f16` `-t 12/-t 16` + `TIMELINE=3` Breakdown of `25.28 tok/s` Champion)
+- 49,152 prompt, 64 tok, `speed-r5-y` (`ADAPT_SWAPS=0`, `IQ_SLM=1`, `MMV_Y=8`, `DPAS_F16=1`, `mtp98k`):
+  - `t16-adapt0` (`-t 16`): `183.03 pp / 23.67 tg / 126.72 ms/pass`, MTP `43/58`, 64/64 exact vs `t8-adapt0-ref` -> **DROP (`D26`)**: `-t 8` (8 P-cores, `25.28 tg / 124.62 ms/pass`) beats `-t 16` (E-core barrier stragglers). (`t12-adapt0` was interrupted by transient memwatch PSI=10 spike at 13:31Z; host 50.3 GiB free.)
+  - `t8-tl3` (`-t 8`, `TIMELINE=3`): **`183.09 pp / 24.30 tg / 129.62 ms/pass`**, MTP `44/59`, GPU0 `14,725 MiB` — exact `rows=5` verify breakdown (`wall = 116.1 ms`):
+    - **`gpu_wait = 70.2 ms (60.5%)`**, **`cpu = 22.0 ms (19.0%)`**, **`launch = 18.5 ms (15.9%)`**, **`tail_wait = 2.9 ms`**, **`upload = 0.96 ms (98 KB, down from 31.26 MB!)`**, `d2d = 0.74 ms`, `pf_issue = 0.39 ms`, `h2d = 0.20 ms`.
+    - Draft (`sched=4`, `rows=1`): `2.39 ms/step` (`launch=0.50 ms`, `tail_wait=1.80 ms`), plus a `104.9 ms` one-time stall on `rows=2` (`launch=80.5 ms, host_gap=20.9 ms`) during realloc/switch.
+
+---
+
+## 2026-11-24 14:32–14:43Z (`09:32–09:43 AM ET`): `25l` (Flash-Next 262K `f16` `glufused-t8` / `pmin-04` — DROP `D27`, `D28`)
+- 49,152 prompt, 64 tok, `speed-r5-y` (`-t 8`, `ADAPT_SWAPS=0`, `TIMELINE=0`):
+  - `glufused-t8` (`GGML_CPU_MMID_GLU_FUSED=1`): `171.20 pp / 21.60 tg / 126.83 ms/pass`, MTP `41/56`, `sha=e083b74b5dce` -> **DROP (`D27`, slower than `t8-adapt0` `185.03 pp / 25.28 tg / 124.62 ms/pass`)**.
+  - `pmin-04` (`--spec-draft-p-min 0.4`): `181.52 pp / 22.74 tg / 131.95 ms/pass`, MTP `43/64` (`67.2%`, more wasted drafts) -> **DROP (`D28`, keep `p_min=0.5`)**.
+  - (`ngram-mtp` interrupted mid-run by transient memwatch PSI spike.)

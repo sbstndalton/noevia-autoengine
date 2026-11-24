@@ -1,0 +1,24 @@
+#!/bin/bash
+# evalq: timeout=3600 est=18 idle=3000 lock=yes containers=eval-srv-ladder-speed5-27b-g262-ac
+# Priority #1 Owner Split-KV Stage 2 on speed-r5-ac:
+#   Step 1 (~2 min): split32k-49k (HOT_CELLS=32768 @ 49,152 tokens -> 16,384 cold RAM tokens; proves zero-copy Meta hot-FA + cold prefill + live parallel GPU||CPU LSE decode!)
+#   Step 2 (~10 min): split160k-194k (HOT_CELLS=163840 @ 194,560 tokens vs 25b h6-194k pp=145.97 / tg=4.19 / ms/pass=501.44 / sha=87ab5d90d5ec)
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e OMP_WAIT_POLICY=active"
+
+echo "=== STEP 1: split32k-49k (49,152 tokens, 16K cold RAM) ==="
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=900 SPEED5_CONTINUE_ON_ERR=0 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-ac 27b-f16-s32k \
+  "split32k-49k|$EBASE -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=32768|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV"
+
+echo "=== STEP 2: split160k-194k (194,560 tokens, 30K cold RAM) ==="
+TIMING_SIZES="194560" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=2400 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-ac 27b-f16-deep194k \
+  "split160k-194k|$EBASE -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=163840|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ac
+for sub in timing-27b-f16-s32k-split32k-49k timing-27b-f16-deep194k-split160k-194k; do
+  echo "=== $sub LOG ==="
+  grep -hE "KV buffer size|\[kv-split-hotcold\]|\[fattn-dpas-f16\]|\[cpu-fa-f16-grouped\]|statistics        draft-mtp:|prompt eval time|eval time|GPU0 VRAM|META-GET-NONCONTIG|failed|abort" "$RES/$sub/server.log" 2>/dev/null | tail -n 30 || true
+done

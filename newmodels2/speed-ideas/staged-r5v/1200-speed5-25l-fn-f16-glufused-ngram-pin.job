@@ -1,0 +1,22 @@
+#!/bin/bash
+# evalq: timeout=2400 est=15 idle=1800 lock=yes containers=eval-srv-ladder-speed5-fn262k-y
+# Flash-Next 262K f16 KV @ 49,152 (speed-r5-y, -t 8, ADAPT_SWAPS=0):
+#   1) glufused-t8:  re-test GGML_CPU_MMID_GLU_FUSED=1 on -t 8 + OMP active + ADAPT_SWAPS=0 (cuts cpu=22ms?)
+#   2) ngram-mtp:    test --spec-type ngram-mod,draft-mtp (already in engine, zero SSD!) vs draft-mtp
+#   3) pmin-04:      test --spec-draft-p-min 0.40 + n_max 4 on our faster 124.6ms/pass stack
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304"
+A8="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-y fn-f16-25l \
+  "glufused-t8|$CBASE -e GGML_CPU_MMID_GLU_FUSED=1|$A8|adapt_swaps=0|cpu-mmid-glu-fused" \
+  "ngram-mtp|$CBASE -e GGML_CPU_MMID_GLU_FUSED=0|$A8 --spec-type ngram-mod,draft-mtp|adapt_swaps=0|MTP draft head trimmed" \
+  "pmin-04|$CBASE -e GGML_CPU_MMID_GLU_FUSED=0|$A8 --spec-draft-p-min 0.4|adapt_swaps=0|MTP draft head trimmed"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-y
+for a in glufused-t8 ngram-mtp pmin-04; do
+  echo "=== $a ==="
+  grep -hE "statistics|prompt eval time|eval time" "$RES/timing-fn-f16-25l-$a/server.log" 2>/dev/null | tail -n 8 || true
+done
