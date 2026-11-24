@@ -3328,6 +3328,12 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         const int64_t n_cold = k_cold->ne[2];
         const int64_t H      = q->ne[1];
         const int64_t rk2    = H / HKV;
+        // Meta downloads require a contiguous source (qwen35 Qcur is a strided slice of fused Q+gate).
+        // Making q contiguous BEFORE q_h ensures Meta owns the contiguous tensor for both hot_lse and cold download.
+        if (!ggml_is_contiguous(q)) {
+            q = ggml_cont(ctx0, q);
+            ggml_backend_sched_set_tensor_backend(sched, q, ggml_backend_sched_get_backend(sched, 0));
+        }
         if (n_tokens >= kv_host_gpu_min && backend_kv_gpu != nullptr &&
                 (k->type == GGML_TYPE_F16 || k->type == GGML_TYPE_Q8_0) &&
                 (k_cold->type == GGML_TYPE_F16 || k_cold->type == GGML_TYPE_Q8_0)) {
@@ -3373,8 +3379,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                 if (mstate < 0) continue;
 
                 if (q_grouped == nullptr) {
-                    ggml_tensor * q_meta_cont  = ggml_is_contiguous(q) ? q : ggml_cont(ctx0, q);
-                    ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q_meta_cont));
+                    ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
                     ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
                     ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
                     q_grouped = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
@@ -3467,8 +3472,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                 ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
                 return t;
             };
-            ggml_tensor * q_meta_cont = ggml_is_contiguous(q) ? q : ggml_cont(ctx0, q);
-            ggml_tensor * q_cpu = on_cpu(ggml_cont(ctx0, q_meta_cont));
+            ggml_tensor * q_cpu = on_cpu(ggml_cont(ctx0, q));
             ggml_tensor * mask_cold = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_cold, n_tokens,
                     kq_mask->nb[1], (size_t) n_hot * ggml_type_size(kq_mask->type))));
             ggml_build_forward_expand(gf, q_cpu);
