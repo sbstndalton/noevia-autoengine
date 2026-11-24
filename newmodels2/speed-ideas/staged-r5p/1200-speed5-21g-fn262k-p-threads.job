@@ -1,0 +1,15 @@
+#!/bin/bash
+# evalq: timeout=5400 est=35 idle=4800 lock=yes containers=eval-srv-ladder-speed5-fn262k-p
+# r5-p best config: decode thread count for the CPU MoE-miss splits (overhead test). 49152, 64 tokens.
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e LLAMA_MOE_CACHE_DEV_MIB=9200,5600 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e GGML_SCHED_TIMELINE=4"
+A="--cpu-moe --moe-cache-mib 14800 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-p fn262k-p-thr \
+  "t16|$C0|$A -t 16|llama_moe_cache|" \
+  "t8-tb16|$C0|$A -t 8 -tb 16|llama_moe_cache|" \
+  "t12-tb16|$C0|$A -t 12 -tb 16|llama_moe_cache|" \
+  "t4-tb16|$C0|$A -t 4 -tb 16|llama_moe_cache|"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-p
+for a in t16 t8-tb16 t12-tb16 t4-tb16; do echo "=== TL $a ==="; grep -E "sched_timeline: sched=2 rows=5 " "$RES/timing-fn262k-p-thr-$a/server.log" | tail -n 2 | cut -c1-330 || true; done

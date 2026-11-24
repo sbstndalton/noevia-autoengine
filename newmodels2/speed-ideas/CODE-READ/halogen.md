@@ -1,0 +1,9 @@
+# halogen-flash-server (peonist-ai) — code read 2026-11-23
+Clone: .../code-read/halogen. Closed engine; repo = docs/flags/deploy/tools only (71 files). There is NO kernel/engine code to read. What is concrete is `docs/FLAGS.md` (defaults that encode design) and `tools/bench-serving.py`.
+
+## M1. Prompt lookup beside MTP (`HALOGEN_PLD=3,3`: N=3-token match, K=3 draft) and speculation grouping (`HALOGEN_SPEC_GROUP=4`) — same as sfnx/MTPLX M1; their numbers 116 tok/s code edit, 80 tool calls vs 93/67 plain (docs README). "byte-identical to serial greedy since it only proposes".
+## M2. Prompt-cache design (`HALOGEN_CACHE_INPLACE=1`, `CACHE_SNAP3=1`, `CACHE_BRANCHES=2`, `CACHE_STAGE=2`)
+INPLACE: attention KV stays where it is (append-only; roll back by truncation) and only the small position-free recurrent state (~110 MB at any context) is saved per resume point; SNAP3 additionally saves at the START of the last user message ([doc][q1] -> [doc][q2] resumes at doc end); BRANCHES keeps resume points for 2 branches of one conversation (3 for fan-out); STAGE=2 copies through a 64 MiB pinned staging buffer. Ours: `create_checkpoint` already snapshots at user-message starts/last user message (server-context.cpp ~4590-4640) and GDN checkpoint 150 MiB. Missing only: branch-aware retention (our checkpoint list evicts by distance, `checkpoint_min_step`). Port S. Exact.
+## M3. `HALOGEN_MAX_TOK=32768` single prefill call sized 9 GB scratch; "do not raise to native context": same trade as our `-ub 512` finding.
+## M4. `HALOGEN_KV8` opt-in (numeric) = our q8_0 KV. `HALOGEN_DN_STATE=fp32` flag shows their recurrent state is stored reduced by default (lossy) - do not copy.
+## M5. tools/bench-serving.py: agent-turn replay benchmark (30-96K contexts, 800-3000 token tool results); adopt as a harness shape (see notes/HALOGEN-NOTES.md #3), no engine gain.

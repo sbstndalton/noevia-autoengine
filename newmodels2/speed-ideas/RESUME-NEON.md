@@ -1,18 +1,19 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-- Updated: 2026-11-24T01:55Z by Claude Opus 5.5 (took over from Gemini Neon).
-- **Owner priority order (binding)**: #1 max native context 262,144 (no YaRN, q8_0 KV) + speed at depth for 27B and Flash-Next -> #2 speed at 49,152 (Flash-Next decode, target 25-30) -> #3 cheap bisect.
+- Updated: 2026-11-24T02:45Z by Claude Opus 5.5 (took over from Gemini Neon).
+- **Owner priority order (binding, updated 2026-11-24)**: #1 max NATIVE context with **f16/bf16 KV (never quantise KV; q8_0 = fallback comparison only)**, zero or few host-KV layers, speed at depth, for 27B and Flash-Next; where f16 does not fit 262,144, report the largest native context that fits (app-level compaction takes over; engine compaction only if cheap, e.g. checkpoint/state reuse) -> #2 speed at 49,152 (Flash-Next decode, target 25-30) -> #3 cheap bisect. Owner rule 2026-11-24: early-abort flat arms (EARLY_ABORT=1 in speed5-screen.sh), log accepted/drafted/% for every run.
 - Branch `speed-ideas-5` (worktree `~/noevia-work/wt/speed-ideas-5`) @ `5474f1ed`, pushed. Commit identity: `-c user.name="Claude Opus 5.5" -c user.email=claude@noevia.local`.
 - Latest image `autoengine-llama:5f60181-speed-r5-p` = r5-o + Project Maya AVX2 CPU expert kernels (`GGML_CPU_MMID_MAYA`, default on with MULTIROW) + MoE cache miss-layer counters (`LLAMA_MOE_CACHE_LOG_EVERY`). Conf `ladder-speed5-fn262k-p` (smoked in 21d). Lib build: `cd wt/speed-ideas-5 && n5run -- "bash engine/build-speed5-lib.sh"`, then scp libs from `daserver:/mnt/nvme_pool/noevia-build/home/wt/speed-ideas-5/out/speed5-lib/` into `/srv/noevia-models/b50-scratch/speed5/docker-r5X/` and `docker build` FROM the previous image (n5run does NOT sync outputs back).
 - **Best measured (all exact 64/64 tokens)**:
-  - Flash-Next 262K, 49,152: **174.3 pp / 17.81 tg** (21d maya-on, cache 14.8 GiB, `-ub 1024 -t 16 -ts 50,50`). No-cache best: 142.7 / 17.29 (21c r5-o t16).
+  - Flash-Next 262K, 49,152: **172.3 pp / 18.00 tg** (21f; 21d 174.3 / 17.81), cache 14.8 GiB, `-ub 1024 -t 16 -ts 50,50`, conf `ladder-speed5-fn262k-p`, job 21f env. 194,560: **151.84 pp / 13.95 tg** (21f, +16% vs 19b). No-cache best: 142.7 / 17.29 (21c).
   - 27B 262K: 49K 495.41 / 30.08, 214K 338.67 / 19.24 (19c); recall 10/10 at 232.8K (17e).
   - Flash-Next 262K recall 9/10 at 232.8K (14e, older image).
 - Key finding (21d): decode hit rate only 77-80%; 92-95% of layers have a CPU miss every pass. Lever = hit rate (adaptation/pin policy) + CPU miss speed, not host round trips.
 - `-t 24` loses to `-t 16` (21c). Prompt-warm at t24 lost (21c).
-- Queue: `21e` (cache adaptation: PIN_FRAC 0.6/0.2, ADAPT_EVERY 8/2, SWAPS 2/8, prompt-warm at t16; 256 decode tokens).
-- Next: keep the best 21e policy; rerun 194K depth with r5-p best config (#1); then Q8_0 quality check of hc_* BF16 matrices (cuts ~0.6 GiB dense decode reads, needs token parity or KL); llama-layer-cos on N5.
+- 21e: faster cache adaptation lifts hit 74->84% but ms/pass flat (uploads cost what CPU saves): keep defaults; prompt-warm DROPPED.
+- 21f timeline: CPU miss splits = 86-100 of ~175 ms/pass, ~18x off RAM bandwidth -> dispatch overhead. Queue: `21g` decode threads (-t 16/8/12/4, -tb 16).
+- Next: if 21g confirms overhead, write a fused CPU MoE-miss op (one dispatch per layer, per-expert gate+up+SwiGLU+down rows, bitwise-equal test). hc_* Q8_0 requant is lossy -> not pursued (owner call). llama-layer-cos on N5 still open.
 - Production llama-1 OFFLINE (flag present); gpu2 auto-raises budget to 15.5G while the flag exists.
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

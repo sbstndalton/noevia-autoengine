@@ -287,3 +287,19 @@ https://github.com/marfrit/arcint (Apache-2.0, C++, active 2026-11-22). Intel Ar
 - Follows Strata and FreeToken for MoE expert serving. Key docs: docs/concepts.md (engine ideas by mechanism with measured effect, code location, what was tried and rejected), docs/llama-engine.md, DESIGN.md, docs/campaigns/research-reference-audit.md.
 - Relevance: same hardware family and same model as our Flash-Next work. OpenCL backend, not SYCL, but kernels/patches may port. Read concepts.md first.
 STATUS: logged, not started (inference paused). HIGH PRIORITY read when engine restarts: Flash-Next 53.8 tok/s at 4k, 24.6 at 131k on one B70 vs our 14-15 at 49K.
+
+## Strata-HotRod (owner idea 2026-11-24, code read)
+https://github.com/sangharshadhyeta/Strata-HotRod (MIT, C++, fork of Strata by Niko1221, pushed 2026-11-23). CUDA/RTX 3060 12 GB, no SYCL.
+- Qwen3.8-Flash-Next 125B IQ3_S (78 GB) on 12 GB VRAM + 30 GB RAM, experts streamed from SSD: claimed 50-70 tok/s at 131K ctx (short answers; README has long-prompt table), 262K fits. UD-Q4_K_XL 111 GB: 15-25 tok/s. Third-party benchmark: scorbo2/ai-playground benchmarking.
+- Technique: three tiers hot (GPU) / warm (RAM) / cold (SSD); spreads experts over card, RAM and SSD and predicts ahead which to read (learners, "still cold" caveat); saved-state resume: 0.4 s to pick up a 45K-token conversation.
+- Relevance: same model as our Flash-Next work. Expert placement + lookahead prefetch + saved-state resume are portable ideas (our cache already ~77-80% decode hit, nearly every layer has a CPU expert). Compare its tier policy and predictor to our LRU cache. Read README sections "How it works" and the speed table first. Claims unverified.
+
+## Code/docs read 2026-11-24 (owner: "look at the code")
+- It HAS a SYCL port (`sycl/`, engine 0.1.39-sycl) with Intel Arc results: bench/results/2026-10-04-community-2x-arc-pro-b60/ (2x B60 24 GB, Flash-Next IQ2_XS all experts resident: 55-72 tok/s decode, 425-445 pp tok/s at 2K, MTP --spec 4 --spec-min-p 0.5, accept 71-98%). Docs: docs/INTEL.md, INTEL_ARC.md, A770_SPEC.md, perf-ideas.md, PREDICTOR-EXPERIMENTS.md, DISJOINT_EXPERT_CACHE.md, KV_PREFETCH.md, EXCHANGE_ROTATION.md, VRAM_ELASTIC.md, SCHEDULER.md.
+- DISJOINT EXPERT CACHE (STRATA_DISJOINT_ADAPT=1): with two GPUs the primary cache promotes experts the helper card already holds; ~1,900-2,000 duplicate slots. Guard = never promote an expert the other card holds (live holds() check). Measured +15.5% generation (81.5 -> 94.1 tok/s), exact. DIRECTLY relevant to our 2-card expert cache.
+- Predictor (PREDICTOR-EXPERIMENTS.md): router reuse = 74% top-4 accuracy at 1 layer lead; published linear predictor 89%; but most live predictor/read-ahead arms were NEUTRAL or negative (late reads, floods). Only WINS: read-ahead gated by its own measured use-rate vs drive load; GPU look-ahead replaces CPU router recompute (48.1 -> 47.2 ms/window); masking resident experts before top-k (CPU-pick accuracy 51 -> 62-69%). Lesson: lead time, not recall, is the limit.
+- KV prefetch on a separate stream overlapped with prefill: -4-5% prefill at 32K/64K, none at 8K, no decode gain.
+- Host-GPU doorbell: "wait for rings" 186.8 ms/round; kSpinMax 2000 in sycl/include/strata/sycl_doorbell.hpp dropped it to 72.9 ms (11.9 -> 25.1 tok/s) because the GPU does not see host flag stores during the spin kernel (risky). Look at how our CPU-expert handoff waits.
+- MTP drafts up to 3 tokens (2.4-3.2 tokens/pass); prompt-lookup drafting up to 5 tokens only where measured acceptance pays; GPU keeps router, shared experts, MTP layer, expert cache; CPU computes non-resident experts in place concurrently.
+
+STATUS: read; engine agent to test DISJOINT expert cache first (exact, +15.5% claimed), then doorbell/CPU-handoff wait, then look-ahead gating.

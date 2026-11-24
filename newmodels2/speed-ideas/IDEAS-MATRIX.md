@@ -74,3 +74,17 @@ Rules: real engine code with measured gain; every test prompt >= 49,152 tokens; 
 | W8 | outlier channels | Special outlier-channel handling in quant kernels | **DROP** | Top 1% input channels hold 1-2% of energy/error in all big matrices; only tiny Q8_0 ssm_alpha/beta show 10-15x peaks |
 | W9 | layer redundancy | Layer skip in draft/MTP passes via cosine | **NEEDS TEST**: weights show no dead layer (writer norm +-15%); probe `llama-layer-cos` written, uncompiled | N5 build + one 49K job |
 | W10 | PLE table | `per_layer_token_embd` 26.8 GiB (38% of file) | **NO ACTION** | Hashed n-gram row gather (160 values/row), already prefetched; no VRAM or decode-bandwidth cost |
+
+## Dropped arms log (owner rule 2026-11-24: end a test as soon as it shows no gain; one line per dropped arm; screens use EARLY_ABORT=1 via tools/speed5-early-abort.py)
+| D1 | r5-o | `-t 24` decode threads (with FLAT work-stealing) | **DROP** | 21c 49K: 15.54 tg vs 17.29 at `-t 16` (E-cores) |
+| D2 | XeMaya | Prompt-routed MoE cache warming (`LLAMA_MOE_CACHE_PROMPT_WARM=1`) | **DROP** | 21c 13.79/14.78 tg at t24; 21e t16 188.1 ms/pass vs 180.9, decode hit 70% vs 74% |
+| D3 | Strata/arcint | Faster cache adaptation (ADAPT_EVERY 2, SWAPS 8, PIN_FRAC 0.2/0.6) | **DROP (neutral)** | 21e: hit 74->84% but ms/pass 179.9-181.3 vs 180.9; 3-4 GiB extra uploads cancel the CPU savings |
+| D4 | arcint | On-device residency lookup (skip host round trip for all-hit layers) | **DROP at this cache size** | 21d/21f: 92-95% of layers have a miss every pass, so almost no layer could skip the host |
+| D5 | Oceanus | Adaptive KV streaming from RAM | **SKIP** | CUDA-only; q8_0 KV fits on-card at 262,144 for both models |
+| D6 | Strata-HotRod | Stand-in experts (replace a missing expert by a resident one) | **REJECT (lossy)** | changes answers; exact re-check ~25% slower per their docs |
+| D7 | Strata-HotRod | Probabilistic draft acceptance | **REJECT (lossy under greedy parity)** | accepts drafts the target would not pick |
+| D8 | Strata-HotRod | Disjoint expert slots across two GPUs | **N/A** | `-sm layer`: each layer cached only on its own card, no duplicates |
+| H1 | Strata-HotRod / arcint 0042 | Look-ahead async upload of predicted layer l+1 experts into GPU slots on a second queue | **CANDIDATE (after CPU-miss fix)** | their 1-layer guess covers 85-88% of off-card experts; sync uploads cancelled the 21e hit gain, async may not |
+| D9 | Strata-HotRod | STRATA_DISJOINT_ADAPT (no duplicate slots across GPUs) | **N/A (checked in code)** | each layer is cached on exactly one card in llama_moe_cache; duplicates cannot occur |
+| D10 | thread sweep | -t 12 / -t 16 decode threads for CPU MoE misses | **DROP** | 21g: t16 167.8, t12 175.5 vs t4 157.9 ms/pass; CPU time flat across 4-16 threads |
+| D11 | memory | Container memory cap 54g instead of 40g (mmap expert eviction) | **DROP** | 21h: ~50 major faults / 15 s in decode at 40g; 54g 155.9 ms/pass = 21g 157.9 at 40g |

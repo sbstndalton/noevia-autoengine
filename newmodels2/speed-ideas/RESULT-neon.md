@@ -440,3 +440,81 @@ Cloned read-only to `/srv/noevia-models/b50-scratch/speed5/ref/project-maya` and
 - Parity: all three new arms equal the established 64-token reference `9a9617000341` (21d maya-on/off, 18d, 20b, 20c2) over all 64 tokens; the `ref` arm itself (same settings as 21d) flipped a near-tie at token 27 (extra token 2450 inserted), so the cache path is not run-to-run bit-stable over long answers. Beyond token 64 the arms diverge from each other (75 / 154).
 - **Verdict**: faster adaptation lifts the decode hit rate by ~10 points but **ms/pass does not move** (179.9-181.3 vs 180.9): the extra 3-4 GiB of PCIe uploads cost what the CPU saves. The tok/s spread is draft-acceptance noise, not engine speed. Keep defaults. Prompt-warm loses again (hit 70%, +7 ms/pass): DROP prompt-warm.
 - Next: timeline of the best config (where the ~170-180 ms/pass go) + the 194,560 depth run of the best config (priority #1).
+
+### 2026-11-24 — `21f` (`speed-r5-p` best config, 21d maya-on settings): timeline at 49K + depth 194,560 (priority #1) — **new best at both depths**
+- Job `1200-speed5-21f-fn262k-p-tl-depth` rc=0, 1610 s, `GGML_SCHED_TIMELINE=4`.
+- **`49152-1`: 172.32 pp / 18.00 tg**, 64/64 exact (`9a9617000341`). **`194560-1`: 151.84 pp (+16.2% vs 19b 130.63) / 13.95 tg (+16.7% vs 19b 11.95)** (`d7448e0ba853`, 65 drafted; no older r5-p reference at this depth, first-token tie at 194K was already known benign in 19b).
+- Decode hit 78.8-79.7%, 91-92% of layers with a CPU miss (same as 49K).
+- **Timeline per decode pass at 194K (rows=5)**: wall 168-183 ms = **cpu 86-100 ms** (49 CPU splits) + gpu_wait 57-61 ms + launch 14 ms + tail_wait 3 ms + h2d 2.8 ms; uploads ~1 ms. **The CPU miss experts are >50% of the pass.** Per pass ~232 missed expert reads (~400 MB) would take ~5 ms at RAM bandwidth, so the CPU path is ~18x off bandwidth: dispatch/barrier overhead (3 mul_mat_id + glu + adds per layer, 16 threads over ~5 experts), not bytes.
+- Next: thread-count screen for the decode CPU splits (`-t 8/12 -tb 16`), then a fused CPU MoE-miss op (one dispatch per layer: gate+up+SwiGLU+down per expert, Strata/arcint doorbell-style rows) if overhead is confirmed.
+
+### 2026-11-24 — MTP draft head: exact spec flags + acceptance for every Flash-Next run (answer to B50 manager / owner)
+- **Yes, every Flash-Next run above uses the model's own MTP draft head.** Conf `ladder-speed5-fn262k-o/-p` (derived from `ladder-flashnext-iq3xxs-2gpu-mtphead`) EXTRA: `--spec-type draft-mtp --model-draft /m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --spec-draft-n-max 4 --spec-draft-p-min 0.5 --spec-draft-n-ubatch 64 -ctkd q8_0 -ctvd q8_0` (draft depth up to 4 tokens per pass, drafts kept while p >= 0.5). Screens run with `REQUIRE_DRAFT=1` (an arm fails if nothing was drafted).
+- `acc=A/D` in the summaries = **accepted / drafted** tokens over the 64 (or 256) decoded tokens. "n/a" only where the arm hit the marker check before the summary line was written (21c base arms); "drafted=N" in the raw lines is D.
+
+| Run | depth | tg | ms/pass | accepted / drafted | acceptance |
+|---|---:|---:|---:|---:|---:|
+| 21c base-o-t16 | 49,152 | 17.29 | n/a | n/a / 56 | n/a |
+| 21c base-o-t24 | 49,152 | 15.54 | n/a | n/a / 56 | n/a |
+| 21c pwarm-bal-t24 | 49,152 | 13.79 | 217.61 | 43 / 59 | 72.9% |
+| 21c pwarm-ub1024-t24 | 49,152 | 14.78 | 202.94 | 43 / 53 | 81.1% |
+| 21d maya-off | 49,152 | 16.98 | 176.70 | 43 / 54 | 79.6% |
+| 21d maya-on | 49,152 | 17.81 | 168.40 | 43 / 54 | 79.6% |
+| 21d maya-on-flat | 49,152 | 17.75 | 169.02 | 43 / 53 | 81.1% |
+| 21e ref-p60-e8s2 (256 tok) | 49,152 | 16.58 | 180.90 | 171 / 233 | 73.4% |
+| 21e p60-e2s8 (256 tok) | 49,152 | 17.08 | 179.92 | 173 / 243 | 71.2% |
+| 21e p20-e2s8 (256 tok) | 49,152 | 17.81 | 181.29 | 177 / 229 | 77.3% |
+| 21e p20-e2s8-pw (256 tok) | 49,152 | 16.14 | 188.09 | 172 / 241 | 71.4% |
+| 21f best-tl | 49,152 | 18.00 | 166.63 | 43 / 55 | 78.2% |
+| 21f best-tl | 194,560 | 13.95 | 205.27 | 42 / 65 | 64.6% |
+
+- With 64 tokens, ~21 tokens per arm come straight from the main model and 43 from accepted drafts (~2.9-3.0 tokens per verify pass). Engine speed is judged by **ms/pass**; tok/s also moves with acceptance (e.g. 21e).
+- From now on every result line carries accepted / drafted / acceptance %. Queued after the CPU-MoE work settles: MTP `--spec-draft-n-max 5` and `6`, and hybrid `--spec-type draft-mtp,ngram-mod`, at 49,152+ with token parity (speculative verification is exact; parity checked against the n_max=4 reference).
+
+### 2026-11-24 — Strata-HotRod (github.com/sangharshadhyeta/Strata-HotRod, MIT) source/docs audit vs our MoE cache
+Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.md, docs/DISJOINT_EXPERT_CACHE.md. Their 50-70 tok/s on one 3060 is mostly from parts we may not use:
+- **Stand-in experts** (a missing expert replaced by a resident one when router weight x logit gap <= budget; the exact re-check is opt-in and ~25% slower): **REJECT, lossy** (changes answers).
+- **Probabilistic draft acceptance** (`--spec-prob-accept`, default on there): **REJECT under greedy parity** (accepts drafts the target would not pick).
+- **Learned look-ahead (1/2/4 layers ahead = next router on this layer's input + a small learned correction, trained live on the card)**: exact (only changes residency). Live share of the needed off-card experts guessed: 1 layer 85-88% (plain router 77-79%), 2 layers 76-79%, 4 layers 66-71%. Their gain: about +3% over the plain-router look-ahead; the look-ahead itself exists to hide SSD reads. **For us: CANDIDATE (P1)**: all experts are already in RAM, so the use is an *async* upload of the predicted experts of layer l+1 into GPU slots on a second queue while layer l computes, turning CPU misses into hits without the synchronous upload cost that cancelled the 21e hit-rate gain. Needs a graph change (layer l+1 router applied to layer l's normed input, top-k read back with the slot lookup that already syncs) and a second SYCL queue for the copies (arcint 0042 does the same two-step exchange). Big change: after the CPU-miss overhead fix.
+- **Three tiers card -> RAM -> SSD**: N/A (64 GB RAM holds all 40 GiB of experts).
+- **Disjoint helper/primary cache across two GPUs** (+15.5% on 2x3080): N/A: with `-sm layer` each layer's experts are cached only on that layer's card, so no duplicates.
+- **Warm start from the prompt's last experts**: same as our prompt-warm, already DROPPED (D2).
+- **0.4 s saved-state resume**: a server/session feature (llama.cpp slot save/restore), not engine decode speed: out of scope for this agent, noted for the production side.
+- Note for every cache experiment: moving an expert between CPU and GPU changes its float sums, so near-ties flip run-to-run (21e ref, 21g t16 baseline). Parity is judged against the long-standing reference `9a9617000341` over 64 tokens plus several arms agreeing.
+
+### 2026-11-24 — Strata-HotRod SYCL port follow-ups (sycl/, docs/INTEL.md, INTEL_ARC.md, perf-ideas.md)
+- Their SYCL numbers come from Strata's own engine (not llama.cpp): 2x B70 Flash-Next IQ3_XXS 66 tok/s; one B70 with 11.5k of 24.6k experts resident 30-41 tok/s; a decode round ~53 ms with captured "window graphs", the commit graph left running while the drafter's round runs on its own queue (38.3 -> 43.0 tok/s), `resident_plan` grouping in parallel (thread 0 alone took 73 us per layer, ~3.5 ms a round). Our pass is ~167 ms (cpu 86-100 + gpu_wait 57-61 + launch 14).
+- **(1) Disjoint cache across 2 GPUs: N/A, checked in code.** `llama_moe_cache` gives each layer exactly one group (`layers[il].ig` -> one device) and one slot map; an expert of a layer can only live in that layer's card's slots, so duplicate slots cannot occur (their duplicates come from a helper GPU that caches any layer).
+- **(2) Doorbell / kSpinMax**: in Strata the GPU kernel spins on a CPU-written flag, `kSpinMax` is a safety bound (an unbounded device spin wedges the xe driver), not a speed knob. We have no device-side doorbell: the CPU-miss hand-off is the ggml scheduler's host sync (SYCL event/queue wait) per layer. Their perf-ideas match our 21g signal: CPU pool workers spent 92% of their time in the spin-wait loop and spinning SMT workers starved the engine threads.
+- **(3) Look-ahead gating**: their measured lesson (lead time limits, not recall; most predictor arms neutral; the use-rate gate lost once guesses were good) feeds candidate H1 only.
+
+### 2026-11-24 — `21g` (`speed-r5-p` best config): decode thread count for the CPU MoE-miss splits, 49,152, 64 tokens
+| Arm | pp | tg | ms/pass | accepted / drafted | acceptance | timeline cpu (ms/pass) |
+|---|---:|---:|---:|---:|---:|---:|
+| `-t 16` (baseline) | 171.97 | 17.88 | 167.77 | 43 / 56 | 76.8% | 70.5-81.0 |
+| `-t 8 -tb 16` | 175.95 | 17.95 | 159.54 | 42 / 52 | 80.8% | 76.0-92.4 |
+| `-t 12 -tb 16` | 174.90 | 17.09 | 175.50 | 43 / 54 | 79.6% | 77.9-106.1 |
+| **`-t 4 -tb 16`** | 172.65 | **18.13** | **157.93 (-5.9%)** | 42 / 51 | 82.4% | 75.7-78.3 |
+- Parity: the 8 / 12 / 4 arms all equal the long-standing reference `9a9617000341`; the `-t 16` baseline flipped a near-tie at token 22 this run (`b8a4a2a5ac11`), the same run-to-run CPU/GPU placement effect as 21e.
+- **Finding: the CPU expert time per pass (~75-80 ms) does not shrink with 4x more threads**, so it is latency, not compute (4 threads are as fast as 16). New hypothesis being tested in `21h`: the host experts are mmap'd and the container is capped at `--memory=40g` (page cache counts), so the 40 GiB of experts plus the 27 GiB lazy PLE table do not stay resident and misses fault pages back from NVMe. 21h samples cgroup `pgmajfault` / `workingset_refault_file` with 40g vs 54g caps.
+- Interim verdict: `-t 4 -tb 16` is the new best decode setting (157.9 ms/pass, 18.13 tg); keep 16 threads for prefill.
+
+### 2026-11-24 — `21h` (`speed-r5-p`, `-t 4 -tb 16`): container memory cap 40g vs 54g + cgroup page-fault sampling — **hypothesis rejected**
+| Arm | pp | tg | ms/pass | accepted / drafted | acceptance | sha |
+|---|---:|---:|---:|---:|---:|---|
+| `cap40` (baseline) | 158.28 | 15.70 | 174.49 | 41 / 54 | 75.9% | `e083b74b5dce` (near-tie flip at token 28) |
+| `cap54` | 168.76 | 19.25 | 155.86 | 43 / 52 | 82.7% | `9a9617000341` (long-standing reference) |
+- cgroup samples every 15 s: during decode the 40g container took only ~50 major faults / 15 s and `workingset_refault_file` stayed in the thousands: expert pages are **not** being evicted and re-read. `cap54` 155.9 ms/pass equals 21g `t4-tb16` 157.9 at 40g; the 40g arm here (174.5) is a slow run. **Run-to-run noise at 49K is about +-10% ms/pass**, so single-run screens can only resolve gains above ~10%.
+- Early abort did not fire: the baseline had only 3 main-model decode timeline rows (64 tokens, TIMELINE=4), below the 5-pass minimum; the watcher now uses 3.
+- Verdict: keep `--memory=40g`. The 75-80 ms CPU time per pass stays unexplained; `perf` needs root (`perf_event_paranoid=4`), so `speed-r5-q` (`3a2a3d3a`) adds `GGML_CPU_OP_PROF=N`, per-op timing of the small CPU graphs (thread 0, compute + barrier, plus call and first-node latency). `21i` = profile + early-abort screens (`OMP_WAIT_POLICY=active`, `--moe-cache-cpu-share 0.5`, `--spec-draft-n-max 3`).
+
+### 2026-11-24 — NEW OWNER RULE: never quantise the KV cache (f16/bf16 KV; q8_0 numbers are fallback comparison only); app-level compaction when the full context does not fit
+- f16 KV bytes, from the logged q8_0 sizes (q8_0 = 1.0625 B/value, f16 = 2 B/value), main model + MTP draft KV:
+
+| Model | attention layers (KV heads x dim) | f16 49,152 | f16 131,072 | f16 262,144 | q8_0 262,144 |
+|---|---|---:|---:|---:|---:|
+| Qwen3.8-27B | 16 + 1 MTP (4 x 256) | 3,264 MiB | 8,704 MiB | 17,408 MiB | 9,248 MiB |
+| Flash-Next | 12 + MTP (2 x 256) | 1,440 MiB | 3,840 MiB | 7,680 MiB | 4,080 MiB |
+
+- Fit estimate: 27B at 262K q8_0 holds 14,157 MiB on GPU0 (KV ~4.6 GiB of it, tensor split). f16 at 262K would need ~18.2 GiB on GPU0 with h=0: **does not fit**. Estimated largest h=0 context ~172K (GPU0 ~9,533 MiB + 0.0332 MiB/token, budget 15,500), or 262K with ~6 of 16 attention layers' KV in host RAM (`LLAMA_KV_HOST_LAYERS=6`, ~6 GiB RAM). Flash-Next 262K f16 fits by giving 3.6 GiB of expert cache back (DEV_MIB 9200,5600 -> 7400,3800).
+- Queued `22a`: 27B q8 ref / f16 262K h=0 (expected OOM, logged) / f16 172,032 h=0 / f16 262K h=6; Flash-Next q8 ref / f16 262K; all 49,152, 64 tokens. Then: 233K recall and depth speed for the f16 configs that fit.
