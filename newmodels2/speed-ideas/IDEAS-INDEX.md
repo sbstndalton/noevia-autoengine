@@ -303,3 +303,11 @@ https://github.com/sangharshadhyeta/Strata-HotRod (MIT, C++, fork of Strata by N
 - MTP drafts up to 3 tokens (2.4-3.2 tokens/pass); prompt-lookup drafting up to 5 tokens only where measured acceptance pays; GPU keeps router, shared experts, MTP layer, expert cache; CPU computes non-resident experts in place concurrently.
 
 STATUS: read; engine agent to test DISJOINT expert cache first (exact, +15.5% claimed), then doorbell/CPU-handoff wait, then look-ahead gating.
+
+## Qwen3.8 local benchmark + NInfer (owner idea 2026-11-24)
+Report: https://adithyanraj03.github.io/Qwen-3.8-Local-Benchmark/  Repo: https://github.com/adithyanraj03/Qwen-3.8-Local-Benchmark (licence NOASSERTION; videos, checklists, session logs, hardware section incl. cold prefill tables)
+- 7 Qwen3.8 builds x 54 real tasks (games, 3D, web apps, rust, papers), 378 runs, single RTX 5090 + 64 GB, fully autonomous via OpenCode CLI headless (45-90 min caps), scored on visual / prompt following / output / creativity / code; 160 runs hand-rated; 5 d 5 h total. KV int8 for all.
+- Engines: NInfer (27B dense: MTP, "orca" checkpoint, DFlash2 later), Strata (Flash MoE builds), Basalt. M2 = 27B Orca with MTP; M6 = IQ3_XXS Flash-Next with a "speed-projection" control vector on layers 4-44 (only build using it; lossy).
+- Findings: Flash MoE wins overall (not close on games/3D); 27B better for plain code/writing and long-horizon work (follows initial instruction after 20-30 context compactions at 262K). Top: M4 8.98 (GPTQ re-quant 63.3 GiB), M7 8.89 (longer context did not help), M6 IQ3_XXS 8.37 fastest ~104 tok/s on 5090 vs ~60 for 4-bit but fails hard sometimes (black screens, paper that does not compile).
+- Relevance: (1) IQ3_XXS Flash-Next quality risk is real: we have NO quality benchmark beyond needle recall; these 54 tasks are a long-context agentic quality suite we could reuse. (2) Supports the owner's compaction approach (27B stays on instruction through 20-30 compactions at 262K). (3) NInfer (github.com/Neroued/ninfer) + its kvmem forks (ninfer-fusion-kvmem, ninfer-kvmem-actkv) + the speed-projection control vector (Strata-HotRod data/experimental-speed-projection) get a code-read (CODE-READ/ninfer.md).
+STATUS: logged; Sonnet code-read E running on NInfer + kvmem forks + control vector -> CODE-READ/ninfer.md.

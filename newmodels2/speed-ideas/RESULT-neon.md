@@ -785,3 +785,51 @@ Read README "How it works", docs/HOTROD-DETAILS.md, docs/PREDICTOR-EXPERIMENTS.m
 ### 25b10 (2026-11-24 16:02Z / 11:02 AM ET) — 27B 262K f16 Split-KV `split32k-49k` (`speed-r5-ac`, `5e0427c0`) — `BLOCKED`
 - `split32k-49k` (`LLAMA_KV_SPLIT_HOT_CELLS=32768`, `TILE=4096`, `f16` KV): ready `GPU0=10,310 MiB`, flew `0 -> 32,768` at **`523.60 pp`** (`62.58 s`), then aborted at token `32,769` (`ggml-backend-meta.cpp:1742: GGML_ASSERT(ggml_is_contiguous(tensor) || split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED) failed`, `rc=2`, `105s`).
 - **Status**: **`BLOCKED`** per 2-repair-round budget (non-contiguous Meta->SYCL0 download on a non-`Qcur` tensor at cold transition; `h6-194k` already passes 262K `f16` KV at `145.97 pp / 4.19 tg`). Pivoting GPU to Flash-Next `25.28 -> 30+ tok/s` (`25m`+`25n`).
+
+### Chain 1200-speed5-25m-fn-f16-sycl-flags (2026-11-24T16:26:05Z) — DONE
+t8-q8cache       | 49152-1: pp=172.02 tg=23.40 ms/pass=134.60 acc=44/55 sha=5051ae388106 | BASELINE | NO_REF
+t8-q8c-grp       | 49152-1: pp=183.20 tg=19.99 ms/pass=137.02 acc=41/54 sha=e083b74b5dce | DIFF_BASE(49152-1: differ at token 22, [11] vs [80513] (lengths 64/64) 0/1 equal. SHA-256 152fe2e82e47ff374b84ee3b3f32a3e5a2d6ecaf30662c64bd6fff0599cb81eb / 48eac3ee95a9b5a32b7556ab7cad8dcbe218bbb2cb4ab6df8539a96384f55260 ) | NO_REF
+t8-q8c-grp-iq4   | 49152-1: pp=183.30 tg=19.20 ms/pass=131.23 acc=39/61 sha=e083b74b5dce | DIFF_BASE(49152-1: differ at token 22, [11] vs [80513] (lengths 64/64) 0/1 equal. SHA-256 152fe2e82e47ff374b84ee3b3f32a3e5a2d6ecaf30662c64bd6fff0599cb81eb / 48eac3ee95a9b5a32b7556ab7cad8dcbe218bbb2cb4ab6df8539a96384f55260 ) | NO_REF
+t8-glufused      | 49152-1: pp=184.95 tg=21.31 ms/pass=128.54 acc=41/54 sha=e083b74b5dce | DIFF_BASE(49152-1: differ at token 22, [11] vs [80513] (lengths 64/64) 0/1 equal. SHA-256 152fe2e82e47ff374b84ee3b3f32a3e5a2d6ecaf30662c64bd6fff0599cb81eb / 48eac3ee95a9b5a32b7556ab7cad8dcbe218bbb2cb4ab6df8539a96384f55260 ) | NO_REF
+t8-q8cache       | 49152-1: pp=172.02 tg=23.40 ms/pass=134.60 acc=44/55 sha=5051ae388106 | BASELINE | NO_REF
+t8-q8c-grp       | 49152-1: pp=183.20 tg=19.99 ms/pass=137.02 acc=41/54 sha=e083b74b5dce | DIFF_BASE(49152-1: differ at token 22, [11] vs [80513] (lengths 64/64) 0/1 equal. SHA-256 152fe2e82e47ff374b84ee3b3f32a3e5a2d6ecaf30662c64bd6fff0599cb81eb / 48eac3ee95a9b5a32b7556ab7cad8dcbe218bbb2cb4ab6df8539a96384f55260 ) | NO_REF
+t8-q8c-grp-iq4   | 49152-1: pp=183.30 tg=19.20 ms/pass=131.23 acc=39/61 sha=e083b74b5dce | DIFF_BASE(49152-1: differ at token 22, [11] vs [80513] (lengths 64/64) 0/1 equal. SHA-256 152fe2e82e47ff374b84ee3b3f32a3e5a2d6ecaf30662c64bd6fff0599cb81eb / 48eac3ee95a9b5a32b7556ab7cad8dcbe218bbb2cb4ab6df8539a96384f55260 ) | NO_REF
+t8-glufused      | 49152-1: pp=184.95 tg=21.31 ms/pass=128.54 acc=41/54 sha=e083b74b5dce | DIFF_BASE(49152-1: differ at token 22, [11] vs [80513] (lengths 64/64) 0/1 equal. SHA-256 152fe2e82e47ff374b84ee3b3f32a3e5a2d6ecaf30662c64bd6fff0599cb81eb / 48eac3ee95a9b5a32b7556ab7cad8dcbe218bbb2cb4ab6df8539a96384f55260 ) | NO_REF
+=== t8-q8cache ===
+5.27.781.538 I slot print_timing: id  0 | task 0 | prompt eval time =  285739.64 ms / 49152 tokens (    5.81 ms per token,   172.02 tokens per second)
+5.27.781.542 I slot print_timing: id  0 | task 0 |        eval time =    2692.06 ms /    64 tokens (   42.73 ms per token,    23.40 tokens per second)
+5.27.783.995 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     18     16, #gen drafts =     16, #acc drafts =    15, #gen tokens =     55, #acc tokens =    44, #mean acc len = 3.75, #acc rate/pos = (0.938, 0.812, 0.562, 0.438), dur(b,g,a) = 0.009, 381.961, 0.233 ms
+=== t8-q8c-grp ===
+4.46.085.028 I slot print_timing: id  0 | task 0 | prompt eval time =  268299.67 ms / 49152 tokens (    5.46 ms per token,   183.20 tokens per second)
+4.46.085.031 I slot print_timing: id  0 | task 0 |        eval time =    3151.56 ms /    64 tokens (   50.02 ms per token,    19.99 tokens per second)
+4.46.088.294 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     22     20, #gen drafts =     20, #acc drafts =    18, #gen tokens =     54, #acc tokens =    41, #mean acc len = 3.05, #acc rate/pos = (0.900, 0.550, 0.350, 0.250), dur(b,g,a) = 0.009, 301.600, 0.199 ms
+=== t8-q8c-grp-iq4 ===
+4.44.043.457 I slot print_timing: id  0 | task 0 | prompt eval time =  268144.35 ms / 49152 tokens (    5.46 ms per token,   183.30 tokens per second)
+4.44.043.461 I slot print_timing: id  0 | task 0 |        eval time =    3280.81 ms /    64 tokens (   52.08 ms per token,    19.20 tokens per second)
+4.44.048.661 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     24     20, #gen drafts =     20, #acc drafts =    16, #gen tokens =     61, #acc tokens =    39, #mean acc len = 2.95, #acc rate/pos = (0.800, 0.550, 0.350, 0.250), dur(b,g,a) = 0.012, 303.637, 0.339 ms
+=== t8-glufused ===
+4.41.313.943 I slot print_timing: id  0 | task 0 | prompt eval time =  265758.81 ms / 49152 tokens (    5.41 ms per token,   184.95 tokens per second)
+4.41.313.947 I slot print_timing: id  0 | task 0 |        eval time =    2956.47 ms /    64 tokens (   46.93 ms per token,    21.31 tokens per second)
+4.41.316.372 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     22     19, #gen drafts =     19, #acc drafts =    16, #gen tokens =     54, #acc tokens =    41, #mean acc len = 3.16, #acc rate/pos = (0.842, 0.632, 0.368, 0.316), dur(b,g,a) = 0.010, 281.743, 0.234 ms
+=== 2026-11-24T16:25:56Z end rc=0 reason=none dur=1234s
+
+### Chain 1200-speed5-25n-fn-f16-nmax-cache (2026-11-24T16:43:20Z) — DONE
+nmax5-q8c        | 49152-1: pp=170.72 tg=20.96 ms/pass=143.12 acc=43/57 sha=e083b74b5dce | BASELINE | NO_REF
+nmax6-q8c        | 49152-1: pp=177.44 tg=19.89 ms/pass=158.36 acc=44/66 sha=e083b74b5dce | MATCH_BASE | NO_REF
+cache12g-nmax5   | 49152-1: pp=182.87 tg=20.37 ms/pass=140.57 acc=42/60 sha=e083b74b5dce | MATCH_BASE | NO_REF
+nmax5-q8c        | 49152-1: pp=170.72 tg=20.96 ms/pass=143.12 acc=43/57 sha=e083b74b5dce | BASELINE | NO_REF
+nmax6-q8c        | 49152-1: pp=177.44 tg=19.89 ms/pass=158.36 acc=44/66 sha=e083b74b5dce | MATCH_BASE | NO_REF
+cache12g-nmax5   | 49152-1: pp=182.87 tg=20.37 ms/pass=140.57 acc=42/60 sha=e083b74b5dce | MATCH_BASE | NO_REF
+=== nmax5-q8c ===
+5.28.191.399 I slot print_timing: id  0 | task 0 | prompt eval time =  287910.94 ms / 49152 tokens (    5.86 ms per token,   170.72 tokens per second)
+5.28.191.403 I slot print_timing: id  0 | task 0 |        eval time =    3005.60 ms /    64 tokens (   47.71 ms per token,    20.96 tokens per second)
+5.28.213.951 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     20     18, #gen drafts =     18, #acc drafts =    17, #gen tokens =     57, #acc tokens =    43, #mean acc len = 3.39, #acc rate/pos = (0.944, 0.500, 0.389, 0.278, 0.278), dur(b,g,a) = 0.009, 392.034, 0.186 ms
+=== nmax6-q8c ===
+4.56.847.836 I slot print_timing: id  0 | task 0 | prompt eval time =  277001.44 ms / 49152 tokens (    5.64 ms per token,   177.44 tokens per second)
+4.56.847.840 I slot print_timing: id  0 | task 0 |        eval time =    3167.26 ms /    64 tokens (   50.27 ms per token,    19.89 tokens per second)
+4.56.857.617 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     19     17, #gen drafts =     17, #acc drafts =    15, #gen tokens =     66, #acc tokens =    44, #mean acc len = 3.59, #acc rate/pos = (0.882, 0.471, 0.412, 0.353, 0.353, 0.118), dur(b,g,a) = 0.012, 319.332, 0.287 ms
+=== cache12g-nmax5 ===
+4.46.492.356 I slot print_timing: id  0 | task 0 | prompt eval time =  268776.77 ms / 49152 tokens (    5.47 ms per token,   182.87 tokens per second)
+4.46.492.360 I slot print_timing: id  0 | task 0 |        eval time =    3092.49 ms /    64 tokens (   49.09 ms per token,    20.37 tokens per second)
+4.46.495.199 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     21     20, #gen drafts =     20, #acc drafts =    17, #gen tokens =     60, #acc tokens =    42, #mean acc len = 3.10, #acc rate/pos = (0.850, 0.450, 0.350, 0.250, 0.200), dur(b,g,a) = 0.013, 304.008, 0.246 ms
+=== 2026-11-24T16:43:10Z end rc=0 reason=none dur=948s
