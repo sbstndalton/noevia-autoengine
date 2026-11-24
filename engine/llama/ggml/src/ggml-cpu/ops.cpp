@@ -9856,7 +9856,7 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
         return flag && flag[0] == '1' && flag[1] == '\0';
     }();
     constexpr int prefetch_lead_rows = 8;
-    const bool prefetch = prefetch_q8 && group_q_heads && kv_to_float;
+    const bool prefetch = group_q_heads && (kv_type == GGML_TYPE_F16 || (prefetch_q8 && kv_to_float));
 #endif
     const ggml_from_float_t q_to_q8 = kv_to_float ? ggml_get_type_traits_cpu(kv_type)->from_float : nullptr;
 #if defined(GGML_CPU_FA_AVXVNNI)
@@ -10049,9 +10049,10 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                             K_f32[dk * KV_TILE_SZ + tk] = V32[dk];
                         }
                     } else if (kv_type == GGML_TYPE_F16) {
-                        const ggml_fp16_t * k_f16 = (const ggml_fp16_t *)k_data;
+                        // AVX2+F16C vector convert into V32 scratch, then transpose into K_f32
+                        ggml_cpu_fp16_to_fp32((const ggml_fp16_t *)k_data, V32, DK);
                         for (int64_t dk = 0; dk < DK; dk++) {
-                            K_f32[dk * KV_TILE_SZ + tk] = GGML_CPU_FP16_TO_FP32(k_f16[dk]);
+                            K_f32[dk * KV_TILE_SZ + tk] = V32[dk];
                         }
                     } else {
                         const float * k_f32_src = (const float *)k_data;
@@ -10060,9 +10061,10 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                         }
                     }
                 }
-                memset(KQ, 0, (kv_to_float ? tile_rows : Q_TILE_SZ) * KV_TILE_SZ * sizeof(float));
-                simd_gemm(KQ, (const float *)Q_q, K_f32, kv_to_float ? tile_rows : Q_TILE_SZ, DK, KV_TILE_SZ);
-                ggml_vec_scale_f32((kv_to_float ? tile_rows : Q_TILE_SZ) * KV_TILE_SZ, KQ, scale);
+                const int active_rows = (kv_to_float || group_q_heads) ? tile_rows : Q_TILE_SZ;
+                memset(KQ, 0, active_rows * KV_TILE_SZ * sizeof(float));
+                simd_gemm(KQ, (const float *)Q_q, K_f32, active_rows, DK, KV_TILE_SZ);
+                ggml_vec_scale_f32(active_rows * KV_TILE_SZ, KQ, scale);
             }
 
             if (logit_softcap != 0.0f) {
@@ -10071,8 +10073,8 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
             }
 
             // Set padded KQ entries to -inf so softmax gives them zero weight
+            const int sm_rows = (kv_to_float || group_q_heads) ? tile_rows : Q_TILE_SZ;
             if (kv_tile < KV_TILE_SZ) {
-                const int sm_rows = kv_to_float ? tile_rows : Q_TILE_SZ;
             for (int tq = 0; tq < sm_rows; tq++) {
                     for (int tk = kv_tile; tk < KV_TILE_SZ; tk++) {
                         KQ[tq * KV_TILE_SZ + tk] = -INFINITY;
@@ -10086,7 +10088,7 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
 
             bool skip[Q_TILE_SZ] = {};
 
-            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
+            for (int tq = 0; tq < sm_rows; tq++) {
                 float * kq_row = KQ + tq * KV_TILE_SZ;
 
                 float tile_max;
@@ -10128,12 +10130,12 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                     memcpy(V32 + tk * DV, v_data, DV * sizeof(float));
                 }
             }
-            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
+            for (int tq = 0; tq < sm_rows; tq++) {
                 if (skip[tq]) {
                     memset(KQ + tq * KV_TILE_SZ, 0, KV_TILE_SZ * sizeof(float));
                 }
             }
-            simd_gemm(VKQ32, KQ, V32, kv_to_float ? tile_rows : Q_TILE_SZ, KV_TILE_SZ, DV);
+            simd_gemm(VKQ32, KQ, V32, sm_rows, KV_TILE_SZ, DV);
         }
 
         // sinks (apply only to valid rows in the tile)
@@ -10316,6 +10318,14 @@ static void ggml_compute_forward_flash_attn_ext_f16(
     const bool use_q8_grouped_decode = can_shard_keys && q8_grouped_decode && k->type == GGML_TYPE_Q8_0 &&
             neq1 <= 3 && DK == 256 && DV == DK && neq2 == 24 && nek2 == 4 && nev2 == nek2 &&
             !dst->src[4] && dst->op_params[1] == 0;
+    static const bool f16_grouped_decode = [] {
+        const char * flag = getenv("GGML_CPU_FA_F16_GROUPED_DECODE");
+        return !(flag && flag[0] == '0' && flag[1] == ' ');
+    }();
+    const bool use_f16_grouped_decode = can_shard_keys && f16_grouped_decode && k->type == GGML_TYPE_F16 &&
+            neq1 <= 8 && DK == 256 && DV == DK && nek2 > 0 && (neq2 % nek2 == 0) &&
+            nev2 == nek2 && (neq1 * (neq2 / nek2)) <= ggml_fa_tile_config::Q &&
+            !dst->src[4] && dst->op_params[1] == 0;
 
 #if defined(GGML_CPU_FA_X86_SIMD)
     static const bool q8_fast_decode = [] {
@@ -10329,7 +10339,15 @@ static void ggml_compute_forward_flash_attn_ext_f16(
         ggml_compute_forward_flash_attn_ext_q8_fast_decode(params, dst);
     } else
 #endif
-    if (use_q8_grouped_decode) {
+    if (use_q8_grouped_decode || use_f16_grouped_decode) {
+        if (use_f16_grouped_decode && ith == 0) {
+            static bool logged_f16_gd = false;
+            if (!logged_f16_gd) {
+                logged_f16_gd = true;
+                GGML_LOG_INFO("[cpu-fa-f16-grouped] single-pass GQA grouped F16 decode active (nq=%lld, nhead=%lld, nkv=%lld, n_kv=%lld)\n",
+                    (long long) neq1, (long long) neq2, (long long) nek2, (long long) nek1);
+            }
+        }
         const int n_chunks = std::max<int>(1, nth / nek2);
         const int64_t chunk_size = (nek1 + n_chunks - 1) / n_chunks;
         const int64_t partial_size = 2 + DV;

@@ -23,6 +23,9 @@ static ggml_backend_meta_split_state split(const ggml_tensor * tensor, void *) {
     if (tensor->ne[1] == heads) {
         return {GGML_BACKEND_SPLIT_AXIS_1, {6, 18}, {1}, 1};
     }
+    if (tensor->ne[1] == kv_heads && tensor->ne[0] == width) {
+        return {GGML_BACKEND_SPLIT_AXIS_1, {kv_heads / 2, kv_heads / 2}, {1}, 1};
+    }
     return {GGML_BACKEND_SPLIT_AXIS_0, {tensor->ne[0] / 4, tensor->ne[0] * 3 / 4}, {1}, 1};
 }
 
@@ -42,19 +45,30 @@ static void store(ggml_tensor * tensor, const std::vector<float>& data) {
     ggml_backend_tensor_set(tensor, data.data(), 0, data.size() * sizeof(float));
 }
 
-static void store_q8(ggml_tensor * tensor, int seed) {
+static void store_kv(ggml_tensor * tensor, ggml_type kv_type, int seed) {
     auto data = pattern(width * kv_heads * kv_rows, seed);
     std::vector<unsigned char> bytes(ggml_nbytes(tensor));
-    check(ggml_quantize_chunk(GGML_TYPE_Q8_0, data.data(), bytes.data(), 0, kv_rows, width * kv_heads, nullptr) == bytes.size());
+    if (kv_type == GGML_TYPE_F16) {
+        ggml_fp16_t * dst = reinterpret_cast<ggml_fp16_t *>(bytes.data());
+        for (size_t i = 0; i < data.size(); ++i) {
+            dst[i] = ggml_fp32_to_fp16(data[i]);
+        }
+    } else {
+        check(ggml_quantize_chunk(kv_type, data.data(), bytes.data(), 0, kv_rows, width * kv_heads, nullptr) == bytes.size());
+    }
     ggml_backend_tensor_set(tensor, bytes.data(), 0, bytes.size());
 }
 
-static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int tokens, bool distributed) {
+static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int tokens, bool distributed, ggml_type kv_type = GGML_TYPE_Q8_0, bool kcur_3d_view = false) {
     auto * projections = context();
     auto * q = ggml_new_tensor_3d(projections, GGML_TYPE_F32, width, heads, tokens);
     auto * gate = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * heads, tokens);
-    auto * k_new = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
-    auto * v_new = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
+    auto * k_new = kcur_3d_view
+        ? ggml_new_tensor_3d(projections, GGML_TYPE_F32, width, kv_heads, tokens)
+        : ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
+    auto * v_new = kcur_3d_view
+        ? ggml_new_tensor_3d(projections, GGML_TYPE_F32, width, kv_heads, tokens)
+        : ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * kv_heads, tokens);
     auto * output_weight = ggml_new_tensor_2d(projections, GGML_TYPE_F32, width * heads, output_width);
     auto * projection_buf = ggml_backend_alloc_ctx_tensors(projections, distributed ? meta : cpu);
     check(projection_buf);
@@ -66,14 +80,14 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
     store(v_new, pattern(width * kv_heads * tokens, 40));
 
     auto * cache = context();
-    auto * k = ggml_new_tensor_2d(cache, GGML_TYPE_Q8_0, width * kv_heads, kv_rows);
-    auto * v = ggml_new_tensor_2d(cache, GGML_TYPE_Q8_0, width * kv_heads, kv_rows);
+    auto * k = ggml_new_tensor_2d(cache, kv_type, width * kv_heads, kv_rows);
+    auto * v = ggml_new_tensor_2d(cache, kv_type, width * kv_heads, kv_rows);
     auto * rows = ggml_new_tensor_1d(cache, GGML_TYPE_I64, tokens);
     auto * mask = ggml_new_tensor_2d(cache, GGML_TYPE_F16, kv_rows, tokens);
     auto * cache_buf = ggml_backend_alloc_ctx_tensors(cache, cpu);
     check(cache_buf);
-    store_q8(k, 50);
-    store_q8(v, 60);
+    store_kv(k, kv_type, 50);
+    store_kv(v, kv_type, 60);
     std::vector<int64_t> offsets(tokens);
     for (int i = 0; i < tokens; i++) offsets[i] = i;
     ggml_backend_tensor_set(rows, offsets.data(), 0, offsets.size() * sizeof(int64_t));
@@ -95,8 +109,10 @@ static std::vector<float> run(ggml_backend_t meta, ggml_backend_t cpu, int token
         const int active_rows = kv_rows * (batch + 1) / 2;
         auto * ctx = context();
         auto * graph = ggml_new_graph(ctx);
-        ggml_build_forward_expand(graph, ggml_set_rows(ctx, k, k_new, rows));
-        ggml_build_forward_expand(graph, ggml_set_rows(ctx, v, v_new, rows));
+        auto * k_src = kcur_3d_view ? ggml_view_2d(ctx, k_new, width * kv_heads, tokens, k_new->nb[2], 0) : k_new;
+        auto * v_src = kcur_3d_view ? ggml_view_2d(ctx, v_new, width * kv_heads, tokens, v_new->nb[2], 0) : v_new;
+        ggml_build_forward_expand(graph, ggml_set_rows(ctx, k, k_src, rows));
+        ggml_build_forward_expand(graph, ggml_set_rows(ctx, v, v_src, rows));
         auto * projected_q = ggml_scale(ctx, q, 0.75f);
         ggml_backend_sched_set_tensor_backend(sched, projected_q, distributed ? meta : cpu);
         auto * host_q = ggml_cont(ctx, projected_q);
@@ -209,6 +225,24 @@ int main() {
         }
         std::printf("CPU attention with %d query rows versus untiled reference: max error %.9g\n", tokens, max_error);
         check(max_error < 1e-5f);
+    }
+
+    // F16 host-KV grouped decode + 3D Kcur view_2d odd-token Meta regression (27B f16 262K h=6)
+    for (int tokens : {1, 2, 3, 5, 64}) {
+        ggml_backend_cpu_set_use_ref(cpu, true);
+        const auto reference = run(meta, cpu, tokens, false, GGML_TYPE_F16, true);
+        ggml_backend_cpu_set_use_ref(cpu, false);
+        const auto candidate = run(meta, cpu, tokens, false, GGML_TYPE_F16, true);
+        const auto dist_out  = run(meta, cpu, tokens, true,  GGML_TYPE_F16, true);
+        float max_err_cpu = 0.0f, max_err_meta = 0.0f;
+        for (size_t i = 0; i < candidate.size(); i++) {
+            check(std::isfinite(candidate[i]) && std::isfinite(dist_out[i]));
+            max_err_cpu  = std::max(max_err_cpu,  std::abs(reference[i] - candidate[i]));
+            max_err_meta = std::max(max_err_meta, std::abs(candidate[i] - dist_out[i]));
+        }
+        std::printf("F16 grouped decode + 3D-Kcur Meta (%d rows): vs ref %.9g, Meta diff %.9g\n", tokens, max_err_cpu, max_err_meta);
+        check(max_err_cpu < 1e-4f);
+        check(max_err_meta < 1e-6f);
     }
 
     test_split_state_reuse(meta, cpu);
