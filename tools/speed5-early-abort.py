@@ -40,7 +40,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--mode", default="decode", choices=["decode", "prefill", "both"])
     ap.add_argument("--margin", type=float, default=0.02)
-    ap.add_argument("--passes", type=int, default=5)
+    ap.add_argument("--passes", type=int, default=3)
     ap.add_argument("--pp-at", type=int, default=12288)
     ap.add_argument("--not-before", type=float, default=0.0, help="epoch: ignore a container started earlier")
     a = ap.parse_args()
