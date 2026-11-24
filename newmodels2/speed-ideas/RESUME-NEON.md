@@ -1,16 +1,17 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-24T13:19Z (08:19 AM ET; PB19 ended 13:04Z, GPU actively running `25b6` + `25k` queued)
-- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`ed58ca49` (`speed-r5-y`, `autoengine-llama:5f60181-speed-r5-y`, pushed, clean)**.
+ACTIVE-NEON 2026-11-24T17:15Z (12:15 PM ET; Task 1 27B 262K f16 Split-KV DONE & VERIFIED; starting post-Task-1 DFlash2 sliding-window check + Flash-Next -> 30 tok/s)
+- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`1103f94d` (`speed-r5-ae`, `autoengine-llama:5f60181-speed-r5-ae`, pushed, clean)**.
 - **Champions (unquantised `f16` KV, 262,144 native context)**:
+  - **27B 262K `f16` KV Split-KV (`speed-r5-ae`, `1103f94d`, `HOT_CELLS=155648`, `TILE=4096`)**:
+    - @ 49,152 (`25a`): **`484.89 pp / 29.09 tg / 80.21 ms/pass`**, 64/64 exact (`f36d19736431`).
+    - @ 49,152 cold-boundary stress (`25p`, `HOT_CELLS=4096`, `45K` cold RAM): **`178.27 pp / 7.19 tg / 324.49 ms/pass`**, `GPU0=9,481 MiB`, **64/64 exact (`f36d19736431`)**.
+    - @ 194,560 (`25q`, `HOT_CELLS=155648`, `38.9K` cold RAM): **`220.29 pp (+50.9% vs h6) / 6.49 tg (+54.9% vs h6) / 323.38 ms/pass (-178 ms)`**, `acc=34/57`, `GPU0=14,661 MiB`, **64/64 exact (`87ab5d90d5ec`)**!
   - **Flash-Next 262K `f16` KV (`K1..K3, K5..K11`, `h=0`, draft on `SYCL1`)**:
-    - @ 49,152 (`25j` `t8-adapt0`): **`185.03 pp / 25.28 tg (+28.8% vs base-notl!) / 124.62 ms/pass (-35.9 ms)`**, MTP `44/54 (81.5%, len 3.59)`, draft `14.84 ms/pass`, `GPU0 14,725 MiB`! (Owner Q2 `draft-gpu0` dropped `D25`: `22.83 tg / 131.43 ms/pass`, keep draft on `SYCL1`.)
-    - @ 194,560 (`25h`): **`155.34 pp (+34.2% vs q8_0) / 12.41 tg / 158.68 ms/pass`**, `GPU0 14,725 MiB` flat.
-  - **27B 262K `f16` KV (`K3 + K4`)**: @ 49K **`484.89 pp / 29.09 tg / 80.21 ms/pass`**, 64/64 exact (`2.18x` h=6). Running 194K Zero-Copy Meta Hot-FA validation (`25b6`) right now!
-- **Active GPU Jobs**:
-  - **RUNNING**: `1200-speed5-25b6-27b-f16-deep194k` (`split152k-194k`, `TILE=4096`, `HOT_CELLS=155648`, Zero-Copy Meta Hot-FA + parallel GPU||CPU LSE decode)
-  - **QUEUED**: `1200-speed5-25k-fn-f16-t12-t16-tl` (Flash-Next `-t 12` / `-t 16` sweep + `TIMELINE=3` breakdown of our `25.28 tg` champion to target the final ~20 ms/pass to `30+ tok/s`)
+    - @ 49,152 (`25j` `t8-adapt0`): **`185.03 pp / 25.28 tg / 124.62 ms/pass`**, MTP `44/54 (81.5%, len 3.59)`, `GPU0 14,725 MiB`. (`25m`+`25n` chain done: all arms 19.2–21.3 tg, dropped.)
+    - @ 194,560 (`25h`): **`155.34 pp / 12.41 tg / 158.68 ms/pass`**, `GPU0 14,725 MiB`.
+- **Next**: (1) DFlash2 2048 sliding-window exact check (`CODE-READ/ninfer.md`); (2) adaptive verify width; (3) Flash-Next `kv_stream` / `30+ tok/s`.
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

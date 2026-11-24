@@ -1,0 +1,21 @@
+#!/bin/bash
+# evalq: timeout=1800 est=10 idle=1800 lock=yes containers=eval-srv-ladder-speed5-fn262k-y
+# Flash-Next 262K f16 KV @ 49,152: GPU||CPU MoE load-balance sweep!
+# Insight from 25k+25t: at 11.2 GiB cache (63.6% GPU), GPU takes 92ms while overlapped CPU takes only 22ms (70ms idle CPU!).
+# Expanding cache to 15.6 GiB slowed decode 124.6 -> 134.6 ms/pass. Sweep SMALLER MoE caches (7.0 / 4.8 / 2.8 GiB) to balance GPU==CPU!
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304"
+A8="--cpu-moe --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-y fn-f16-25u \
+  "cache7000|$CBASE -e LLAMA_MOE_CACHE_DEV_MIB=4400,2600|$A8 --moe-cache-mib 7000|adapt_swaps=0|MTP draft head trimmed" \
+  "cache4800|$CBASE -e LLAMA_MOE_CACHE_DEV_MIB=3000,1800|$A8 --moe-cache-mib 4800|adapt_swaps=0|MTP draft head trimmed" \
+  "cache2800|$CBASE -e LLAMA_MOE_CACHE_DEV_MIB=1800,1000|$A8 --moe-cache-mib 2800|adapt_swaps=0|MTP draft head trimmed"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-y
+for a in cache7000 cache4800 cache2800; do
+  echo "=== $a ==="
+  grep -hE "MoE cache size|hit_rate|miss_layers|statistics        draft-mtp:|prompt eval time|eval time|GPU0 VRAM" "$RES/timing-fn-f16-25u-$a/server.log" 2>/dev/null | tail -n 12 || true
+done

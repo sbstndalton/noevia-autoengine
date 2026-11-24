@@ -833,3 +833,22 @@ cache12g-nmax5   | 49152-1: pp=182.87 tg=20.37 ms/pass=140.57 acc=42/60 sha=e083
 4.46.492.360 I slot print_timing: id  0 | task 0 |        eval time =    3092.49 ms /    64 tokens (   49.09 ms per token,    20.37 tokens per second)
 4.46.495.199 I spec common_specu: statistics        draft-mtp: #calls(b,g,a) =    1     21     20, #gen drafts =     20, #acc drafts =    17, #gen tokens =     60, #acc tokens =    42, #mean acc len = 3.10, #acc rate/pos = (0.850, 0.450, 0.350, 0.250, 0.200), dur(b,g,a) = 0.013, 304.008, 0.246 ms
 === 2026-11-24T16:43:10Z end rc=0 reason=none dur=948s
+
+### 25o2..25q (2026-11-24 16:44–17:13Z) — 27B 262K `f16` Split-KV FIXED & VERIFIED (`speed-r5-ae`, `1103f94d`) — **KEEP CHAMPION**
+- `25o2` (`speed-r5-ad`, `split4k-49k`, `HOT_CELLS=4096`): `META-GET-NONCONTIG` in `get_tensor` named `Qcur-3 (permuted)` (`op=PERMUTE`, `axis=2`, `q_h` feeding `hot_lse`). Root cause: `hot_lse` was not pinned to Meta (`backends[0]`), so Pass 2c ("expand rest down") dragged `hot_lse` onto CPU from preceding `cpy_v_cold` (and `mask_hot`+`hot_lse` in decode from `mask_cold`).
+- `25p` (`speed-r5-ae`, `1103f94d`, `split4k-49k`, 49,152 tok, `HOT_CELLS=4096`, `45,056` cold RAM): **`pp=178.27 / tg=7.19 / ms/pass=324.49 / acc=37/51 / GPU0=9,481 MiB`**, **64/64 BITWISE EXACT (`sha=f36d19736431` vs all-on-GPU `f16-172k-h0` & stock)**! (`allgpu-49k` at 262K `f16` OOMed as expected: 8,192 MiB KV > 7,926 MiB free.)
+- `25q` (`speed-r5-ae`, `1103f94d`, `split152k-194k`, 194,560 tok, `HOT_CELLS=155648`, `TILE=4096`, `38,912` cold RAM): **`pp=220.29 (+50.9% vs h6-194k 145.97) / tg=6.49 (+54.9% / 1.55x vs h6-194k 4.19) / ms/pass=323.38 (-178.1 ms vs 501.44) / acc=34/57 (len 2.17) / GPU0=14,661 MiB`**, **64/64 BITWISE EXACT (`sha=87ab5d90d5ec` vs `25b` `h6-194k`)**! N5 `test-kvhost-split` extended with strided Q, padded `kq_mask`, and `hot_lse == meta` check: PASS (`max_err=5.13e-6 / 5.31e-6`).
+
+### 25r + N6/N1 Screens (2026-11-24 17:15–17:35Z)
+- **N6 (DFlash2 2048 SWA exact check)**: **ALREADY HONORED** (`timing-df2-r1-dflash2-n4/server.log`: `n_swa=2048`, `is_swa_any=1`, `2304` cells = `45.00 MiB` SWA KV, `0` non-SWA layers). DFlash2 remains DROP.
+- **25r** (Flash-Next 262K `f16` KV @ 49,152 from `25j` `25.28 tg` champion): `nmax3`=`168.83 pp / 24.44 tg / 117.18 ms/pass (acc=42/53, len 3.00)` DROP; `pmin06`=`178.23 pp / 21.96 tg / 114.73 ms/pass (acc=39/50, len 3.05)` DROP; `ngram-mtp`=`185.15 pp / 25.12 tg / 125.38 ms/pass (ngram=0 drafts, 0.034 ms, sha=5051ae388106)` neutral on free text. Fixed `nmax=4, pmin=0.5` remains Flash-Next champion (`25.28 tg`).
+
+### 25s2 (2026-11-24 17:51Z) — N4 `kv_stream` Offline CLOCK Residency Replay (Flash-Next 49,152 tok, 64 tok decode, 13 QSA layers) — **PASS (< 5% gate!)**
+- Captured `151` decode rows/layer × `K=512` blocks/row (`adj_overlap=69.74%`):
+  - `N=1024/layer` (`104 MiB` total KV VRAM): `steady_miss=12.73%` (`65.2` miss/row/layer)
+  - `N=2048/layer` (`208 MiB` total KV VRAM): `steady_miss=5.93%` (`30.3` miss/row/layer)
+  - **`N=3072/layer` (`312 MiB` total KV VRAM): `steady_miss=4.82%` (`24.7` miss/row/layer -> `~2.3 MiB/tok` PCIe = `~0.15 ms/tok`) — PASS (<5% gate!)**
+  - **`N=4096/layer` (`416 MiB` total KV VRAM): `steady_miss=4.74%` (`24.3` miss/row/layer) — frees `~5.7 GiB` VRAM (`6,144 -> 416 MiB`) for MoE expert cache!**
+
+### 25t (2026-11-24 17:58Z) — N4 `kv_stream` Payoff Probe (`moecache15600` @ 49,152, `f16` KV) — **KEY INSIGHT**
+- Freeing `4.5 GiB` KV VRAM (`-c 65536`) to expand MoE cache `11.2 -> 15.6 GiB` raised decode hit rate **`63.60% -> 78.77%`** (`-40%` CPU misses, `pp=190.78 +3.1%`), **yet slowed decode `124.62 -> 134.61 ms/pass` (`25.28 -> 22.29 tg`)** because Flash-Next decode is **GPU-bound (`70.2 ms` GPU vs `22.0 ms` CPU)** and 94.2% of layers still incur a CPU split. **DROP N4 `kv_stream` for Flash-Next speed** (262K `f16` KV already fits at `h=0`); pivot to **overlapping CPU cold MoE (`22 ms`) behind GPU hot MoE (`70 ms`)**!
