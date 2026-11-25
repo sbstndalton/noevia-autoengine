@@ -1063,3 +1063,26 @@ all-3            | FAILED rc=6
   - `base` (`BF16_NCOLS=3, SPARSE_FA_FAST=0`): `49152-1/2/3 pp=183.04/196.55/194.78 tg=27.14/24.31/28.41 (med 27.14, mean 26.62) ms/pass=117.47/112.79/121.31 (mean 117.19) acc=176/250,163/244,182/240 (mean acc len 3.43)`, `rows=5 wall=106.61 (med 105.76) gpu_wait=52.47 (med 49.81) cpu=28.41 launch=20.29`.
   - **`sparse-fa` (`GGML_SYCL_SPARSE_FA_FAST=1`, KEPT)**: `49152-1/2/3 pp=181.19/193.84/194.03 tg=28.35/26.89/28.66 (med 28.35 +4.5%, mean 27.97 +5.1%) ms/pass=113.84/107.78/117.07 (mean 112.90, -4.29 ms/pass; every repeat faster: -3.63/-5.01/-4.24 ms) acc=177/244,168/220,180/244 (mean acc len 3.51)`, **`rows=5 wall=102.23 (med 101.60, -4.16 ms) gpu_wait=48.34 (med 46.07, -3.74 ms)`**, `cpu=27.99 launch=20.56`. Exact 199/256 prefix match on `49152-1` (normal SYCL tie drift thereafter).
   - `bf16-4` (`GGML_SYCL_BF16_NCOLS=4`) & `both` (**DROPPED / REVERTED**): early-aborted `114.8` / `112.2 vs 106.7 ms/pass` -> reverted `dmmv.cpp`, logged in `DEAD-ENDS.md`.
+
+### 31a & 31b — Post-`speed-r5-ao` Per-Op GPU Profile (`31a`) & Synced-Env Champion Measurement (`31b`, `2026-11-25`)
+- **`31a` (`1200-speed5-31a-ao-opprof.job`, `speed-r5-ao` @ `11a7f767`, `GGML_SYCL_OP_PROFILE=1`, `max_rows=8`, 49,152, 64 tok, `dur=301s`, GPU0 `14,724 MiB`)**:
+  - `rows=5` (`div=16` passes): **`total_net = 72.63 ms/pass`** (down from `87.30 ms/pass` in stale-`an` `30a`, **`-14.67 ms/pass`**), `calls = 1710.1/pass`, `expert = 31.51 ms`, `non-expert = 41.12 ms`.
+  - `FLASH_ATTN_EXT` dropped **`5.30 -> 2.14 ms/pass`** (`592 -> 263 us/call`, `-3.16 ms/pass`).
+  - `MUL_MAT:bf16 10240x4` dropped **`4.49 -> 0.83 ms/pass`** (`68 -> 13.8 us/call`).
+  - **Next largest non-expert GPU ops (`rows=5`)**:
+    1. `SET_ROWS`: **`5.98 ms/pass`** (`169 calls/pass`, `34.5 us` dev0, `36.5 us` dev1) — #1 single non-matmul op.
+    2. `MUL_MAT:bf16`: **`8.81 ms/pass`** (`10240x320` `3.17 ms`, `320x10240` `2.85 ms`, `2560x512` `0.84 ms`, `10240x4` `0.83 ms`).
+    3. `ADD+fused1`: **`2.56 ms/pass`** (`122.5 calls/pass`: dev1 `1.59 ms` @ `26.4 us`, dev0 `0.97 ms` @ `15.6 us`).
+    4. `SCALE` `1.02 ms` (`185/p`), `FILL` `0.95 ms` (`16.3/p` @ `58 us`), `UNARY` `0.87 ms` (`154/p`), `ADD` `0.46 ms` (`65/p`).
+  - **Top expert ops (`MUL_MAT_ID = 31.51 ms/pass`, `92/p`)**: `q2_0 640x2560` `6.61 ms`, `iq4_nl 640x2560` `6.42 ms`, `iq3_s 2560x640` `4.65 ms`, `iq2_xs 2560x640` `4.59 ms`, `iq2_xxs` `3.41 ms`, `iq2_s` `2.95 ms`, `iq3_xxs` `2.31 ms`.
+- **`31b` (`1200-speed5-31b-ao-champ.job`, `speed-r5-ao`, synced champion env block: `BF16_NCOLS=3 + IQ4_REORDER=1 + QUANT_REUSE=7 + SPARSE_FA_FAST=1`, 49,152, 256 tok x3, `dur=857s`, GPU0 `14,722 MiB`)**:
+  - `49152-1`: `pp=182.94 tg=26.09 ms/pass=117.75 acc=173/258`
+  - `49152-2`: `pp=193.52 tg=32.31 ms/pass=119.58 acc=190/227`
+  - `49152-3`: `pp=174.09 tg=27.74 ms/pass=116.35 acc=177/239`
+  - **Summary**: median **`pp=182.94 / tg=27.74`**, mean **`tg=28.71`**, `ms/pass=117.89`, `rows=5 wall=104.00 ms (med 102.92)`, `gpu_wait=52.48 ms (med 50.53)`, `cpu=25.87 ms`, `launch=20.26 ms`, `draft-mtp mean acc len = 3.61`.
+
+### 31c — `GGML_SYCL_FAST_MEMOPS=7` Screen (`speed-r5-ap`, `2026-11-25`) -> **DROP (early-aborted, reverted)**
+- `1200-speed5-31c-ap-memops.job` (49,152, 256 tok x2, `EARLY_ABORT=1`, `dur=873s`):
+  - `base` (`FAST_MEMOPS=0`): `49152-1: pp=182.67 tg=28.00 ms/pass=113.84`, `49152-2: pp=192.99 tg=31.67 ms/pass=120.17`; `rows=5 wall=103.93 (med 101.52) gpu_wait=51.15 (med 49.28) cpu=27.23 launch=20.07`, `draft-mtp mean acc len=3.72`.
+  - `memops7` (`FAST_MEMOPS=7`): `49152-1: pp=182.42 tg=28.07`, **DROPPED-EARLY** (`decode 103.3 ms/pass (first 3) vs baseline 101.3`, no gain > 2%).
+  - Reverted `set_rows.cpp`, `binbcast.cpp`, `fill.cpp`; logged in `DEAD-ENDS.md`.
