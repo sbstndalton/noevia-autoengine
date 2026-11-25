@@ -1,24 +1,21 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-25T04:25Z (Tasks 1–6 DONE: 27b..27e4 logged; 27B 194K @ 16.24 tg; vLLM concurrency `speed-r5-al` pushed; `r2-preload` ported; `PROD-ROLLOUT-PLAN.md` drafted; doorbell BLOCKED/reverted)
-- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`ba95599f` (`speed-r5-al`, `autoengine-llama:5f60181-speed-r5-al`, pushed, clean)**.
-- **27B 262K `f16` KV Split-KV Champion (`speed-r5-ai/al`, `HOT_CELLS=176128`, `TILE=4096`, `-t 16 -tb 16`, `-kvu`)**:
-  - @ 49,152 (`25a` / `28d`): **`488.48 pp / 29.63 tg`** (64/64 exact `f36d19736431`).
-  - @ 194,560 (`27d2`, dynamic P/E chunking + true GPU||CPU overlap): **`277.11 pp / 16.24 tg (+50.1% vs 26f 10.82, 3.87x vs h6) / 144.10 ms/pass`**, `acc=147/215`, `GPU0=15,361 MiB` (< 15,500 cap; target 15–19 tok/s MET).
-  - @ 232,782 Quality Gate (`26b`): **PASS `10/10` needles**, `153.66 pp / 4.73 tg`, `GPU0=14,661 MiB`.
-  - Concurrency (`28d`, `-kvu`, `51K–59K`): `np=2` `sum_pred_tps=29.55`, STALL `max_tok_gap=1.66s (p95 1.458s)`, SRPT classifier `65.3s` (2.7x faster); `np=4` (214.8K > 176K hot) **PASS** `sum_pred_tps=18.23`.
-- **Flash-Next 262K `f16` KV Champion (`t8-adapt0`, `speed-r5-al`)**:
-  - @ 49,152 (`28c` base-off, 256 tok x3): **`177–195 pp / 26.23–28.23 tg / 125.84–132.82 ms/pass`**, `GPU0=14,725 MiB`.
-  - @ 194,560 (`25h`): **`155.34 pp / 12.41 tg / 158.68 ms/pass`**. @ 232,782 (`26e`): **PASS `9/10` needles**, `25.97 tg`.
-  - Per-op GPU split (`27b3`, rows=5 decode-only): `88.28 ms/pass = expert(MUL_MAT_ID) 34.61 ms (39.2%) + non-expert 53.67 ms (60.8%)`; no IQ MoE op falls back unconditionally to host.
-  - Concurrency (`28b`/`28d`, `-kvu`, `51K–59K`): `np=2` STALL `max_tok_gap` cut **9.55s -> 4.18s (-56.2%)**, `p95` **8.50s -> 3.56s (-58.1%)**; SRPT classifier cut **234.0s -> 36.9s (6.34x)**; `np=4` OOMs SYCL1 draft buffer (cap at `parallel=2`).
-- **Doorbell / Fused CPU-Miss (`27c2/27c4` -> `28c/28c2`)**: Probes PASSED (`1.49/8.66 us < 30 us`; 1-layer `0.328/0.580 ms < 0.7 ms`), but full-model `ggml-sycl` hung on first decode (`rc=2`, non-immediate L0 command list buffers `publish`+`wait`) -> **BLOCKED** after 2 rounds, reverted, logged in `DEAD-ENDS.md`.
-- **Ported Items & Rollout Plan**:
-  - `23e10c2d` (skip output ID input in KV-only MTP catch-up): already in `engine/llama/src/models/qwen35.cpp:586`.
-  - `r2-preload` (`AE_LOAD_TIMING=1` + `rust/cachectl preload` + `ae/c1.py` + `test_loader_order.py`): ported & pushed (`cachectl` 17/17 PASS, `test_loader_order` 5/5 PASS).
-  - `speed-ideas/PROD-ROLLOUT-PLAN.md`: drafted for overseer (`autoengine-llama:5f60181-speed-r5-al`, champion env/preset diffs, `engine1.sh prod.conf rollback`, 4 smoke tests, auto-rollback & 30-min watch, 1 h notice, never 09:00–09:30Z).
-- **Queue / GPUs**: Idle, clean (`evals/queue` empty, no active containers).
+ACTIVE-NEON 2026-11-25T06:16Z (Non-expert GPU pass: Task 1 breakdown DONE; Item 1 \`GGML_SYCL_BF16_NCOLS=3\` KEPT -> 28.23 med / 30.28 peak tg, -14.02 ms gpu_wait; Item 2 \`FUSE_EW_SCALE\` DROPPED/reverted; Item 3 \`IQ4_REORDER=1\` deferred for prod window)
+- **Branch \`speed-ideas-5\`** (\`~/noevia-work/wt/speed-ideas-5\`) @ **\`22a3d199\` (\`speed-r5-am\`, \`autoengine-llama:5f60181-speed-r5-am\`, pushed, clean)**.
+- **Flash-Next 262K \`f16\` KV Champion (\`t8-adapt0\`, \`speed-r5-am\`, \`GGML_SYCL_BF16_NCOLS=3\`)**:
+  - @ 49,152 (\`29a2\`, 256 tok x3): **\`185-194 pp / 27.26-30.28 tg (med 28.23 +9.4%, mean 28.59 +7.2%) / 122.07-125.68 ms/pass (mean 123.61, -3.30 ms)\`**, \`rows=5 verify wall 115.81 -> 104.72 ms (-11.09 ms)\`, \`gpu_wait 64.69 -> 50.67 ms (-14.02 ms, -26.1% of non-expert GPU)\`, \`mean acc len 3.70 vs 3.65\`.
+  - @ 194,560 (\`25h\`): \`155.34 pp / 12.41 tg / 158.68 ms/pass\`. @ 232,782 (\`26e\`): **PASS \`9/10\` needles**, \`25.97 tg\`.
+  - Per-op GPU split (\`27b3\`): \`88.28 ms/pass = expert 34.61 ms + non-expert 53.67 ms\` (top non-expert: \`MUL_MAT(bf16)\` 13.81 ms [\`10240x4\` 4.2 GB/s fixed by \`BF16_NCOLS=3\`], \`MUL_MAT(quant)\` 17.09 ms [\`iq4_xs/iq4_nl/iq3_s\` 23-83 GB/s], \`FLASH_ATTN_EXT\` 5.25 ms, \`ADD+fused1\` 2.89 ms, \`SCALE+UNARY\` 2.16 ms).
+  - Concurrency (\`28b/28d\`, \`-kvu\`): \`np=2\` STALL \`max_tok_gap 4.18s (-56.2%)\`, SRPT classifier \`36.9s (6.34x)\`; cap at \`parallel=2\`.
+- **27B 262K \`f16\` KV Split-KV Champion (\`speed-r5-ai/al\`, \`HOT_CELLS=176128\`, \`TILE=4096\`, \`-t 16 -tb 16\`, \`-kvu\`)**:
+  - @ 49,152 (\`25a/28d\`): **\`488.48 pp / 29.63 tg\`** (64/64 exact \`f36d19736431\`).
+  - @ 194,560 (\`27d2\`): **\`277.11 pp / 16.24 tg (+50.1% vs 26f, 3.87x vs h6) / 144.10 ms/pass\`**, \`GPU0=15,361 MiB\`.
+  - @ 232,782 Quality Gate (\`26b\`): **PASS \`10/10\` needles**, \`153.66 pp / 4.73 tg\`.
+  - Concurrency (\`28d\`): \`np=2\` \`sum_pred_tps=29.55\`, STALL \`1.66s\`, SRPT \`65.3s\`; \`np=4\` (214.8K) **PASS** \`18.23 sum_pred_tps\`.
+- **Dead ends logged**: Doorbell (\`28c/28c2\`, non-immediate L0 cmdlist hang); \`GGML_SYCL_FUSE_EW_SCALE=1\` (\`29a2\`, flat \`117.1 vs 117.0 ms/pass\`, reverted).
+- **Next when prod window ends (\`evals/queue/PAUSE\` cleared)**: Screen \`GGML_SYCL_IQ4_REORDER=1\` + \`BF16_NCOLS=3\` (target: \`iq4_xs/iq4_nl\` 5.68 ms @ 23-83 GB/s -> -2..-4 ms/pass), then \`GGML_SYCL_OP_PROFILE=1\` on \`BF16_NCOLS=3\` to verify remaining non-expert ops.
+- **Queue / GPUs**: Production \`noevia-inference-llama-1\` ONLINE since \`06:13:27Z\`; \`evals/queue/PAUSE\` active — do NOT queue until cleared.
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

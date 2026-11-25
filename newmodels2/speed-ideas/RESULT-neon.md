@@ -1013,3 +1013,26 @@ ew-scale         | FAILED rc=6
 iq4-reord        | FAILED rc=6
 all-3            | FAILED rc=6
 === 2026-11-25T05:38:19Z end rc=6 reason=none dur=91s
+
+### Chain 1200-speed5-29a2-nonexp-screen (2026-11-25T06:14:42Z) — FAILED
+base-off         | 49152-1: pp=188.88 tg=25.80 ms/pass=123.56 acc=176/236 sha=909a90117d7c ; 49152-2: pp=196.00 tg=28.70 ms/pass=130.68 acc=188/235 sha=c95eec2372ab ; 49152-3: pp=174.75 tg=25.52 ms/pass=126.50 acc=177/235 sha=6fbd46285a9f | BASELINE | NO_REF
+bf16-fast        | 49152-1: pp=184.69 tg=27.26 ms/pass=123.09 acc=180/253 sha=a1329fc375c0 ; 49152-2: pp=193.55 tg=30.28 ms/pass=125.68 acc=189/237 sha=85387ea66855 ; 49152-3: pp=194.07 tg=28.23 ms/pass=122.07 acc=182/237 sha=517a576367e5 | DIFF_BASE(49152-1: differ at token 22, [80513] vs [11] (lengths 256/256) 49152-2: differ at token 14, [3294] vs [781] (lengths 256/256) ) | NO_REF
+ew-scale         | DROPPED-EARLY {"reason": "decode 117.1 ms/pass (first 3) vs baseline 117.0 (no gain > 2%)", "time": "2026-11-25T06:13:20Z"}
+iq4-reord        | FAILED rc=96
+all-3            | FAILED rc=6
+base-off         | 49152-1: pp=188.88 tg=25.80 ms/pass=123.56 acc=176/236 sha=909a90117d7c ; 49152-2: pp=196.00 tg=28.70 ms/pass=130.68 acc=188/235 sha=c95eec2372ab ; 49152-3: pp=174.75 tg=25.52 ms/pass=126.50 acc=177/235 sha=6fbd46285a9f | BASELINE | NO_REF
+bf16-fast        | 49152-1: pp=184.69 tg=27.26 ms/pass=123.09 acc=180/253 sha=a1329fc375c0 ; 49152-2: pp=193.55 tg=30.28 ms/pass=125.68 acc=189/237 sha=85387ea66855 ; 49152-3: pp=194.07 tg=28.23 ms/pass=122.07 acc=182/237 sha=517a576367e5 | DIFF_BASE(49152-1: differ at token 22, [80513] vs [11] (lengths 256/256) 49152-2: differ at token 14, [3294] vs [781] (lengths 256/256) ) | NO_REF
+ew-scale         | DROPPED-EARLY {"reason": "decode 117.1 ms/pass (first 3) vs baseline 117.0 (no gain > 2%)", "time": "2026-11-25T06:13:20Z"}
+iq4-reord        | FAILED rc=96
+all-3            | FAILED rc=6
+=== 2026-11-25T06:14:30Z end rc=6 reason=none dur=2030s
+
+### 29a2 Non-Expert GPU Breakdown + Optimization Screen (`speed-r5-am` @ `22a3d199`, 49K, 256 tok x3, 2026-11-25T06:15Z)
+- **Task 1 (`27b3` `prof-1.tsv` rows=5 non-expert = 53.67 ms/pass, 1,756.2 launches/pass)**:
+  - Top by ms: `MUL_MAT(bf16)` 13.81 ms (291/p: `10240x4` 4.50 ms @ 4.2 GB/s 1.9%, `10240x320` 3.41 ms @ 132 GB/s 59%, `320x10240` 3.14 ms @ 144 GB/s 64%, `2560x48` 0.93 ms @ 15.9 GB/s 7.1%, `2560x512` 0.93 ms @ 122 GB/s 54%, `2560x1` 0.52 ms @ 3.6 GB/s 1.6%), `MUL_MAT(quant)` 17.09 ms (`q6_K` 5.10, `iq4_xs` 4.14 @ 57-83 GB/s, `q5_K` 2.34 @ 211 GB/s, `q4_K` 2.04, `iq3_s` 1.56 @ 32-53 GB/s, `iq4_nl` 1.54 @ 23 GB/s), `SET_ROWS` 6.01 ms (inflated by prefill conv-state `ne[1]=5`; true decode ~1.37 ms), `FLASH_ATTN_EXT` 5.25 ms (~170 GB/s), `ADD+fused1` 2.89 ms, `SCALE` 1.17 ms (203.5/p), `FILL` 1.07 ms, `UNARY` 0.99 ms (169.8/p), `ARGSORT` 0.65 ms, `DSV4_HC_PRE` 0.53 ms.
+  - Top by launches: `SCALE` 203.5, `UNARY` 169.8, `SET_ROWS` 161.9, `ADD+fused1` 134.8, `ADD` 71.5, `DSV4_HC_PRE` 67.4, `bf16 10240x320` 66.7, `bf16 320x10240` 66.7, `bf16 10240x4` 66.0, `bf16 2560x48` 49.5.
+- **`29a`** (`1200-speed5-29a-nonexp-screen`): FAILED rc=6 (startup log check string only prints under `GGML_SYCL_DEBUG=1`; fixed in `29a2`).
+- **`29a2` `base-off`** (`BF16_NCOLS=1`): `49152-1/2/3 pp=188.88/196.00/174.75 tg=25.80/28.70/25.52 (med 25.80, mean 26.67) ms/pass=123.56/130.68/126.50 (mean 126.91) acc=176/236,188/235,177/235 (mean acc len 3.65)`, `rows=5 wall=115.81 ms gpu_wait=64.69 ms`.
+- **`29a2` `bf16-fast`** (`GGML_SYCL_BF16_NCOLS=3`, **KEPT**): `49152-1/2/3 pp=184.69/193.55/194.07 tg=27.26/30.28/28.23 (med 28.23 +9.4%, mean 28.59 +7.2%, peak 30.28) ms/pass=123.09/125.68/122.07 (mean 123.61, -3.30 ms/pass) acc=180/253,189/237,182/237 (mean acc len 3.70)`, `rows=5 wall=104.72 ms (-11.09 ms/pass) gpu_wait=50.67 ms (-14.02 ms/pass, -26.1% of non-expert GPU)`; exact F32 accumulation (hashes drift run-to-run on SYCL even across identical `base-off` runs).
+- **`29a2` `ew-scale`** (`GGML_SYCL_FUSE_EW_SCALE=1`, **DROPPED / REVERTED**): early-aborted flat `117.1 vs 117.0 ms/pass` (+0.1 ms) -> logged in `DEAD-ENDS.md`.
+- **`29a2` `iq4-reord` / `all-3`** (`GGML_SYCL_IQ4_REORDER=1`, **DEFERRED**): interrupted by production `noevia-inference-llama-1` coming online at `06:13:27Z` (`rc=96` GPU0 guard + `rc=6` GPU0 budget dropped 15,500 -> 4,500 MiB; `queue/PAUSE` set at `06:05Z`). Retry `GGML_SYCL_IQ4_REORDER=1` + `BF16_NCOLS=3` once production window ends.
