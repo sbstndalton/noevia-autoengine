@@ -2146,122 +2146,6 @@ static void bf16_mul_mat_vec_ncols_vec4(const uint16_t * __restrict__ x, const f
     }
 }
 
-template <int NC, int NSG>
-static void bf16_mul_mat_vec_ncols_simd16_splitk_sycl(const uint16_t * x, const float * y, float * dst,
-                                                      const int ncols, const int nrows,
-                                                      const int stride_col_y, const int stride_col_dst,
-                                                      dpct::queue_ptr stream) {
-    constexpr int SG = 16;
-    const sycl::range<3> block_nums(1, 1, nrows);
-    const sycl::range<3> block_dims(1, NSG, SG);
-    stream->submit([&](sycl::handler & cgh) {
-        sycl::local_accessor<float, 1> smem(sycl::range<1>(NSG * NC), cgh);
-        cgh.parallel_for(
-            sycl::nd_range<3>(block_nums * block_dims, block_dims),
-            [=](sycl::nd_item<3> it) [[sycl::reqd_sub_group_size(SG)]] {
-                const int row   = it.get_group(2);
-                const int sg_id = it.get_local_id(1);
-                const int lane  = it.get_local_id(2);
-                const uint16_t * xr = x + (int64_t) row * ncols;
-                float acc[NC];
-#pragma unroll
-                for (int c = 0; c < NC; ++c) {
-                    acc[c] = 0.0f;
-                }
-                for (int k = (sg_id * SG + lane) * 8; k < ncols; k += NSG * SG * 8) {
-                    const sycl::vec<uint16_t, 8> w8 = *reinterpret_cast<const sycl::vec<uint16_t, 8> *>(xr + k);
-                    float w[8];
-#pragma unroll
-                    for (int j = 0; j < 8; ++j) {
-                        w[j] = sycl::bit_cast<float>((uint32_t) w8[j] << 16);
-                    }
-#pragma unroll
-                    for (int c = 0; c < NC; ++c) {
-                        const float * yc = y + (int64_t) c * stride_col_y + k;
-                        const sycl::vec<float, 4> y0 = *reinterpret_cast<const sycl::vec<float, 4> *>(yc);
-                        const sycl::vec<float, 4> y1 = *reinterpret_cast<const sycl::vec<float, 4> *>(yc + 4);
-                        acc[c] = sycl::fma(w[0], y0[0], acc[c]);
-                        acc[c] = sycl::fma(w[1], y0[1], acc[c]);
-                        acc[c] = sycl::fma(w[2], y0[2], acc[c]);
-                        acc[c] = sycl::fma(w[3], y0[3], acc[c]);
-                        acc[c] = sycl::fma(w[4], y1[0], acc[c]);
-                        acc[c] = sycl::fma(w[5], y1[1], acc[c]);
-                        acc[c] = sycl::fma(w[6], y1[2], acc[c]);
-                        acc[c] = sycl::fma(w[7], y1[3], acc[c]);
-                    }
-                }
-                auto sg = it.get_sub_group();
-#pragma unroll
-                for (int c = 0; c < NC; ++c) {
-                    const float v = sycl::reduce_over_group(sg, acc[c], sycl::plus<float>());
-                    if (lane == 0) {
-                        smem[sg_id * NC + c] = v;
-                    }
-                }
-                it.barrier(sycl::access::fence_space::local_space);
-                if (sg_id == 0 && lane < NC) {
-                    float sum = 0.0f;
-#pragma unroll
-                    for (int s = 0; s < NSG; ++s) {
-                        sum += smem[s * NC + lane];
-                    }
-                    dst[(int64_t) lane * stride_col_dst + row] = sum;
-                }
-            });
-    });
-}
-
-template <int NC>
-static void bf16_mul_mat_vec_ncols_simd16_k4_sycl(const uint16_t * x, const float * y, float * dst,
-                                                  const int ncols, const int nrows,
-                                                  const int stride_col_y, const int stride_col_dst,
-                                                  dpct::queue_ptr stream) {
-    constexpr int SG = 16;
-    constexpr int MMV_Y = 8;
-    const int block_num_y = (nrows + MMV_Y - 1) / MMV_Y;
-    const sycl::range<3> block_nums(1, 1, block_num_y);
-    const sycl::range<3> block_dims(1, MMV_Y, SG);
-    stream->parallel_for(
-        sycl::nd_range<3>(block_nums * block_dims, block_dims),
-        [=](sycl::nd_item<3> it) [[sycl::reqd_sub_group_size(SG)]] {
-            const int row = it.get_group(2) * MMV_Y + it.get_local_id(1);
-            if (row >= nrows) {
-                return;
-            }
-            const int lane = it.get_local_id(2);
-            const uint16_t * xr = x + (int64_t) row * ncols;
-            float acc[NC];
-#pragma unroll
-            for (int c = 0; c < NC; ++c) {
-                acc[c] = 0.0f;
-            }
-            for (int k = lane * 4; k < ncols; k += SG * 4) {
-                const sycl::vec<uint16_t, 4> w4 = *reinterpret_cast<const sycl::vec<uint16_t, 4> *>(xr + k);
-                const float w0 = sycl::bit_cast<float>((uint32_t) w4[0] << 16);
-                const float w1 = sycl::bit_cast<float>((uint32_t) w4[1] << 16);
-                const float w2 = sycl::bit_cast<float>((uint32_t) w4[2] << 16);
-                const float w3 = sycl::bit_cast<float>((uint32_t) w4[3] << 16);
-#pragma unroll
-                for (int c = 0; c < NC; ++c) {
-                    const float * yc = y + (int64_t) c * stride_col_y + k;
-                    const sycl::vec<float, 4> y0 = *reinterpret_cast<const sycl::vec<float, 4> *>(yc);
-                    acc[c] = sycl::fma(w0, y0[0], acc[c]);
-                    acc[c] = sycl::fma(w1, y0[1], acc[c]);
-                    acc[c] = sycl::fma(w2, y0[2], acc[c]);
-                    acc[c] = sycl::fma(w3, y0[3], acc[c]);
-                }
-            }
-            auto sg = it.get_sub_group();
-#pragma unroll
-            for (int c = 0; c < NC; ++c) {
-                const float v = sycl::reduce_over_group(sg, acc[c], sycl::plus<float>());
-                if (lane == 0) {
-                    dst[(int64_t) c * stride_col_dst + row] = v;
-                }
-            }
-        });
-}
-
 template <int NC>
 static void bf16_mul_mat_vec_ncols_sycl(const void * vx, const float * y, float * dst, const int ncols, const int nrows,
                                         const int stride_col_y, const int stride_col_dst, dpct::queue_ptr stream) {
@@ -2275,16 +2159,6 @@ static void bf16_mul_mat_vec_ncols_sycl(const void * vx, const float * y, float 
         if (nrows <= 64 && ncols >= 256) {
             bf16_mul_mat_vec_ncols_small_rows_sycl<NC, 8>(x, y, dst, ncols, nrows, stride_col_y, stride_col_dst, vec4_y, stream);
             return;
-        }
-        if (g_ggml_sycl_bf16_ncols >= 6 && vec4_y) {
-            if (nrows <= 512 && ncols >= 2048 && (ncols % 512) == 0) {
-                bf16_mul_mat_vec_ncols_simd16_splitk_sycl<NC, 4>(x, y, dst, ncols, nrows, stride_col_y, stride_col_dst, stream);
-                return;
-            }
-            if ((ncols % 64) == 0 && (ncols % 128) != 0) {
-                bf16_mul_mat_vec_ncols_simd16_k4_sycl<NC>(x, y, dst, ncols, nrows, stride_col_y, stride_col_dst, stream);
-                return;
-            }
         }
         if ((ncols % (WARP_SIZE * 8)) != 0 && (ncols % (WARP_SIZE * 4)) == 0) {
             const int mmv_y = (nrows <= 512) ? 4 : GGML_SYCL_MMV_Y;
