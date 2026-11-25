@@ -1,21 +1,21 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-25T07:22Z (Task 1 \`IQ4_REORDER=1\` screened in \`29b\`; Task 2 \`speed-r5-an\` built & pushed @ \`69252ae9\`; \`29c\` staged, BLOCKED on \`evals/queue/PAUSE\` memwatch hold)
-- **Branch \`speed-ideas-5\`** (\`~/noevia-work/wt/speed-ideas-5\`) @ **\`69252ae9\` (\`speed-r5-an\`, \`autoengine-llama:5f60181-speed-r5-an\`, pushed, clean; \`GGML_SYCL_QUANT_REUSE\` default 0)**.
-- **Flash-Next 262K \`f16\` KV Champion (\`t8-adapt0\`, \`speed-r5-am\`, \`GGML_SYCL_BF16_NCOLS=3\`)**:
-  - @ 49,152 (\`29a2\`, 256 tok x3): **\`185-194 pp / 27.26-30.28 tg (med 28.23 +9.4%, mean 28.59 +7.2%) / 122.07-125.68 ms/pass (mean 123.61, -3.30 ms)\`**, \`rows=5 wall 107.91 ms (med 106.17)\`, \`gpu_wait 54.94 ms (med 54.19)\`, \`mean acc len 3.70\`.
-  - \`29b\` \`GGML_SYCL_IQ4_REORDER=1\` + \`BF16_NCOLS=3\` @ 49K (256 tok x3): \`182-194 pp / 26.22-28.83 tg (med 27.41) / 115.78-121.17 ms/pass (mean 118.23, -5.38 ms)\`, \`rows=5 wall 107.40 ms (-0.51 ms)\`, \`gpu_wait 53.01 ms (-1.93 ms mean, -2.38 ms med = -34%..-42% of 5.68 ms iq4_xs+iq4_nl term)\`, \`mean acc len 3.47\` (pos-0 \`0.907 vs 0.902\`). \`bf16-base\` stopped by \`memwatch\` at \`07:01:37Z\` (set \`PAUSE\`).
-  - @ 194,560 (\`25h\`): \`155.34 pp / 12.41 tg / 158.68 ms/pass\`. @ 232,782 (\`26e\`): **PASS \`9/10\` needles**, \`25.97 tg\`.
-  - Concurrency (\`28b/28d\`, \`-kvu\`): \`np=2\` STALL \`max_tok_gap 4.18s (-56.2%)\`, SRPT classifier \`36.9s (6.34x)\`; cap at \`parallel=2\`.
-- **27B 262K \`f16\` KV Split-KV Champion (\`speed-r5-ai/al\`, \`HOT_CELLS=176128\`, \`TILE=4096\`, \`-t 16 -tb 16\`, \`-kvu\`)**:
-  - @ 49,152 (\`25a/28d\`): **\`488.48 pp / 29.63 tg\`** (64/64 exact \`f36d19736431\`).
-  - @ 194,560 (\`27d2\`): **\`277.11 pp / 16.24 tg (+50.1% vs 26f, 3.87x vs h6) / 144.10 ms/pass\`**, \`GPU0=15,361 MiB\`.
-  - @ 232,782 Quality Gate (\`26b\`): **PASS \`10/10\` needles**, \`153.66 pp / 4.73 tg\`.
-  - Concurrency (\`28d\`): \`np=2\` \`sum_pred_tps=29.55\`, STALL \`1.66s\`, SRPT \`65.3s\`; \`np=4\` (214.8K) **PASS** \`18.23 sum_pred_tps\`.
-- **Task 2 built (\`speed-r5-an\` @ \`69252ae9\`)**: \`GGML_SYCL_QUANT_REUSE\` (bit 0: \`Q6_K\` pre-unpacked \`shared_weights\` + \`rows_per_sg=2\`; bit 1: \`IQ3_S\` \`shared_weights\` 8 vs 40 LUT lookups; bit 2: \`IQ4_XS/NL\` \`rows_per_sg=2\`). Exact F32/dp4a order.
-- **Next once \`evals/queue/PAUSE\` is cleared (before 08:45Z or after prod window)**: Run staged \`1200-speed5-29c-quant-reuse.job\` (\`base\` vs \`q6k-iq3s\` vs \`all-reuse\` at 49K x3 on \`ladder-speed5-fn262k-an\`), keep only arms with >=3 ms/pass or >=8% of term, log drops in \`DEAD-ENDS.md\`.
-- **Queue / GPUs**: \`evals/queue/PAUSE\` active since \`07:01:37Z\` (\`memwatch\` PSI full avg10=10; \`MemAvailable\` 49 GiB now); prod \`llama-1\` offline (window starts \`09:30Z\`). Stopped queueing per rule.
+ACTIVE-NEON 2026-11-25T08:00Z (Task 1 `IQ4_REORDER=1` + Task 2 `GGML_SYCL_QUANT_REUSE=7` DONE & KEPT in `29c` on `speed-r5-an` @ `69252ae9`: `-3.30 ms/pass` mean, `-3.17 ms` med rows=5 wall, `-3.60 ms` med `gpu_wait`, exact 256/256 SHA match on repeat 2)
+- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`69252ae9` (`speed-r5-an`, `autoengine-llama:5f60181-speed-r5-an`, pushed, clean)**.
+- **Flash-Next 262K `f16` KV Champion (`t8-adapt0`, `speed-r5-an`, `GGML_SYCL_BF16_NCOLS=3` + `GGML_SYCL_IQ4_REORDER=1` + `GGML_SYCL_QUANT_REUSE=7`)**:
+  - @ 49,152 (`29c`, 256 tok x3 vs `BF16_NCOLS=3` base): **`ms/pass 127.29 -> 123.99 (-3.30 ms/pass; every repeat faster: -3.82/-3.32/-2.74 ms)`**, **`rows=5 wall 114.97 -> 112.36 ms (med 113.13 -> 109.96, -3.17 ms)`**, **`gpu_wait 61.97 -> 60.07 ms (med 59.97 -> 56.37, -3.60 ms = -29.0% of 12.4 ms quant MUL_MAT term)`**, `pp=184-195 / tg=25.41-29.53 (peak 29.53 on exact-SHA repeat 2: 28.79 -> 29.53)`, `mean acc len 3.64 vs 3.72` (exact 256/256 SHA `aee4cf0ae920` on repeat 2).
+  - Prior `29a2` (`BF16_NCOLS=3` vs `=1`): `tg med 25.80 -> 28.23 (+9.4%, peak 30.28)`, `gpu_wait -14.02 ms`. Combined non-expert GPU wins (`BF16_NCOLS=3` + `IQ4_REORDER=1` + `QUANT_REUSE=7`): ~`-17.6 ms/pass` on `gpu_wait`.
+  - @ 194,560 (`25h`): `155.34 pp / 12.41 tg / 158.68 ms/pass`. @ 232,782 (`26e`): **PASS `9/10` needles**, `25.97 tg`.
+  - Concurrency (`28b/28d`, `-kvu`): `np=2` STALL `max_tok_gap 4.18s (-56.2%)`, SRPT classifier `36.9s (6.34x)`; cap at `parallel=2`.
+- **27B 262K `f16` KV Split-KV Champion (`speed-r5-ai/al`, `HOT_CELLS=176128`, `TILE=4096`, `-t 16 -tb 16`, `-kvu`)**:
+  - @ 49,152 (`25a/28d`): **`488.48 pp / 29.63 tg`** (64/64 exact `f36d19736431`).
+  - @ 194,560 (`27d2`): **`277.11 pp / 16.24 tg (+50.1% vs 26f, 3.87x vs h6) / 144.10 ms/pass`**, `GPU0=15,361 MiB`.
+  - @ 232,782 Quality Gate (`26b`): **PASS `10/10` needles**, `153.66 pp / 4.73 tg`.
+  - Concurrency (`28d`): `np=2` `sum_pred_tps=29.55`, STALL `1.66s`, SRPT `65.3s`; `np=4` (214.8K) **PASS** `18.23 sum_pred_tps`.
+- **Dead ends logged**: Doorbell (`28c/28c2`); `GGML_SYCL_FUSE_EW_SCALE=1` (`29a2`, flat, reverted); standalone `QUANT_REUSE=3` without `IQ4_REORDER=1` (`29c`, early-aborted `-1.7 ms/pass`, kept inside `all-reuse`).
+- **Next**: Run `GGML_SYCL_OP_PROFILE=1` on `speed-r5-an` (`BF16_NCOLS=3` + `IQ4_REORDER=1` + `QUANT_REUSE=7`) after prod window to map remaining non-expert GPU budget (`FLASH_ATTN_EXT` 5.25 ms, `ADD+fused1` 2.89 ms, `SET_ROWS` 1.37 ms) or promote `speed-r5-an` env flags to champion config.
+- **Queue / GPUs**: Idle at `08:00Z`; do not queue after `08:45Z` (prod `llama-1` window `09:30Z`).
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
 Job order: (1) refresh memory with IDEAS-INDEX.md; build/continue speed-ideas/IDEAS-MATRIX.md (every idea: source, status, verification, hardware fit, next action; double-check what is marked implemented via trace + 49152-token re-measure + token parity; PORT ideas that do not fit Intel Arc to SYCL/oneDNN/ESIMD/Level Zero); (2) implement ranked items by gain/effort with the fast keep/drop loop (build on N5, one 49152-token screening request, token-ID check, keep or drop in 30-40 min, push the branch after each kept step, short progress message to the B50 manager thread 059d5c27-2b35-4639-aa6d-207027d2960f by t3_thread_send); (3) first assigned item: shared long q8 KV reads across the MTP verifier rows (branch speed-ideas-5 from speed-ideas-4 tip 23e10c2d).
