@@ -1,11 +1,19 @@
 //! cachectl: page-cache state of a GGUF and of a running server (INTEGRATION-PLAN.md protocol C1 rule 3).
 //!
 //!   cachectl classes   --gguf FIRST_SHARD [--n-cpu-moe N]                 bytes per tensor class
-//!   cachectl residency --gguf FIRST_SHARD [--n-cpu-moe N]                 resident bytes per class (mincore) + meminfo
+//!   cachectl residency --gguf FIRST_SHARD [--n-cpu-moe N] [--since PREV]  resident bytes per class (mincore) + meminfo;
+//!                                                                          --since: pages added per class since PREV
 //!   cachectl faults    (--pid N | --cgroup DIR | --container NAME)        major-fault counter (take a delta)
 //!   cachectl drop      --gguf FIRST_SHARD [--n-cpu-moe N] [--class a,b]   posix_fadvise(DONTNEED) ("cold", rule 7)
-//!   cachectl prewarm   --gguf FIRST_SHARD --rank hot.tsv [--n-cpu-moe N] [--budget-gb X]
-//!                                                                          read CPU experts in rank order (pread)
+//!   cachectl prewarm   --gguf FIRST_SHARD --rank hot.tsv [--n-cpu-moe N] [--budget-gb X] [--threads 8] [--chunk-mib 8] [--dry-run]
+//!                      [--max-mbps M]                                      read-rate cap over all readers (default none)
+//!                                                                          read the ranked CPU experts (pread); threads > 1:
+//!                                                                          sorted + merged ranges on N readers; 1: rank order
+//!   cachectl preload   --gguf FIRST_SHARD [--n-cpu-moe N] [--draft DRAFT.gguf] [--threads 8] [--chunk-mib 8] [--max-mbps M] [--dry-run]
+//!                      [--no-repack]                                       (the launch has --no-repack: no repacked experts)
+//!                                                                          read what the load reads (all but the CPU experts
+//!                                                                          not repacked at load and the PLE table, then the draft whole), file
+//!                                                                          order, <= 8 readers, idle I/O class (council r2 item 4)
 //!   cachectl sample    --gguf FIRST_SHARD [--n-cpu-moe N] --container NAME --out FILE.jsonl
 //!                      [--interval-s 5] --deadline-s S                    one JSON line per interval until S or exit
 //!   cachectl budget                                                       the S0.4 RAM budget from this process's view
@@ -18,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 fn usage() -> ! {
-    eprintln!("usage: cachectl classes|residency|faults|drop|prewarm|sample|budget [options] (see the source header)");
+    eprintln!("usage: cachectl classes|residency|faults|drop|prewarm|preload|sample|budget [options] (see the source header)");
     std::process::exit(2)
 }
 
@@ -91,6 +99,25 @@ fn residency_json(g: &gguf::Gguf, ncm: u32) -> String {
     )
 }
 
+/// Pages added per class between a saved `residency` line (the last line of `prev`) and `now` (council r1 item 3,
+/// opus-3 #5): in a MADV_RANDOM range (the per-layer n-gram table) one major fault adds one page, elsewhere a fault adds
+/// up to the read-around window. Negative = evicted. `now` is printed too, so the next delta can start from it.
+fn residency_delta(prev: &str, now: &str) -> String {
+    let prev = prev.lines().rev().find(|l| l.trim_start().starts_with('{')).unwrap_or("");
+    let page = sys::page_size() as i64;
+    let parts: Vec<String> = Class::ALL.iter().filter_map(|c| {
+        let (_, r1) = cachectl::snapshot_class(now, c.name())?;
+        let (_, r0) = cachectl::snapshot_class(prev, c.name()).unwrap_or((0, 0));
+        let d = r1 as i64 - r0 as i64;
+        Some(format!("\"{}\":{{\"bytes_added\":{d},\"pages_added\":{}}}", c.name(), d / page))
+    }).collect();
+    let dt = match (cachectl::snapshot_at(prev), cachectl::snapshot_at(now)) {
+        (Some(a), Some(b)) => format!("{:.1}", b - a),
+        _ => "null".into(),
+    };
+    format!("{{\"since_s\":{dt},\"page\":{page},\"added\":{{{}}},\"now\":{now}}}", parts.join(","))
+}
+
 fn frac(a: u64, b: u64) -> f64 {
     if b == 0 { 0.0 } else { a as f64 / b as f64 }
 }
@@ -137,7 +164,11 @@ fn main() {
         }
         "residency" => {
             let (g, ncm) = load(&a);
-            println!("{}", residency_json(&g, ncm));
+            let now_json = residency_json(&g, ncm);
+            match a.get("since") {
+                None => println!("{now_json}"),
+                Some(prev) => println!("{}", residency_delta(&std::fs::read_to_string(prev).unwrap_or_else(|e| die(format!("{prev}: {e}"))), &now_json)),
+            }
         }
         "faults" => {
             let (src, n) = faults(&a);
@@ -166,32 +197,64 @@ fn main() {
             let rank = hot_experts::read_tsv(&std::fs::read_to_string(a.req("rank")).unwrap_or_else(|e| die(e)))
                 .unwrap_or_else(|e| die(e));
             let budget = (a.num("budget-gb", f64::INFINITY) * GB as f64) as u64;
-            let mut by_layer: BTreeMap<u32, Vec<&gguf::Tensor>> = BTreeMap::new();
-            for t in &g.tensors {
-                if cachectl::classify(&t.name, ncm) == Class::CpuExperts {
-                    by_layer.entry(cachectl::expert_layer(&t.name).unwrap_or(u32::MAX)).or_default().push(t);
-                }
+            let threads = a.num("threads", 8.0) as usize;
+            let chunk = (a.num("chunk-mib", 8.0) * (1u64 << 20) as f64) as u64;
+            let plan = cachectl::prewarm_plan(&g.tensors, ncm, &rank, budget);
+            if a.get("dry-run").is_some() {
+                println!("{{\"dry_run\":true,\"experts\":{},\"legacy_bytes\":{},\"legacy_reads\":{},\"unique_bytes\":{},\"ranges\":{}}}",
+                         plan.experts, plan.legacy_bytes, plan.legacy.len(), plan.bytes, plan.ranges.len());
+                return;
             }
             let files: Vec<File> = g.paths.iter().map(|p| File::open(p).unwrap_or_else(|e| die(e))).collect();
-            let mut buf = vec![0u8; 4 << 20];
-            let (mut done, mut experts, t0) = (0u64, 0u64, Instant::now());
-            for (l, e, _) in rank {
-                let Some(ts) = by_layer.get(&l) else { continue };
-                let need: u64 = ts.iter().map(|t| t.nbytes / t.shape.last().copied().unwrap_or(1).max(1)).sum();
-                if done + need > budget {
-                    break;
-                }
-                for t in ts {
-                    let n_e = t.shape.last().copied().unwrap_or(1).max(1);
-                    if e as u64 >= n_e {
-                        continue;
-                    }
-                    let stride = t.nbytes / n_e;
-                    done += sys::read_through(&files[t.shard], t.offset + e as u64 * stride, stride, &mut buf).unwrap_or_else(|x| die(x));
-                }
-                experts += 1;
+            let max_mbps = a.get("max-mbps").map(|v| v.parse::<f64>().unwrap_or_else(|_| usage()));
+            let pacer = cachectl::Pacer::new(max_mbps);
+            let t0 = Instant::now();
+            let done = if threads <= 1 {
+                // today's path: rank order, one expert slice at a time, 4 MiB preads, queue depth 1
+                let mut buf = vec![0u8; 4 << 20];
+                plan.legacy.iter()
+                    .map(|r| {
+                        pacer.take(r.len);
+                        sys::read_through(&files[r.shard], r.off, r.len, &mut buf).unwrap_or_else(|x| die(x))
+                    })
+                    .sum()
+            } else {
+                cachectl::prewarm_read(&files, &plan.ranges, threads, chunk, &pacer).unwrap_or_else(|x| die(x))
+            };
+            let secs = t0.elapsed().as_secs_f64();
+            println!(
+                "{{\"prewarmed_bytes\":{done},\"experts\":{},\"secs\":{secs:.1},\"threads\":{},\"ranges\":{},\"unique_bytes\":{},\"gb_per_s\":{:.2},\"max_mbps\":{}}}",
+                plan.experts, threads.max(1), if threads <= 1 { plan.legacy.len() } else { plan.ranges.len() }, plan.bytes,
+                done as f64 / GB as f64 / secs.max(1e-6),
+                max_mbps.map(|m| m.to_string()).unwrap_or_else(|| "null".into())
+            );
+        }
+        "preload" => {
+            let (g, ncm) = load(&a);
+            let draft = a.get("draft").map(PathBuf::from);
+            let draft_len = draft.as_ref().map(|d| std::fs::metadata(d).unwrap_or_else(|e| die(format!("{d:?}: {e}"))).len());
+            let plan = cachectl::preload_plan(&g, ncm, a.get("no-repack").is_none(), draft_len.as_slice());
+            let threads = (a.num("threads", 8.0) as usize).clamp(1, 8);
+            let chunk = (a.num("chunk-mib", 8.0) * (1u64 << 20) as f64) as u64;
+            if a.get("dry-run").is_some() {
+                println!("{{\"dry_run\":true,\"main_bytes\":{},\"draft_bytes\":{},\"ranges\":{}}}", plan.main_bytes, plan.extra_bytes, plan.ranges.len());
+                return;
             }
-            println!("{{\"prewarmed_bytes\":{done},\"experts\":{experts},\"secs\":{:.1}}}", t0.elapsed().as_secs_f64());
+            let ionice = sys::ioprio_idle().is_ok();
+            let mut files: Vec<File> = g.paths.iter().map(|p| File::open(p).unwrap_or_else(|e| die(e))).collect();
+            if let Some(d) = &draft {
+                files.push(File::open(d).unwrap_or_else(|e| die(format!("{d:?}: {e}"))));
+            }
+            let max_mbps = a.get("max-mbps").map(|v| v.parse::<f64>().unwrap_or_else(|_| usage()));
+            let pacer = cachectl::Pacer::new(max_mbps);
+            let t0 = Instant::now();
+            let done = cachectl::prewarm_read(&files, &plan.ranges, threads, chunk, &pacer).unwrap_or_else(|x| die(x));
+            let secs = t0.elapsed().as_secs_f64();
+            println!(
+                "{{\"preloaded_bytes\":{done},\"main_bytes\":{},\"draft_bytes\":{},\"secs\":{secs:.2},\"threads\":{threads},\"ranges\":{},\"gb_per_s\":{:.2},\"ionice_idle\":{ionice},\"max_mbps\":{},\"t_start\":{:.2},\"t_end\":{:.2}}}",
+                plan.main_bytes, plan.extra_bytes, plan.ranges.len(), done as f64 / GB as f64 / secs.max(1e-6),
+                max_mbps.map(|m| m.to_string()).unwrap_or_else(|| "null".into()), now() - secs, now()
+            );
         }
         "sample" => {
             let (g, ncm) = load(&a);

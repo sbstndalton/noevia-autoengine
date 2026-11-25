@@ -3946,6 +3946,29 @@ private:
             });
         }
 
+        // vLLM-style common verify width across concurrently decoding slots:
+        // prevents llama_ubatch_split_equal from splitting multi-slot decode into 2 ubatches
+        static const bool common_verify_width = [] {
+            const char * e = getenv("LLAMA_COMMON_VERIFY_WIDTH");
+            return e && atoi(e) > 0;
+        }();
+        if (common_verify_width && generating.size() > 1) {
+            size_t min_draft = SIZE_MAX;
+            for (const auto * slot : generating) {
+                min_draft = std::min(min_draft, slot->spec_draft.size());
+            }
+            if (min_draft != SIZE_MAX) {
+                for (auto * slot : generating) {
+                    if (slot->spec_draft.size() > min_draft) {
+                        slot->spec_draft.resize(min_draft);
+                        if (slot->spec_draft_q.size() > min_draft) {
+                            slot->spec_draft_q.resize(min_draft);
+                        }
+                    }
+                }
+            }
+        }
+
         // make checkpoints if needed
         iterate(drafting, [&](server_slot & slot) {
             auto & draft = slot.spec_draft;
@@ -4006,8 +4029,33 @@ private:
         auto & alora_scale       = batch.alora_scale;
         auto & alora_disabled_id = batch.alora_disabled_id;
 
+        // vLLM-style prefill chunk cap + decode/prefill time-slice when another slot is actively decoding
+        // (keeps MoE cache / MMVQ fast path for decoding slots and bounds max token gap during 49K prefills)
+        static const int32_t prefill_chunk_while_decode = [] {
+            const char * e = getenv("LLAMA_PREFILL_CHUNK_WHILE_DECODE");
+            return e ? atoi(e) : 0;
+        }();
+        static const int32_t prefill_decode_timeslice = [] {
+            const char * e = getenv("LLAMA_PREFILL_DECODE_TIMESLICE");
+            return e ? atoi(e) : 0;
+        }();
+        static uint64_t ts_decode_steps = 0;
+        bool allow_prompt_batch = true;
+        if (batch.size() > 0) {
+            if (prefill_decode_timeslice > 1) {
+                if ((ts_decode_steps++ % (uint64_t) prefill_decode_timeslice) != 0) {
+                    allow_prompt_batch = false;
+                }
+            }
+            if (allow_prompt_batch && prefill_chunk_while_decode > 0) {
+                n_batch = std::min<int32_t>(n_batch, (int32_t) batch.size() + prefill_chunk_while_decode);
+            }
+        } else {
+            ts_decode_steps = 0;
+        }
+
         // next, batch any pending prompts without exceeding n_batch
-        if (params_base.cont_batching || batch.size() == 0) {
+        if (allow_prompt_batch && (params_base.cont_batching || batch.size() == 0)) {
             bool add_ok = true; // false means the batch is full, skip remaining slots
 
             iterate(slots, [&](server_slot & slot) {

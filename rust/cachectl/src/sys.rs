@@ -104,6 +104,17 @@ pub fn fadvise_dontneed(f: &File, off: u64, len: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// `ionice -c3` for the calling thread (threads spawned after it inherit it): idle I/O class.
+pub fn ioprio_idle() -> io::Result<()> {
+    const IOPRIO_WHO_PROCESS: libc::c_long = 1;
+    const IOPRIO_CLASS_IDLE: libc::c_long = 3;
+    let rc = unsafe { libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0 as libc::c_long, IOPRIO_CLASS_IDLE << 13) };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Reads [off, off+len) through the page cache (pread, 4 MiB chunks) so it becomes resident; returns bytes read.
 pub fn read_through(f: &File, off: u64, len: u64, buf: &mut [u8]) -> io::Result<u64> {
     let mut done = 0u64;
