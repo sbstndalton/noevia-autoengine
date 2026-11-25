@@ -1135,3 +1135,17 @@ all-3            | FAILED rc=6
   - `iq-s16-1r` (`MOE_IQ_SIMD16=1`): `wall=99.86 (med 99.20, -1.31 ms)`, superseded by `=2`.
   - **`qreuse-v2` (`GGML_SYCL_QUANT_REUSE_V2=3`) -> DROPPED & REVERTED**: early-aborted `112.6 vs 104.2 ms/pass` (`+8.4 ms` regression); also dragged down `all` (`QUANT_REUSE_V2=7 = 4|3`, early-aborted `102.7 vs 104.2`). Reverted from `mmvq.cpp`, logged in `DEAD-ENDS.md`, clean `speed-r5-aq` committed & pushed @ `b4a64edf`.
   - **Exactness**: exact F32 dot math; `iq-s16-1r`/`qwg4` share bit-for-bit `49152-2` hash `aee4cf0ae920`, `iq-s16-2r`/`bf16-6` share `2b66d51a3a6f` (normal SYCL low-margin tie drift).
+
+### 33b — `speed-r5-ar` Clean Combo + Per-Device SYCL Graph Screen (`1200-speed5-33b-ar-combo-graph.job`, 49K, 256 tok x3, `2026-11-25`) -> **KEPT `aq-no-bf16` CHAMPION (`rows=5 wall 98.56 ms`, `gpu_wait med 42.66 ms`); DROPPED `BF16_NCOLS=6` & `ENABLE_GRAPH=2`**
+- `1200-speed5-33b-ar-combo-graph.job` (`dur=3520s`, `rc=0`, GPU0 `14,720 MiB` ready/final, quiet host):
+  - `base` (`speed-r5-ap` champion):
+    - `49152-1/2/3: pp=174.82/174.87/173.80 tg=26.29/31.27/28.96 (med 28.96, mean 28.84) ms/pass=124.34/121.72/112.88 (mean 119.65)`
+    - `rows=5 (n=20) wall=105.90 (med 101.48) gpu_wait=48.13 (med 47.16) cpu=32.15 launch=20.20 gw_s=[0.83, 47.27, 0.04, 0.00]`, `draft-mtp mean acc len=3.74`.
+  - **`aq-no-bf16` (`BF16_NCOLS=3 + MOE_IQ_SIMD16=2 + QUANT_REUSE_V2=4 + ASYNC_INPUT_H2D=1`) -> NEW CHAMPION (KEPT)**:
+    - `49152-1: pp=185.06 tg=28.54 ms/pass=108.97 acc=174/236`
+    - `49152-2: pp=193.50 tg=32.31 ms/pass=117.78 acc=189/235` (**exact 256/256 SHA256 match `2b66d51a3a6f` with `base`!**)
+    - `49152-3: pp=172.25 tg=29.69 ms/pass=114.52 acc=181/238`
+    - **`ms/pass mean=113.76 (-5.89 ms/pass vs base 119.65)`**, **`tg med=29.69 (+2.5%), mean=30.18 (+4.6%), peak=32.31 tok/s`**
+    - **`rows=5 (n=19) wall=98.56 ms (med 98.03 ms, -7.34 ms mean / -3.45 ms med)`**, **`gpu_wait=45.05 ms (med 42.66 ms, -3.08 ms mean / -4.50 ms med)`**, `cpu=27.12`, `launch=20.98`, `gw_s=[0.00, 45.02, 0.03, 0.00]`, `draft-mtp mean acc len=3.71` (pos-0 `0.915`).
+  - `aq-win` (`+ BF16_NCOLS=6`, **DROPPED & REVERTED**): `tg=29.11/32.11/26.82 (mean 29.35)`, `rows=5 wall=98.93 (med 97.94) gpu_wait=45.98 (med 46.09)` — worse `gpu_wait` (`+0.93 ms` mean / `+3.43 ms` med) and `tg` than `aq-no-bf16` (`BF16_NCOLS=3`); reverted `dmmv.cpp`.
+  - `graph2` (`GGML_SYCL_ENABLE_GRAPH=2`, per-device SYCL command graphs, **DROPPED & REVERTED**): recorded `1,641`, replayed `12,000+`, `fallbacks=0`, cut `launch 20.98 -> 15.11 ms (-5.87 ms)`, BUT `gpu_wait` jumped `45.05 -> 58.56 ms (+13.51 ms, med 42.66 -> 58.38 ms)` -> net `wall 98.56 -> 105.99 ms (+7.43 ms)`, `tg med 29.69 -> 26.34`, `ms/pass mean 131.93`. Reverted `ggml-sycl.cpp`, logged in `DEAD-ENDS.md`.

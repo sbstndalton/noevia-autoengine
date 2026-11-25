@@ -1,0 +1,71 @@
+#!/bin/bash
+# evalq: timeout=3600 est=15 idle=2400 lock=yes containers=eval-srv-ladder-speed5-fn262k-as
+# RC validation 34c: Flash-Next IQ3_XXS 262K f16 KV, 128K needle-in-haystack recall (fill=0.50, 10 needles) on :5f60181-speed-r5-as
+set -euo pipefail
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+W=$HOME/noevia-work
+LAD=$W/agents/newmodels2/ladder
+CONF=ladder-speed5-fn262k-as
+RUN=fn128k-f16-rc-as-34c
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+. "$W/evals/models/$CONF.conf"
+native=$(python3 -B "$LAD/ctx-plan.py" native "/srv/noevia-models/$GGUF")
+OUT=/srv/noevia-models/b50-scratch/speed5/results/$CONF/recall-$RUN
+rm -rf "$OUT"
+mkdir -p "$OUT"
+NAME=eval-srv-$CONF
+PORT=18096
+GPU2_TAG="recall-128k $CONF/$RUN"
+. "$LAD/gpu2.sh"
+gpu2_args
+G2STOP=$OUT/gpu2stop
+R=$(getent group render | cut -d: -f3)
+G2PID=
+cleanup() {
+  rc=$?
+  touch "$G2STOP.done"
+  if [[ -n $G2PID ]]; then wait "$G2PID" || true; fi
+  docker logs "$NAME" > "$OUT/server.log" 2>&1 || true
+  if (( rc != 0 )) && [[ -s "$OUT/server.log" ]]; then
+    tail -n 30 "$OUT/server.log" >&2 || true
+  fi
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  if [[ -s $G2STOP ]]; then cat "$G2STOP" >&2; exit 96; fi
+  exit "$rc"
+}
+trap cleanup EXIT
+gpu2_watch "$NAME" "$G2STOP" $$ & G2PID=$!
+
+EXTRA_DENV="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_FAST_V2=7 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_IQ4_REORDER=1 -e GGML_SYCL_QUANT_REUSE=7 -e GGML_SYCL_SPARSE_FA_FAST=1 -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_QUANT_REUSE_V2=4 -e GGML_SCHED_ASYNC_INPUT_H2D=1"
+EXTRA_ARGS="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+docker run -d --name "$NAME" $DENV $EXTRA_DENV $DEVA --group-add "$R" -p 127.0.0.1:$PORT:8080 \
+  -v /srv/noevia-models:/m:ro --entrypoint /app/llama-server "$IMG" \
+  -m "/m/$GGUF" --alias "$CONF" --n-gpu-layers auto -fa on -np 1 -c "$CTX" --jinja --reasoning off \
+  --metrics --no-webui --host 0.0.0.0 --port 8080 --cache-ram 0 --no-context-shift $EXTRA $EXTRA_ARGS $X2 >/dev/null
+
+ready=0
+for ((i = 0; i < 150; i++)); do
+  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
+  [[ -n $(docker ps -q --filter "name=^$NAME\$") ]] || break
+  sleep 2
+done
+if (( ready == 0 )); then docker logs --tail 45 "$NAME" >&2 || true; exit 6; fi
+m0=$(gpu2_mine_gpu0_mib "$NAME")
+echo "ready GPU0 VRAM $m0 MiB"
+if (( m0 > GPU2_GPU0_BUDGET_MIB )); then exit 96; fi
+
+python3 -B "$LAD/ctx-test.py" --base "http://127.0.0.1:$PORT" --model "$CONF" --conf "$CONF" \
+  --ctx "$CTX" --native "$native" --fill 0.50 --needles 10 --out "$OUT" --kv-location gpu --kv-type f16 \
+  --deadline 2400 --container "$NAME" --min-free-gb 8 \
+  --note "RC speed-r5-as 128K recall (fill=0.50 of 262K, f16 KV)"
+
+m=$(gpu2_mine_gpu0_mib "$NAME")
+echo "final GPU0 VRAM $m MiB"
+cat "$OUT/summary.md" 2>/dev/null || true
+if (( m > GPU2_GPU0_BUDGET_MIB )) || [[ -s $G2STOP ]]; then exit 96; fi
