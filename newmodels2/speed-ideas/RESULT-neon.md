@@ -965,3 +965,12 @@ opprof           | 49152-1: pp=174.80 tg=14.44 ms/pass=159.32 acc=14/22 sha=28fc
 
 ### Chain 1200-speed5-28a-vllm-parallel (2026-11-25T02:18:43Z) — FAILED
 === 2026-11-25T02:18:31Z end rc=1 reason=none dur=45s
+
+### Chain 1200-speed5-28b-vllm-parallel (2026-11-25T02:48:15Z) — FAILED
+=== 2026-11-25T02:48:11Z end rc=6 reason=none dur=1729s
+
+### 28b vLLM-style Concurrency (`speed-r5-aj`, 51K-59K prompts, 256 tok, `-kvu`, 2026-11-25T02:48Z)
+- `fn-np1`: `prompt_n=51764 pp=230.17 tg=20.58 ttft=225.0s`.
+- `fn-np2-vllm` (`CHUNK_WHILE_DECODE=512, TIMESLICE=2, COMMON_VERIFY_WIDTH=1, MAX_TOKENS=16`): `sum_pred_tps=22.23` (`s0 1.43 tg ttft=248.8s`, `s1 20.80 tg ttft=566.8s`); **STALL test** (slot A decoding while slot B prefills 59.5K): **`slotA tg=1.74 (+22% vs 27e4 1.43) max_tok_gap=4.18s (-56.2% vs 9.55s) p95_gap=3.564s (-58.1% vs 8.502s)`**, `slotB pp=168.72 tg=25.10 ttft=353.2s`.
+- `fn-np2-vllm` **CLASSIFIER test** (467-tok call during 51K prefill): `cls_wall=233.95s cls_ttft=233.19s` (proves FIFO slot-order prefill blocks short classifier behind slot 0; needs SRPT short-prompt-first fix).
+- `fn-np4-vllm`: **FAILED rc=6** (`alloc FAILED: 2649.477 MiB` with `--moe-cache-mib 11200`; skipped `27b-np1/2/4` due to `set -e`).
