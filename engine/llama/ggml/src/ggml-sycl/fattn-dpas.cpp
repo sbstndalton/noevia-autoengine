@@ -213,6 +213,7 @@ struct fa_dpas_params {
     int64_t        nb11, nb12, nb13;
     int64_t        nb21, nb22, nb23;
     int64_t        nb31, nb33;
+    const int32_t * d_kv_limit;
 };
 
 // One work-group = one KV head x nq query tokens x one slice of the keys: S = Q K^T by s8 x s4 / s8 x s8 DPAS on the
@@ -308,8 +309,10 @@ static void fattn_dpas_kernel(const fa_dpas_params p, const int nkvh, const int 
                 }
                 it.barrier(sycl::access::fence_space::local_space);
 
-                const int    k_begin = split * p.chunk;
-                const int    k_end   = sycl::min(k_begin + p.chunk, p.ne11);
+                const int    kv_lim  = p.d_kv_limit ? sycl::min(*p.d_kv_limit, p.ne11) : p.ne11;
+                const int    chunk   = p.d_kv_limit ? (((((kv_lim + TK - 1) / TK) + p.nsplit - 1) / p.nsplit) * TK) : p.chunk;
+                const int    k_begin = split * chunk;
+                const int    k_end   = sycl::min(k_begin + chunk, kv_lim);
                 const char * Kh      = p.K + seq * p.nb13 + kvh * p.nb12;
                 const char * Vh      = p.V + seq * p.nb23 + kvh * p.nb22;
                 const sycl::half * mrow = p.mask ? (const sycl::half *) (p.mask + (seq % p.ne33) * p.nb33) : nullptr;
@@ -745,7 +748,8 @@ static void fattn_dpas_kernel(const fa_dpas_params p, const int nkvh, const int 
 template <int D, int NR16, int KG, int TC, int ST, bool Q8,
           bool SHARE_SP = false, bool SPLIT_NB = false, bool OVERLAP_V = false, bool HALF_V = false>
 static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
-                            bool single_query_tiles = false, int wave_div = 1) {
+                            bool single_query_tiles = false, int wave_div = 1,
+                            const int32_t * d_kv_limit = nullptr) {
     constexpr int TK = 16 * KG;
 
     const ggml_tensor * Q    = dst->src[0];
@@ -784,6 +788,7 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
     p.nb23 = V->nb[3];
     p.nb31 = mask ? mask->nb[1] : 0;
     p.nb33 = mask ? mask->nb[3] : 0;
+    p.d_kv_limit = d_kv_limit;
 
     // split the keys so that all work-groups run in one wave
     // SLM fits about 4 work-groups per Xe2 core with 16 rows, 2 with 32. Xe2 core = 8 EUs, nsm = EUs / 16.
@@ -834,7 +839,7 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
     }
 }
 
-template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit = nullptr) {
     const ggml_tensor * Q = dst->src[0];
     const ggml_tensor * K = dst->src[1];
     const ggml_tensor * V = dst->src[2];
@@ -870,14 +875,14 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
         }
         const int wave_div = (shared_kv == 4 || shared_kv == 5) ? 2 : 1;
         if ((shared_kv == 3 || shared_kv == 5) && ne01 * G <= 24) {
-            fattn_dpas_case<256, 2, 8, 3, 1, Q8, true, true, true, true>(ctx, dst, false, wave_div);
+            fattn_dpas_case<256, 2, 8, 3, 1, Q8, true, true, true, true>(ctx, dst, false, wave_div, d_kv_limit);
             return;
         }
         if (shared_kv == 2) {
-            fattn_dpas_case<256, 2, 8, 3, 1, Q8, true, false, true, true>(ctx, dst, false, 1);
+            fattn_dpas_case<256, 2, 8, 3, 1, Q8, true, false, true, true>(ctx, dst, false, 1, d_kv_limit);
             return;
         }
-        fattn_dpas_case<256, 2, 8, 2, 1, Q8, true, false, true, true>(ctx, dst, false, wave_div);
+        fattn_dpas_case<256, 2, 8, 2, 1, Q8, true, false, true, true>(ctx, dst, false, wave_div, d_kv_limit);
         return;
     }
 
@@ -887,19 +892,19 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
     static const int verify_plan = ggml_sycl_get_env("GGML_SYCL_FA_DPAS_VERIFY_PLAN", 0);
     if (Q8 && D == 256 && G == 6 && ne01 <= 3 && K->ne[1] >= 49152) {
         if (verify_plan == 1) {
-            fattn_dpas_case<256, 2, 8, 2, 0, Q8>(ctx, dst);
+            fattn_dpas_case<256, 2, 8, 2, 0, Q8>(ctx, dst, false, 1, d_kv_limit);
             return;
         }
         if (verify_plan == 2) {
-            fattn_dpas_case<256, 2, 8, 3, 0, Q8>(ctx, dst);
+            fattn_dpas_case<256, 2, 8, 3, 0, Q8>(ctx, dst, false, 1, d_kv_limit);
             return;
         }
         if (verify_plan == 3) {
             // Keep each row's split-K reduction identical to a single-query launch.
             if (aligned16) {
-                fattn_dpas_case<256, 1, 8, 1, 1, Q8>(ctx, dst, true);
+                fattn_dpas_case<256, 1, 8, 1, 1, Q8>(ctx, dst, true, 1, d_kv_limit);
             } else {
-                fattn_dpas_case<256, 1, 16, 1, 0, Q8>(ctx, dst, true);
+                fattn_dpas_case<256, 1, 16, 1, 0, Q8>(ctx, dst, true, 1, d_kv_limit);
             }
             return;
         }
@@ -907,7 +912,7 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
 
     // single token decode: staged K/V tiles are faster at long context
     if (D == 256 && ne01 == 1 && G <= 16 && aligned16) {
-        fattn_dpas_case<256, 1, 8, 1, 1, Q8>(ctx, dst);
+        fattn_dpas_case<256, 1, 8, 1, 1, Q8>(ctx, dst, false, 1, d_kv_limit);
         return;
     }
     const bool rows16 = ne01 * G <= 16;
@@ -915,9 +920,9 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
 #define FATTN_DPAS_D(D_, KG16_)                                                                        \
     case D_:                                                                                           \
         if (rows16) {                                                                                  \
-            fattn_dpas_case<D_, 1, KG16_, 1, 0, Q8>(ctx, dst);                                     \
+            fattn_dpas_case<D_, 1, KG16_, 1, 0, Q8>(ctx, dst, false, 1, d_kv_limit);                                     \
         } else {                                                                                       \
-            fattn_dpas_case<D_, 2, 8, 2, 0, Q8>(ctx, dst);                                         \
+            fattn_dpas_case<D_, 2, 8, 2, 0, Q8>(ctx, dst, false, 1, d_kv_limit);                                         \
         }                                                                                              \
         break;
     // q8_0 at head size 128: its 136-byte rows gather poorly per lane, stage them in SLM by coalesced dword loads
@@ -927,9 +932,9 @@ template <bool Q8> static void fattn_dpas_dispatch(ggml_backend_sycl_context & c
     }
     if (Q8 && D == 128 && aligned4) {
         if (rows16) {
-            fattn_dpas_case<128, 1, 16, 1, 2, Q8>(ctx, dst);
+            fattn_dpas_case<128, 1, 16, 1, 2, Q8>(ctx, dst, false, 1, d_kv_limit);
         } else {
-            fattn_dpas_case<128, 2, 8, 2, 2, Q8>(ctx, dst);
+            fattn_dpas_case<128, 2, 8, 2, 2, Q8>(ctx, dst, false, 1, d_kv_limit);
         }
         return;
     }
@@ -1019,8 +1024,10 @@ static void fattn_dpas_f16_kernel(const fa_dpas_params p, const int nkvh, const 
             }
             it.barrier(sycl::access::fence_space::local_space);
 
-            const int          k_begin = split * p.chunk;
-            const int          k_end   = sycl::min(k_begin + p.chunk, p.ne11);
+            const int          kv_lim  = p.d_kv_limit ? sycl::min(*p.d_kv_limit, p.ne11) : p.ne11;
+            const int          chunk   = p.d_kv_limit ? (((((kv_lim + TK - 1) / TK) + p.nsplit - 1) / p.nsplit) * TK) : p.chunk;
+            const int          k_begin = split * chunk;
+            const int          k_end   = sycl::min(k_begin + chunk, kv_lim);
             const char *       Kh      = p.K + seq * p.nb13 + kvh * p.nb12;
             const char *       Vh      = p.V + seq * p.nb23 + kvh * p.nb22;
             const sycl::half * mrow    = p.mask ? (const sycl::half *) (p.mask + (seq % p.ne33) * p.nb33) : nullptr;
@@ -1332,7 +1339,7 @@ static void fattn_dpas_f16_kernel(const fa_dpas_params p, const int nkvh, const 
 }
 
 template <int D, int NR16, int KG, int TC, bool SPLIT_NB>
-static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit = nullptr) {
     constexpr int TK = 16 * KG;
 
     const ggml_tensor * Q    = dst->src[0];
@@ -1377,6 +1384,7 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
     p.nb23  = V->nb[3];
     p.nb31  = mask ? mask->nb[1] : 0;
     p.nb33  = mask ? mask->nb[3] : 0;
+    p.d_kv_limit = d_kv_limit;
 
     const int xe_cores = std::max(1, ggml_sycl_info().devices[ctx.device].nsm * 2);
     const int wave     = std::max(1, xe_cores * 2);
@@ -1417,34 +1425,35 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
     }
 }
 
-static void fattn_dpas_f16_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+static void fattn_dpas_f16_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit = nullptr) {
     const int D = dst->src[1]->ne[0];
     if (D == 256) {
-        fattn_dpas_f16_case<256, 2, 4, 2, true>(ctx, dst);
+        fattn_dpas_f16_case<256, 2, 4, 2, true>(ctx, dst, d_kv_limit);
         return;
     }
     if (D == 128) {
-        fattn_dpas_f16_case<128, 2, 8, 2, false>(ctx, dst);
+        fattn_dpas_f16_case<128, 2, 8, 2, false>(ctx, dst, d_kv_limit);
         return;
     }
     GGML_ABORT("fattn-dpas-f16: unsupported head size %d", D);
 }
 
-void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit) {
     if (dst->src[1]->type == GGML_TYPE_F16) {
-        fattn_dpas_f16_dispatch(ctx, dst);
+        fattn_dpas_f16_dispatch(ctx, dst, d_kv_limit);
     } else if (dst->src[1]->type == GGML_TYPE_Q8_0) {
-        fattn_dpas_dispatch<true>(ctx, dst);
+        fattn_dpas_dispatch<true>(ctx, dst, d_kv_limit);
     } else {
-        fattn_dpas_dispatch<false>(ctx, dst);
+        fattn_dpas_dispatch<false>(ctx, dst, d_kv_limit);
     }
 }
 
 #else
 
-void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit) {
     GGML_UNUSED(ctx);
     GGML_UNUSED(dst);
+    GGML_UNUSED(d_kv_limit);
     GGML_ABORT("fattn-dpas: not built for this target");
 }
 
