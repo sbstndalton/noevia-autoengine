@@ -1447,6 +1447,14 @@ static void reorder_mul_mat_vec_q4_k_q8_1_sycl(const void * vx, const void * vy,
     });
 }
 
+static int ggml_sycl_quant_reuse_v2_mask() {
+    static const int v = []() {
+        const char * e = std::getenv("GGML_SYCL_QUANT_REUSE_V2");
+        return e ? std::atoi(e) : 0;
+    }();
+    return v;
+}
+
 template <int ncols_dst, int rows_per_sg>
 static void reorder_mul_mat_vec_q4_k_q8_1_sycl_ncols_impl(
         const void * vx, const void * vy, float * dst,
@@ -1455,7 +1463,7 @@ static void reorder_mul_mat_vec_q4_k_q8_1_sycl_ncols_impl(
         dpct::queue_ptr stream) {
     GGML_ASSERT(ncols % QK_K == 0);
 
-    constexpr size_t num_subgroups = WARP_SIZE;
+    const size_t num_subgroups = (ggml_sycl_quant_reuse_v2_mask() & 4) ? 4 : WARP_SIZE;
     const int block_num_y = ceil_div(nrows, GGML_SYCL_MMV_Y * (int) num_subgroups * rows_per_sg);
     const sycl::range<3> block_nums(1, 1, block_num_y);
     const sycl::range<3> block_dims(1, GGML_SYCL_MMV_Y, num_subgroups * WARP_SIZE);
@@ -1556,7 +1564,7 @@ static void reorder_mul_mat_vec_q5_k_q8_1_sycl_ncols_impl(
         dpct::queue_ptr stream) {
     GGML_ASSERT(ncols % QK_K == 0);
 
-    constexpr size_t num_subgroups = WARP_SIZE;
+    const size_t num_subgroups = (ggml_sycl_quant_reuse_v2_mask() & 4) ? 4 : WARP_SIZE;
     const int block_num_y = ceil_div(nrows, GGML_SYCL_MMV_Y * (int) num_subgroups * rows_per_sg);
     const sycl::range<3> block_nums(1, 1, block_num_y);
     const sycl::range<3> block_dims(1, GGML_SYCL_MMV_Y, num_subgroups * WARP_SIZE);
@@ -1643,7 +1651,7 @@ static void reorder_mul_mat_vec_q6_k_q8_1_sycl_ncols_impl(
         const int stride_col_y_bytes, const int stride_col_dst,
         dpct::queue_ptr stream) {
     GGML_ASSERT(ncols % QK_K == 0);
-    constexpr size_t num_subgroups = WARP_SIZE;
+    const size_t num_subgroups = (ggml_sycl_quant_reuse_v2_mask() & 4) ? 4 : WARP_SIZE;
     const int block_num_y = ceil_div(nrows, GGML_SYCL_MMV_Y * (int) num_subgroups * rows_per_sg);
     const sycl::range<3> block_nums(1, 1, block_num_y);
     const sycl::range<3> block_dims(1, GGML_SYCL_MMV_Y, num_subgroups * WARP_SIZE);
@@ -1832,7 +1840,7 @@ static void reorder_mul_mat_vec_iq_q8_1_sycl_ncols_impl(
         const int stride_col_y_bytes, const int stride_col_dst,
         dpct::queue_ptr stream) {
     GGML_ASSERT(ncols % ggml_sycl_reordered::block_q_t<type>::traits::qk == 0);
-    constexpr size_t num_subgroups = WARP_SIZE;
+    const size_t num_subgroups = (ggml_sycl_quant_reuse_v2_mask() & 4) ? 4 : WARP_SIZE;
     const int block_num_y = ceil_div(nrows, GGML_SYCL_MMV_Y * (int) num_subgroups * rows_per_sg);
     const sycl::range<3> block_nums(1, 1, block_num_y);
     const sycl::range<3> block_dims(1, GGML_SYCL_MMV_Y, num_subgroups * WARP_SIZE);
@@ -3147,6 +3155,85 @@ static void launch_mul_mat_vec_q_moe_iq3_xxs_slm(
         GGML_LOG_INFO("[sycl-moe-iq3-slm] IQ3_XXS SLM codebook MoE MMVQ active (mmv_y=%d, warp=%d, grouped=%d)\n",
             MMV_Y_IQ3, WARP_SIZE, grouped ? 1 : 0);
     }
+    static const int s_iq_simd16 = []() {
+        const char * e = std::getenv("GGML_SYCL_MOE_IQ_SIMD16");
+        return e ? std::atoi(e) : 0;
+    }();
+    if (!grouped && (s_iq_simd16 & 3) != 0) {
+        constexpr int SG = 16;
+        constexpr int MMV_Y = 8;
+        const bool two_row = (s_iq_simd16 & 2) != 0;
+        const int rows_per_wg = two_row ? (MMV_Y * 2) : MMV_Y;
+        const int bny = (nrows + rows_per_wg - 1) / rows_per_wg;
+        const sycl::range<3> bn((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) bny);
+        const sycl::range<3> bd(1, (unsigned) MMV_Y, SG);
+        stream->submit([&](sycl::handler & cgh) {
+            sycl::local_accessor<uint32_t, 1> grid_slm(sycl::range<1>(256), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(bn * bd, bd),
+                [=](sycl::nd_item<3> item_ct1) [[sycl::reqd_sub_group_size(SG)]] {
+                    const int tok_idx    = item_ct1.get_group(0);
+                    const int expert_idx = item_ct1.get_group(1);
+                    const int i02        = *(const int32_t *) ((const char *) ids_dev + (size_t) tok_idx * ids_token_stride + (size_t) expert_idx * sizeof(int32_t));
+                    const int sg_id      = item_ct1.get_local_id(1);
+                    const int lane       = item_ct1.get_local_id(2);
+                    const int row0       = two_row ? (item_ct1.get_group(2) * MMV_Y + sg_id) * 2
+                                                   : (item_ct1.get_group(2) * MMV_Y + sg_id);
+                    if (i02 == -1) {
+                        if (lane == 0 && row0 < nrows) {
+                            float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                            dst[row0] = 0.0f;
+                            if (two_row && (row0 + 1) < nrows) {
+                                dst[row0 + 1] = 0.0f;
+                            }
+                        }
+                        return;
+                    }
+                    const int lid = sg_id * SG + lane;
+                    for (int k = lid; k < 256; k += MMV_Y * SG) {
+                        grid_slm[k] = iq3xxs_grid[k];
+                    }
+                    item_ct1.barrier(sycl::access::fence_space::local_space);
+                    if (row0 >= nrows) {
+                        return;
+                    }
+                    const bool has_row1 = two_row && (row0 + 1) < nrows;
+                    const char * vx = (const char *) vx_base + (size_t) i02 * expert_weight_stride;
+                    const int blocks_per_row = ncols / QK_K;
+                    constexpr int qi = QI3_XXS / 2;
+                    constexpr int vdr = VDR_IQ3_XXS_Q8_1_MMVQ;
+                    constexpr int lanes_per_blk = qi / vdr;
+                    constexpr int blocks_per_sg = SG / lanes_per_blk;
+                    const block_iq3_xxs * x = (const block_iq3_xxs *) vx;
+                    const uint32_t * slm_ptr = grid_slm.get_multi_ptr<sycl::access::decorated::no>().get();
+                    const block_q8_1 * y = (const block_q8_1 *) ((const char *) vy_base + (size_t) tok_idx * src1_token_stride + (size_t) expert_idx * src1_row_stride);
+                    const int blk_in_sg = lane / lanes_per_blk;
+                    const int iqs       = vdr * (lane % lanes_per_blk);
+                    float tmp0 = 0.0f;
+                    float tmp1 = 0.0f;
+                    for (int i = blk_in_sg; i < blocks_per_row; i += blocks_per_sg) {
+                        const int iby = i * (QK_K / QK8_1);
+                        tmp0 += vec_dot_iq3_xxs_q8_1(&x[row0 * blocks_per_row + i], &y[iby], iqs, slm_ptr);
+                        if (has_row1) {
+                            tmp1 += vec_dot_iq3_xxs_q8_1(&x[(row0 + 1) * blocks_per_row + i], &y[iby], iqs, slm_ptr);
+                        }
+                    }
+                    auto sg = item_ct1.get_sub_group();
+                    tmp0 = sycl::reduce_over_group(sg, tmp0, sycl::plus<float>());
+                    if (has_row1) {
+                        tmp1 = sycl::reduce_over_group(sg, tmp1, sycl::plus<float>());
+                    }
+                    if (lane == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row0] = tmp0;
+                        if (has_row1) {
+                            dst[row0 + 1] = tmp1;
+                        }
+                    }
+                });
+        });
+        return;
+    }
     if (!grouped && (ggml_sycl_moe_fast_v2_mask() & 1) != 0) {
         stream->submit([&](sycl::handler & cgh) {
             sycl::local_accessor<uint32_t, 1> grid_slm(sycl::range<1>(256), cgh);
@@ -3402,6 +3489,83 @@ static void launch_mul_mat_vec_q_moe_iq_slm(
         logged = true;
         GGML_LOG_INFO("[sycl-moe-iq-slm] IQ2/IQ3 SLM codebook MoE MMVQ active (mmv_y=%d, warp=%d, grid_bytes=%zu)\n",
             MMV_Y_IQ, WARP_SIZE, (size_t) GridN * sizeof(GridT));
+    }
+    static const int s_iq_simd16 = []() {
+        const char * e = std::getenv("GGML_SYCL_MOE_IQ_SIMD16");
+        return e ? std::atoi(e) : 0;
+    }();
+    if (!grouped && (s_iq_simd16 & 3) != 0) {
+        constexpr int SG = 16;
+        constexpr int MMV_Y = 8;
+        const bool two_row = (s_iq_simd16 & 2) != 0;
+        const int rows_per_wg = two_row ? (MMV_Y * 2) : MMV_Y;
+        const int bny = (nrows + rows_per_wg - 1) / rows_per_wg;
+        const sycl::range<3> bn((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) bny);
+        const sycl::range<3> bd(1, (unsigned) MMV_Y, SG);
+        stream->submit([&](sycl::handler & cgh) {
+            sycl::local_accessor<GridT, 1> grid_slm(sycl::range<1>(GridN), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(bn * bd, bd),
+                [=](sycl::nd_item<3> item_ct1) [[sycl::reqd_sub_group_size(SG)]] {
+                    const int tok_idx    = item_ct1.get_group(0);
+                    const int expert_idx = item_ct1.get_group(1);
+                    const int i02        = *(const int32_t *) ((const char *) ids_dev + (size_t) tok_idx * ids_token_stride + (size_t) expert_idx * sizeof(int32_t));
+                    const int sg_id      = item_ct1.get_local_id(1);
+                    const int lane       = item_ct1.get_local_id(2);
+                    const int row0       = two_row ? (item_ct1.get_group(2) * MMV_Y + sg_id) * 2
+                                                   : (item_ct1.get_group(2) * MMV_Y + sg_id);
+                    if (i02 == -1) {
+                        if (lane == 0 && row0 < nrows) {
+                            float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                            dst[row0] = 0.0f;
+                            if (two_row && (row0 + 1) < nrows) {
+                                dst[row0 + 1] = 0.0f;
+                            }
+                        }
+                        return;
+                    }
+                    const int lid = sg_id * SG + lane;
+                    for (int k = lid; k < GridN; k += MMV_Y * SG) {
+                        grid_slm[k] = GridLoader::load(k);
+                    }
+                    item_ct1.barrier(sycl::access::fence_space::local_space);
+                    if (row0 >= nrows) {
+                        return;
+                    }
+                    const bool has_row1 = two_row && (row0 + 1) < nrows;
+                    const char * vx = (const char *) vx_base + (size_t) i02 * expert_weight_stride;
+                    const int blocks_per_row = ncols / QK_K;
+                    constexpr int lanes_per_blk = qi / vdr;
+                    constexpr int blocks_per_sg = SG / lanes_per_blk;
+                    const block_q_t * x = (const block_q_t *) vx;
+                    const GridT * slm_ptr = grid_slm.template get_multi_ptr<sycl::access::decorated::no>().get();
+                    const block_q8_1 * y = (const block_q8_1 *) ((const char *) vy_base + (size_t) tok_idx * src1_token_stride + (size_t) expert_idx * src1_row_stride);
+                    const int blk_in_sg = lane / lanes_per_blk;
+                    const int iqs       = vdr * (lane % lanes_per_blk);
+                    float tmp0 = 0.0f;
+                    float tmp1 = 0.0f;
+                    for (int i = blk_in_sg; i < blocks_per_row; i += blocks_per_sg) {
+                        const int iby = i * (QK_K / QK8_1);
+                        tmp0 += vec_dot_slm(&x[row0 * blocks_per_row + i], &y[iby], iqs, slm_ptr);
+                        if (has_row1) {
+                            tmp1 += vec_dot_slm(&x[(row0 + 1) * blocks_per_row + i], &y[iby], iqs, slm_ptr);
+                        }
+                    }
+                    auto sg = item_ct1.get_sub_group();
+                    tmp0 = sycl::reduce_over_group(sg, tmp0, sycl::plus<float>());
+                    if (has_row1) {
+                        tmp1 = sycl::reduce_over_group(sg, tmp1, sycl::plus<float>());
+                    }
+                    if (lane == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row0] = tmp0;
+                        if (has_row1) {
+                            dst[row0 + 1] = tmp1;
+                        }
+                    }
+                });
+        });
+        return;
     }
     if (!grouped && (ggml_sycl_moe_fast_v2_mask() & 1) != 0) {
         stream->submit([&](sycl::handler & cgh) {
