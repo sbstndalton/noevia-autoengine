@@ -1113,3 +1113,25 @@ all-3            | FAILED rc=6
   - **Key diagnosis**: Almost all of `speed-r5-ap` `-4.18 ms/pass` came from SIMD16 2-row `q2_0` + `iq4_nl`. The 5 IQ2/IQ3 SLM kernels (`~18.1 ms/pass`) still run SIMD32 (`blocks_per_warp=4` on `blocks_per_row=10` -> 50% idle lanes on iter 3) with `MMV_Y=4` (160 WGs/expert reloading 2–8 KB grids into SLM).
   - **CPU opprof (`GGML_CPU_OP_PROF=50`)**: `ubatch<=8` hit rate `64.17%` (`98.96%` of layers have CPU misses), `graph_us ~230-380 us/split` (`MUL_MAT_ID` ~95%: `iq4_nl`, `iq3_s`, `q2_0`, `iq2_s`, `iq2_xs`, `iq3_xxs`, `iq2_xxs`).
   - **Next (`speed-r5-aq`, building on N5)**: (1) `GGML_SYCL_MOE_IQ_SIMD16=1/2` (SIMD16 1-row/2-row, `MMV_Y=8` SGs/WG = 8/16 rows/WG, 100% lane util on `blocks_per_row=10`, 2x–4x fewer SLM grid reloads); (2) `GGML_SYCL_BF16_NCOLS=6` (SIMD16 split-K `NSG=4` for `10240x320`/`2560x512` + SIMD16 `k4` 1-row for `320x10240`); (3) `GGML_SYCL_QUANT_REUSE_V2=3` (`IQ4_XS`/`IQ4_NL` SIMD16 register-LUT 2-row + `Q4_K` `rows_per_sg=2` for `ncols<=8`); (4) `GGML_SCHED_ASYNC_INPUT_H2D=1` + `gw_s` per-site `TL_GPU_WAIT` breakdown.
+
+### 33a — `speed-r5-aq` Screen (`1200-speed5-33a-aq-screen.job`, `b4a64edf`, 49K, 256 tok x3, `2026-11-25`) -> **KEPT `MOE_IQ_SIMD16=2`, `QUANT_REUSE_V2=4` (`qwg4`), `ASYNC_INPUT_H2D=1`, `BF16_NCOLS=6`; DROPPED `QUANT_REUSE_V2=3`**
+- `1200-speed5-33a-aq-screen.job` (all 8 arms completed, `dur=5717s`, `evalq rc=1` only from a quote typo in the trailing python summary; GPU0 `13,301->14,722 MiB`, quiet host):
+  - `base` (`speed-r5-ap` champion):
+    - `49152-1: pp=180.93 tg=27.65 ms/pass=113.85 acc=175/244`, `49152-2: pp=190.57 tg=34.75 ms/pass=118.35 acc=194/217`, `49152-3: pp=194.07 tg=27.80 ms/pass=114.66 acc=176/251`
+    - `ms/pass mean=115.62`, `tg med=27.80 (mean 30.07)`, `rows=5 (n=19) wall=101.17 (med 99.84)`, `gpu_wait=48.02 (med 45.77)`, `cpu=27.43`, `launch=20.32`, `gw_s=[0.84, 47.14, 0.04, 0.00]`, `draft-mtp mean acc len=3.70`.
+  - **`iq-s16-2r` (`GGML_SYCL_MOE_IQ_SIMD16=2`) -> KEPT**:
+    - `49152-1: pp=183.88 tg=30.72 ms/pass=112.17 acc=182/232`, `49152-2: pp=194.21 tg=32.21 ms/pass=118.17 acc=189/236`, `49152-3: pp=175.60 tg=29.94 ms/pass=112.06 acc=180/239`
+    - **`ms/pass mean=114.13 (-1.49 ms/pass; every repeat faster)`**, **`tg med=30.72 (+10.5%), mean=30.96 (+3.0%)`**
+    - **`rows=5 (n=20) wall=98.68 (med 97.46, -2.49 ms mean / -2.38 ms med)`**, `gpu_wait=46.58 (med 44.82, -1.44 ms)`, `cpu=26.85`, `launch=19.87`, `draft-mtp mean acc len=3.84` (pos-0 `0.933`).
+  - **`qwg4` (`GGML_SYCL_QUANT_REUSE_V2=4`, `num_subgroups=4` small-WG) -> KEPT**:
+    - `49152-1/2/3: tg=28.43/31.50/28.23 (med 28.43 +2.3%) ms/pass=112.10/119.05/115.79`
+    - **`rows=5 (n=20) wall=99.63 (med 99.43, -1.54 ms)`**, **`gpu_wait=45.97 (med 44.07, -2.05 ms mean / -1.70 ms med)`** — largest single-flag `gpu_wait` cut (fixes 20-WG wave-tail imbalance on 16 Xe2 cores).
+  - **`async-inp` (`GGML_SCHED_ASYNC_INPUT_H2D=1`) -> KEPT**:
+    - `49152-1/2/3: tg=28.34/30.82/29.26 (med 29.26 +5.3%) ms/pass=111.10/114.93/114.67 (mean 113.57, -2.05 ms/pass)`
+    - **`rows=5 (n=20) wall=99.52 (med 99.10, -1.65 ms)`**, `gpu_wait=46.56 (-1.46 ms)`, **`gw_s=[0.00, 46.52, 0.03, 0.00]`** (`gw_s[0]` `0.84 -> 0.00 ms` eliminated).
+  - **`bf16-6` (`GGML_SYCL_BF16_NCOLS=6`) -> KEPT FOR COMBO CHECK**:
+    - `49152-1/2/3: tg=27.15/32.24/29.12 (med 29.12 +4.7%) ms/pass=111.83/119.85/113.74 (mean 115.14, -0.48 ms/pass)`
+    - `rows=5 (n=19) wall=100.29 (med 99.12, -0.88 ms)`, `gpu_wait=47.51 (med 44.91, -0.86 ms med)`.
+  - `iq-s16-1r` (`MOE_IQ_SIMD16=1`): `wall=99.86 (med 99.20, -1.31 ms)`, superseded by `=2`.
+  - **`qreuse-v2` (`GGML_SYCL_QUANT_REUSE_V2=3`) -> DROPPED & REVERTED**: early-aborted `112.6 vs 104.2 ms/pass` (`+8.4 ms` regression); also dragged down `all` (`QUANT_REUSE_V2=7 = 4|3`, early-aborted `102.7 vs 104.2`). Reverted from `mmvq.cpp`, logged in `DEAD-ENDS.md`, clean `speed-r5-aq` committed & pushed @ `b4a64edf`.
+  - **Exactness**: exact F32 dot math; `iq-s16-1r`/`qwg4` share bit-for-bit `49152-2` hash `aee4cf0ae920`, `iq-s16-2r`/`bf16-6` share `2b66d51a3a6f` (normal SYCL low-margin tie drift).

@@ -1,22 +1,24 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-25T18:05Z (Updated `PROD-ROLLOUT-PLAN.md` to `speed-r5-ap`; ran post-`ap` opprof `32b` showing `q2_0` -25% & `iq4_nl` -13% while IQ2/IQ3 SLM still SIMD32 `18.1 ms/pass`; built `autoengine-llama:5f60181-speed-r5-aq` on N5 with 5 env-gated optimizations; holding GPU queue for 18:15Z-20:00Z production window)
-- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`94e15ffc` (`speed-r5-ap`, `autoengine-llama:5f60181-speed-r5-ap`, pushed)** + uncommitted `speed-r5-aq` candidate (`ggml-backend.cpp`, `dmmv.cpp`, `mmvq.cpp`, built as `autoengine-llama:5f60181-speed-r5-aq` `a6143e1f41ad`, `libggml-sycl.so.0.29.0` sha256 `ade657086fdb...`).
-- **Flash-Next 262K `f16` KV Champion (`t8-adapt0`, `speed-r5-ap`, `BF16_NCOLS=3 + IQ4_REORDER=1 + QUANT_REUSE=7 + SPARSE_FA_FAST=1 + MOE_FAST_V2=7`)**:
-  - @ 49,152 (`32a`, 256 tok x3 vs `speed-r5-ao` base): **`ms/pass 116.57 -> 112.39 (-4.18 ms/pass)`**, **`rows=5 wall 103.12 -> 99.82 ms (med 99.38 ms)`**, **`gpu_wait 50.45 -> 48.11 ms`**, `cpu=26.15`, `launch=20.15`, **`tg med 28.56 -> 28.93, mean 29.00 -> 29.70 (+2.4%, peak 32.51)`**, `draft-mtp mean acc len 3.61 -> 3.66`, GPU0 `14,722 MiB`.
-  - Post-`ap` opprof (`32b`, `dur=300s`): `q2_0` `-25.3%/-24.1%`, `iq4_nl` `-13.1%/-12.8%`; remaining IQ2/IQ3 SLM kernels (`iq2_xs`/`iq3_s`/`iq2_xxs`/`iq2_s`/`iq3_xxs`) still `~18.1 ms/pass` on SIMD32 `MMV_Y=4`; CPU hit rate `64.17%`.
-  - `PROD-ROLLOUT-PLAN.md` updated to `autoengine-llama:5f60181-speed-r5-ap` + `GGML_SYCL_MOE_FAST_V2=7` (not sent/deployed).
+ACTIVE-NEON 2026-11-25T20:37Z (`33a` `speed-r5-aq` screen DONE: KEPT `MOE_IQ_SIMD16=2` (`-2.49 ms` wall, `tg med 30.72` +10.5%), `QUANT_REUSE_V2=4` `qwg4` (`-2.05 ms` `gpu_wait`), `ASYNC_INPUT_H2D=1` (`-1.65 ms` wall, `gw_s[0] 0.84->0.00`), `BF16_NCOLS=6` (`-0.88 ms` wall); DROPPED+REVERTED `QUANT_REUSE_V2=3` (`+8.4 ms` reg); pushed `b4a64edf`; building `speed-r5-ar` with `GGML_SYCL_ENABLE_GRAPH=2` per-device SYCL graphs on N5 during PAUSE)
+- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`b4a64edf` (`speed-r5-aq` clean, pushed)** + uncommitted `speed-r5-ar` (`ggml-sycl.cpp`: `GGML_SYCL_ENABLE_GRAPH=2` per-device split SYCL command graphs + crash-proof fallback + telemetry, building on N5).
+- **Flash-Next 262K `f16` KV Champion (`t8-adapt0`, `speed-r5-aq` `b4a64edf`)**:
+  - `33a` isolated 49K wins vs `speed-r5-ap` base (`rows=5 wall=101.17 med 99.84`, `gpu_wait=48.02`, `cpu=27.43`, `launch=20.32`, `tg med=27.80`):
+    - **`GGML_SYCL_MOE_IQ_SIMD16=2` (KEPT)**: `rows=5 wall=98.68 (med 97.46, -2.49 ms)`, `gpu_wait=46.58 (-1.44 ms)`, **`tg med 27.80 -> 30.72 (+10.5%, mean 30.96)`**, `ms/pass 115.62 -> 114.13`, `draft-mtp mean acc len 3.70 -> 3.84`.
+    - **`GGML_SYCL_QUANT_REUSE_V2=4` (`qwg4`, KEPT)**: `rows=5 wall=99.63 (-1.54 ms)`, **`gpu_wait=45.97 (med 44.07, -2.05 ms)`**, `tg med 28.43`.
+    - **`GGML_SCHED_ASYNC_INPUT_H2D=1` (KEPT)**: `rows=5 wall=99.52 (-1.65 ms)`, `gpu_wait=46.56 (-1.46 ms)`, `gw_s[0] 0.84 -> 0.00 ms`, `ms/pass 115.62 -> 113.57 (-2.05 ms/pass)`, `tg med 29.26`.
+    - **`GGML_SYCL_BF16_NCOLS=6` (combo check)**: `rows=5 wall=100.29 (med 99.12, -0.88 ms)`, `gpu_wait=47.51 (med 44.91)`, `tg med 29.12`.
   - @ 194,560 (`25h`): `155.34 pp / 12.41 tg / 158.68 ms/pass`. @ 232,782 (`26e`): **PASS `9/10` needles**, `25.97 tg`.
   - Concurrency (`28b/28d`, `-kvu`): `np=2` STALL `max_tok_gap 4.18s (-56.2%)`, SRPT classifier `36.9s (6.34x)`; cap at `parallel=2`.
 - **27B 262K `f16` KV Split-KV Champion (`speed-r5-ai/al`, `HOT_CELLS=176128`, `TILE=4096`, `-t 16 -tb 16`, `-kvu`)**:
   - @ 49,152 (`25a/28d`): **`488.48 pp / 29.63 tg`** (64/64 exact `f36d19736431`).
   - @ 194,560 (`27d2`): **`277.11 pp / 16.24 tg (+50.1% vs 26f, 3.87x vs h6) / 144.10 ms/pass`**, `GPU0=15,361 MiB`.
   - @ 232,782 Quality Gate (`26b`): **PASS `10/10` needles**, `153.66 pp / 4.73 tg`.
-- **Staged (`1200-speed5-33a-aq-screen.job`, NOT queued until production window PAUSE clears)**:
-  - Isolates `GGML_SYCL_MOE_IQ_SIMD16=1/2` (SIMD16 1r/2r `MMV_Y=8` for all 5 IQ2/IQ3 SLM kernels), `GGML_SYCL_BF16_NCOLS=6` (SIMD16 split-K `NSG=4` for `10240x320`/`2560x512` + SIMD16 `k4` 1r for `320x10240`), `GGML_SYCL_QUANT_REUSE_V2=3` (`IQ4_XS`/`IQ4_NL` SIMD16 register-LUT + `Q4_K` 2-row for `ncols<=8`), `GGML_SYCL_QUANT_REUSE_V2=4` (`num_subgroups=4` small-WG for `Q4_K`/`Q5_K`/`Q6_K`/`IQ3_S`), `GGML_SCHED_ASYNC_INPUT_H2D=1` + `gw_s` per-site `TL_GPU_WAIT` breakdown.
-- **Dead ends logged**: Doorbell (`28c/28c2`); `GGML_SYCL_FUSE_EW_SCALE=1` (`29a2`); standalone `QUANT_REUSE=3` (`29c`); `GGML_SYCL_BF16_NCOLS=4` (`30c`); `GGML_SYCL_FAST_MEMOPS=7` (`31c`); `GGML_SYCL_BF16_NCOLS=5` (`32a`, reverted).
-- **Queue / GPUs**: Empty at `18:05Z`; holding for ~18:15Z-20:00Z production window (`PAUSE`).
+- **Staged (`1200-speed5-33b-ar-combo-graph.job`, holding until `PAUSE` clears & N5 build finishes)**:
+  - Tests `base` vs `aq-win` (`MOE_IQ_SIMD16=2 + QREUSE_V2=4 + ASYNC_INPUT_H2D=1 + BF16_NCOLS=6`) vs `aq-no-bf16` vs `graph2` (`+ GGML_SYCL_ENABLE_GRAPH=2` targeting `launch=20.32 ms/pass`).
+- **Dead ends logged**: Doorbell (`28c/28c2`); `GGML_SYCL_FUSE_EW_SCALE=1` (`29a2`); standalone `QUANT_REUSE=3` (`29c`); `GGML_SYCL_BF16_NCOLS=4` (`30c`); `GGML_SYCL_FAST_MEMOPS=7` (`31c`); `GGML_SYCL_BF16_NCOLS=5` (`32a`); `GGML_SYCL_QUANT_REUSE_V2=3` (`33a`, reverted).
+- **Queue / GPUs**: `PAUSE` active (`20:30Z`, `noevia-inference-llama-1` up); N5 build `speed-r5-ar` running.
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).
