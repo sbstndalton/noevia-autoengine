@@ -12,12 +12,12 @@
 
 | Field | Current Production | Proposed Cutover |
 |---|---|---|
-| Image tag | `autoengine-llama:5f60181-master` | `autoengine-llama:5f60181-speed-r5-ao` (branch `speed-ideas-5`, built on N5) |
+| Image tag | `autoengine-llama:5f60181-master` | `autoengine-llama:5f60181-speed-r5-ap` (branch `speed-ideas-5`, built on N5) |
 | Server mode | Router (`--models-preset models.ini`, `--models-max 1`, `--metrics`, port `8080`) | Unchanged (router mode, `--models-max 1`, `--metrics`, port `8080`) |
 | KV cache | `f16` KV (`--kv-offload`), never quantised | `f16` KV (`-ctk f16 -ctv f16 -ctkd f16 -ctvd f16`), never quantised |
 | GPU offload / fit | `--n-gpu-layers auto --fit on --fit-target 1024`, threads `8/16` | Champion per-model fit/split below; GPU0 peak <= `15,361 MiB` (< `15,500 MiB` cap) |
 | Exactness | Greedy exact | Exact-parity kernels only (zero lossy defaults); 233K needle recall PASS (`10/10` 27B, `9/10` Flash-Next) |
-| Measured gains (`>=49K`, `f16` KV) | Master baseline | **27B:** `485 pp / 29.1 tg @ 49K`, **`277 pp / 16.24 tg @ 194K`** (+50% vs `26f`, 3.87x vs `h6`) <br> **Flash-Next:** `183–194 pp / 27.7–28.4 tg med (mean 28.0–28.7, peak 32.3) @ 49K` (`30c`/`31b`, `rows=5 wall 102.2–104.0 ms`), `145 pp / 26.0 tg @ 233K` |
+| Measured gains (`>=49K`, `f16` KV) | Master baseline | **27B:** `485 pp / 29.1 tg @ 49K`, **`277 pp / 16.24 tg @ 194K`** (+50% vs `26f`, 3.87x vs `h6`) <br> **Flash-Next:** `177–194 pp / 28.93 tg med (mean 29.70, peak 32.51) @ 49K` (`32a`, `rows=5 wall 99.82 ms`, `med 99.38 ms`, `gpu_wait 48.11 ms`), `145 pp / 26.0 tg @ 233K` |
 
 ---
 
@@ -65,6 +65,7 @@ GGML_SYCL_INDEXER_TILED=0
 GGML_SYCL_MOE_IQ3_SLM=1
 GGML_SYCL_MOE_IQ_SLM=1
 GGML_SYCL_MOE_MMV_Y=8
+GGML_SYCL_MOE_FAST_V2=7
 LLAMA_MOE_CACHE_SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
 LLAMA_MOE_CACHE_DEV_MIB=7400,3800
 LLAMA_MOE_CACHE_PIN_FRAC=0.60
@@ -102,7 +103,7 @@ spec-draft-p-min = 0.5
 spec-draft-n-ubatch = 64
 model-draft = /models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf
 ```
-*(Peak GPU0 VRAM: `14,722 MiB`, verified in `30c`/`31b`.)*
+*(Peak GPU0 VRAM: `14,722 MiB`, verified in `30c`/`31b`/`32a`.)*
 
 ### 2.3 Model B — Qwen3.8-27B (`UD-Q4_K_XL`, 262K `f16` Split-KV)
 **Additional container env (27B champion block):**
@@ -164,10 +165,10 @@ Ported `cachectl preload --no-repack` cuts cold load from `15.3 -> 8.55 s` (27B)
 ## 3. Rollout & Rollback Procedure
 
 1. **Pre-cutover (>= 1 h notice via manager, outside 09:00–09:30Z):**
-   - Confirm `autoengine-llama:5f60181-speed-r5-ao` is present on MS02 and `evals/queue/PAUSE` is set during the cutover window so no eval job contends for GPU0.
+   - Confirm `autoengine-llama:5f60181-speed-r5-ap` is present on MS02 and `evals/queue/PAUSE` is set during the cutover window so no eval job contends for GPU0.
    - Back up current `prod.conf` and `models.ini` (timestamped copy).
 2. **Switch:**
-   - Update `prod.conf` image tag to `autoengine-llama:5f60181-speed-r5-ao` and apply the champion env/preset diff via atomic `new-file + mv`.
+   - Update `prod.conf` image tag to `autoengine-llama:5f60181-speed-r5-ap` and apply the champion env/preset diff via atomic `new-file + mv`.
    - Restart `noevia-inference-llama-1` via `engine1.sh prod.conf up` (or deploy command) and wait for `GET /health` -> `{"status":"ok"}`.
 3. **Rollback (single command, < 20 s):**
    ```bash
@@ -179,7 +180,7 @@ Ported `cachectl preload --no-repack` cuts cold load from `15.3 -> 8.55 s` (27B)
 
 ## 4. Mandatory Post-Cutover Smoke Tests (run before clearing watch)
 
-1. **49K prompt test:** Send a `>= 49,152`-token prompt (`temperature=0`, `n_predict=128`) to the active chat model; verify HTTP 200, non-empty coherent output, `pp`/`tg` within 10% of champion (`>= 24 tg` Flash-Next, `>= 26 tg` 27B), and GPU0 VRAM `<= 15,500 MiB`.
+1. **49K prompt test:** Send a `>= 49,152`-token prompt (`temperature=0`, `n_predict=128`) to the active chat model; verify HTTP 200, non-empty coherent output, `pp`/`tg` within 10% of champion (`>= 25 tg` Flash-Next, `>= 26 tg` 27B), and GPU0 VRAM `<= 15,500 MiB`.
 2. **Decision / classifier call DURING a 49K prefill (1.5 s deadline):** Start a 49K prefill on slot 0; 5 s later, send a short (< 512 tok) decision/classifier completion (`n_predict=8`, `temperature=0`) on slot 1 and assert **total response latency <= 1.5 s** (verifies time-sliced prefill/decode + unified KV).
 3. **Diary answer:** Run one standard Noevia Diary prompt against port `8080`; verify coherent grounded answer, valid formatting, and normal TTFT/decode speed.
 4. **Tool turn:** Send a `--jinja` chat-completion request with tool definitions; verify valid JSON tool-call arguments and `finish_reason == "tool_calls"`.

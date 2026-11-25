@@ -1,22 +1,21 @@
 # RESUME BRIEF: B50 engine speed agent (Gemini 4 Neon). A fresh agent reads this first and continues. Keep the STATE block current (new file + mv).
 
 ## STATE (update after every kept step; rewrite via new file + mv)
-ACTIVE-NEON 2026-11-25T16:46Z (Completed `31a` post-`ao` opprof + `31b` synced-env champion e2e + updated `PROD-ROLLOUT-PLAN.md` for `speed-r5-ao`; dropped `31c` `FAST_MEMOPS=7`; built & packaged `speed-r5-ap2` (`MOE_FAST_V2=7` + `BF16_NCOLS=5`) on N5 during 16:30Z prod `PAUSE`, ready to screen in `32a` once `PAUSE` clears)
-- **Branch `speed-ideas-5`** (`~/noevia-work/wt/speed-ideas-5`) @ **`11a7f767` (`speed-r5-ao`, `autoengine-llama:5f60181-speed-r5-ao`, pushed)** + uncommitted staged candidate `speed-r5-ap2` (`mmvq.cpp` `GGML_SYCL_MOE_FAST_V2=7` + `dmmv.cpp` `GGML_SYCL_BF16_NCOLS=5`, built on N5 & packaged into `autoengine-llama:5f60181-speed-r5-ap2`, `libggml-sycl.so.0.29.0` sha256 `cb52a719950e...`).
-- **Flash-Next 262K `f16` KV Champion (`t8-adapt0`, `speed-r5-ao`, `BF16_NCOLS=3 + IQ4_REORDER=1 + QUANT_REUSE=7 + SPARSE_FA_FAST=1`)**:
-  - @ 49,152 (`31b`, synced env block, 256 tok x3): **median `pp=182.94 / tg=27.74`**, **mean `tg=28.71`** (repeats `26.09 / 32.31 / 27.74`), `ms/pass=117.89`, `rows=5 wall=104.00 ms (med 102.92)`, `gpu_wait=52.48 ms (med 50.53)`, `cpu=25.87 ms`, `launch=20.26 ms`, `draft-mtp mean acc len=3.61`, GPU0 `14,722 MiB`.
-  - @ 49,152 (`30c`, 256 tok x3 vs `an2-qreuse7` base): `ms/pass 117.19 -> 112.90 (-4.29 ms/pass)`, `rows=5 wall 106.61 -> 102.23 ms`, `gpu_wait 52.47 -> 48.34 ms`, `tg med 27.14 -> 28.35 (+4.5%)`.
-  - Post-`ao` per-op GPU profile (`31a`, `rows=5`, `div=16`): **`total_net=72.63 ms/pass`** (`-14.67 ms` vs stale-`an` `30a`), `expert=31.51 ms` (`q2_0 640x2560=6.61`, `iq4_nl 640x2560=6.42`, `iq3_s=4.65`, `iq2_xs=4.59`, `iq2_xxs=3.41`, `iq2_s=2.95`, `iq3_xxs=2.31`), `non-expert=41.12 ms` (`MUL_MAT:bf16=8.81` [`10240x320=3.17`, `320x10240=2.85`, `2560x512=0.84`, `10240x4=0.83`], `FLASH_ATTN_EXT=2.14` down from `5.30`).
-  - `PROD-ROLLOUT-PLAN.md` updated to `autoengine-llama:5f60181-speed-r5-ao` with synced env block (`BF16_NCOLS=3 + IQ4_REORDER=1 + QUANT_REUSE=7 + SPARSE_FA_FAST=1`, not sent/deployed).
-  - @ 194,560 (`25h`): `155.34 pp / 12.41 tg / 158.68 ms/pass`. @ 232,782 (`26e`): **PASS `9/10` needles**, `25.97 tg`.
-  - Concurrency (`28b/28d`, `-kvu`): `np=2` STALL `max_tok_gap 4.18s (-56.2%)`, SRPT classifier `36.9s (6.34x)`; cap at `parallel=2`.
-- **27B 262K `f16` KV Split-KV Champion (`speed-r5-ai/al`, `HOT_CELLS=176128`, `TILE=4096`, `-t 16 -tb 16`, `-kvu`)**:
-  - @ 49,152 (`25a/28d`): **`488.48 pp / 29.63 tg`** (64/64 exact `f36d19736431`).
-  - @ 194,560 (`27d2`): **`277.11 pp / 16.24 tg (+50.1% vs 26f, 3.87x vs h6) / 144.10 ms/pass`**, `GPU0=15,361 MiB`.
-  - @ 232,782 Quality Gate (`26b`): **PASS `10/10` needles**, `153.66 pp / 4.73 tg`.
-- **Dead ends logged**: Doorbell (`28c/28c2`); `GGML_SYCL_FUSE_EW_SCALE=1` (`29a2`); standalone `QUANT_REUSE=3` (`29c`); `GGML_SYCL_BF16_NCOLS=4` (`30c`); `GGML_SYCL_FAST_MEMOPS=7` (`31c`, `103.3 vs 101.3 ms/pass`, reverted).
-- **Next**: Once 16:30Z prod `PAUSE` is renamed to `PAUSE.cleared-*`, queue staged `1200-speed5-32a-ap2-moev2-bf16.job` (`MOE_FAST_V2=7` targeting `30.94 ms/pass` of GPU `MUL_MAT_ID` + `BF16_NCOLS=5` SIMD16 2-row targeting `6.86 ms/pass` of BF16 GEMV).
-- **Queue / GPUs**: `PAUSE` set at `16:30Z` (`noevia-inference-llama-1` running).
+ACTIVE-NEON 2026-11-25T17:34Z (KEPT \`GGML_SYCL_MOE_FAST_V2=7\` in \`32a\` on \`speed-r5-ap\` @ \`94e15ffc\`: \`-4.18 ms/pass\` mean, \`rows=5 wall 103.12 -> 99.82 ms (med 99.38, sub-100ms!)\`, \`gpu_wait 50.45 -> 48.11 ms\`, \`tg med 28.56 -> 28.93, mean 29.00 -> 29.70 (+2.4%, peak 32.51)\`, \`draft-mtp acc len 3.61 -> 3.66\`; completed \`31a\` post-\`ao\` opprof, \`31b\` synced-env champion e2e, and updated \`PROD-ROLLOUT-PLAN.md\` for \`speed-r5-ao\`)
+- **Branch \`speed-ideas-5\`** (\`~/noevia-work/wt/speed-ideas-5\`) @ **\`94e15ffc\` (\`speed-r5-ap\`, \`autoengine-llama:5f60181-speed-r5-ap\`, \`libggml-sycl.so.0.29.0\` sha256 \`b130ff4e5cb0...\`, pushed, clean)**.
+- **Flash-Next 262K \`f16\` KV Champion (\`t8-adapt0\`, \`speed-r5-ap\`, \`BF16_NCOLS=3 + IQ4_REORDER=1 + QUANT_REUSE=7 + SPARSE_FA_FAST=1 + MOE_FAST_V2=7\`)**:
+  - @ 49,152 (\`32a\`, 256 tok x3 vs \`speed-r5-ao\` base): **\`ms/pass 116.57 -> 112.39 (-4.18 ms/pass; every repeat faster: -0.29/-3.27/-8.98 ms)\`**, **\`rows=5 wall 103.12 -> 99.82 ms (med 101.56 -> 99.38 ms)\`**, **\`gpu_wait 50.45 -> 48.11 ms (med 47.82 -> 47.06)\`**, \`cpu=26.15\`, \`launch=20.15\`, **\`tg med 28.56 -> 28.93 (+1.3%), mean 29.00 -> 29.70 (+2.4%, peak 32.51)\`**, \`draft-mtp mean acc len 3.61 -> 3.66\`, GPU0 \`14,722 MiB\`.
+  - Prior \`speed-r5-ao\` synced-env champion (\`31b\`, 256 tok x3): median \`182.94 pp / 27.74 tg\` (mean \`28.71\`, peak \`32.31\`), \`rows=5 wall 104.00 ms\`. Post-\`ao\` opprof (\`31a\`, \`rows=5\`): \`total_net=72.63 ms/pass\` (\`-14.67 ms\` vs stale \`30a\`), \`FLASH_ATTN_EXT=2.14 ms\`.
+  - \`PROD-ROLLOUT-PLAN.md\` updated for \`autoengine-llama:5f60181-speed-r5-ao\` with synced env block (not sent/deployed).
+  - @ 194,560 (\`25h\`): \`155.34 pp / 12.41 tg / 158.68 ms/pass\`. @ 232,782 (\`26e\`): **PASS \`9/10\` needles**, \`25.97 tg\`.
+  - Concurrency (\`28b/28d\`, \`-kvu\`): \`np=2\` STALL \`max_tok_gap 4.18s (-56.2%)\`, SRPT classifier \`36.9s (6.34x)\`; cap at \`parallel=2\`.
+- **27B 262K \`f16\` KV Split-KV Champion (\`speed-r5-ai/al\`, \`HOT_CELLS=176128\`, \`TILE=4096\`, \`-t 16 -tb 16\`, \`-kvu\`)**:
+  - @ 49,152 (\`25a/28d\`): **\`488.48 pp / 29.63 tg\`** (64/64 exact \`f36d19736431\`).
+  - @ 194,560 (\`27d2\`): **\`277.11 pp / 16.24 tg (+50.1% vs 26f, 3.87x vs h6) / 144.10 ms/pass\`**, \`GPU0=15,361 MiB\`.
+  - @ 232,782 Quality Gate (\`26b\`): **PASS \`10/10\` needles**, \`153.66 pp / 4.73 tg\`.
+- **Dead ends logged**: Doorbell (\`28c/28c2\`); \`GGML_SYCL_FUSE_EW_SCALE=1\` (\`29a2\`); standalone \`QUANT_REUSE=3\` (\`29c\`); \`GGML_SYCL_BF16_NCOLS=4\` (\`30c\`); \`GGML_SYCL_FAST_MEMOPS=7\` (\`31c\`); \`GGML_SYCL_BF16_NCOLS=5\` (\`32a\`, \`118.6 vs 103.4 ms/pass\`, reverted).
+- **Next**: (1) Post-\`speed-r5-ap\` opprof (\`MOE_FAST_V2=7\`) to measure per-type \`MUL_MAT_ID\` drops (\`q2_0\`, \`iq4_nl\`, \`iq2/iq3 SLM\`); (2) next biggest remaining walls: host \`launch=20.15 ms\` (SYCL host submission/dispatch overhead), \`cpu=26.15 ms\` (CPU MoE misses), and \`MUL_MAT\` \`q6_K\`/\`iq4_xs\`/\`q5_K\` (\`14.0 ms/pass\`); (3) update \`PROD-ROLLOUT-PLAN.md\` to \`speed-r5-ap\` once verified on 233K/concurrency if desired.
+- **Queue / GPUs**: Idle at \`17:34Z\` (\`PAUSE.cleared-pb19b-1641\`).
 
 ## GOAL (owner 2026-11-20/21)
 Speed up inference on our 2x Intel Arc Pro B50 (SYCL llama.cpp build "autoengine", machine MS02, over `ssh -o ConnectTimeout=20 ms02`, ~/noevia-work) using everything the owner gave: inferzero (https://github.com/rizagp/inferzero) and Basalt (https://github.com/jesdga95/basalt) techniques and every engine in speed-ideas/IDEAS-INDEX.md (all ideas + links + "already implemented / where to verify"). Models: ONLY Qwen3.8-27B (conf ladder-qwen38-27b-q4-2gpu-tensor-kvq8-g1bias), Qwen3.8 Flash-Next IQ3_XXS (conf ladder-flashnext-iq3xxs-2gpu-mtphead), Flint (ladder-flint-q4-2gpu).

@@ -1086,3 +1086,30 @@ all-3            | FAILED rc=6
   - `base` (`FAST_MEMOPS=0`): `49152-1: pp=182.67 tg=28.00 ms/pass=113.84`, `49152-2: pp=192.99 tg=31.67 ms/pass=120.17`; `rows=5 wall=103.93 (med 101.52) gpu_wait=51.15 (med 49.28) cpu=27.23 launch=20.07`, `draft-mtp mean acc len=3.72`.
   - `memops7` (`FAST_MEMOPS=7`): `49152-1: pp=182.42 tg=28.07`, **DROPPED-EARLY** (`decode 103.3 ms/pass (first 3) vs baseline 101.3`, no gain > 2%).
   - Reverted `set_rows.cpp`, `binbcast.cpp`, `fill.cpp`; logged in `DEAD-ENDS.md`.
+
+### 32a — `GGML_SYCL_MOE_FAST_V2=7` (`speed-r5-ap` @ `94e15ffc`, `2026-11-25`) -> **KEPT (`-4.18 ms/pass`, sub-100ms `rows=5` wall!)**; `BF16_NCOLS=5` -> **DROP**
+- `1200-speed5-32a-ap2-moev2-bf16.job` (49,152, 256 tok x3, `EARLY_ABORT=1`, `dur=2377s`, GPU0 `14,722 MiB`):
+  - `base` (`BF16_NCOLS=3`, `MOE_FAST_V2=0`):
+    - `49152-1: pp=171.96 tg=26.82 ms/pass=111.87`, `49152-2: pp=193.74 tg=31.62 ms/pass=120.35`, `49152-3: pp=171.60 tg=28.56 ms/pass=117.49`
+    - mean `ms/pass=116.57`, `tg med=28.56 (mean 29.00)`, `rows=5 wall=103.12 (med 101.56)`, `gpu_wait=50.45 (med 47.82)`, `cpu=27.04`, `launch=20.36`, `draft-mtp mean acc len=3.61`.
+  - **`moev2` (`GGML_SYCL_MOE_FAST_V2=7`) -> KEPT**:
+    - `49152-1: pp=177.36 tg=28.93 ms/pass=111.58`, `49152-2: pp=194.34 tg=32.51 ms/pass=117.08`, `49152-3: pp=173.32 tg=27.65 ms/pass=108.51`
+    - **mean `ms/pass=112.39 (-4.18 ms/pass; every repeat faster: -0.29 / -3.27 / -8.98 ms)`**
+    - **`rows=5 wall=99.82 ms (med 99.38 ms, -3.30 ms mean / -2.18 ms med)`** — broke the 100 ms/pass barrier!
+    - **`rows=5 gpu_wait=48.11 ms (med 47.06 ms, -2.34 ms)`**, `cpu=26.15`, `launch=20.15`.
+    - **`tg med=28.93 (+1.3%), mean=29.70 (+2.4%), peak=32.51 tok/s`**, `draft-mtp mean acc len=3.66` (higher acceptance at all 4 positions).
+  - `bf16-5` (`GGML_SYCL_BF16_NCOLS=5`): **DROPPED-EARLY** (`118.6 vs 103.4 ms/pass`; `both` `112.8 vs 103.4`); reverted `dmmv.cpp` and rebuilt clean `autoengine-llama:5f60181-speed-r5-ap` (`libggml-sycl.so.0.29.0` sha256 `b130ff4e5cb0e2263e59e2ddba6b82be3a10d5acadd56561e8ea5b81be973237`).
+
+### 32b — Post-`speed-r5-ap` Op Profile (`1200-speed5-32b-ap-opprof.job`, `2026-11-25`)
+- `speed-r5-ap` (`94e15ffc`, `MOE_FAST_V2=7`, `GGML_SYCL_OP_PROFILE=1`, `max_rows=8`, `GGML_CPU_OP_PROF=50`, 49,152, 64 tok, `dur=300s`, GPU0 `13,301 MiB` ready):
+  - **Per-call GPU `MUL_MAT_ID` comparison vs `31a` (`MOE_FAST_V2=0`)**:
+    - `q2_0 640x2560`: dev0 **`386.9 -> 289.2 us (-25.3%)`**, dev1 **`258.3 -> 196.1 us (-24.1%)`** (SIMD16 2-row win).
+    - `iq4_nl 640x2560`: dev0 **`899.6 -> 781.4 us (-13.1%)`**, dev1 **`505.2 -> 440.3 us (-12.8%)`** (SIMD16 + register-shuffle LUT + 2-row win).
+    - `iq2_xs 2560x640`: dev0 `396.6 -> 430.3 us`, dev1 `251.0 -> 260.8 us` (still SIMD32 1-row, 4 rows/WG).
+    - `iq2_xxs 2560x640`: dev0 `328.5 -> 337.8 us`, dev1 `213.8 -> 211.9 us`.
+    - `iq3_s 2560x640`: dev0 `346.0 -> 340.7 us`, dev1 `234.9 -> 224.1 us`.
+    - `iq2_s 2560x640`: dev0 `273.5 -> 270.1 us`, dev1 `211.6 -> 194.2 us`.
+    - `iq3_xxs 2560x640`: dev1 `307.9 -> 312.8 us`.
+  - **Key diagnosis**: Almost all of `speed-r5-ap` `-4.18 ms/pass` came from SIMD16 2-row `q2_0` + `iq4_nl`. The 5 IQ2/IQ3 SLM kernels (`~18.1 ms/pass`) still run SIMD32 (`blocks_per_warp=4` on `blocks_per_row=10` -> 50% idle lanes on iter 3) with `MMV_Y=4` (160 WGs/expert reloading 2–8 KB grids into SLM).
+  - **CPU opprof (`GGML_CPU_OP_PROF=50`)**: `ubatch<=8` hit rate `64.17%` (`98.96%` of layers have CPU misses), `graph_us ~230-380 us/split` (`MUL_MAT_ID` ~95%: `iq4_nl`, `iq3_s`, `q2_0`, `iq2_s`, `iq2_xs`, `iq3_xxs`, `iq2_xxs`).
+  - **Next (`speed-r5-aq`, building on N5)**: (1) `GGML_SYCL_MOE_IQ_SIMD16=1/2` (SIMD16 1-row/2-row, `MMV_Y=8` SGs/WG = 8/16 rows/WG, 100% lane util on `blocks_per_row=10`, 2x–4x fewer SLM grid reloads); (2) `GGML_SYCL_BF16_NCOLS=6` (SIMD16 split-K `NSG=4` for `10240x320`/`2560x512` + SIMD16 `k4` 1-row for `320x10240`); (3) `GGML_SYCL_QUANT_REUSE_V2=3` (`IQ4_XS`/`IQ4_NL` SIMD16 register-LUT 2-row + `Q4_K` `rows_per_sg=2` for `ncols<=8`); (4) `GGML_SCHED_ASYNC_INPUT_H2D=1` + `gw_s` per-site `TL_GPU_WAIT` breakdown.
