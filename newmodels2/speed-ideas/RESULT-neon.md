@@ -1000,3 +1000,16 @@ db-on-t8         | FAILED rc=2
 ### 28c / 28c2 Doorbell + Fused CPU-Miss 49K Screen (`speed-r5-ak`, 256 tok x3, 2026-11-25T03:22-04:24Z) — BLOCKED / DROPPED
 - `28c` `base-off` (`GGML_SYCL_MOE_DOORBELL=0`): `49152-1/2/3 pp=177.40/194.96/194.71 tg=26.32/28.23/26.23 ms/pass=125.84/132.82/126.25 acc=179/236,188/242,179/241` (baseline confirmed).
 - `28c` `db-on-t8` (nd_range+barrier publish/wait) & `28c2` `db-on-t8` (Repair Round 1: `parallel_for`+`single_task` + cache-line flags): activated 48 layers and prefilled 49,148/49,152 cleanly (`180/164 pp`), then hung on first 4-tok decode (`rc=2` timeout, 0 host wakeups) because `ggml-sycl` buffers kernels in non-immediate Level Zero command lists without flushing between `publish` and `wait`. Max 2 repair rounds reached -> **BLOCKED**, reverted `moe-doorbell`, logged in `DEAD-ENDS.md`.
+
+### Chain 1200-speed5-29a-nonexp-screen (2026-11-25T05:38:32Z) — FAILED
+base-off         | FAILED rc=6
+bf16-fast        | FAILED rc=6
+ew-scale         | FAILED rc=6
+iq4-reord        | FAILED rc=6
+all-3            | FAILED rc=6
+base-off         | FAILED rc=6
+bf16-fast        | FAILED rc=6
+ew-scale         | FAILED rc=6
+iq4-reord        | FAILED rc=6
+all-3            | FAILED rc=6
+=== 2026-11-25T05:38:19Z end rc=6 reason=none dur=91s
