@@ -991,3 +991,12 @@ db-on-t8         | FAILED rc=2
 - `27b-np1` (`-kvu`, `HOT_CELLS=176128`): `prompt_n=51764 pp=488.48 tg=29.63 ttft=106.1s`.
 - `27b-np2-vllm` (`-kvu`, `HOT_CELLS=176128`, time-slice + common verify + SRPT): `sum_pred_tps=29.55` (`s0 3.19 tg ttft=115.5s`, `s1 26.35 tg ttft=261.3s`); **STALL `slotA tg=3.16 max_tok_gap=1.66s p95_gap=1.458s`**, `slotB pp=345.72 tg=22.48 ttft=172.3s`; CLASSIFIER `cls_wall=65.29s` (2.7x faster than 175.1s prefill).
 - `27b-np4-vllm` (`-kvu`, 4x51K-54K = 214.8K > 176K hot, Split-KV active): **PASS rc=0**, `sum_pred_tps=18.23` (`s0 3.15, s1 1.13, s2 11.32, s3 2.63 tg`; `ttft=117.4 / 460.1 / 1092.4 / 270.1 s`).
+
+### Chain 1200-speed5-28c2-fn-doorbell (2026-11-25T04:24:10Z) — FAILED
+db-on-t8         | FAILED rc=2
+db-on-t8         | FAILED rc=2
+=== 2026-11-25T04:23:57Z end rc=2 reason=none dur=1263s
+
+### 28c / 28c2 Doorbell + Fused CPU-Miss 49K Screen (`speed-r5-ak`, 256 tok x3, 2026-11-25T03:22-04:24Z) — BLOCKED / DROPPED
+- `28c` `base-off` (`GGML_SYCL_MOE_DOORBELL=0`): `49152-1/2/3 pp=177.40/194.96/194.71 tg=26.32/28.23/26.23 ms/pass=125.84/132.82/126.25 acc=179/236,188/242,179/241` (baseline confirmed).
+- `28c` `db-on-t8` (nd_range+barrier publish/wait) & `28c2` `db-on-t8` (Repair Round 1: `parallel_for`+`single_task` + cache-line flags): activated 48 layers and prefilled 49,148/49,152 cleanly (`180/164 pp`), then hung on first 4-tok decode (`rc=2` timeout, 0 host wakeups) because `ggml-sycl` buffers kernels in non-immediate Level Zero command lists without flushing between `publish` and `wait`. Max 2 repair rounds reached -> **BLOCKED**, reverted `moe-doorbell`, logged in `DEAD-ENDS.md`.

@@ -12,7 +12,7 @@
 
 | Field | Current Production | Proposed Cutover |
 |---|---|---|
-| Image tag | `autoengine-llama:5f60181-master` | `autoengine-llama:5f60181-speed-r5-aj` (branch `speed-ideas-5`, built on N5) |
+| Image tag | `autoengine-llama:5f60181-master` | `autoengine-llama:5f60181-speed-r5-al` (branch `speed-ideas-5`, built on N5) |
 | Server mode | Router (`--models-preset models.ini`, `--models-max 1`, `--metrics`, port `8080`) | Unchanged (router mode, `--models-max 1`, `--metrics`, port `8080`) |
 | KV cache | `f16` KV (`--kv-offload`), never quantised | `f16` KV (`-ctk f16 -ctv f16 -ctkd f16 -ctvd f16`), never quantised |
 | GPU offload / fit | `--n-gpu-layers auto --fit on --fit-target 1024`, threads `8/16` | Champion per-model fit/split below; GPU0 peak <= `15,361 MiB` (< `15,500 MiB` cap) |
@@ -40,11 +40,12 @@ AE_LOAD_TIMING=1
 ```bash
 LLAMA_PREFILL_CHUNK_WHILE_DECODE=512
 LLAMA_PREFILL_DECODE_TIMESLICE=2
+LLAMA_PREFILL_SHORT_FIRST=1
 LLAMA_COMMON_VERIFY_WIDTH=1
 GGML_SYCL_MMID_MMVQ_MAX_TOKENS=16
 GGML_SYCL_SPARSE_FA_MAX_ROWS=16
 ```
-*(Bounds decoding/classifier token gap during a concurrent 49K prefill from ~9.5 s down to sub-second chunks while keeping multi-slot verify in a single ubatch.)*
+*(Measured in `28b`/`28d`: Flash-Next `np=2` stall gap `9.55 s -> 4.18 s` (-56%), classifier during 51K prefill `234 s -> 36.9 s` (6.3x); 27B `np=2` stall gap `1.66 s` (`p95 1.458 s`), `np=4` 214.8K PASS. Cap Flash-Next at `parallel = 2` since `np=4` OOMs SYCL1 draft buffer.)*
 
 ### 2.2 Model A — Qwen3.8 Flash-Next (`IQ3_XXS`, 262K `f16` KV)
 **Additional container env (Flash-Next champion block):**
@@ -160,10 +161,10 @@ Ported `cachectl preload --no-repack` cuts cold load from `15.3 -> 8.55 s` (27B)
 ## 3. Rollout & Rollback Procedure
 
 1. **Pre-cutover (>= 1 h notice via manager, outside 09:00–09:30Z):**
-   - Confirm `autoengine-llama:5f60181-speed-r5-aj` is present on MS02 and `evals/queue/PAUSE` is set during the cutover window so no eval job contends for GPU0.
+   - Confirm `autoengine-llama:5f60181-speed-r5-al` is present on MS02 and `evals/queue/PAUSE` is set during the cutover window so no eval job contends for GPU0.
    - Back up current `prod.conf` and `models.ini` (timestamped copy).
 2. **Switch:**
-   - Update `prod.conf` image tag to `autoengine-llama:5f60181-speed-r5-aj` and apply the champion env/preset diff via atomic `new-file + mv`.
+   - Update `prod.conf` image tag to `autoengine-llama:5f60181-speed-r5-al` and apply the champion env/preset diff via atomic `new-file + mv`.
    - Restart `noevia-inference-llama-1` via `engine1.sh prod.conf up` (or deploy command) and wait for `GET /health` -> `{"status":"ok"}`.
 3. **Rollback (single command, < 20 s):**
    ```bash
