@@ -974,3 +974,20 @@ opprof           | 49152-1: pp=174.80 tg=14.44 ms/pass=159.32 acc=14/22 sha=28fc
 - `fn-np2-vllm` (`CHUNK_WHILE_DECODE=512, TIMESLICE=2, COMMON_VERIFY_WIDTH=1, MAX_TOKENS=16`): `sum_pred_tps=22.23` (`s0 1.43 tg ttft=248.8s`, `s1 20.80 tg ttft=566.8s`); **STALL test** (slot A decoding while slot B prefills 59.5K): **`slotA tg=1.74 (+22% vs 27e4 1.43) max_tok_gap=4.18s (-56.2% vs 9.55s) p95_gap=3.564s (-58.1% vs 8.502s)`**, `slotB pp=168.72 tg=25.10 ttft=353.2s`.
 - `fn-np2-vllm` **CLASSIFIER test** (467-tok call during 51K prefill): `cls_wall=233.95s cls_ttft=233.19s` (proves FIFO slot-order prefill blocks short classifier behind slot 0; needs SRPT short-prompt-first fix).
 - `fn-np4-vllm`: **FAILED rc=6** (`alloc FAILED: 2649.477 MiB` with `--moe-cache-mib 11200`; skipped `27b-np1/2/4` due to `set -e`).
+
+### Chain 1200-speed5-28c-fn-doorbell (2026-11-25T03:22:54Z) — FAILED
+base-off         | 49152-1: pp=177.40 tg=26.32 ms/pass=125.84 acc=179/236 sha=9a7aab156b10 ; 49152-2: pp=194.96 tg=28.23 ms/pass=132.82 acc=188/242 sha=37516a9f55f4 ; 49152-3: pp=194.71 tg=26.23 ms/pass=126.25 acc=179/241 sha=f46b029b6fb1 | BASELINE | NO_REF
+db-on-t8         | FAILED rc=2
+base-off         | 49152-1: pp=177.40 tg=26.32 ms/pass=125.84 acc=179/236 sha=9a7aab156b10 ; 49152-2: pp=194.96 tg=28.23 ms/pass=132.82 acc=188/242 sha=37516a9f55f4 ; 49152-3: pp=194.71 tg=26.23 ms/pass=126.25 acc=179/241 sha=f46b029b6fb1 | BASELINE | NO_REF
+db-on-t8         | FAILED rc=2
+=== 2026-11-25T03:22:52Z end rc=2 reason=none dur=2061s
+
+### Chain 1200-speed5-28d-vllm-27b-and-srpt (2026-11-25T04:02:47Z) — DONE
+=== 2026-11-25T04:02:33Z end rc=0 reason=none dur=2361s
+
+### 28d vLLM-style Concurrency: SRPT + FN np=4 + 27B np=1/2/4 (`speed-r5-al`, 51K-59K prompts, 256 tok, `-kvu`, 2026-11-25T04:02Z)
+- `fn-np2-srpt` (`LLAMA_PREFILL_SHORT_FIRST=1`): CLASSIFIER (467 tok during 51K prefill) **`cls_wall=36.90s cls_ttft=30.04s` (6.34x faster than 28b 233.95s)**; `long_pp=219.92 long_ttft=247.2s`.
+- `fn-np4-vllm` (`--moe-cache-mib 8000`): FAILED to start (SYCL1 OOM 849/693 MiB draft MTP compute buffer; confirms vllm.md max 2 slots for Flash-Next).
+- `27b-np1` (`-kvu`, `HOT_CELLS=176128`): `prompt_n=51764 pp=488.48 tg=29.63 ttft=106.1s`.
+- `27b-np2-vllm` (`-kvu`, `HOT_CELLS=176128`, time-slice + common verify + SRPT): `sum_pred_tps=29.55` (`s0 3.19 tg ttft=115.5s`, `s1 26.35 tg ttft=261.3s`); **STALL `slotA tg=3.16 max_tok_gap=1.66s p95_gap=1.458s`**, `slotB pp=345.72 tg=22.48 ttft=172.3s`; CLASSIFIER `cls_wall=65.29s` (2.7x faster than 175.1s prefill).
+- `27b-np4-vllm` (`-kvu`, 4x51K-54K = 214.8K > 176K hot, Split-KV active): **PASS rc=0**, `sum_pred_tps=18.23` (`s0 3.15, s1 1.13, s2 11.32, s3 2.63 tg`; `ttft=117.4 / 460.1 / 1092.4 / 270.1 s`).
