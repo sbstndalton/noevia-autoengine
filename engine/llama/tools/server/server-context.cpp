@@ -4058,7 +4058,28 @@ private:
         if (allow_prompt_batch && (params_base.cont_batching || batch.size() == 0)) {
             bool add_ok = true; // false means the batch is full, skip remaining slots
 
-            iterate(slots, [&](server_slot & slot) {
+            static const bool prefill_short_first = [] {
+                const char * e = getenv("LLAMA_PREFILL_SHORT_FIRST");
+                return e && atoi(e) > 0;
+            }();
+            std::vector<server_slot *> prompt_order;
+            prompt_order.reserve(slots.size());
+            for (auto & s_ref : slots) {
+                prompt_order.push_back(&s_ref);
+            }
+            if (prefill_short_first && prompt_order.size() > 1) {
+                auto rem_tokens = [](const server_slot * sl) -> size_t {
+                    if (!sl->is_processing() || !sl->task) return SIZE_MAX;
+                    const size_t tot = sl->task->tokens.size();
+                    const size_t done = (size_t) std::max<int32_t>(0, sl->prompt.n_tokens());
+                    return tot > done ? (tot - done) : 0;
+                };
+                std::stable_sort(prompt_order.begin(), prompt_order.end(), [&](const server_slot * a, const server_slot * b) {
+                    return rem_tokens(a) < rem_tokens(b);
+                });
+            }
+
+            iterate(prompt_order, [&](server_slot & slot) {
                 if (!add_ok || batch.size() >= n_batch) {
                     return; // batch is full, skip remaining slots
                 }
