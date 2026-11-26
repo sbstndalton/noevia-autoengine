@@ -1,267 +1,181 @@
-# Production Rollout Plan — `noevia-inference-llama-1` (`speed-ideas-5` Release Candidate)
+# Production Rollout Plan v2 — `noevia-inference-llama-1` (`speed-ideas-5`)
 
-**Status:** **READY FOR PRODUCTION ROLLOUT** (Release Candidate `autoengine-llama:5f60181-speed-r5-as` validated 2026-11-25/26)  
-**Author:** B50 Engine Agent (Gemini 4 Neon)  
-**Date:** 2026-11-25  
-**Target host:** MS02 (2x Intel Arc Pro B50 16 GiB, 64 GiB RAM)  
-**Target container:** `noevia-inference-llama-1` (`/srv/noevia-inference/compose.models.yaml`, host port `10.69.0.133:18000` -> container `8080`, router mode `--models-max 1`)  
-**Source commit:** `speed-ideas-5 @ 40006d9fe8ea541bcfcfc55061eacd9cb9e82103` (clean, pushed; N5-built binaries layered directly onto `autoengine-llama:5f60181-master`, zero `graph2` junk)
+**Status:** **STAGED PLAN v2 — STEP A HELD PENDING `GGML_CPU_MMID_GLU_FUSED` DEFAULT-OFF FIX**  
+**Author:** B50 Release Engineer (Neon #7)  
+**Date:** 2026-11-26  
+**Target host:** MS02 (2x Intel Arc Pro B50 16 GiB, 61 GiB physical RAM / 64 GiB nominal)  
+**Target container:** `noevia-inference-llama-1` (`/srv/noevia-inference/compose.models.yaml`, `10.69.0.133:18000` -> `8080`, router mode `--models-preset /config/models.ini --models-max 1 --metrics`; intentionally `Exited (0)` between manager windows)  
+**Current production (`OLD`):** `autoengine-llama:5f60181-master` (`sha256:c851866569a380f29e715d398bc413fff59dc7c0c38622b0a4c3ccbd449c18a2`, `16.9 GB`)  
+**Evaluated RC (`NEW`):** `autoengine-llama:5f60181-speed-r5-as` (`sha256:394917c96707370bda64a33aa2a2d9a4ce3cc04ecf07afac396a868cbb5ed73d`, `17.3 GB`, built from `speed-ideas-5 @ 40006d9f`)  
+**Rollback & apply kit:** `/home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/`
+
+> **CRITICAL FINDING FROM STEP A ALL-PRESET ROUTER REHEARSAL (`35d`, 2026-11-26):**  
+> Testing all 11 current `models.ini` presets in router mode with **zero new env flags** on `autoengine-llama:5f60181-speed-r5-as` passed 4/4 dense GPU chat presets (`48/48` exact match, vision, `--jinja` tool calls, decider `0.236–0.244 s`) and `nomic-embed-text-v1` (`cos_sim=0.99973854`), **but caught a production BLOCKER on 3 MoE presets**:
+> 1. `Qwen3.6-35B-A3B-UD-Q4_K_XL` (CPU-only MoE): **NaN logits (`['$', None]`, `0/24` tok match)**.
+> 2. `Qwen3.6-35B-A3B-UD-Q4_K_XL-Vulkan` (GPU+CPU MoE): **`tg` regressed `-40.5%` (`34.36 -> 20.46`)**, `pp -33.2%`.
+> 3. `gemma-4-26B_q4_0-it` (CPU-only MoE): **`tg` regressed `-24.2%` (`22.87 -> 17.33`)**, `pp -65.3%`.
+>
+> **Root cause:** Commit `ecc46521` set `GGML_CPU_MMID_GLU_FUSED` **default ON** in `libggml-cpu.so` (violating the zero-active-default invariant). **Step A MUST NOT ship on `394917c96707`** until either (a) the RC image is rebuilt with `GGML_CPU_MMID_GLU_FUSED` default `0` (and all other `speed-ideas-5` CPU/SYCL flags verified default `0`) and `35d` is re-run green across all 11 presets + 49K parity, or (b) the overseer explicitly retires and removes those 3 MoE presets from `models.ini`.
 
 ---
 
-## 0. Owner Rules (Binding — Do Not Violate)
+## 0. Binding Owner Rules
 
-1. **NEVER quantise KV cache — ALWAYS `f16` KV** (`-ctk f16 -ctv f16 -ctkd f16 -ctvd f16` / `cache-type-k = f16`, `cache-type-v = f16`, `cache-type-k-draft = f16`, `cache-type-v-draft = f16`). Never set `q8_0`/`q4_0` KV in production.
+1. **NEVER quantise KV cache on new/tested configs — ALWAYS `f16` KV** (`cache-type-k = f16`, `cache-type-v = f16`, `cache-type-k-draft = f16`, `cache-type-v-draft = f16`). *(Note: existing untouched production `models.ini` still contains legacy `q8_0`/`bf16` entries on older presets; Step A does not edit `models.ini`.)*
 2. **No YaRN / RoPE context scaling** — native context only (`262144` max).
-3. **Maintenance window rule:** Give **>= 1 h notice** via the B50 manager before any cutover. **Never** run a cutover or maintenance window during **09:00–09:30Z**.
-4. **GPU0 VRAM budget:** Peak GPU0 VRAM must stay **`<= 15,500 MiB`** (measured on `speed-r5-as`: `14,720 MiB` Flash-Next `np=1`, `15,056 MiB` Flash-Next `np=2` (`6800,3800`), `15,235 MiB` 27B).
-5. **Concurrency cap:** Cap Flash-Next at **`parallel = 2`** (`np=4` OOMs SYCL1 draft buffer).
-6. **Zero lossy defaults:** All 8 champion kernel flags use exact F32 dot math and default to `0` in the image; nothing activates unless explicitly set in container `environment:`.
+3. **GPU0 VRAM cap:** Peak GPU0 VRAM must stay **`<= 15,500 MiB`**.
+4. **Concurrency cap:** Cap Flash-Next at `parallel = 2` (`np=4` OOMs SYCL1 draft buffer).
+5. **No untested global flag dumps:** Every change ships in isolated, independently gated steps (Step A -> Step B -> Step C -> Step D).
+6. **Maintenance window & blackout rules:** `>= 1 h` advance notice from the overseer + explicit **GO** after re-review. **NEVER** cut over during **`07:20–09:30Z`** (backup + morning blackout, covering `09:00–09:30Z`), **`04:05–04:25 America/New_York`**, or any Noevia release/flip window.
 
 ---
 
-## 1. Current Production vs Release Candidate Image
+## 1. Real Production Topology (Read-Only Audit, 2026-11-26)
 
-| Field | Current Production (Rollback Target) | Release Candidate |
-|---|---|---|
-| **Image tag** | `autoengine-llama:5f60181-master` | **`autoengine-llama:5f60181-speed-r5-as`** |
-| **Image ID / Size** | `c851866569a3` (`16.9 GB`) | **`394917c96707` (`17.3 GB`, clean single-layer overlay on master)** |
-| **Git ref** | `master` (`5f60181`) | `speed-ideas-5 @ 40006d9f` (all C++/SYCL built on N5) |
-| **Devices** | GPU0 only (`pci-0000:04:00.0-render`) | Both B50s (`pci-0000:04:00.0-render` + `pci-0000:08:00.0-render`) |
-| **Container RAM cap** | `mem_limit: 32g` / `memswap_limit: 32g` | `mem_limit: 40g` / `memswap_limit: 40g` (required for Flash-Next `--cpu-moe` + 262K `f16` KV) |
-| **Router mode** | `--models-preset /config/models.ini --models-max 1 --metrics` | Unchanged |
-| **KV cache** | `f16` (`--kv-offload --cache-type-k f16 --cache-type-v f16`) | `f16` (strictly unchanged; never quantised) |
-| **Champion flag defaults** | N/A | All 8 champion env flags default to `0` in image; enabled explicitly via `environment:` |
+| Container | Image | Status | Mem Limit (Live Usage) | GPU Device | Role |
+|---|---|---|---|---|---|
+| `noevia-inference-llama-1` | `autoengine-llama:5f60181-master` (`c851866569a3`) | `Exited (0)` (offline between windows) | `32 GiB` | GPU0 (`pci-0000:04:00.0-render` -> `renderD128`) | Main chat/router (`10.69.0.133:18000`) |
+| `noevia-inference-llama-sycl-1` | `autoengine-llama:5f60181-master` | `Exited (0)` (stopped 9d ago) | `12 GiB` | GPU1 (`renderD129` -> `renderD128`) | P2 SYCL (`compose.sycl.yaml`); **stays stopped** |
+| `noevia-inference-embed-1` | `noevia-embed:b11610-n5` | `Up (healthy)` | `3 GiB` (`333 MiB`) | None (CPU) | **Live embeddings** (`embeddinggemma-2-Q8_0` + `.vision`, port `18080`) |
+| `noevia-inference-rerank-1` | `text-embeddings-inference:cpu-1.9` | `Up (healthy)` | `4 GiB` (`1.86 GiB`) | None (CPU) | **Live reranker** (`gte-multilingual-reranker-base`, port `18091`) |
+| `noevia-inference-laya-1` | `cowork-laya:0.3.5-noevia5` | `Up (healthy)` | `6 GiB` (`1.96 GiB`) | None (CPU) | Decision/classifier service (`18040`, `LAYA_DECISION_TIMEOUT_S=1.8`) |
+| `noevia-inference-kev-1` | `noevia-kev:0.13.0-n5` | `Up (healthy)` | `5 GiB` (`4.69 GiB`) | None (CPU) | `kev-0.8b` CPU decision helper (`11435`) |
+| `noevia-inference-docling-1` | `cowork-docling:eb5a4523` | `Up (healthy)` | `6 GiB` (`811 MiB`) | None (CPU) | Document parser (`18031`) |
+| `noevia-inference-ocr-1` | `cowork-ocr:eb5a4523` | `Up (healthy)` | `1 GiB` (`17 MiB`) | None (CPU) | OCR (`18032`) |
+| `noevia-inference-model-loader-1` | `cowork-model-loader:75089810...` | `Up (healthy)` | `0.5 GiB` (`21 MiB`) | None (CPU) | Owns `/config` **RW**, `GPU_VRAM=noevia-inference-llama-1:6`, `HOST_RAM_RESERVE_GB=24` |
+| `tailscale-router` | `tailscale/tailscale:stable` | `Up` | `0.25 GiB` (`47 MiB`) | `/dev/net/tun` | Network |
 
----
-
-## 2. Exact `compose.models.yaml` & `models.ini` Changes
-
-> **Important:** In `llama-server` router mode (`server-models.cpp`), child server processes inherit the container `environment:` from `compose.models.yaml`, while `models.ini` supplies per-model CLI arguments. Every Flash-Next-specific flag (`GGML_SYCL_MOE_*`, `GGML_SYCL_SPARSE_FA*`, `LLAMA_MOE_CACHE_*`) is a no-op on dense models (27B), and every 27B Split-KV flag (`LLAMA_KV_SPLIT_*`, `GGML_SYCL_B50LINK`) is a no-op on layer-split Flash-Next — verified by running 27B 49K with the full shared container env (`34b`).
-
-### 2.1 `compose.models.yaml` Diff (Image, Devices, Memory, Seed Mount, Env)
-
-1. **Image:** `image: autoengine-llama:5f60181-speed-r5-as`
-2. **Devices:** Expose both B50 render nodes:
-   ```yaml
-   devices:
-     - source: /dev/dri/by-path/pci-0000:04:00.0-render
-       target: /dev/dri/renderD128
-       permissions: rwm
-     - source: /dev/dri/by-path/pci-0000:08:00.0-render
-       target: /dev/dri/renderD129
-       permissions: rwm
-   ```
-3. **Memory:** Raise `mem_limit: 40g` and `memswap_limit: 40g`.
-4. **MoE seed file:** Copy `/srv/noevia-models/b50-scratch/speed5/flashnext-0300-hot.tsv` into `/srv/noevia-models/config/llamacpp/flashnext-0300-hot.tsv` (already mounted read-only as `/config/flashnext-0300-hot.tsv`).
-5. **Full `environment:` block for `compose.models.yaml`** (preserving existing `LLAMA_CACHE`, `XDG_CACHE_HOME`, `LLAMA_ARG_HOST`, `LLAMA_ARG_PORT`):
-
-```yaml
-    environment:
-      # --- Existing production env (keep) ---
-      LLAMA_CACHE: /cache
-      XDG_CACHE_HOME: /tmp/cache
-      LLAMA_ARG_HOST: 0.0.0.0
-      LLAMA_ARG_PORT: "8080"
-
-      # --- [GLOBAL] Safe exact defaults (all models) ---
-      OMP_WAIT_POLICY: active
-      GGML_SCHED_TIMELINE: "0"
-      GGML_SCHED_ASYNC_INPUT_H2D: "1"        # Champion: eliminates gw_s[0] sync stall
-      GGML_SYCL_ASYNC_EVENT_WAIT: "1"
-      GGML_SYCL_ASYNC_H2D: "1"
-      GGML_SYCL_FA_DPAS_F16: "1"             # K3 DPAS f16 Flash Attention
-      GGML_SYCL_FA_SHRINK_SCRATCH: "1"
-      GGML_SYCL_GDN_COLS: "0"
-      GGML_SYCL_BF16_NCOLS: "3"              # Champion: BF16 multi-col GEMV
-      GGML_SYCL_IQ4_REORDER: "1"             # Champion: SoA IQ4_NL/IQ4_XS reorder
-      GGML_SYCL_QUANT_REUSE: "7"             # Champion: Q6_K/IQ3_S/IQ4 register reuse
-      GGML_SYCL_QUANT_REUSE_V2: "4"          # Champion: small-WG (4-SG) dispatch
-      LLAMA_MTP_DRAFT_VOCAB: "98304"
-      AE_LOAD_TIMING: "1"
-
-      # --- [GLOBAL] Concurrency / anti-stall controls (vLLM-style, exact) ---
-      LLAMA_PREFILL_CHUNK_WHILE_DECODE: "512"
-      LLAMA_PREFILL_DECODE_TIMESLICE: "2"
-      LLAMA_PREFILL_SHORT_FIRST: "1"
-      LLAMA_COMMON_VERIFY_WIDTH: "1"
-      GGML_SYCL_MMID_MMVQ_MAX_TOKENS: "16"
-      GGML_SYCL_SPARSE_FA_MAX_ROWS: "16"
-
-      # --- [ADD FOR FLASH-NEXT] Sparse FA + MoE kernels & expert cache (no-op on dense 27B) ---
-      GGML_SYCL_SPARSE_FA: "1"
-      GGML_SYCL_SPARSE_FA_FAST: "1"          # Champion: fused uint4 KV gather + dynamic d_kv_limit
-      GGML_SYCL_TOP_K_MASK: "1"
-      GGML_SYCL_MMID_Q2_0: "1"
-      GGML_CPU_MMID_MULTIROW: "1"
-      GGML_CPU_MMID_MAYA: "1"
-      GGML_CPU_MMID_GLU_FUSED: "0"
-      GGML_SYCL_INDEXER_DPAS: "1"
-      GGML_SYCL_INDEXER_TILED: "0"
-      GGML_SYCL_MOE_IQ3_SLM: "1"
-      GGML_SYCL_MOE_IQ_SLM: "1"
-      GGML_SYCL_MOE_MMV_Y: "8"
-      GGML_SYCL_MOE_FAST_V2: "7"             # Champion: IQ2/IQ3 SLM early-out + SIMD16 2-row IQ4_NL/Q2_0
-      GGML_SYCL_MOE_IQ_SIMD16: "2"           # Champion: SIMD16 2-row MoE IQ kernels
-      LLAMA_MOE_CACHE_SEED: /config/flashnext-0300-hot.tsv
-      LLAMA_MOE_CACHE_DEV_MIB: "6800,3800"   # Tuned in 34d3 for np=2 GPU0 headroom (15,056 MiB < 15,500 cap; 7400,3800 hit 15,658 MiB at np=2)
-      LLAMA_MOE_CACHE_PIN_FRAC: "0.60"
-      LLAMA_MOE_CACHE_NEG_SLOT: "1"
-      LLAMA_MOE_CACHE_SORT_SEED: "1"
-      LLAMA_MOE_CACHE_ADAPT_EVERY: "8"
-      LLAMA_MOE_CACHE_ADAPT_SWAPS: "0"
-      LLAMA_MOE_CACHE_ADAPT_GAIN: "1.25"
-      LLAMA_MOE_CACHE_PREFETCH: "1"
-
-      # --- [ADD FOR 27B] Tensor-split + Split-KV + B50Link (no-op on layer-split Flash-Next) ---
-      GGML_SYCL_ZERO_PADDING_KERNEL: "1"
-      GGML_SYCL_DEV2DEV_MEMCPY: "2"
-      SYCL_ENABLE_DEFAULT_CONTEXTS: "0"
-      GGML_SYCL_IQ4NL_NCOLS: "1"
-      GGML_SYCL_REORDER_IQ4_GLU: "1"
-      GGML_SYCL_XCHG_CHUNKS: "4"
-      GGML_SYCL_DNN_DETERMINISTIC: "1"
-      LLAMA_QWEN35_ALIGN_PREFILL_FFN: "1"
-      GGML_SYCL_XMX_FIXED_DECODE_TILE: "1"
-      GGML_SYCL_ALIGN_PLAIN_GLU: "1"
-      GGML_SYCL_ALIGN_FFN_DECODE: "1"
-      GGML_SYCL_B50LINK: "3"
-      GGML_SYCL_FA_DPAS_VERIFY_PLAN: "2"
-      GGML_SYCL_FA_DPAS_SHARED_KV: "2"
-      GGML_SYCL_FA_ONEDNN_NOSYNC: "1"
-      LLAMA_QWEN35_MTP_KV_ONLY: "1"
-      LLAMA_KV_HOST_LAYERS: "0"
-      LLAMA_KV_HOST_GPU_PREFILL: "1"
-      LLAMA_KV_HOST_GPU_TILE: "4096"
-      LLAMA_KV_HOST_HUGEPAGE: "1"
-      LLAMA_KV_SPLIT_HOT_CELLS: "176128"     # GPU0 15,361 MiB (<15,500 cap); drop to 172032 for 15,221 MiB
-      GGML_CPU_FA_F16_GROUPED_DECODE: "1"
-      GGML_CPU_FA_F16_FAST_DECODE: "1"
-      GGML_CPU_FA_F16_CHUNK_TOK: "1024"
-```
-
-### 2.2 `models.ini` Per-Model Preset Sections (to add to `/srv/noevia-models/config/llamacpp/models.ini`)
-
-> Ensure the target GGUFs are placed/symlinked under `/srv/noevia-models/models/` (mounted at `/models:ro`). Never quantise KV (`f16` everywhere).
-
-#### Model A — Qwen3.8 Flash-Next (`IQ3_XXS`, 262K `f16` KV)
-```ini
-[Qwen3.8-Flash-Next-IQ3_XXS]
-model = /models/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
-model-draft = /models/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf
-n-gpu-layers = auto
-flash-attn = on
-jinja = true
-split-mode = layer
-tensor-split = 50,50
-fit = on
-fit-target = 1240,1024
-ctx-size = 262144
-kv-unified = true
-parallel = 2
-no-kv-offload = false
-cache-type-k = f16
-cache-type-v = f16
-cache-type-k-draft = f16
-cache-type-v-draft = f16
-cpu-moe = true
-moe-cache-mib = 10600
-moe-cache-cpu-share = 1.0
-batch-size = 2048
-ubatch-size = 1024
-threads = 8
-threads-batch = 16
-load-mode = mmap
-spec-type = draft-mtp
-spec-draft-n-max = 4
-spec-draft-p-min = 0.5
-spec-draft-n-ubatch = 64
-```
-
-#### Model B — Qwen3.8-27B (`UD-Q4_K_XL`, 262K `f16` Split-KV)
-```ini
-[Qwen3.8-27B-UD-Q4_K_XL]
-model = /models/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf
-n-gpu-layers = auto
-flash-attn = on
-jinja = true
-split-mode = tensor
-tensor-split = 14255,14255
-fit = on
-fit-target = 1240,1024
-ctx-size = 262144
-kv-unified = true
-parallel = 2
-no-kv-offload = false
-cache-type-k = f16
-cache-type-v = f16
-cache-type-k-draft = f16
-cache-type-v-draft = f16
-batch-size = 1024
-ubatch-size = 512
-threads = 16
-threads-batch = 16
-spec-type = draft-mtp
-spec-draft-n-max = 2
-spec-draft-n-ubatch = 24
-```
+**Confirmation on embeddings & reranker:** Production embeddings (`embeddinggemma-2-Q8_0`) run on `noevia-inference-embed-1` and production reranking runs on `noevia-inference-rerank-1` (TEI CPU). Inside `llama-1`'s `models.ini`, `nomic-embed-text-v1` is still an active embedding preset (checked by `canary.sh`), while `embeddinggemma-2-Q8_0` and `qwen3-reranker-0.6b-q8_0` remain as legacy presets in `models.ini` (on both `master` and `speed-r5-as`, `embeddinggemma-2-Q8_0` returns HTTP 500 on `/v1/chat/completions` because it is an embedding model without `embedding=true`).
 
 ---
 
-## 3. Expected Numbers & RC Validation Results (`autoengine-llama:5f60181-speed-r5-as`)
+## 2. Staged Rollout Plan (4 Independently Gated Steps)
 
-| Check | Model / Config | Expected / Champion Target | RC `speed-r5-as` Measured (`34a/34b/34c`) |
-|---|---|---|---|
-| **Flash-Next 49K x3 (`34a`)** | `IQ3_XXS`, 262K `f16` KV | `~29.7 tg med`, exact F32 parity vs `:5f60181-master`, GPU0 `<= 15,500 MiB` | **PASS:** `191.46 pp (+28.3%) / 28.84 tg med (+68.0% vs master 17.17; mean 28.95, peak 30.27)`, `ms/pass 110.71 vs 211.18 (-47.6%)`, `rows=5 wall 98.60 ms (gpu_wait 43.42, gw_s[0]=0.00)`, GPU0 `14,720 MiB` |
-| **Flash-Next 128K Recall (`34c`)** | `IQ3_XXS`, 262K `f16` KV (`fill=0.50`, 10 needles) | PASS `>= 9/10` needles (earlier 233K `26e`: `9/10`, `25.97 tg`) | **PASS (`rc=0`):** **`9/10` needles** @ `130,949` tok, `163.5 pp / 34.22 tg`, total GPU `29,462 MiB`, free RAM `46.6 GB` |
-| **Flash-Next `np=2` Concurrency (`34d3`)** | `-np 2 -kvu`, 2x 46.8K concurrent (`DEV_MIB=6800,3800`) | HTTP 200 both slots, no crash/OOM, GPU0 `<= 15,500 MiB` | **PASS (`rc=0`):** `NP2_CONCURRENCY_PASS`, both slots 128/128 tok (`pp=177.50/201.30`, `tg=25.94`), peak GPU0 **`15,056 MiB`** (`1,172 MiB` free) |
-| **27B 49K x3 (`34b`, shared env)** | `UD-Q4_K_XL`, 262K `f16` Split-KV (`HOT_CELLS=176128`) | `~485-488 pp / ~29.1-29.6 tg`, parity vs 27B ref, GPU0 `<= 15,500 MiB` | **PASS:** **`490.46 pp / 30.70 tg med`** (`mean 31.06, peak 32.86`), `ms/pass 82.78–83.90`, 36/64 exact prefix vs ref, GPU0 **`15,235 MiB`** (zero regression) |
-| **Flash-Next 233K Recall (`34e`)** | `IQ3_XXS`, 262K `f16` KV (`fill=0.90`, `DEV_MIB=6800,3800`) | PASS `>= 9/10` (prev `26e` `speed-r5-ag`: `9/10`, `144.7 pp / 25.97 tg`) | **PASS (`rc=0`):** **`9/10` needles** @ `232,782` tok, **`144.8 pp / 28.49 tg (+9.7% vs 26e!)`**, total GPU `28,860 MiB`, free RAM `46.8 GB` |
-| **27B 194K Split-KV (`34f`, shared env)** | `UD-Q4_K_XL`, 262K `f16` (`HOT_CELLS=176128`) | Prev `27d2` (`speed-r5-ah`): `277.11 pp / 16.24 tg`, `rows=3 wall 129 ms`, GPU0 `15,361 MiB` | **PASS (`rc=0`, `MATCH_REF` 256/256 `fdce34e2ea12`):** `275.15 pp / 12.77 tg` (host load spike `27.56` during decode; quiet `rows=3 wall 134–136 ms` vs `129 ms`), GPU0 `15,362 MiB` |
+### Step A — Image Swap ONLY (Current Compose + Current `models.ini`, Zero New Flags)
+- **Scope:** Change ONLY `image:` in `/srv/noevia-inference/compose.models.yaml` from `autoengine-llama:5f60181-master` (`c851866569a3`) to the verified RC digest.
+- **Unchanged in Step A:** `models.ini` (byte-identical, `sha256:2768e68c...`), GPU devices (GPU0 only), `mem_limit: 32g` / `memswap_limit: 32g`, container `environment:` (ZERO new env flags), command flags (`--fit on --fit-target 1024`).
+- **Step A Prerequisites (Hard Gates before GO):**
+  1. Fix `GGML_CPU_MMID_GLU_FUSED` default-on bug (`ecc46521`) in a clean RC rebuild and verify every `speed-ideas-5` CPU/SYCL flag defaults to `0`.
+  2. Re-run `35d` router-mode all-11-preset suite (`master` vs new RC, zero new flags): zero NaN, all 11 presets pass parity + logprob margin + vision + tool-call + decider checks, speed within `<= 5%` of `master`.
+  3. Run `>= 49,152`-token `f16` KV same-seed (`seed=42, temp=0`) parity check on `Qwen3.5-4B-UD-Q8_K_XL` (`ctx-size=65536`, prompt `49,152–52,000` tok; `35d` hit HTTP 400 because 1950 synthetic lines exceeded `65536` tokens — calibrate line count to `~1500` lines / `~50K` tok) and record exact token match + max logprob diff.
+  4. Re-rehearse `engine2.sh rehearsal.conf apply` + `rollback` on the rebuilt RC digest.
+  5. Complete window preflight + overseer GO + 30-min watch.
+
+### Step B — Per-Model Scoped Optimization Flags (Separate Later Step)
+- **Why separated:** `llama-server` router mode (`server-models.cpp:1235`) copies `base_env` into every child server process; `models.ini` currently supports per-section CLI args only, NOT per-section env vars.
+- **Unguarded global env vars that CANNOT go into shared `compose.models.yaml` without scoping/guards:**
+  - `LLAMA_MOE_CACHE_DEV_MIB` (`llama-moe-cache.cpp:663`) & `LLAMA_MOE_CACHE_SEED` (`llama-moe-cache.cpp:790`): no per-model guard; fires on any preset using MoE cache (including `gemma-4-26B_q4_0-it-Vulkan` which sets `moe-cache-mib = 1536`).
+  - `LLAMA_KV_SPLIT_HOT_CELLS` (`llama-kv-cache.cpp:240`): no per-model guard; fires on any offloaded non-MLA non-SWA full-attention layer with `v < kv_size`.
+  - `LLAMA_MTP_DRAFT_VOCAB` (`llama-model.cpp:2222`): fires on any `LLM_ARCH_QWEN35` / `QWEN35MOE` / `QWEN4EXP` model with `n_layer_nextn > 0` — which includes existing production `Qwen3.5-4B-UD-Q8_K_XL` and `Qwen3.5-9B-UD-Q4_K_XL`.
+- **Hard Gates for Step B:**
+  1. Drop the ~60 global env dump. Either (a) patch `server-models.cpp` / `preset.cpp` to support per-section `env-*` keys (or convert model-specific flags to per-section CLI args in `models.ini`), OR (b) verify EVERY active production preset in `models.ini` (`Qwen3.5-4B`, `Qwen3.5-9B`, `gemma-4-E4B`, `gemma-4-12b`, `Qwen3.6-35B` CPU/Vulkan, `gemma-4-26B` CPU/Vulkan, `nomic-embed`) under the exact minimal shared container env for parity + logprob margin + speed before enabling.
+  2. Audit `noevia-inference-model-loader-1` (`compose.extra.json`: `MODELS_INI_PATH=/config/models.ini`, `/config` mounted RW, `GPU_VRAM=noevia-inference-llama-1:6`) to confirm it will not overwrite or reject custom `models.ini` keys.
+
+### Step C — GPU1 Sharing + Container Memory Limit `32g -> 40g` (Separate Later Step)
+- **Scope:** Expose second B50 render node (`/dev/dri/by-path/pci-0000:08:00.0-render` -> `/dev/dri/renderD129`) to `noevia-inference-llama-1` and raise `mem_limit` / `memswap_limit` from `32g` to `40g`.
+- **GPU1 & Host Memory Budget:**
+  - **GPU1:** Currently mapped only to `noevia-inference-llama-sycl-1` (P2 SYCL, `/srv/noevia-inference/compose.sycl.yaml`), which is `Exited (0)` and **must remain stopped** while `llama-1` uses GPU1.
+  - **Host RAM (`61 GiB` physical; `12 GiB` used, `48 GiB` avail, `5.4 GiB` swap already in use):**
+    - Sibling container limits total **`25.75 GiB`** (`embed 3g + laya 6g + rerank 4g + kev 5g + docling 6g + ocr 1g + model-loader 0.5g + tailscale 0.25g`; actual live RSS `~9.85 GiB`; plus transient `rclone` `3g`).
+    - Step A (`32g` + `25.75g` = `57.75 GiB <= 61 GiB`): no overcommit.
+    - Step C (`40g` + `25.75g` = `65.75 GiB > 61 GiB`): **`4.75 GiB` limit overcommit** on a host already using `5.4 GiB` swap. Requires explicit owner/overseer sign-off, `noevia-inference.slice` cgroup memory accounting check, and verification that `model-loader`'s `HOST_RAM_RESERVE_GB=24` does not conflict.
+- **Hard Gates for Step C:** Rehearse 2-GPU container recreation + rollback; verify `noevia-inference-llama-sycl-1` stays stopped; confirm `MemAvailable >= 8 GiB` under load.
+
+### Step D — New Models (`Qwen3.8-Flash-Next-IQ3_XXS` & `Qwen3.8-27B-UD-Q4_K_XL`, One Model at a Time)
+- **Hard Gates before Step D (ALL required):**
+  1. **GGUF & Seed Staging (real files or hardlinks inside `/srv/noevia-models/models/`):**
+     - Currently the GGUFs live in `/srv/noevia-models/candidates/hf-downloads/` (outside `/srv/noevia-models/models/`); symlinks pointing outside `/models` fail inside the container.
+     - Both `/srv/noevia-models/models` and `/srv/noevia-models/candidates/hf-downloads` are on `/dev/nvme1n1p1` (device `66305`, `121 GiB` free), so **hardlinks (`ln`)** work with zero extra disk usage:
+       - `/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-0000{1,2}-of-00002.gguf`
+       - `/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf`
+       - `/srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf`
+     - Copy `/srv/noevia-models/b50-scratch/speed5/flashnext-0300-hot.tsv` (`sha256:9863f27ac1eeac3e1ee84cf428962f53302188be64eae052d6724f11eaa37b1f`) into `/srv/noevia-models/config/llamacpp/flashnext-0300-hot.tsv` and record `sha256sum` for every staged GGUF.
+     - Confirm `noevia-inference-model-loader-1` (`GPU_VRAM=noevia-inference-llama-1:6`, RW `/config/models.ini`) does not reject or overwrite the new preset sections.
+  2. **Re-run Parity & Quality Gates at Actual Production Config vs `:5f60181-master`:**
+     - Re-run `34a` (Flash-Next 49K) at `LLAMA_MOE_CACHE_DEV_MIB=6800,3800` / `--moe-cache-mib 10600` (not `7400,3800` / `11200`) against `:5f60181-master` with logit-margin/top-k or perplexity verification.
+     - Re-run `34b` (27B 49K) against `:5f60181-master` with fixed prompt counts (`rc=0`, not `rc=1 DIFF_REF` against older `speed-r5-ae`) and logit-margin/top-k or perplexity verification.
+     - Measure quality with the needle-recall set (`34c` 128K `9/10`, `34e` 233K `9/10`) plus a small quality/PPL set.
+  3. **27B `np=2` VRAM Gate:** `27B np=2` was never tested on `speed-r5-as`, and `np=1` already hit `15,362 MiB` (only `138 MiB` under the `15,500 MiB` cap). Must pass a `27B np=2` test at `<= 15,500 MiB` GPU0 (or ship 27B at `parallel = 1`).
+  4. **`--fit on` vs `--tensor-split`:** `34d3` confirmed `--tensor-split` disables `--fit on` in llama.cpp; verify exact VRAM fit margins manually for every `tensor-split` preset.
+  5. **Classifier / Decider 1.5 s Gate Resolution:** On `speed-r5-al` (`RESULT-neon.md:989,992`), a short classifier call during a 49K prefill on the SAME container took **`36.90 s`** (Flash-Next) and **`65.29 s`** (27B), whereas Noevia falls back at `1.5 s`. Before Step D ships, either (a) implement a real preemption fix that meets `<= 1.5 s` under 49K prefill, or (b) obtain explicit overseer sign-off on a verified routing mitigation (e.g., keeping all classifier/decider calls on dedicated `laya`/`kev` containers and never routing them to `llama-1` during 49K prefill).
 
 ---
 
-## 4. Rollout & Rollback Procedure
+## 3. Honest Parity, Speed & Rehearsal Evidence
 
-### 4.1 Pre-Cutover (>= 1 h notice via manager; NEVER 09:00–09:30Z)
-1. Confirm `autoengine-llama:5f60181-speed-r5-as` (`394917c96707`) and rollback image `autoengine-llama:5f60181-master` (`c851866569a3`) are both present on MS02 (`docker images | grep autoengine-llama`).
-2. Confirm `~/noevia-work/evals/queue/PAUSE` is set so no eval job contends for GPU0/GPU1 during cutover.
-3. Back up `/srv/noevia-inference/compose.models.yaml` and `/srv/noevia-models/config/llamacpp/models.ini` (timestamped copies).
-4. Copy `/srv/noevia-models/b50-scratch/speed5/flashnext-0300-hot.tsv` to `/srv/noevia-models/config/llamacpp/flashnext-0300-hot.tsv` (read-only mount `/config/flashnext-0300-hot.tsv`).
+### 3.1 Step A Router-Mode All-11-Preset Verification (`35d`, `master` vs `speed-r5-as`, ZERO new flags)
+Measured on `engine2-rehearsal-llama-1` (GPU0, `32g`, exact copy of live `models.ini`, `--models-max 1`, `seed=42, temp=0`, `logprobs=true, top_logprobs=5`):
 
-### 4.2 Cutover
-1. Atomically (`new + mv`) update `/srv/noevia-inference/compose.models.yaml` (image `autoengine-llama:5f60181-speed-r5-as`, 2 B50 devices, `40g` mem limit, full `environment:` block) and `/srv/noevia-models/config/llamacpp/models.ini`.
-2. Recreate `noevia-inference-llama-1` via `engine1.sh prod.conf up` (or `cd /srv/noevia-inference && docker compose -p noevia-inference -f compose.yaml -f compose.models.yaml -f compose.extra.json up -d llama`).
-3. Wait for `curl -fsS http://10.69.0.133:18000/health` -> `{"status":"ok"}`.
+| Preset in `models.ini` | Type | Token Match (`new` vs `master`) | Max Logprob Diff | `master` `pp / tg` | `speed-r5-as` `pp / tg` | Vision / Tool / Decider | Verdict |
+|---|---|---|---|---|---|---|---|
+| `Qwen3.5-4B-UD-Q8_K_XL` | GPU chat + mmproj | **48/48 exact** | `0.0164` | `214.2 / 57.2` | `218.5 / 56.0` | Vision exact, tool `n=1`, decider `0.248s -> 0.244s` | **PASS** |
+| `Qwen3.5-9B-UD-Q4_K_XL` | GPU chat + mmproj | **48/48 exact** | `0.0210` | `198.5 / 68.1` | `211.4 / 66.2` | Vision exact, tool `n=1`, decider `0.235s -> 0.236s` | **PASS** |
+| `gemma-4-E4B-it-qat-UD-Q4_K_XL` | GPU chat + mmproj | **48/48 exact** | `0.0612` | `249.5 / 53.4` | `249.8 / 52.1` | Vision exact, tool `n=1`, decider `0.244s -> 0.244s` | **PASS** |
+| `gemma-4-12b-it-qat-q4_0` | GPU chat + mmproj | **48/48 exact** | `0.0734` | `63.5 / 24.1` | `66.4 / 24.2` | Vision exact, tool `n=1` | **PASS** |
+| `nomic-embed-text-v1` | Embedding (768-d) | `cos_sim=0.99973854` | `max_abs=2.69e-3` | `0.48s wall` | `0.54s wall` | N/A | **PASS** |
+| `qwen3-reranker-0.6b-q8_0` | Legacy (live on `rerank-1`) | Exact text match | N/A | `1.05s wall` | `1.16s wall` | N/A | **PASS** |
+| `embeddinggemma-2-Q8_0` | Legacy (live on `embed-1`) | HTTP 500 on both | N/A | N/A | N/A | Live on `embed-1` | **N/A (matches master)** |
+| `gemma-4-26B_q4_0-it-Vulkan` | GPU+CPU MoE | `7/24` (tie flip @tok 5: `-0.87/-1.25` vs `-0.97/-1.17`) | `0.4420` | `47.0 / 24.7` | `46.4 / 24.2` | N/A | **WATCH (tie flip)** |
+| `Qwen3.6-35B-A3B-UD-Q4_K_XL` | CPU-only MoE | **`0/24` — NaN logits (`['$', None]`)** | `NaN` | `16.4 / 12.8` | `21.3 / 12.6` | N/A | **FAIL (BLOCKER)** |
+| `Qwen3.6-35B-A3B-UD-Q4_K_XL-Vulkan` | GPU+CPU MoE | `8/24` (tie flip @tok 8) | `0.2072` | `123.5 / 34.4` | **`82.4 / 20.5 (-40.5% tg)`** | N/A | **FAIL (BLOCKER)** |
+| `gemma-4-26B_q4_0-it` | CPU-only MoE | `11/24` (tie flip @tok 5) | `0.3066` | `106.9 / 22.9` | **`37.1 / 17.3 (-24.2% tg)`** | N/A | **FAIL (BLOCKER)** |
 
-### 4.3 Rollback (Single Command, < 20 s)
-Restores **`autoengine-llama:5f60181-master`** (`sha256:c851866569a3...`) + prior `compose.models.yaml` (old env, single-GPU, 32g) + prior `models.ini`:
-```bash
-/home/sebastian/noevia-work/handoff-local/flips/engine1/engine1.sh /home/sebastian/noevia-work/handoff-local/flips/engine1/prod.conf rollback
-```
-*(Or manually restore the timestamped `compose.models.yaml` + `models.ini` backups and run `docker compose -p noevia-inference -f compose.yaml -f compose.models.yaml -f compose.extra.json up -d llama`.)*  
-Verify `curl -fsS http://10.69.0.133:18000/health` == `{"status":"ok"}` and `docker inspect --format {{.Config.Image}} noevia-inference-llama-1` == `autoengine-llama:5f60181-master`.
+### 3.2 Parity Tolerance (Honest Statement — No "Exact F32 Parity" Claim)
+- SYCL floating-point reduction order and fused kernels (`FA_DPAS_F16`, etc.) do **not** guarantee bitwise token identity across runs or against `master`:
+  - `34a` (Flash-Next 49K, `speed-r5-as` vs `master`): `0/3` exact hashes (diverged at tokens `21, 1, 12`, including special token `248068 -> 760` without a logit-margin/PPL check).
+  - `34b` (27B 49K, `speed-r5-as`): exited `rc=1` (`DIFF_REF` prompt-count mismatch), matched `36/64` tokens against older `speed-r5-ae` (not `master`); `FA_DPAS_F16` diverges at token 37; hashes drift run to run.
+  - `34f` (27B 194K Split-KV): `12.77 tg` in `34f` was caused by a transient host load spike (`27.56`) during decode; Neon #6's clean quiet-host re-measure (`35a` base arm) achieved **`278.40 pp / 16.03 tg`** (`ms/pass 145.91`, `rows=3 wall 130.41 ms`, `MATCH_REF 256/256 sha fdce34e2ea12`) vs `27d2` (`16.24 tg / 129.0 ms`) — **zero regression**.
+- Quality on long-context models is gated by the recall benchmark (`34c` 128K `9/10`, `34e` 233K `9/10`) **plus** logit-margin / top-k logprob / perplexity checks.
+
+### 3.3 Rehearsed Swap & Rollback Timing (`35c`, `engine2-rehearsal-llama-1`, GPU0)
+Rehearsed end-to-end with `/home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/engine2.sh` (`apply` and `rollback` only — no `up` verb) on `engine2-rehearsal-llama-1` using an exact copy of live `models.ini` and `OLD = c851866569a3`, `NEW = 394917c96707`:
+
+| Phase | Command | Exit Code | Measured Time (Rehearsal, 5 s healthcheck) | Breakdown | Production Estimate (30 s healthcheck) |
+|---|---|---|---|---|---|
+| **Apply** | `bash engine2.sh rehearsal.conf apply` | `0` (`APPLY PASS`) | **11 s** | `0 s` compose up, `5 s` healthy, `0 s` `diff_inspect.py` (`none`), `5 s` `Qwen3.5-4B-UD-Q8_K_XL` load + oracle `'19'` | **~35–45 s** (+ `app.cjs` canary `~60–120 s`) |
+| **Rollback** | `bash engine2.sh rehearsal.conf rollback` | `2` (`ROLLBACK OK`) | **11 s** | `0 s` sha256-verified compose + `models.ini` restore, `0 s` compose up, `5 s` healthy, `5 s` `Qwen3.5-4B-UD-Q8_K_XL` cold load + oracle `'19'` (`gemma-4-E4B` cold load: `3–5 s`) | **~35–45 s** (4B/E4B load); **~60–90 s** (larger model load) |
 
 ---
 
-## 5. Health Checks, Smoke Tests & Auto-Rollback Criteria
+## 4. Rollout & Rollback Kit (`/home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/`)
 
-### 5.1 Health Checks
-- **Liveness:** `curl -fsS http://10.69.0.133:18000/health` returns HTTP 200 `{"status":"ok"}`.
-- **Metrics:** `curl -fsS http://10.69.0.133:18000/metrics` exposes `llamacpp:kv_cache_usage_ratio`, `llamacpp:requests_processing`, `llamacpp:prompt_tokens_seconds`, `llamacpp:predicted_tokens_seconds`.
-- **VRAM / Logs:** `xpu-smi` / `xe` fdinfo shows GPU0 `<= 15,500 MiB`; `docker logs --tail 50 noevia-inference-llama-1` shows zero `GGML_ASSERT`, `SYCL`, or `moe_cache` errors, and confirms `cache-type-k = f16`, `cache-type-v = f16`.
+Saved BEFORE files and `SHA256SUMS.before` (verified against live `/srv/noevia-inference/` and `/srv/noevia-models/config/llamacpp/` on 2026-11-26):
+- `compose.models.yaml.before`: `4c248f2abb0d35152d454ff9001e6cf3c3a8fd8a5f49e2b1d4552666dfb6f43f`
+- `models.ini.before`: `2768e68ce5f47f794f45ffd504b1aa045fbde41a330b75b493cf0a47dd2f158f`
+- `models-before.txt`: `f4f77ca5cec2daf1ef19c738b5d181f1fc94db1c19b6162c4c03e919733cbea7`
+- `OLD` image digest: `sha256:c851866569a380f29e715d398bc413fff59dc7c0c38622b0a4c3ccbd449c18a2` (`autoengine-llama:5f60181-master`)
+- `NEW` image digest (update to rebuilt digest once Step A blocker is fixed): `sha256:394917c96707370bda64a33aa2a2d9a4ce3cc04ecf07afac396a868cbb5ed73d`
 
-### 5.2 Mandatory Post-Cutover Smoke Tests (run before clearing watch)
-1. **49K prompt test:** Send a `>= 49,152`-token prompt (`temperature=0`, `n_predict=128`) to the active model; verify HTTP 200, coherent output, `tg` within 10% of champion (`>= 26 tg` Flash-Next, `>= 26 tg` 27B), GPU0 VRAM `<= 15,500 MiB`.
-2. **Classifier call during 49K prefill (`<= 1.5 s` deadline):** Start a 49K prefill on slot 0; 5 s later send a short (`< 512` tok) classifier/decision request (`n_predict=8`, `temperature=0`) on slot 1 and assert total latency `<= 1.5 s`.
-3. **Diary answer:** Run one standard Noevia Diary prompt against `http://10.69.0.133:18000`; verify grounded coherent answer and normal TTFT/decode speed.
-4. **Tool turn:** Send a `--jinja` chat-completion request with tool definitions; verify valid JSON tool arguments and `finish_reason == "tool_calls"`.
+**Supported verbs (matches `engine1.sh`):**
+- Apply: `bash /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/engine2.sh /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/prod-stepA.conf apply`
+- Rollback: `bash /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/engine2.sh /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-as/prod-stepA.conf rollback`
 
-### 5.3 Auto-Rollback Criteria & 30-Min Watch
-**Trigger immediate rollback to `autoengine-llama:5f60181-master` + old env if ANY of the following occurs:**
-- Container exits/restarts or `/health` fails for `> 30 s`.
-- GPU0 VRAM exceeds `15,500 MiB` or any Level Zero / SYCL allocation error appears in `docker logs`.
-- Classifier/decision call during prefill misses the `1.5 s` deadline twice consecutively.
-- Decode throughput drops `> 15%` below champion baseline on a quiet host, or any NaN / empty / malformed tool-call output appears.
+`engine2.sh` enforces: global `flock` on fd 9, `setsid` phase isolation + monotonic deadline, preflight check that `OLD` is `healthy 0` and live `compose.models.yaml` + `models.ini` + `models-before.txt` match `SHA256SUMS.before`, automatic rollback on any apply/canary failure, and sha256-verified restoration of BOTH `compose.models.yaml` and `models.ini` on rollback.
 
-**30-min watch:** Poll `/health`, `/metrics`, GPU0 VRAM, and `docker logs --tail 50 noevia-inference-llama-1` every 60 s. Clear `evals/queue/PAUSE` only after all 4 smoke tests pass and the 30-min watch is green.
+---
+
+## 5. Maintenance Window Order, Verification & Auto-Rollback Triggers
+
+### 5.1 Window Order (Once Step A Blocker Is Cleared & Overseer Issues GO)
+1. **Notice & Blackout Check:** Overseer posts **`>= 1 h` advance notice** and explicit **GO** after re-review. Confirm window does NOT overlap **`07:20–09:30Z`**, **`04:05–04:25 America/New_York`**, or any Noevia release/flip window.
+2. **Pause Eval Queue:** Set `~/noevia-work/evals/queue/PAUSE` and confirm `evalq status` shows zero running jobs and zero lock holders.
+3. **Verify Saved Checksums:** Confirm `sha256sum -c SHA256SUMS.before` and verify live `/srv/noevia-inference/compose.models.yaml` and `/srv/noevia-models/config/llamacpp/models.ini` match.
+4. **Start `OLD` Container (Precondition):** Because `noevia-inference-llama-1` is intentionally offline between windows, `b50-manager` starts `noevia-inference-llama-1` on `OLD` (`5f60181-master`) and confirms `healthy 0`. (`engine2.sh apply` refuses if `OLD` is not `healthy 0`.)
+5. **Manager Applies:** Manager runs `bash engine2.sh prod-stepA.conf apply` (recreates container, runs `diff_inspect.py`, runs `canary.sh` including model list check, `Qwen3.5-4B` oracle, `nomic-embed-text-v1` 768-d check, Noevia `app/app.cjs` [thinking, vision, project tool read, TEI rerank], `cowork-web-1` healthy, and `cowork-diary-1` -> `llama:8080/health` relay).
+6. **Overseer Verification & 30-Min Watch:**
+   - Web health (`cowork-web-1` healthy, `https://noevia.daserver.work` OK).
+   - One native chat turn returning HTTP 200.
+   - Classifier/decider timeouts `0` (including a decider call during a 49K prefill).
+   - One Diary answer grounded & coherent.
+   - One tool turn returning valid `tool_calls`.
+   - Watch **30 min** (`/health`, `/metrics`, GPU0 VRAM, `docker logs --tail 50 noevia-inference-llama-1`) before clearing `evals/queue/PAUSE` (or stopping `llama-1` per manager window policy).
+
+### 5.2 Auto-Rollback Triggers (Immediate `engine2.sh prod-stepA.conf rollback`)
+Trigger immediate rollback if **ANY** of the following occurs:
+1. Container does not become `healthy` within the time budget (`240 s` health wait / `600 s` apply budget) or restarts (`RestartCount > 0`).
+2. Model load failure or any unexpected non-200 HTTP response *(expected `"no model"` HTTP 400s while router mode is actively reloading a model are NOT a fault)*.
+3. Classifier/decider call latency `> 1.5 s` or any timeout.
+4. Decode or prefill speed drops `> 15%` below `master` baseline on a quiet host.
+5. Any GPU, memory, SYCL, Level Zero, or `GGML_ASSERT` error in container logs.
+6. Peak GPU0 VRAM exceeds **`15,500 MiB`**.
+7. Any empty, NaN, garbled, or malformed tool-call output.
