@@ -1,0 +1,46 @@
+#!/bin/bash
+# evalq: timeout=4800 est=25 idle=3600 lock=yes containers=eval-srv-ladder-speed5-27b-g262-av
+# Engine Speed 38a: 27B 194,560 f16 Split-KV (HOT_CELLS=176128) A/B on speed-r5-av:
+#   base (FAST_V2=1, ASYNC_OVERLAP=0) vs async-overlap (FAST_V2=1, GGML_KV_SPLIT_ASYNC_OVERLAP=1)
+set -euo pipefail
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -t 16 -tb 16"
+E27B="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_CPU_FA_F16_FAST_DECODE=1 -e GGML_CPU_FA_F16_FAST_V2=1 -e GGML_CPU_FA_F16_CHUNK_TOK=1024 -e OMP_WAIT_POLICY=active -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=176128 -e GGML_SCHED_TIMELINE=8 -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_QUANT_REUSE=7 -e GGML_SYCL_SPARSE_FA_FAST=1 -e GGML_SYCL_MOE_FAST_V2=7 -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_QUANT_REUSE_V2=4 -e GGML_SCHED_ASYNC_INPUT_H2D=1 -e GGML_META_SHARD_FA_ALLOC=1"
+REF_194K="/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ah/timing-27b-27d2-194k-hot172k-dyn/tokens.json"
+
+EARLY_ABORT=0 TIMING_SIZES="194560" SPEED5_RUNS=1 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=2400 SPEED5_CONTINUE_ON_ERR=1 SPEED5_REF_JSON="$REF_194K" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-av "27b-38a-194k" \
+  "base|$E27B -e GGML_KV_SPLIT_ASYNC_OVERLAP=0|$F16|zero-copy Meta hot-FA|parallel GPU hot-KV" \
+  "async-overlap|$E27B -e GGML_KV_SPLIT_ASYNC_OVERLAP=1|$F16|zero-copy Meta hot-FA|kv-split-async"
+
+python3 - << "PY"
+import os, re, statistics
+res = "/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-av"
+for arm in ["base", "async-overlap"]:
+    p = f"{res}/timing-27b-38a-194k-{arm}/server.log"
+    if not os.path.exists(p): continue
+    walls, gpus, cpus, launches, d2hs, h2ds, pfw = [], [], [], [], [], [], []
+    hdr = ""
+    for l in open(p):
+        if "[kv-split-" in l: hdr = l.strip()
+        if "sched_timeline: sched=0 rows=3 " in l:
+            m = re.search(r"wall=([\d.]+) gpu_wait=([\d.]+) d2h=([\d.]+) h2d=([\d.]+).*?cpu=([\d.]+) launch=([\d.]+).*?pf_wait=([\d.]+)", l)
+            if m:
+                walls.append(float(m.group(1))/1000.0)
+                gpus.append(float(m.group(2))/1000.0)
+                d2hs.append(float(m.group(3))/1000.0)
+                h2ds.append(float(m.group(4))/1000.0)
+                cpus.append(float(m.group(5))/1000.0)
+                launches.append(float(m.group(6))/1000.0)
+                pfw.append(float(m.group(7))/1000.0)
+    print(f"=== {arm} ===")
+    if hdr: print(" ", hdr)
+    if walls:
+        print(f"  rows=3 n={len(walls)} wall={statistics.mean(walls):.2f} (med {statistics.median(walls):.2f}) gpu_wait={statistics.mean(gpus):.2f} d2h={statistics.mean(d2hs):.2f} h2d={statistics.mean(h2ds):.2f} cpu={statistics.mean(cpus):.2f} launch={statistics.mean(launches):.2f} pf_wait={statistics.mean(pfw):.2f}")
+PY
