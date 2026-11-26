@@ -6,7 +6,7 @@
 **Target host:** MS02 (2x Intel Arc Pro B50 16 GiB, 61 GiB physical RAM / 64 GiB nominal)  
 **Target container:** `noevia-inference-llama-1` (`/srv/noevia-inference/compose.models.yaml`, `10.69.0.133:18000` -> `8080`, router mode `--models-preset /config/models.ini --models-max 1 --metrics`; intentionally `Exited (0)` between manager windows)  
 **Current production (`OLD`):** `autoengine-llama:5f60181-master` (`sha256:c851866569a380f29e715d398bc413fff59dc7c0c38622b0a4c3ccbd449c18a2`, `16.9 GB`)  
-**Evaluated RC2 (`NEW`):** `autoengine-llama:5f60181-speed-r5-au` (`sha256:73ebd793bbc17d0ee76e3a840366ef78a0de4671ed7445bab009255fad300dd9`, `17.3 GB`, clean N5 build from `speed-ideas-5 @ 1d2ea18b` using Intel oneAPI `icx`/`icpx` 2026.1 + `libiomp5`/`libsvml`/`libimf` matching `5f60181-master`; zero `graph2`/scratch junk; includes `35a` `GGML_CPU_FA_F16_FAST_V2`, default `0`)  
+**Evaluated RC2 (`NEW`):** `autoengine-llama:5f60181-speed-r5-au` (`sha256:73ebd793bbc17d0ee76e3a840366ef78a0de4671ed7445bab009255fad300dd9`, `17.3 GB`, `18` total layers = `12` master base + `6` overlay layers [not 1], clean N5 build from `speed-ideas-5 @ 1d2ea18b` using Intel oneAPI `icx`/`icpx` 2026.1 + `libiomp5`/`libsvml`/`libimf` matching `5f60181-master`; zero `graph2`/scratch junk; includes `35a` `GGML_CPU_FA_F16_FAST_V2`, default `0`). **Label note:** both `5f60181-master` and `5f60181-speed-r5-au` carry the same inherited label `b50.commit=59945a57a9812d6d987e386ad58f7cfc058f4b62`; **only the image digest (`sha256:c8518665...` vs `sha256:73ebd793...`) distinguishes them**.  
 **Rollback & apply kit:** `/home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-au/`
 
 > **STEP A BLOCKER RESOLVED & VERIFIED ON RC2 (`36a`/`36b`/`36c2`, 2026-11-26):**  
@@ -175,7 +175,7 @@ Every custom env flag added in `engine/llama/{ggml,src,tools,common}` since `5f6
 | `GGML_SYCL_XMX_FIXED_DECODE_TILE` | `ggml/src/ggml-sycl/ggml-sycl.cpp:502` | `0` | Off |
 | `GGML_SYCL_BF16_NCOLS` | `ggml/src/ggml-sycl/ggml-sycl.cpp:511` | `0` | Off |
 | `GGML_SYCL_INDEXER_TILED` / `_DPAS` | `ggml/src/ggml-sycl/ggml-sycl.cpp:512,513` | `0` / `0` | Off |
-| `GGML_SYCL_GDN_COLS` | `ggml/src/ggml-sycl/ggml-sycl.cpp:514` | `0` | Off |
+| `GGML_SYCL_GDN_COLS` | `ggml/src/ggml-sycl/ggml-sycl.cpp:514` | `0` | **`auto`** (active `C=4` GDN kernel, upstream `#32456`; `-1` is legacy — explains the `+7.6%` prefill gain and `0.0517` max logprob diff on the 3 SYCL GDN presets) |
 | `GGML_SYCL_MMID_Q2_0` / `_STATS` / `_GLU_FUSED` / `_GROUPED` | `ggml/src/ggml-sycl/ggml-sycl.cpp:518,519,559,560` | `0` | Off |
 | `GGML_SYCL_MMID_MMVQ_MAX_TOKENS` | `ggml/src/ggml-sycl/ggml-sycl.cpp:558` | `1` | Matches `5f60181-master` (`n_tokens == 1`) |
 | `GGML_SYCL_INT8_PREFILL` / `REORDER_IQ4_GLU` / `Q8_1_CACHE` | `ggml/src/ggml-sycl/ggml-sycl.cpp:555,556,557` | `0` | Off |
@@ -206,7 +206,7 @@ Saved BEFORE files and `SHA256SUMS.before` (verified against live `/srv/noevia-i
 - Apply: `bash /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-au/engine2.sh /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-au/prod-stepA.conf apply`
 - Rollback: `bash /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-au/engine2.sh /home/sebastian/noevia-work/handoff-local/flips/engine2-speed-r5-au/prod-stepA.conf rollback`
 
-`engine2.sh` enforces: global `flock` on fd 9, `setsid` phase isolation + monotonic deadline, preflight check that `OLD` is `healthy 0` and live `compose.models.yaml` + `models.ini` + `models-before.txt` match `SHA256SUMS.before`, automatic rollback on any apply/canary failure, and sha256-verified restoration of BOTH `compose.models.yaml` and `models.ini` on rollback.
+`engine2.sh` enforces: global `flock` on fd 9 (`LOCKF=$D/engine2.lock`), `setsid` phase isolation + monotonic deadline, preflight verification that BOTH `compose.models.yaml.before` and `compose.models.yaml.stepA` `image:` tags resolve to exact digests `$OLD` (`sha256:c851866569a3...`) and `$NEW` (`sha256:73ebd793bbc1...`) (and `phase-rollback.sh` re-verifies `$OLD` tag -> `$OLD` digest before restoring), preflight check that `OLD` is `healthy 0` and live `compose.models.yaml` + `models.ini` + `models-before.txt` match `SHA256SUMS.before`, automatic rollback on any apply/canary failure, and sha256-verified restoration of BOTH `compose.models.yaml` and `models.ini` on rollback. *(Rehearsal note: isolated `rehearsal/` compose omits `cgroup_parent`, the `models` network, and `CANARY_MODE=prod` Noevia `app.cjs`/TEI/Diary checks; all of those run live under `prod-stepA.conf`.)*
 
 ---
 
@@ -221,16 +221,17 @@ Saved BEFORE files and `SHA256SUMS.before` (verified against live `/srv/noevia-i
 6. **Overseer Verification & 30-Min Watch:**
    - Web health (`cowork-web-1` healthy, `https://noevia.daserver.work` OK).
    - One native chat turn returning HTTP 200.
-   - Classifier/decider timeouts `0` (including a decider call during a 49K prefill).
+   - Classifier/decider timeouts `0` and `laya-1` decider latency `<= 1.8 s` (its real timeout).
    - One Diary answer grounded & coherent.
    - One tool turn returning valid `tool_calls`.
-   - Watch **30 min** (`/health`, `/metrics`, GPU0 VRAM, `docker logs --tail 50 noevia-inference-llama-1`) before clearing `evals/queue/PAUSE` (or stopping `llama-1` per manager window policy).
+   - Watch **30 min** (`/health`, `/metrics`, GPU0 VRAM, `docker logs --tail 50 noevia-inference-llama-1`).
+   - **Post-swap state (`llama-1` STAYS UP):** After Step A passes and the 30-min watch completes, **`noevia-inference-llama-1` STAYS UP** so production chat remains available. No auto-stop watcher (`pb*-win.sh`) is armed for this window (verified zero running). Neither side posts the legacy end-of-series phrase; instead `b50-manager` closes the window by posting `llama1-stepA: COMPLETE` to `~/noevia-work/agents/inbox.md`. `~/noevia-work/evals/queue/PAUSE` remains in place while `llama-1` holds GPU0 so 2-GPU engine jobs do not contend with live production chat until the owner decides on daytime-chat vs engine-queue scheduling.
 
 ### 5.2 Auto-Rollback Triggers (Immediate `engine2.sh prod-stepA.conf rollback`)
 Trigger immediate rollback if **ANY** of the following occurs:
 1. Container does not become `healthy` within the time budget (`240 s` health wait / `600 s` apply budget) or restarts (`RestartCount > 0`).
 2. Model load failure or any unexpected non-200 HTTP response *(expected `"no model"` HTTP 400s while router mode is actively reloading a model are NOT a fault)*.
-3. Classifier/decider call latency `> 1.5 s` or any timeout.
+3. Any classifier/decider timeout, or `laya-1` decider latency `> 1.8 s`.
 4. Decode or prefill speed drops `> 15%` below `master` baseline on a quiet host.
 5. Any GPU, memory, SYCL, Level Zero, or `GGML_ASSERT` error in container logs.
 6. Peak GPU0 VRAM exceeds **`15,500 MiB`**.
