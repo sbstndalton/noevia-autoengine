@@ -216,7 +216,8 @@ spec-draft-n-ubatch = 24
 | **Flash-Next 128K Recall (`34c`)** | `IQ3_XXS`, 262K `f16` KV (`fill=0.50`, 10 needles) | PASS `>= 9/10` needles (earlier 233K `26e`: `9/10`, `25.97 tg`) | **PASS (`rc=0`):** **`9/10` needles** @ `130,949` tok, `163.5 pp / 34.22 tg`, total GPU `29,462 MiB`, free RAM `46.6 GB` |
 | **Flash-Next `np=2` Concurrency (`34d3`)** | `-np 2 -kvu`, 2x 46.8K concurrent (`DEV_MIB=6800,3800`) | HTTP 200 both slots, no crash/OOM, GPU0 `<= 15,500 MiB` | **PASS (`rc=0`):** `NP2_CONCURRENCY_PASS`, both slots 128/128 tok (`pp=177.50/201.30`, `tg=25.94`), peak GPU0 **`15,056 MiB`** (`1,172 MiB` free) |
 | **27B 49K x3 (`34b`, shared env)** | `UD-Q4_K_XL`, 262K `f16` Split-KV (`HOT_CELLS=176128`) | `~485-488 pp / ~29.1-29.6 tg`, parity vs 27B ref, GPU0 `<= 15,500 MiB` | **PASS:** **`490.46 pp / 30.70 tg med`** (`mean 31.06, peak 32.86`), `ms/pass 82.78–83.90`, 36/64 exact prefix vs ref, GPU0 **`15,235 MiB`** (zero regression) |
-| **27B 194K / 233K (prior)** | `speed-r5-ai/al` (`HOT_CELLS=176128`) | `277.11 pp / 16.24 tg @ 194K`; `10/10` needles @ 233K | verified in `27d2`/`26b` |
+| **Flash-Next 233K Recall (`34e`)** | `IQ3_XXS`, 262K `f16` KV (`fill=0.90`, `DEV_MIB=6800,3800`) | PASS `>= 9/10` (prev `26e` `speed-r5-ag`: `9/10`, `144.7 pp / 25.97 tg`) | **PASS (`rc=0`):** **`9/10` needles** @ `232,782` tok, **`144.8 pp / 28.49 tg (+9.7% vs 26e!)`**, total GPU `28,860 MiB`, free RAM `46.8 GB` |
+| **27B 194K Split-KV (`34f`, shared env)** | `UD-Q4_K_XL`, 262K `f16` (`HOT_CELLS=176128`) | Prev `27d2` (`speed-r5-ah`): `277.11 pp / 16.24 tg`, `rows=3 wall 129 ms`, GPU0 `15,361 MiB` | **PASS (`rc=0`, `MATCH_REF` 256/256 `fdce34e2ea12`):** `275.15 pp / 12.77 tg` (host load spike `27.56` during decode; quiet `rows=3 wall 134–136 ms` vs `129 ms`), GPU0 `15,362 MiB` |
 
 ---
 

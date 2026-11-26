@@ -1162,3 +1162,16 @@ all-3            | FAILED rc=6
 - **`34d2` -> `34d3` (`1200-speed5-34d3-rc-fn-np2`, Flash-Next `-np 2 -kvu`, 2x 46.8K concurrent prompts)**:
   - `34d2` (`DEV_MIB=7400,3800`, `--moe-cache-mib 11200`): `NP2_CONCURRENCY_PASS` (no crash), but GPU0 peaked at `15,658 MiB` (`+158 MiB` over `15,500 MiB` cap, `rc=96`).
   - `34d3` (`DEV_MIB=6800,3800`, `--moe-cache-mib 10600`): **PASS `rc=0`**, `NP2_CONCURRENCY_PASS`, both slots 128/128 tok (`pp=177.50/201.30`, `tg=25.94`, `wall=469.0s/309.1s`), peak GPU0 **`15,056 MiB`** (`444 MiB` below `15,500 MiB` cap, `1,172 MiB` free). Updated `PROD-ROLLOUT-PLAN.md` to `6800,3800` / `10600`.
+- **`34e` (`1200-speed5-34e-rc-fn233k-recall`, Flash-Next 262K `f16` KV, ~233K recall `fill=0.90`, `DEV_MIB=6800,3800`, `rc=0`)**:
+  - **PASS `9/10` needles** at `232,782` tokens (only `0.43` missed), **`144.8 pp / 28.49 tg (+9.7% vs prev 26e speed-r5-ag 25.97 tg)`**, total GPU `28,860 MiB`, free RAM `46.8 GB`, `dur=1640s`.
+- **`34f` (`1200-speed5-34f-rc-27b-194k`, Qwen3.8-27B 262K `f16` Split-KV `HOT_CELLS=176128`, 194,560 tok, shared env, `rc=0`)**:
+  - **PASS `MATCH_REF` (exact 256/256 SHA256 `fdce34e2ea12` vs `27d2`)**: `275.15 pp / 12.77 tg` (host load spiked to `27.56` during decode causing 3 `216–250 ms` CPU spikes; quiet `rows=3` buckets `wall=134.3–136.6 ms`, `gpu_wait=33.0–34.5 ms`, `gw_s[2]=33.0–34.3 ms`, `cpu=56.5–58.5 ms` vs prev `27d2` `wall=129.0 ms / 16.24 tg`), GPU0 `15,362 MiB` (`<15,500` cap).
+
+### 35a — Max-Context 27B 194K CPU Cold-KV Fast-V2 (`GGML_CPU_FA_F16_FAST_V2=1`, `speed-r5-at` @ `9d0a06e9`, `1200-speed5-35a-27b-194k-fastv2.job`, `2026-11-26`) -> **KEPT (+12.2% @ 194K, 256/256 BIT-FOR-BIT EXACT)**
+- Added `GGML_CPU_FA_F16_FAST_V2` (default `0`, exact F32 math) in `ggml/src/ggml-cpu/ops.cpp`:
+  1. Deduplicates GQA mask conversion (`mask->ne[2] == 1`) across all 6 query heads per KV head and vectorizes F16->F32 mask loads via AVX2 `_mm256_cvtph_ps` + `_mm256_movemask_ps`.
+  2. Issues full 8-cache-line (`512 B`) software prefetch for strided `K` and `V` rows (`nbk1 = 2048 B`).
+  3. Compacts active `tk` indices into `v_tile` and register-blocks `V` FMA (`4x YMM` across active `tk` per `d += 32`), eliminating 31x L1 store-reload round-trips to `vkq`.
+- `1200-speed5-35a-27b-194k-fastv2.job` (`rc=0`, `dur=1504s`, 27B 262K `f16` Split-KV `HOT_CELLS=176128`, `194,560` tok, 256 tok):
+  - `base` (`FAST_V2=0`): `pp=278.40 tg=16.03 ms/pass=145.91 acc=147/215 sha=fdce34e2ea12 (MATCH_REF)`, `rows=3 (n=13) wall=130.41 ms (med 130.20) gpu_wait=34.61 ms cpu=54.32 ms (med 54.33) launch=29.88 ms`.
+  - **`fast-v2` (`FAST_V2=1`) -> KEPT**: `pp=275.05` **`tg=17.99 (+12.2% vs base 16.03, +10.8% vs 27d2 16.24!)`** **`ms/pass=130.06 (-15.85 ms/pass)`** `acc=147/215` **`sha=fdce34e2ea12 (MATCH_BASE + MATCH_REF, 256/256 bit-for-bit identical!)`**, **`rows=3 (n=13) wall=115.68 ms (med 115.55, -14.73 ms)`**, **`cpu=36.54 ms (-17.78 ms, -32.7%!)`**, `gpu_wait=38.17 ms`, `launch=29.27 ms`, GPU0 `15,362 MiB`.
