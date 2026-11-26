@@ -5091,8 +5091,14 @@ ggml_tensor * llm_graph_context::build_attn(
     }
 
     const auto * mctx_cur = is_swa ? inp_attn->mctx->get_swa() : inp_attn->mctx->get_base();
-    const auto & k_idxs = is_swa ? inp_attn->self_k_idxs_swa : inp_attn->self_k_idxs;
-    const auto & v_idxs = is_swa ? inp_attn->self_v_idxs_swa : inp_attn->self_v_idxs;
+    build_attn_scale_kv_inputs(ctx0, mctx_cur, q_cur, k_cur, v_cur, il);
+
+    ggml_build_forward_expand(gf, q_cur);
+    if (k_cur) { ggml_build_forward_expand(gf, k_cur); }
+    if (v_cur) { ggml_build_forward_expand(gf, v_cur); }
+
+    const auto & k_idxs = is_swa ? inp_attn->get_k_idxs_swa() : inp_attn->get_k_idxs();
+    const auto & v_idxs = is_swa ? inp_attn->get_v_idxs_swa() : inp_attn->get_v_idxs();
     if (k_cur) {
         ggml_build_forward_expand(gf, mctx_cur->cpy_k(ctx0, k_cur, k_idxs, il));
     }
@@ -5100,11 +5106,12 @@ ggml_tensor * llm_graph_context::build_attn(
         ggml_build_forward_expand(gf, mctx_cur->cpy_v(ctx0, v_cur, v_idxs, il));
     }
 
-    ggml_tensor * q = ggml_permute(ctx0, q_cur, 0, 2, 1, 3);
+    ggml_tensor * q = q_cur;
     ggml_tensor * k = mctx_cur->get_k(ctx0, il);
     ggml_tensor * v = mctx_cur->get_v(ctx0, il);
     ggml_tensor * cur = build_attn_mha(q, k, v, nullptr, attn_mask.raw, nullptr, sinks, nullptr,
-            mctx_cur->get_n_kv(), kq_scale, il, nullptr, nullptr, bias_table, indices);
+            0, kq_scale, il, nullptr, nullptr, bias_table, indices);
+    cur = build_attn_scale_kv_output(ctx0, mctx_cur, cur, il);
     cb(cur, "kqv_out", il);
 
     if (wo) {
