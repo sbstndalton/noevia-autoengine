@@ -1868,7 +1868,7 @@ static void ggml_compute_forward_mul_mat_id(
     static int ggml_cpu_mmid_flat_env = -1;
     if (ggml_cpu_mmid_flat_env < 0) {
         const char * v = getenv("GGML_CPU_MMID_FLAT");
-        ggml_cpu_mmid_flat_env = (v == NULL) ? 1 : (atoi(v) != 0 ? 1 : 0);
+        ggml_cpu_mmid_flat_env = (v != NULL && atoi(v) != 0) ? 1 : 0;
     }
     const bool allow_flat = (ggml_cpu_mmid_flat_env != 0) && !ggml_is_numa() && (n_as >= 4) && !params->use_ref && (ids->ne[1] <= 8);
 
@@ -3350,7 +3350,7 @@ struct ggml_cplan ggml_graph_plan(
 // Returns the number of nodes skipped by fusion (>=1), or 0 if no fusion was applied.
 static bool ggml_cpu_disable_fusion = false;  // initialized once in ggml_cpu_init(), read-only afterwards
 
-// GGML_CPU_MMID_GLU_FUSED (default 1): MUL_MAT_ID(a) + MUL_MAT_ID(b) + GLU(SWIGLU, a, b) with the same activation and
+// GGML_CPU_MMID_GLU_FUSED (default 0): MUL_MAT_ID(a) + MUL_MAT_ID(b) + GLU(SWIGLU, a, b) with the same activation and
 // ids run as one pass: the activation is quantized once, the rows are grouped once, both projections of an (expert, row
 // chunk) task are computed back to back and SWIGLU is applied to that chunk right away (chunk starts are multiples of 16,
 // so the SIMD/tail split of ggml_vec_swiglu_f32 matches the per-row op). Every value is computed by the same functions
@@ -3547,7 +3547,7 @@ static int ggml_cpu_try_fuse_ops(
     if (node->op == GGML_OP_MUL_MAT_ID) {
         if (ggml_cpu_mmid_glu_fused_env < 0) {
             const char * v = getenv("GGML_CPU_MMID_GLU_FUSED");
-            ggml_cpu_mmid_glu_fused_env = (v == NULL) ? 1 : (atoi(v) != 0 ? 1 : 0);
+            ggml_cpu_mmid_glu_fused_env = (v != NULL && atoi(v) != 0) ? 1 : 0;
         }
         if (ggml_cpu_mmid_glu_fused_env && ggml_cpu_mmid_glu_can_fuse(cgraph, node_n)) {
             if (ggml_compute_forward_mmid_glu_fused(params, cgraph->nodes[node_n], cgraph->nodes[node_n + 1], cgraph->nodes[node_n + 2])) {

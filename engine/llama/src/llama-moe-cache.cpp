@@ -482,7 +482,7 @@ struct llama_moe_cache::impl {
     stats stats_large;
     stats stats_copy;  // experts copied from the cache for large batches
     size_t live_log_calls = 0;
-    size_t live_log_every = 480;
+    size_t live_log_every = 0;
 
     std::vector<device> devices;
     std::vector<group> groups;

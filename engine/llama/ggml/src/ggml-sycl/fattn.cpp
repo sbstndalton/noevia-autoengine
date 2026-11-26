@@ -456,7 +456,7 @@ ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst, int dev
         return extra;
     }
 
-    static const bool shrink_dpas_scratch = ggml_sycl_get_env("GGML_SYCL_FA_SHRINK_SCRATCH", 1) != 0;
+    static const bool shrink_dpas_scratch = ggml_sycl_get_env("GGML_SYCL_FA_SHRINK_SCRATCH", 0) != 0;
     if (shrink_dpas_scratch && device >= 0) {
         const best_fattn_kernel fk = ggml_sycl_get_best_fattn_kernel(device, dst);
         if (fk == BEST_FATTN_KERNEL_DPAS || fk == BEST_FATTN_KERNEL_VEC || fk == BEST_FATTN_KERNEL_MKL) {

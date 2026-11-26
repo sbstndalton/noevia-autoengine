@@ -15,7 +15,8 @@ cmake --build "$build" -j 8 --target llama ggml-base ggml-cpu test-hot-experts t
 "$build/bin/test-moe-cpu-mr"
 "$build/bin/test-moe-cpu-glu-fused"
 "${CXX:-c++}" -std=c++17 -O2 -I "$here/llama/ggml/include" -I "$here/llama/ggml/src"     "$here/test-kvhost-split.cpp" -L "$build/bin" -Wl,-rpath,"$build/bin"     -lggml -lggml-base -lggml-cpu -o "$build/bin/test-kvhost-split"
-GGML_CPU_FA_Q8_TILED=1 GGML_CPU_FA_Q8_GROUPED_DECODE=1 "$build/bin/test-kvhost-split"
+GGML_CPU_FA_Q8_TILED=1 GGML_CPU_FA_Q8_GROUPED_DECODE=1 GGML_CPU_FA_F16_GROUPED_DECODE=1 GGML_CPU_FA_F16_FAST_DECODE=1 GGML_META_SHARD_FA_ALLOC=1 "$build/bin/test-kvhost-split"
+GGML_CPU_FA_Q8_TILED=1 GGML_CPU_FA_Q8_GROUPED_DECODE=1 GGML_CPU_FA_F16_GROUPED_DECODE=1 GGML_CPU_FA_F16_FAST_DECODE=1 GGML_CPU_FA_F16_FAST_V2=1 GGML_META_SHARD_FA_ALLOC=1 "$build/bin/test-kvhost-split"
 for lib in libllama libggml-base libggml-cpu; do
     source=$(readlink -f "$build/bin/$lib.so")
     cp "$source" "$out/${source##*/}.next"

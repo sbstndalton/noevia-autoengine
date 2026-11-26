@@ -3425,9 +3425,9 @@ static void launch_mul_mat_vec_q_moe(
     const int n_tokens = 1, const size_t ids_token_stride = 0,
     const size_t dst_token_stride = 0, const size_t src1_token_stride = 0,
     const bool grouped = false) {
-    static const int moe_mmv_y = std::max(1, std::min(32, ggml_sycl_get_env("GGML_SYCL_MOE_MMV_Y", 4)));
+    static const int moe_mmv_y = std::max(1, std::min(32, ggml_sycl_get_env("GGML_SYCL_MOE_MMV_Y", GGML_SYCL_MMV_Y)));
     static bool logged_mmv_y = false;
-    if (!logged_mmv_y) {
+    if (!logged_mmv_y && moe_mmv_y != GGML_SYCL_MMV_Y) {
         logged_mmv_y = true;
         GGML_LOG_INFO("[sycl-moe-mmvy] MoE MMVQ active (mmv_y=%d, warp=%d)\n", moe_mmv_y, WARP_SIZE);
     }
@@ -3724,7 +3724,7 @@ static bool ggml_sycl_moe_iq_slm_enabled() {
         if (const char * v = std::getenv("GGML_SYCL_MOE_IQ3_SLM")) {
             return std::atoi(v) != 0;
         }
-        return true;
+        return false;
     }();
     return on;
 }
@@ -3903,10 +3903,7 @@ bool ggml_sycl_mul_mat_vec_q_id(
             }
             return true;
         case GGML_TYPE_IQ3_XXS: {
-            static const bool use_slm = []() {
-                const char * v = std::getenv("GGML_SYCL_MOE_IQ3_SLM");
-                return v == nullptr || std::atoi(v) != 0;
-            }();
+            static const bool use_slm = ggml_sycl_moe_iq_slm_enabled();
             if (use_slm) {
                 launch_mul_mat_vec_q_moe_iq3_xxs_slm(
                     vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,

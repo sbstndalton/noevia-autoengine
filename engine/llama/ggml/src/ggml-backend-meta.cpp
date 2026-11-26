@@ -327,7 +327,7 @@ static const struct ggml_tensor * ggml_backend_meta_view_root(const struct ggml_
 static size_t ggml_backend_meta_buffer_type_get_alloc_size(ggml_backend_buffer_type_t buft, const ggml_tensor * tensor) {
     static const bool shard_fa_alloc = [] {
         const char * e = getenv("GGML_META_SHARD_FA_ALLOC");
-        return !(e && e[0] == '0' && e[1] == '\0');
+        return e && e[0] == '1' && e[1] == '\0';
     }();
     const size_t n_simple_bufts = ggml_backend_meta_buft_n_bufts(buft);
     size_t max_alloc_size = 0;

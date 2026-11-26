@@ -49,7 +49,7 @@ bool ggml_sycl_flash_attn_ext_dpas_supported(int device, const ggml_tensor * dst
     const ggml_tensor * mask  = dst->src[3];
     const ggml_tensor * sinks = dst->src[4];
 
-    static const bool enable_dpas_f16 = ggml_sycl_get_env("GGML_SYCL_FA_DPAS_F16", 1) != 0;
+    static const bool enable_dpas_f16 = ggml_sycl_get_env("GGML_SYCL_FA_DPAS_F16", 0) != 0;
     const bool is_f16_kv = (K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16);
     if (Q->type != GGML_TYPE_F32 ||
         (K->type != GGML_TYPE_Q4_0 && K->type != GGML_TYPE_Q8_0 && !(enable_dpas_f16 && is_f16_kv)) ||
