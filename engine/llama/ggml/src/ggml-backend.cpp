@@ -2062,6 +2062,22 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                 }
             }
 
+            // Split-KV true async overlap (GGML_KV_SPLIT_ASYNC_OVERLAP=1, default 0):
+            // Place GPU hot_lse (FLASH_ATTN_EXT return_lse) in its own split right after QKV so
+            // ggml_backend_sched_prefetch_inputs issues async D2H(q) + prefetch_event BEFORE hot_lse launches,
+            // allowing CPU cold_lse to overlap GPU hot_lse with zero GPU idle bubble.
+            if (!need_new_split && node_backend_id == cur_backend_id && i > split->i_start &&
+                node->op == GGML_OP_FLASH_ATTN_EXT && ggml_flash_attn_ext_get_return_lse(node) &&
+                ggml_backend_dev_type(ggml_backend_get_device(sched->backends[cur_backend_id])) != GGML_BACKEND_DEVICE_TYPE_CPU) {
+                static const bool kv_split_async_overlap = [] {
+                    const char * e = getenv("GGML_KV_SPLIT_ASYNC_OVERLAP");
+                    return e != NULL && atoi(e) != 0;
+                }();
+                if (kv_split_async_overlap) {
+                    need_new_split = true;
+                }
+            }
+
             // Keep a CPU split-KV cold attention (return_lse, n_inputs == 0) in its own split
             // before any downstream CPU merge node that consumes GPU hot_lse, so skip_cross_wait
             // fires and CPU cold FA truly overlaps with async GPU hot FA.

@@ -118,6 +118,64 @@ static enum ggml_backend_dev_type ggml_backend_meta_device_get_type(ggml_backend
     GGML_UNUSED(dev);
 }
 
+static bool ggml_meta_async_overlap_enabled() {
+    static const bool enabled = []() {
+        const char * e1 = std::getenv("GGML_KV_SPLIT_ASYNC_OVERLAP");
+        const char * e2 = std::getenv("GGML_META_ASYNC_EVENTS");
+        return (e1 && std::atoi(e1) != 0) || (e2 && std::atoi(e2) != 0);
+    }();
+    return enabled;
+}
+
+struct ggml_backend_meta_event_ctx {
+    std::vector<ggml_backend_event_t> sub_events;
+};
+
+static ggml_backend_event_t ggml_backend_meta_device_event_new(ggml_backend_dev_t dev) {
+    if (!ggml_meta_async_overlap_enabled()) {
+        return nullptr;
+    }
+    const ggml_backend_meta_device_context * meta_dev_ctx = (const ggml_backend_meta_device_context *) dev->context;
+    auto * ctx = new ggml_backend_meta_event_ctx();
+    ctx->sub_events.reserve(meta_dev_ctx->simple_devs.size());
+    for (ggml_backend_dev_t simple_dev : meta_dev_ctx->simple_devs) {
+        ggml_backend_event_t sub_ev = ggml_backend_event_new(simple_dev);
+        if (sub_ev == nullptr) {
+            for (ggml_backend_event_t prev : ctx->sub_events) {
+                ggml_backend_event_free(prev);
+            }
+            delete ctx;
+            return nullptr;
+        }
+        ctx->sub_events.push_back(sub_ev);
+    }
+    ggml_backend_event_t ev = new struct ggml_backend_event;
+    ev->device  = dev;
+    ev->context = ctx;
+    return ev;
+}
+
+static void ggml_backend_meta_device_event_free(ggml_backend_dev_t dev, ggml_backend_event_t event) {
+    GGML_UNUSED(dev);
+    if (!event) {
+        return;
+    }
+    auto * ctx = (ggml_backend_meta_event_ctx *) event->context;
+    for (ggml_backend_event_t sub_ev : ctx->sub_events) {
+        ggml_backend_event_free(sub_ev);
+    }
+    delete ctx;
+    delete event;
+}
+
+static void ggml_backend_meta_device_event_synchronize(ggml_backend_dev_t dev, ggml_backend_event_t event) {
+    GGML_UNUSED(dev);
+    auto * ctx = (ggml_backend_meta_event_ctx *) event->context;
+    for (ggml_backend_event_t sub_ev : ctx->sub_events) {
+        ggml_backend_event_synchronize(sub_ev);
+    }
+}
+
 static void ggml_backend_meta_device_get_props(ggml_backend_dev_t dev, ggml_backend_dev_props * props) {
     GGML_ASSERT(ggml_backend_dev_is_meta(dev));
     const ggml_backend_meta_device_context * meta_dev_ctx = (const ggml_backend_meta_device_context *) dev->context;
@@ -134,7 +192,7 @@ static void ggml_backend_meta_device_get_props(ggml_backend_dev_t dev, ggml_back
         /* .async                 = */ true,
         /* .host_buffer           = */ false, // Not implemented.
         /* .buffer_from_host_ptr  = */ false, // Not implemented.
-        /* .events                = */ false, // Not implemented.
+        /* .events                = */ ggml_meta_async_overlap_enabled(),
         /* .mmap_support          = */ true,
     };
     for (ggml_backend_dev_t simple_dev : meta_dev_ctx->simple_devs) {
@@ -193,9 +251,9 @@ static const ggml_backend_device_i ggml_backend_meta_device_iface = {
     /* .supports_op          = */ ggml_backend_meta_device_supports_op,
     /* .supports_buft        = */ ggml_backend_meta_device_supports_buft,
     /* .offload_op           = */ nullptr,
-    /* .event_new            = */ nullptr,
-    /* .event_free           = */ nullptr,
-    /* .event_synchronize    = */ nullptr,
+    /* .event_new            = */ ggml_backend_meta_device_event_new,
+    /* .event_free           = */ ggml_backend_meta_device_event_free,
+    /* .event_synchronize    = */ ggml_backend_meta_device_event_synchronize,
 };
 
 static bool ggml_backend_dev_is_meta(ggml_backend_dev_t dev) {
@@ -574,6 +632,38 @@ static bool ggml_backend_meta_mul_slice_rhs(
         ggml_are_same_shape(tensor->src[0], tensor->src[1]) && ggml_is_contiguous(tensor->src[1]);
 }
 
+// Split-KV GPU LSE merge: allows NO_INPLACE F32 SUB (lhs=SPLIT_AXIS_1, rhs=MIRRORED, same shape)
+// and MUL (lhs=MIRRORED [D,H,T], rhs=SPLIT_AXIS_1 [1,H,T]) by slicing the MIRRORED operand along axis 1.
+static int ggml_backend_meta_lse_slice_axis1_src(
+        const ggml_tensor * tensor, const ggml_backend_meta_split_state & lhs, const ggml_backend_meta_split_state & rhs) {
+    if (!(tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE)) {
+        return -1;
+    }
+    if (tensor->src[0] == nullptr || tensor->src[1] == nullptr) {
+        return -1;
+    }
+    if (tensor->src[0]->type != GGML_TYPE_F32 || tensor->src[1]->type != GGML_TYPE_F32) {
+        return -1;
+    }
+    if (tensor->op == GGML_OP_SUB &&
+            lhs.axis == GGML_BACKEND_SPLIT_AXIS_1 && lhs.n_segments == 1 && lhs.nr[0] == 1 &&
+            rhs.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED &&
+            ggml_are_same_shape(tensor->src[0], tensor->src[1]) && ggml_is_contiguous(tensor->src[1])) {
+        return 1; // slice src[1] along axis 1
+    }
+    if (tensor->op == GGML_OP_MUL &&
+            lhs.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED &&
+            rhs.axis == GGML_BACKEND_SPLIT_AXIS_1 && rhs.n_segments == 1 && rhs.nr[0] == 1 &&
+            tensor->src[0]->ne[1] == tensor->src[1]->ne[1] &&
+            tensor->src[0]->ne[2] == tensor->src[1]->ne[2] &&
+            tensor->src[0]->ne[3] == tensor->src[1]->ne[3] &&
+            (tensor->src[1]->ne[0] == 1 || tensor->src[0]->ne[0] == tensor->src[1]->ne[0]) &&
+            ggml_is_contiguous(tensor->src[0])) {
+        return 0; // slice src[0] along axis 1
+    }
+    return -1;
+}
+
 static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(const struct ggml_tensor * tensor, bool assume_sync);
 
 static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
@@ -646,6 +736,13 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
         GGML_ASSERT(tensor->src[2] == nullptr || src_ss[2].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED);
         if (ggml_backend_meta_mul_slice_rhs(tensor, src_ss[0], src_ss[1])) {
             return src_ss[0];
+        }
+        const int lse_slice_src = ggml_backend_meta_lse_slice_axis1_src(tensor, src_ss[0], src_ss[1]);
+        if (lse_slice_src == 1) {
+            return src_ss[0];
+        }
+        if (lse_slice_src == 0) {
+            return src_ss[1];
         }
         return handle_generic(src_ss, /*scalar_only =*/ false);
     };
@@ -1462,6 +1559,25 @@ static enum ggml_status ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_m
                 slice->extra = full->extra;
                 t_ij->src[1] = slice;
             }
+        } else if ((tensor->op == GGML_OP_SUB || tensor->op == GGML_OP_MUL) &&
+                (tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) &&
+                split_dim == GGML_BACKEND_SPLIT_AXIS_1) {
+            const auto lhs = ggml_backend_meta_get_split_state(tensor->src[0], /*assume_sync =*/ true);
+            const auto rhs = ggml_backend_meta_get_split_state(tensor->src[1], /*assume_sync =*/ true);
+            const int slice_idx = ggml_backend_meta_lse_slice_axis1_src(tensor, lhs, rhs);
+            if (slice_idx >= 0 && ne[1] != 0) {
+                const auto & sharded = (slice_idx == 1) ? lhs : rhs;
+                auto * full = t_ij->src[slice_idx];
+                size_t offset = 0;
+                for (size_t i = 0; i < j; i++) {
+                    offset += sharded.ne[i] * full->nb[1];
+                }
+                auto * slice = ggml_view_4d(simple_ctx, full, full->ne[0], ne[1], full->ne[2], full->ne[3],
+                        full->nb[1], full->nb[2], full->nb[3], offset);
+                slice->buffer = full->buffer;
+                slice->extra = full->extra;
+                t_ij->src[slice_idx] = slice;
+            }
         }
 
         simple_tensors.push_back(t_ij);
@@ -2168,6 +2284,63 @@ static void ggml_backend_meta_get_tensor_async(ggml_backend_t backend, const ggm
     }
 }
 
+static bool ggml_backend_meta_cpy_tensor_async(
+        ggml_backend_t backend_src, ggml_backend_t backend_dst, const ggml_tensor * src, ggml_tensor * dst) {
+    if (!ggml_meta_async_overlap_enabled() || !ggml_backend_is_meta(backend_dst)) {
+        return false;
+    }
+    if (!ggml_is_contiguous(src) || !ggml_is_contiguous(dst)) {
+        return false;
+    }
+    const size_t nbytes = ggml_nbytes(dst);
+    if (nbytes == 0 || nbytes != ggml_nbytes(src) || nbytes > (4u << 20)) {
+        return false;
+    }
+    ggml_backend_buffer_t src_buf = src->view_src ? src->view_src->buffer : src->buffer;
+    if (src_buf == nullptr || !ggml_backend_buffer_is_host(src_buf)) {
+        return false;
+    }
+    const size_t n_backends = ggml_backend_meta_n_backends(backend_dst);
+    for (size_t j = 0; j < n_backends; ++j) {
+        if (ggml_backend_meta_simple_backend(backend_dst, j)->iface.cpy_tensor_async == nullptr) {
+            return false;
+        }
+    }
+    const ggml_backend_meta_split_state split_state = ggml_backend_meta_get_split_state(dst, /*assume_sync =*/ false);
+    if (split_state.n_segments != 1 || split_state.nr[0] != 1) {
+        return false;
+    }
+    if (split_state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
+        for (size_t j = 0; j < n_backends; ++j) {
+            ggml_backend_t sb = ggml_backend_meta_simple_backend(backend_dst, j);
+            ggml_tensor * st = ggml_backend_meta_buffer_simple_tensor(dst, j);
+            if (!sb->iface.cpy_tensor_async(backend_src, sb, src, st)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+static void ggml_backend_meta_event_record(ggml_backend_t backend, ggml_backend_event_t event) {
+    auto * ctx = (ggml_backend_meta_event_ctx *) event->context;
+    const size_t n_backends = ggml_backend_meta_n_backends(backend);
+    GGML_ASSERT(ctx->sub_events.size() == n_backends);
+    for (size_t i = 0; i < n_backends; i++) {
+        ggml_backend_event_record(ctx->sub_events[i], ggml_backend_meta_simple_backend(backend, i));
+    }
+}
+
+static void ggml_backend_meta_event_wait(ggml_backend_t backend, ggml_backend_event_t event) {
+    auto * ctx = (ggml_backend_meta_event_ctx *) event->context;
+    const size_t n_backends = ggml_backend_meta_n_backends(backend);
+    GGML_ASSERT(ctx->sub_events.size() == n_backends);
+    for (size_t i = 0; i < n_backends; i++) {
+        ggml_backend_event_wait(ggml_backend_meta_simple_backend(backend, i), ctx->sub_events[i]);
+    }
+}
+
 static void ggml_backend_meta_synchronize(ggml_backend_t backend) {
     const size_t n_backends = ggml_backend_meta_n_backends(backend);
     for (size_t i = 0; i < n_backends; i++) {
@@ -2821,15 +2994,15 @@ static const ggml_backend_i ggml_backend_meta_i = {
     /* .get_tensor_async        = */ ggml_backend_meta_get_tensor_async,
     /* .set_tensor_2d_async     = */ nullptr,
     /* .get_tensor_2d_async     = */ nullptr,
-    /* .cpy_tensor_async        = */ nullptr,
+    /* .cpy_tensor_async        = */ ggml_backend_meta_cpy_tensor_async,
     /* .synchronize             = */ ggml_backend_meta_synchronize,
     /* .graph_plan_create       = */ nullptr,
     /* .graph_plan_free         = */ nullptr,
     /* .graph_plan_update       = */ nullptr,
     /* .graph_plan_compute      = */ nullptr,
     /* .graph_compute           = */ ggml_backend_meta_graph_compute,
-    /* .event_record            = */ nullptr,
-    /* .event_wait              = */ nullptr,
+    /* .event_record            = */ ggml_backend_meta_event_record,
+    /* .event_wait              = */ ggml_backend_meta_event_wait,
     /* .graph_optimize          = */ nullptr,
 };
 

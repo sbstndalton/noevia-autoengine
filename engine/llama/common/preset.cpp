@@ -88,6 +88,11 @@ std::string common_preset::to_ini() const {
         ss << rm_leading_dashes(opt.args.back()) << " = ";
         ss << espaced_value << "\n";
     }
+    for (const auto & [k, value] : env_vars) {
+        auto escaped_value = value;
+        string_replace_all(escaped_value, "\n", "\\\n");
+        ss << "env." << k << " = " << escaped_value << "\n";
+    }
     ss << "\n";
 
     return ss.str();
@@ -136,6 +141,9 @@ bool common_preset::get_option(const std::string & env, std::string & value) con
 void common_preset::merge(const common_preset & other) {
     for (const auto & [opt, val] : other.options) {
         options[opt] = val; // overwrite existing options
+    }
+    for (const auto & [k, v] : other.env_vars) {
+        env_vars[k] = v; // overwrite existing per-preset env overrides
     }
 }
 
@@ -307,6 +315,38 @@ common_presets common_preset_context::load_from_ini(const std::filesystem::path 
                 continue;
             }
 
+            if (key.rfind("env.", 0) == 0) {
+                if (filter_allowed_keys) {
+                    throw std::runtime_error(string_format(
+                        "option '%s' is not allowed in remote presets",
+                        key.c_str()
+                    ));
+                }
+                const std::string env_name = key.substr(4);
+                auto valid_env_name = [](const std::string & s) -> bool {
+                    if (s.empty()) return false;
+                    if (!((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z') || s[0] == '_')) return false;
+                    for (char c : s) {
+                        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+                            return false;
+                        }
+                    }
+                    static const std::set<std::string> blocked = {
+                        "LD_PRELOAD", "LD_AUDIT", "LD_LIBRARY_PATH", "PATH", "IFS", "BASH_ENV", "ENV"
+                    };
+                    return blocked.find(s) == blocked.end();
+                };
+                if (!valid_env_name(env_name)) {
+                    throw std::runtime_error(string_format(
+                        "invalid or disallowed env key '%s' in preset '%s'",
+                        key.c_str(), preset.name.c_str()
+                    ));
+                }
+                preset.env_vars[env_name] = value;
+                LOG_DBG("accepted preset env: %s = %s\n", env_name.c_str(), value.c_str());
+                continue;
+            }
+
             LOG_DBG("option: %s = %s\n", key.c_str(), value.c_str());
             if (filter_allowed_keys && allowed_keys.find(key) == allowed_keys.end()) {
                 throw std::runtime_error(string_format(
@@ -332,7 +372,7 @@ common_presets common_preset_context::load_from_ini(const std::filesystem::path 
             }
         }
 
-        if (preset.name == COMMON_PRESET_DEFAULT_NAME && preset.options.empty()) {
+        if (preset.name == COMMON_PRESET_DEFAULT_NAME && preset.options.empty() && preset.env_vars.empty()) {
             continue;
         }
 

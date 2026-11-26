@@ -2219,11 +2219,16 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
 
     // MTP draft with a trimmed output head: keep the first K rows (lowest token ids, roughly the most frequent).
     // Created before the no_alloc return so that memory fitting accounts for it.
-    const char * trim_env = getenv("LLAMA_MTP_DRAFT_VOCAB");
-    if (trim_env && (arch == LLM_ARCH_QWEN35 || arch == LLM_ARCH_QWEN35MOE || arch == LLM_ARCH_QWEN4EXP) && hparams.n_layer_nextn > 0 && layers.size() > hparams.n_layer()) {
+    int64_t n_keep_req = params.mtp_draft_vocab > 0 ? (int64_t) params.mtp_draft_vocab : 0;
+    if (n_keep_req == 0) {
+        if (const char * trim_env = getenv("LLAMA_MTP_DRAFT_VOCAB")) {
+            n_keep_req = atoll(trim_env);
+        }
+    }
+    if (n_keep_req > 0 && (arch == LLM_ARCH_QWEN35 || arch == LLM_ARCH_QWEN35MOE || arch == LLM_ARCH_QWEN4EXP) && hparams.n_layer_nextn > 0 && layers.size() > hparams.n_layer()) {
         const auto &  nextn  = layers[hparams.n_layer()].nextn;
         ggml_tensor * head   = nextn.shared_head_head ? nextn.shared_head_head : output;
-        const int64_t n_keep = atoll(trim_env);
+        const int64_t n_keep = n_keep_req;
         if (head && head->buffer && !(nextn.shared_head_head && nextn.shared_head_head_s) && !output_s && n_keep > 0 &&
             n_keep < head->ne[1]) {
             const int64_t n_vocab_head = head->ne[1];
@@ -3664,7 +3669,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                             /* offload           */ cparams.offload_kqv,
                             /* unified           */ cparams.kv_unified,
                             /* filter_attn       */ std::move(filter_attn),
-                            /* filter_recr       */ std::move(filter_recr));
+                            /* filter_recr       */ std::move(filter_recr),
+                            /* split_hot_cells   */ cparams.kv_split_hot_cells);
                     }
                 } else {
                     llama_kv_cache::layer_filter_cb filter = nullptr;
@@ -3760,7 +3766,10 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                                 nullptr,
                                 filter,
                                 nullptr,
-                                nullptr);
+                                nullptr,
+                                "",
+                                false,
+                                cparams.kv_split_hot_cells);
                     }
                 }
             }
@@ -3821,6 +3830,7 @@ llama_model_params llama_model_default_params() {
         /*.no_alloc                    =*/ false,
         /*.load_mtp                    =*/ false,
         /*.defer_experts               =*/ false,
+        /*.mtp_draft_vocab             =*/ 0,
     };
 
     return result;

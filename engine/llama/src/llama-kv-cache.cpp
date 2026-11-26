@@ -84,7 +84,8 @@ llama_kv_cache::llama_kv_cache(
     const  layer_reuse_cb & reuse,
     const  layer_share_cb & share,
                const char * name_tag,
-                     bool   is_indexer) :
+                     bool   is_indexer,
+                 uint32_t   split_hot_cells_override) :
     model(model), hparams(hparams), v_trans(v_trans),
     n_seq_max(n_seq_max), n_stream(unified ? 1 : n_seq_max), n_swa(n_swa), is_indexer(is_indexer),
     attn_rot_bufs(no_alloc), swa_type(swa_type), ctxs_bufs(no_alloc),
@@ -237,16 +238,19 @@ llama_kv_cache::llama_kv_cache(
     // Owner Split-KV (2026-11-24): LLAMA_KV_SPLIT_HOT_CELLS=N keeps cells [0..N-1] in GPU VRAM
     // and cells [N..kv_size-1] in host RAM for every eligible non-host full-attention layer.
     if (offload && !v_trans && !is_mla && n_stream == 1 && swa_type == LLAMA_SWA_TYPE_NONE && !is_indexer) {
-        if (const char * e = getenv("LLAMA_KV_SPLIT_HOT_CELLS")) {
-            const int64_t v = atoll(e);
-            if (v > 0 && (uint64_t) v < kv_size) {
-                split_hot_cells = (uint32_t) ((v / 256) * 256);
-                if (split_hot_cells > 0 && split_hot_cells < kv_size) {
-                    LLAMA_LOG_INFO("%s: [kv-split-hotcold] LLAMA_KV_SPLIT_HOT_CELLS=%u of %u cells (hot VRAM=%u, cold RAM=%u)\n",
-                            __func__, split_hot_cells, kv_size, split_hot_cells, kv_size - split_hot_cells);
-                } else {
-                    split_hot_cells = 0;
-                }
+        int64_t v = (int64_t) split_hot_cells_override;
+        if (v <= 0) {
+            if (const char * e = getenv("LLAMA_KV_SPLIT_HOT_CELLS")) {
+                v = atoll(e);
+            }
+        }
+        if (v > 0 && (uint64_t) v < kv_size) {
+            split_hot_cells = (uint32_t) ((v / 256) * 256);
+            if (split_hot_cells > 0 && split_hot_cells < kv_size) {
+                LLAMA_LOG_INFO("%s: [kv-split-hotcold] LLAMA_KV_SPLIT_HOT_CELLS=%u of %u cells (hot VRAM=%u, cold RAM=%u)\n",
+                        __func__, split_hot_cells, kv_size, split_hot_cells, kv_size - split_hot_cells);
+            } else {
+                split_hot_cells = 0;
             }
         }
     }

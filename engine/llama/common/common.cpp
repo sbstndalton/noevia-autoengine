@@ -1705,6 +1705,7 @@ struct llama_model_params common_model_params_to_llama(common_params & params) {
     mparams.use_extra_bufts = !params.no_extra_bufts;
     mparams.no_host         = params.no_host;
     mparams.defer_experts   = params.defer_experts;
+    mparams.mtp_draft_vocab = params.mtp_draft_vocab;
 
     if (params.kv_overrides.empty()) {
         mparams.kv_overrides = NULL;
@@ -1779,6 +1780,9 @@ struct llama_context_params common_context_params_to_llama(const common_params &
 
     cparams.moe_cache_size      = params.moe_cache_size;
     cparams.moe_cache_cpu_share = params.moe_cache_cpu_share;
+    cparams.kv_split_hot_cells  = params.kv_split_hot_cells;
+    cparams.moe_cache_dev_mib   = params.moe_cache_dev_mib.empty() ? nullptr : params.moe_cache_dev_mib.c_str();
+    cparams.moe_cache_seed      = params.moe_cache_seed.empty() ? nullptr : params.moe_cache_seed.c_str();
 
     cparams.ssd_options = params.ssd_options.get(); // InferSSD port
 

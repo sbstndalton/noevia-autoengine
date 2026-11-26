@@ -1099,6 +1099,11 @@ struct llm_graph_context {
     // Set by a model around its build_moe_ffn call: the next layer's predicted experts for the CPU sink, a decode
     // token's for its prefetch, every token's of a sink prefill for its read-ahead.
     ggml_tensor * cpu_sink_prefetch_hint = nullptr;
+
+    // Cached per-graph hot/cold mask slices for Split-KV async overlap (avoids 16x redundant mask copies)
+    mutable ggml_tensor * split_kv_mask_src_cache  = nullptr;
+    mutable ggml_tensor * split_kv_mask_hot_cache  = nullptr;
+    mutable ggml_tensor * split_kv_mask_cold_cache = nullptr;
     const int32_t n_ctx_orig; // yarn
 
     const enum llama_pooling_type pooling_type;

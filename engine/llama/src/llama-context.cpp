@@ -419,6 +419,13 @@ llama_context::llama_context(
     cparams.kv_unified     = params.kv_unified;
     cparams.moe_cache_size      = params.moe_cache_size;
     cparams.moe_cache_cpu_share = params.moe_cache_cpu_share;
+    cparams.kv_split_hot_cells  = params.kv_split_hot_cells;
+    if (params.moe_cache_dev_mib && *params.moe_cache_dev_mib) {
+        cparams.moe_cache_dev_mib = params.moe_cache_dev_mib;
+    }
+    if (params.moe_cache_seed && *params.moe_cache_seed) {
+        cparams.moe_cache_seed = params.moe_cache_seed;
+    }
 
     // InferSSD port (SSD-PORT.md): the SSD CPU sink takes every routed expert of this context
     cpu_sink_enabled = ssd_runtime && !ssd_runtime->settings.sources()->empty();
@@ -743,7 +750,7 @@ llama_context::llama_context(
         }
 
         if (cparams.moe_cache_size > 0) {
-            moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft, cparams.moe_cache_size, cparams.moe_cache_cpu_share);
+            moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft, cparams.moe_cache_size, cparams.moe_cache_cpu_share, cparams.moe_cache_dev_mib, cparams.moe_cache_seed);
         }
 
         sched_reserve();
@@ -5193,6 +5200,9 @@ llama_context_params llama_context_default_params() {
         /*.type_v                      =*/ GGML_TYPE_F16,
         /*.moe_cache_size              =*/ 0,
         /*.moe_cache_cpu_share         =*/ 0.0f,
+        /*.kv_split_hot_cells          =*/ 0,
+        /*.moe_cache_dev_mib           =*/ nullptr,
+        /*.moe_cache_seed              =*/ nullptr,
         /*.abort_callback              =*/ nullptr,
         /*.abort_callback_data         =*/ nullptr,
         /*.embeddings                  =*/ false,

@@ -3461,6 +3461,82 @@ ggml_tensor * llm_graph_context::build_attn_mha(
             ggml_tensor * O_m   = on_cpu(ggml_div(ctx0, O_tot, l_tot));
             return ggml_reshape_2d(ctx0, O_m, D * H, n_tokens);
         } else {
+            static const bool kv_split_async_overlap = [] {
+                const char * e = getenv("GGML_KV_SPLIT_ASYNC_OVERLAP");
+                return e != nullptr && atoi(e) != 0;
+            }();
+            if (kv_split_async_overlap && kq_mask != nullptr) {
+                // True zero-bubble async overlap path (GGML_KV_SPLIT_ASYNC_OVERLAP=1, default 0):
+                // 1. Slice mask_hot (Meta) and mask_cold (CPU, directly from host kq_mask input!) ONCE per graph.
+                // 2. Expand GPU hot_lse FIRST (no CPU split before hot_lse -> zero GPU drain bubble;
+                //    scheduler prefetches q async D2H + records prefetch_event right before hot_lse!).
+                // 3. Expand CPU cold_lse SECOND (waits only on prefetch_event(q), overlaps 100% with GPU hot_lse!).
+                // 4. Merge LSE on GPU (cold_lse async H2D via pinned USM ring -> zero hot_lse D2H / zero O_m H2D!).
+                static bool logged_split_async = false;
+                if (!logged_split_async) {
+                    logged_split_async = true;
+                    LLAMA_LOG_INFO("%s: [kv-split-async] zero-bubble GPU hot-KV + async-prefetch CPU cold-KV + GPU LSE merge active (layer=%d, n_tokens=%" PRId64 ", n_hot=%" PRId64 ", n_cold=%" PRId64 ")\n",
+                            __func__, il, (int64_t) n_tokens, n_hot, n_cold);
+                }
+                auto on_cpu = [&](ggml_tensor * t) {
+                    ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
+                    return t;
+                };
+                auto on_meta = [&](ggml_tensor * t) {
+                    ggml_backend_sched_set_tensor_backend(sched, t, ggml_backend_sched_get_backend(sched, 0));
+                    return t;
+                };
+
+                if (split_kv_mask_src_cache != kq_mask) {
+                    split_kv_mask_src_cache  = kq_mask;
+                    split_kv_mask_cold_cache = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_cold, n_tokens,
+                            kq_mask->nb[1], (size_t) n_hot * ggml_type_size(kq_mask->type))));
+                    split_kv_mask_hot_cache  = on_meta(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens,
+                            kq_mask->nb[1], 0)));
+                    ggml_build_forward_expand(gf, split_kv_mask_cold_cache);
+                    ggml_build_forward_expand(gf, split_kv_mask_hot_cache);
+                }
+                ggml_tensor * mask_cold = split_kv_mask_cold_cache;
+                ggml_tensor * mask_hot  = split_kv_mask_hot_cache;
+
+                ggml_tensor * q_cont = ggml_is_contiguous(q) ? q : on_meta(ggml_cont(ctx0, q));
+                ggml_tensor * q_h = ggml_permute(ctx0, q_cont, 0, 2, 1, 3);
+                ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
+                ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
+                ggml_tensor * hot_lse = on_meta(ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f));
+                ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
+                ggml_build_forward_expand(gf, hot_lse);
+
+                ggml_tensor * q_cpu_async = on_cpu(ggml_cont(ctx0, q_cont));
+                ggml_tensor * q_c = ggml_permute(ctx0, ggml_view_4d(ctx0, q_cpu_async, q_cpu_async->ne[0], q_cpu_async->ne[1], q_cpu_async->ne[2], 1,
+                        q_cpu_async->nb[1], q_cpu_async->nb[2], q_cpu_async->nb[2]*q_cpu_async->ne[2], 0), 0, 2, 1, 3);
+                ggml_tensor * k_c = ggml_permute(ctx0, k_cold, 0, 2, 1, 3);
+                ggml_tensor * v_c = ggml_permute(ctx0, v_cold, 0, 2, 1, 3);
+                ggml_tensor * cold_lse = on_cpu(ggml_flash_attn_ext_lse(ctx0, q_c, k_c, v_c, mask_cold, kq_scale, 0.0f, 0.0f));
+                ggml_prec_set_acc(cold_lse, GGML_PREC_F32);
+                ggml_build_forward_expand(gf, cold_lse);
+
+                // GPU LSE merge: hot_lse (SPLIT_AXIS_1) + cold_lse (MIRRORED via async pinned-USM H2D)
+                ggml_tensor * O_h   = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse, D, H, n_tokens,
+                        hot_lse->nb[1], hot_lse->nb[2], 0)));
+                ggml_tensor * lse_h = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse, 1, H, n_tokens,
+                        hot_lse->nb[1], hot_lse->nb[2], (size_t) D * sizeof(float))));
+                ggml_tensor * O_c   = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, cold_lse, D, H, n_tokens,
+                        cold_lse->nb[1], cold_lse->nb[2], 0)));
+                ggml_tensor * lse_c = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, cold_lse, 1, H, n_tokens,
+                        cold_lse->nb[1], cold_lse->nb[2], (size_t) D * sizeof(float))));
+
+                ggml_tensor * d_lse = on_meta(ggml_sub(ctx0, lse_h, lse_c));
+                d_lse->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+                ggml_tensor * w_h   = on_meta(ggml_sigmoid(ctx0, d_lse));
+                ggml_tensor * w_c   = on_meta(ggml_sigmoid(ctx0, on_meta(ggml_scale(ctx0, d_lse, -1.0f))));
+                ggml_tensor * O_h_w = on_meta(ggml_mul(ctx0, O_h, w_h));
+                ggml_tensor * O_c_w = on_meta(ggml_mul(ctx0, O_c, w_c));
+                O_c_w->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+                ggml_tensor * O_m   = on_meta(ggml_add(ctx0, O_h_w, O_c_w));
+                return ggml_reshape_2d(ctx0, O_m, D * H, n_tokens);
+            }
+
             // Decode: GPU computes hot VRAM partial (O_h, lse_h) via fattn-dpas-f16 IN PARALLEL with
             // CPU computing cold RAM partial (O_c, lse_c) via GGML_CPU_FA_F16_GROUPED_DECODE; exact LSE merge on CPU.
             static bool logged_split_dec = false;

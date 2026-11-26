@@ -28,7 +28,7 @@ cmake -S "$here/llama" -B "$build" \
     -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
     -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DCMAKE_BUILD_TYPE=Release \
     -DLLAMA_SSD_STORE=ON -DLLAMA_AE_VERIFY_BATCH=ON
-cmake --build "$build" -j 8 --target llama ggml-base ggml-cpu llama-server-impl test-hot-experts test-moe-cpu-mr test-moe-cpu-glu-fused
+cmake --build "$build" -j 8 --target llama ggml-base ggml-cpu llama-server-impl test-hot-experts test-moe-cpu-mr llama-common test-moe-cpu-glu-fused
 LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-hot-experts"
 LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-moe-cpu-mr"
 LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-moe-cpu-glu-fused"
@@ -37,7 +37,14 @@ LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-moe-cpu-glu-fused
     -lggml -lggml-base -lggml-cpu -o "$build/bin/test-kvhost-split"
 LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" GGML_CPU_FA_Q8_TILED=1 GGML_CPU_FA_Q8_GROUPED_DECODE=1 GGML_CPU_FA_F16_GROUPED_DECODE=1 GGML_CPU_FA_F16_FAST_DECODE=1 GGML_META_SHARD_FA_ALLOC=1 "$build/bin/test-kvhost-split"
 LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" GGML_CPU_FA_Q8_TILED=1 GGML_CPU_FA_Q8_GROUPED_DECODE=1 GGML_CPU_FA_F16_GROUPED_DECODE=1 GGML_CPU_FA_F16_FAST_DECODE=1 GGML_CPU_FA_F16_FAST_V2=1 GGML_META_SHARD_FA_ALLOC=1 "$build/bin/test-kvhost-split"
-for lib in libllama libggml-base libggml-cpu; do
+LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" GGML_CPU_FA_Q8_TILED=1 GGML_CPU_FA_Q8_GROUPED_DECODE=1 GGML_CPU_FA_F16_GROUPED_DECODE=1 GGML_CPU_FA_F16_FAST_DECODE=1 GGML_CPU_FA_F16_FAST_V2=1 GGML_META_SHARD_FA_ALLOC=1 GGML_KV_SPLIT_ASYNC_OVERLAP=1 "$build/bin/test-kvhost-split"
+common_libs=$(find "$build" -maxdepth 3 \( -name "libllama-common*.so*" -o -name "libllama-common*.a" \) | sort | tr "\n" " ")
+echo "Linking test-preset-scoping with: $common_libs"
+"$compiler/bin/icpx" -std=c++17 -O2 -I "$here/llama/common" -I "$here/llama/include" -I "$here/llama/ggml/include" -I "$here/llama/vendor" \
+    "$here/test-preset-scoping.cpp" -L "$build/bin" -L "$build/common" -L "$compiler/lib" -shared-intel -Wl,-rpath,"$build/bin:$build/common:$compiler/lib" \
+    -lllama-common -lllama -lggml -lggml-base -lggml-cpu -lpthread -o "$build/bin/test-preset-scoping"
+LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-preset-scoping"
+for lib in libllama libllama-common libggml-base libggml-cpu; do
     source=$(readlink -f "$build/bin/$lib.so")
     cp "$source" "$out/${source##*/}.next"
     mv "$out/${source##*/}.next" "$out/${source##*/}"

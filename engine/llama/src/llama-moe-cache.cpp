@@ -526,7 +526,7 @@ struct llama_moe_cache::impl {
     // views used by copy_experts
     ggml_context_ptr ctx_views;
 
-    impl(const llama_model & model, bool no_alloc, const std::vector<ggml_backend_t> & backends, const std::vector<ggml_backend_buffer_type_t> & bufts, size_t size, float cpu_share) :
+    impl(const llama_model & model, bool no_alloc, const std::vector<ggml_backend_t> & backends, const std::vector<ggml_backend_buffer_type_t> & bufts, size_t size, float cpu_share, const std::string & dev_mib_override_arg, const std::string & seed_path_arg) :
             n_expert_used(model.hparams.n_expert_used_max()), layers(model.layers.size()), cpu_share(std::clamp(cpu_share, 0.0f, 1.0f)) {
         for (size_t i = 0; i < backends.size(); ++i) {
             const auto dev_type = ggml_backend_dev_type(ggml_backend_get_device(backends[i]));
@@ -660,7 +660,8 @@ struct llama_moe_cache::impl {
         std::vector<size_t> n_tensors(devices.size(), 0);
         size_t n_tensors_host = 0;
         std::vector<int64_t> dev_mib_override(devices.size(), -1);
-        if (const char * dm = getenv("LLAMA_MOE_CACHE_DEV_MIB"); dm != nullptr && *dm != '\0') {
+        const char * dm = !dev_mib_override_arg.empty() ? dev_mib_override_arg.c_str() : getenv("LLAMA_MOE_CACHE_DEV_MIB");
+        if (dm != nullptr && *dm != '\0') {
             std::stringstream ss(dm);
             std::string tok;
             size_t idx = 0;
@@ -787,7 +788,7 @@ struct llama_moe_cache::impl {
                 prefetch_enabled = true;
             }
             prefetch_candidates.resize(layers.size());
-            if (const char * seed_path = getenv("LLAMA_MOE_CACHE_SEED"); seed_path != nullptr && *seed_path != '\0') {
+            if (const char * seed_path = (!seed_path_arg.empty() ? seed_path_arg.c_str() : getenv("LLAMA_MOE_CACHE_SEED")); seed_path != nullptr && *seed_path != '\0') {
                 const auto t_seed0 = std::chrono::steady_clock::now();
                 double pin_frac = 0.0;
                 if (const char * pf = getenv("LLAMA_MOE_CACHE_PIN_FRAC"); pf != nullptr && *pf != '\0') {
@@ -1405,8 +1406,8 @@ struct llama_moe_cache::impl {
     }
 };
 
-llama_moe_cache::llama_moe_cache(const llama_model & model, bool no_alloc, const std::vector<ggml_backend_t> & backends, const std::vector<ggml_backend_buffer_type_t> & bufts, size_t size, float cpu_share) :
-    pimpl(new impl(model, no_alloc, backends, bufts, size, cpu_share)) {
+llama_moe_cache::llama_moe_cache(const llama_model & model, bool no_alloc, const std::vector<ggml_backend_t> & backends, const std::vector<ggml_backend_buffer_type_t> & bufts, size_t size, float cpu_share, const std::string & dev_mib_override, const std::string & seed_path_override) :
+    pimpl(new impl(model, no_alloc, backends, bufts, size, cpu_share, dev_mib_override, seed_path_override)) {
 }
 
 llama_moe_cache::~llama_moe_cache() = default;

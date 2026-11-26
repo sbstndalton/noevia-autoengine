@@ -319,6 +319,65 @@ static void test_split_kv_lse_merge(ggml_backend_t meta, ggml_backend_t cpu) {
                 ggml_backend_tensor_get(O_m, split_out.data(), 0, split_out.size() * sizeof(float));
                 ggml_backend_sched_free(sched);
                 ggml_free(ctx);
+
+                // 2b. Zero-bubble Meta GPU LSE merge (GGML_KV_SPLIT_ASYNC_OVERLAP=1 path):
+                // hot_lse (Meta, SPLIT_AXIS_1) -> cold_lse (CPU reading q_m directly) -> Meta GPU LSE merge (SUB/MUL NO_INPLACE)
+                std::vector<float> async_out(width * heads * tokens);
+                {
+                    auto * sched2 = ggml_backend_sched_new(bs, nullptr, 2, 1024, false, false);
+                    auto * ctx2 = context();
+                    auto * g2 = ggml_new_graph(ctx2);
+                    auto on_cpu2  = [&](ggml_tensor * t) { ggml_backend_sched_set_tensor_backend(sched2, t, cpu);  return t; };
+                    auto on_meta2 = [&](ggml_tensor * t) { ggml_backend_sched_set_tensor_backend(sched2, t, meta); return t; };
+
+                    auto * m_c2 = on_cpu2(ggml_cont(ctx2, ggml_view_2d(ctx2, mask, cold_rows, tokens, mask->nb[1], (size_t) hot_rows * sizeof(ggml_fp16_t))));
+                    auto * m_h2 = on_meta2(ggml_cont(ctx2, ggml_view_2d(ctx2, mask, hot_rows, tokens, mask->nb[1], 0)));
+                    ggml_build_forward_expand(g2, m_c2);
+                    ggml_build_forward_expand(g2, m_h2);
+
+                    auto * q_hp2 = ggml_permute(ctx2, q_m, 0, 2, 1, 3);
+                    auto * k_hp2 = ggml_permute(ctx2, ggml_view_4d(ctx2, kh_m, width, kv_heads, hot_rows, 1, ggml_row_size(kv_type, width), kh_m->nb[1], kh_m->nb[1] * hot_rows, 0), 0, 2, 1, 3);
+                    auto * v_hp2 = ggml_permute(ctx2, ggml_view_4d(ctx2, vh_m, width, kv_heads, hot_rows, 1, ggml_row_size(kv_type, width), vh_m->nb[1], vh_m->nb[1] * hot_rows, 0), 0, 2, 1, 3);
+                    auto * hot_lse2 = on_meta2(ggml_flash_attn_ext_lse(ctx2, q_hp2, k_hp2, v_hp2, m_h2, 0.0625f, 0.0f, 0.0f));
+                    ggml_build_forward_expand(g2, hot_lse2);
+
+                    auto * q_cpu2 = on_cpu2(ggml_cont(ctx2, q_m));
+                    auto * q_cp2  = ggml_permute(ctx2, q_cpu2, 0, 2, 1, 3);
+                    auto * k_cp2 = ggml_view_3d(ctx2, k_cold, width, cold_rows, kv_heads, k_cold->nb[1], ggml_row_size(kv_type, width), 0);
+                    auto * v_cp2 = ggml_view_3d(ctx2, v_cold, width, cold_rows, kv_heads, v_cold->nb[1], ggml_row_size(kv_type, width), 0);
+                    auto * cold_lse2 = on_cpu2(ggml_flash_attn_ext_lse(ctx2, q_cp2, k_cp2, v_cp2, m_c2, 0.0625f, 0.0f, 0.0f));
+                    ggml_build_forward_expand(g2, cold_lse2);
+
+                    auto * O_h2   = on_meta2(ggml_cont(ctx2, ggml_view_3d(ctx2, hot_lse2,  width, heads, tokens, hot_lse2->nb[1],  hot_lse2->nb[2],  0)));
+                    auto * lse_h2 = on_meta2(ggml_cont(ctx2, ggml_view_3d(ctx2, hot_lse2,  1,     heads, tokens, hot_lse2->nb[1],  hot_lse2->nb[2],  (size_t) width * sizeof(float))));
+                    auto * O_c2   = on_meta2(ggml_cont(ctx2, ggml_view_3d(ctx2, cold_lse2, width, heads, tokens, cold_lse2->nb[1], cold_lse2->nb[2], 0)));
+                    auto * lse_c2 = on_meta2(ggml_cont(ctx2, ggml_view_3d(ctx2, cold_lse2, 1,     heads, tokens, cold_lse2->nb[1], cold_lse2->nb[2], (size_t) width * sizeof(float))));
+
+                    auto * d_lse2 = on_meta2(ggml_sub(ctx2, lse_h2, lse_c2));
+                    d_lse2->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+                    auto * w_h2   = on_meta2(ggml_sigmoid(ctx2, d_lse2));
+                    auto * w_c2   = on_meta2(ggml_sigmoid(ctx2, on_meta2(ggml_scale(ctx2, d_lse2, -1.0f))));
+                    auto * O_h_w2 = on_meta2(ggml_mul(ctx2, O_h2, w_h2));
+                    auto * O_c_w2 = on_meta2(ggml_mul(ctx2, O_c2, w_c2));
+                    O_c_w2->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+                    auto * O_m2   = on_meta2(ggml_add(ctx2, O_h_w2, O_c_w2));
+                    ggml_build_forward_expand(g2, O_m2);
+                    check(ggml_backend_sched_alloc_graph(sched2, g2));
+                    check(ggml_backend_sched_graph_compute(sched2, g2) == GGML_STATUS_SUCCESS);
+                    ggml_backend_tensor_get(O_m2, async_out.data(), 0, async_out.size() * sizeof(float));
+                    ggml_backend_sched_free(sched2);
+                    ggml_free(ctx2);
+                }
+                float max_async_diff = 0.0f;
+                for (size_t i = 0; i < async_out.size(); ++i) {
+                    check(std::isfinite(async_out[i]));
+                    max_async_diff = std::max(max_async_diff, std::abs(async_out[i] - split_out[i]));
+                }
+                std::printf("Split-KV Meta GPU LSE merge (%s, %d rows): vs CPU LSE diff %.9g\n",
+                            ggml_type_name(kv_type), tokens, max_async_diff);
+                check(max_async_diff < 1e-5f);
+                ctx = nullptr;
+                if (ctx) ggml_free(ctx);
                 ggml_backend_buffer_free(mbuf);
                 ggml_free(mctx);
             }

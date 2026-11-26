@@ -618,8 +618,12 @@ struct common_params {
     ggml_type cache_type_k = GGML_TYPE_F16; // KV cache data type for the K
     ggml_type cache_type_v = GGML_TYPE_F16; // KV cache data type for the V
 
-    size_t moe_cache_size      = 0;    // GPU cache size in bytes for the MoE experts kept in the CPU, split among the GPUs like the layers
-    float  moe_cache_cpu_share = 0.0f; // share of the MoE cache misses computed on the CPU instead of uploaded
+    size_t      moe_cache_size      = 0;    // GPU cache size in bytes for the MoE experts kept in the CPU, split among the GPUs like the layers
+    float       moe_cache_cpu_share = 0.0f; // share of the MoE cache misses computed on the CPU instead of uploaded
+    std::string moe_cache_dev_mib;          // per-GPU MiB cap CSV for MoE expert cache (empty = disabled)
+    std::string moe_cache_seed;             // path to hot-expert TSV seed file (empty = disabled)
+    uint32_t    kv_split_hot_cells  = 0;    // hot VRAM cells for Split-KV (0 = disabled)
+    int32_t     mtp_draft_vocab     = 0;    // trimmed MTP draft head vocab rows (0 = disabled)
 
     common_conversation_mode conversation_mode = COMMON_CONVERSATION_MODE_AUTO;
 
