@@ -163,7 +163,8 @@ static best_fattn_kernel ggml_sycl_get_best_fattn_kernel(const int device, const
         V->ne[0] == 512 && gqa_ratio == 20 &&
         K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16;
 
-    if (g_ggml_sycl_enable_mkl_fa == 1 && mask && !sinks && !ggml_flash_attn_ext_has_indexed_bias(dst) && gqa_ratio >= 2 &&
+    static const bool mkl_fa_indexed_bias = ggml_sycl_get_env("GGML_SYCL_MKL_FA_INDEXED_BIAS", 0) != 0;
+    if (g_ggml_sycl_enable_mkl_fa == 1 && mask && !sinks && (!ggml_flash_attn_ext_has_indexed_bias(dst) || mkl_fa_indexed_bias) && gqa_ratio >= 2 &&
         (standard_shape || glm_mla_shape) &&
         Q->ne[1] >= 32 && K->ne[1] >= 1024 &&
         max_bias == 0.0f && logit_softcap == 0.0f &&

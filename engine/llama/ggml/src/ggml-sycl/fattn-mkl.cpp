@@ -131,6 +131,8 @@ static void mkl_fa_online_softmax_chunk(
     int kvh_head,
     const sycl::half * mask_data, int64_t mask_head_stride,
     int64_t mask_row_stride, int mask_n_heads,
+    const float * bias_table, const int32_t * bias_indices,
+    int bias_nbins, int bias_nkv, int ib, int n_q_heads,
     float logit_softcap, int64_t wg_size,
     const sycl::event & dep_event) {
 
@@ -173,6 +175,12 @@ static void mkl_fa_online_softmax_chunk(
                     if (mask_h) {
                         s += (float)mask_h[q_row * m_stride
                             + (chunk_start + i)];
+                    }
+                    if (bias_table && bias_indices) {
+                        const int     h   = kvh_head + gqa_group;
+                        const int64_t qf  = (int64_t)ib * n_queries + q_row;
+                        const int32_t bin = bias_indices[qf * bias_nkv + (chunk_start + i)];
+                        s += bias_table[(qf * n_q_heads + h) * bias_nbins + bin];
                     }
                     return s;
                 };
@@ -526,6 +534,12 @@ void ggml_sycl_flash_attn_ext_mkl(ggml_backend_sycl_context & ctx, ggml_tensor *
     float      * KQ_sum_ptr      = KQ_sum.ptr;
     sycl::half * K_chunk_f16_ptr = K_chunk_f16.ptr;
 
+    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(KQV);
+    const float *   bias_table   = has_ib ? (const float *)   KQV->src[6]->data : nullptr;
+    const int32_t * bias_indices = has_ib ? (const int32_t *) KQV->src[7]->data : nullptr;
+    const int       bias_nbins   = has_ib ? (int) KQV->src[6]->ne[0] : 0;
+    const int       bias_nkv     = has_ib ? (int) KQV->src[7]->ne[0] : 0;
+
     const float alpha = 1.0f;
     const float beta  = 0.0f;
 
@@ -603,6 +617,8 @@ void ggml_sycl_flash_attn_ext_mkl(ggml_backend_sycl_context & ctx, ggml_tensor *
                             kvh_base_head,
                             mask_batch, mask_head_stride,
                             mask_row_stride, mask_n_heads,
+                            bias_table, bias_indices,
+                            bias_nbins, bias_nkv, ib, n_q_heads,
                             logit_softcap, wg_size, kq_done);
                         MKL_ACCUM(softmax_time_us, t0);
                     }

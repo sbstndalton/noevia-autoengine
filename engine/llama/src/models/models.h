@@ -1560,6 +1560,16 @@ struct llama_model_dflash : public llama_model_base {
         VARIANT_LILICORR,
     };
 
+    enum llama_dflash_variant get_dflash_variant() const override {
+        switch (variant) {
+            case VARIANT_DFLASH:   return LLAMA_DFLASH_VARIANT_DFLASH;
+            case VARIANT_DFLASH2:  return LLAMA_DFLASH_VARIANT_DFLASH2;
+            case VARIANT_DSPARK:   return LLAMA_DFLASH_VARIANT_DSPARK;
+            case VARIANT_LILICORR: return LLAMA_DFLASH_VARIANT_LILICORR;
+        }
+        return LLAMA_DFLASH_VARIANT_NONE;
+    }
+
     enum backbone_type {
         BACKBONE_BASE,
         BACKBONE_DSV4,

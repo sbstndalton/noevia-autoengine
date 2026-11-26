@@ -63,6 +63,7 @@
 #include "ggml-backend-impl.h"
 
 #include "ggml-sycl/add-id.hpp"
+#include "ggml-sycl/inkling2.hpp"
 #include "ggml-sycl/backend.hpp"
 #include "ggml-sycl/common.hpp"
 #include "ggml-sycl/element_wise.hpp"
@@ -2706,6 +2707,42 @@ static void scale_f32_sycl(const float *x, float *dst, const float scale, const 
         });
 }
 
+static void scale_f32_strided_sycl(const float * x, float * dst, const float scale, const float bias,
+                                   const ggml_tensor * src0, const ggml_tensor * t, queue_ptr stream) {
+    const uint32_t k   = (uint32_t) ggml_nelements(src0);
+    const uint32_t ne0 = (uint32_t) src0->ne[0];
+    const uint32_t ne1 = (uint32_t) src0->ne[1];
+    const uint32_t ne2 = (uint32_t) src0->ne[2];
+    const size_t   s01 = src0->nb[1] / sizeof(float);
+    const size_t   s02 = src0->nb[2] / sizeof(float);
+    const size_t   s03 = src0->nb[3] / sizeof(float);
+    const size_t   s1  = t->nb[1] / sizeof(float);
+    const size_t   s2  = t->nb[2] / sizeof(float);
+    const size_t   s3  = t->nb[3] / sizeof(float);
+
+    const int num_blocks = ((int) k + SYCL_SCALE_BLOCK_SIZE - 1) / SYCL_SCALE_BLOCK_SIZE;
+    stream->parallel_for(
+        sycl::nd_range<3>(sycl::range<3>(1, 1, num_blocks) *
+                              sycl::range<3>(1, 1, SYCL_SCALE_BLOCK_SIZE),
+                          sycl::range<3>(1, 1, SYCL_SCALE_BLOCK_SIZE)),
+        [=](sycl::nd_item<3> item_ct1) {
+            const uint32_t i = item_ct1.get_local_range(2) * item_ct1.get_group(2) +
+                               item_ct1.get_local_id(2);
+            if (i >= k) {
+                return;
+            }
+            const uint32_t i0 = i % ne0;
+            uint32_t       q  = i / ne0;
+            const uint32_t i1 = q % ne1;
+            q /= ne1;
+            const uint32_t i2 = q % ne2;
+            const uint32_t i3 = q / ne2;
+            const size_t i_src = i0 + (size_t) i1 * s01 + (size_t) i2 * s02 + (size_t) i3 * s03;
+            const size_t i_dst = i0 + (size_t) i1 * s1  + (size_t) i2 * s2  + (size_t) i3 * s3;
+            dst[i_dst] = scale * x[i_src] + bias;
+        });
+}
+
 
 static void sum_rows_f32_sycl(const float *x, float *dst, const int ncols,
                               const int nrows, queue_ptr stream) {
@@ -3871,7 +3908,11 @@ inline void ggml_sycl_op_scale(ggml_backend_sycl_context & ctx, ggml_tensor * ds
     // the kernel indexes in 32-bit
     GGML_ASSERT(ggml_nelements(dst->src[0]) <= INT32_MAX);
 
-    scale_f32_sycl(src0_dd, dst_dd, scale, bias, ggml_nelements(dst->src[0]), main_stream);
+    if (ggml_is_contiguous(dst->src[0]) && ggml_is_contiguous(dst)) {
+        scale_f32_sycl(src0_dd, dst_dd, scale, bias, ggml_nelements(dst->src[0]), main_stream);
+    } else {
+        scale_f32_strided_sycl(src0_dd, dst_dd, scale, bias, dst->src[0], dst, main_stream);
+    }
     /*
     DPCT1010:87: SYCL uses exceptions to report errors and does not use the
     error codes. The call was replaced with 0. You need to rewrite this code.
@@ -7507,6 +7548,11 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
             i += 2;
             continue;
         }
+        if (int ink2_skip = ggml_sycl_try_fuse_inkling2(*sycl_ctx, cgraph, i)) {
+            sycl_ctx->q8_1_cache_reset();
+            i += ink2_skip;
+            continue;
+        }
         if (node->op == GGML_OP_RMS_NORM &&
             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_MUL }, {})) {
             ggml_sycl_op_rms_norm_fused(*sycl_ctx, node, cgraph->nodes[i + 1]);
@@ -8452,8 +8498,8 @@ static bool do_ggml_backend_sycl_device_supports_op(ggml_backend_dev_t dev, cons
         case GGML_OP_RMS_NORM_BACK:
             return ggml_is_contiguous(op->src[0]);
         case GGML_OP_SCALE:
-            // the scale kernel is f32 only, and reads src0 flat
-            return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 && ggml_is_contiguous(op->src[0]);
+            return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32 &&
+                   ggml_is_contiguous_rows(op->src[0]) && ggml_is_contiguous_rows(op);
         case GGML_OP_CONT:
             return true;
         case GGML_OP_TRI:
