@@ -196,8 +196,12 @@ struct fa_dpas_params {
     float *        dst;
     float *        parts;  // per-split partial results, nsplit > 1 only
     sycl::float2 * meta;   // per-split (max, sum), nsplit > 1 only
-    float          scale;
-    const float *  sinks;  // per query head softmax sink logit, or null
+    float           scale;
+    const float *   sinks;        // per query head softmax sink logit, or null
+    const float *   bias_table;   // indexed bias F32 [n_bins, ne02, ne01*ne03], or null
+    const int32_t * bias_indices; // indexed bias I32 [n_kv, ne01*ne03], or null
+    int             bias_nbins;
+    int             bias_nkv;
     int            G;      // query heads per KV head
     int            nq;     // query tokens per work-group
     int            nqc;    // token chunks
@@ -535,8 +539,14 @@ static void fattn_dpas_kernel(const fa_dpas_params p, const int nkvh, const int 
                                         const int r = t * 8 + m;
                                         const int c = c0 + r / G;
                                         if (r < R) {
-                                            const bool  ok = jv && c < p.ne01;
-                                            const float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                            const bool ok = jv && c < p.ne01;
+                                            float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                            if (ok && p.bias_table) {
+                                                const int     h   = kvh * G + r % G;
+                                                const int64_t qf  = (int64_t) seq * p.ne01 + c;
+                                                const int32_t bin = p.bias_indices[qf * p.bias_nkv + j];
+                                                mv += p.bias_table[(qf * p.ne02 + h) * p.bias_nbins + bin];
+                                            }
                                             sSf[r * S_STRIDE + kg * 16 + lane] = ok ? s[tt][m] + mv : -INFINITY;
                                         }
                                     }
@@ -768,6 +778,11 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
     p.V    = (const char *) V->data;
     p.mask = mask ? (const char *) mask->data : nullptr;
     p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
+    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
+    p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
+    p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
+    p.bias_nkv     = has_ib ? (int) dst->src[7]->ne[0] : 0;
     p.dst  = (float *) dst->data;
     memcpy(&p.scale, (const float *) dst->op_params + 0, sizeof(float));
     p.G    = Q->ne[2] / K->ne[2];
@@ -1144,8 +1159,14 @@ static void fattn_dpas_f16_kernel(const fa_dpas_params p, const int nkvh, const 
                                     const int r = t * 8 + m;
                                     const int c = c0 + r / G;
                                     if (r < R) {
-                                        const bool  ok = jv && c < p.ne01;
-                                        const float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                        const bool ok = jv && c < p.ne01;
+                                        float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                        if (ok && p.bias_table) {
+                                            const int     h   = kvh * G + r % G;
+                                            const int64_t qf  = (int64_t) seq * p.ne01 + c;
+                                            const int32_t bin = p.bias_indices[qf * p.bias_nkv + j];
+                                            mv += p.bias_table[(qf * p.ne02 + h) * p.bias_nbins + bin];
+                                        }
                                         const float s0 = sSf[r * S_STRIDE + kk];
                                         sSf[r * S_STRIDE + kk] = ok ? (s0 + s[tt][m]) + mv : -INFINITY;
                                     }
@@ -1190,8 +1211,14 @@ static void fattn_dpas_f16_kernel(const fa_dpas_params p, const int nkvh, const 
                                     const int r = t * 8 + m;
                                     const int c = c0 + r / G;
                                     if (r < R) {
-                                        const bool  ok = jv && c < p.ne01;
-                                        const float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                        const bool ok = jv && c < p.ne01;
+                                        float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                        if (ok && p.bias_table) {
+                                            const int     h   = kvh * G + r % G;
+                                            const int64_t qf  = (int64_t) seq * p.ne01 + c;
+                                            const int32_t bin = p.bias_indices[qf * p.bias_nkv + j];
+                                            mv += p.bias_table[(qf * p.ne02 + h) * p.bias_nbins + bin];
+                                        }
                                         sSf[r * S_STRIDE + kk] = ok ? s[tt][m] + mv : -INFINITY;
                                     }
                                 }
@@ -1364,6 +1391,11 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
     p.V     = (const char *) V->data;
     p.mask  = mask ? (const char *) mask->data : nullptr;
     p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
+    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
+    p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
+    p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
+    p.bias_nkv     = has_ib ? (int) dst->src[7]->ne[0] : 0;
     p.dst   = (float *) dst->data;
     memcpy(&p.scale, (const float *) dst->op_params + 0, sizeof(float));
     p.G     = Q->ne[2] / K->ne[2];

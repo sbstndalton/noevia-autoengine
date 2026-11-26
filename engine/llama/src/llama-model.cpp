@@ -325,6 +325,10 @@ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params
             return new llama_model_openai_moe(params);
         case LLM_ARCH_FALCON_H1:
             return new llama_model_falcon_h1(params);
+        case LLM_ARCH_INKLING2:
+            return new llama_model_inkling2(params);
+        case LLM_ARCH_INKLING2_LOOP:
+            return new llama_model_inkling2_loop(params);
         case LLM_ARCH_LFM2:
             return new llama_model_lfm2(params);
         case LLM_ARCH_LFM2MOE:
@@ -1391,12 +1395,15 @@ bool llama_prec_policy::apply(ggml_tensor * res) const {
         return false;
     }
 
-    const auto it = prec_src1.find(res->src[0]);
-    if (it == prec_src1.end()) {
-        return false;
+    bool applied = false;
+    if (const auto it = prec_acc.find(res->src[0]); it != prec_acc.end()) {
+        ggml_prec_set_acc(res, it->second);
+        applied = true;
     }
-
-    return ggml_prec_set_src(res, it->second, 1);
+    if (const auto it = prec_src1.find(res->src[0]); it != prec_src1.end()) {
+        applied |= ggml_prec_set_src(res, it->second, 1);
+    }
+    return applied;
 }
 
 void llama_prec_policy::load(llama_model_loader & ml, const llama_model & model) {
@@ -1904,6 +1911,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             }
 
             // MoE expert weight scales (per-expert, shape {n_expert})
+            if (!layer.ffn_gate_up_exps_s && layer.ffn_gate_up_exps) {
+                layer.ffn_gate_up_exps_s = create_tensor(tn(LLM_TENSOR_FFN_GATE_UP_EXPS, "scale", i), {n_expert}, TENSOR_NOT_REQUIRED);
+            }
             if (!layer.ffn_gate_exps_s && layer.ffn_gate_exps) {
                 layer.ffn_gate_exps_s = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "scale", i), {n_expert}, TENSOR_NOT_REQUIRED);
             }
@@ -1913,6 +1923,27 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             if (!layer.ffn_up_exps_s && layer.ffn_up_exps) {
                 layer.ffn_up_exps_s = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS, "scale", i), {n_expert}, TENSOR_NOT_REQUIRED);
             }
+
+            // Register weight -> scale map so build_lora_mm / build_lora_mm_id apply .scale automatically
+            auto reg_scale = [&](const ggml_tensor * w, ggml_tensor * ws) {
+                if (w && ws) { weight_scales[w] = ws; }
+            };
+            reg_scale(layer.wq, layer.wq_s);
+            reg_scale(layer.wk, layer.wk_s);
+            reg_scale(layer.wv, layer.wv_s);
+            reg_scale(layer.wo, layer.wo_s);
+            reg_scale(layer.wqkv, layer.wqkv_s);
+            reg_scale(layer.wqkv_gate, layer.wqkv_gate_s);
+            reg_scale(layer.ffn_gate, layer.ffn_gate_s);
+            reg_scale(layer.ffn_down, layer.ffn_down_s);
+            reg_scale(layer.ffn_up, layer.ffn_up_s);
+            reg_scale(layer.ffn_gate_shexp, layer.ffn_gate_shexp_s);
+            reg_scale(layer.ffn_down_shexp, layer.ffn_down_shexp_s);
+            reg_scale(layer.ffn_up_shexp, layer.ffn_up_shexp_s);
+            reg_scale(layer.ffn_gate_up_exps, layer.ffn_gate_up_exps_s);
+            reg_scale(layer.ffn_gate_exps, layer.ffn_gate_exps_s);
+            reg_scale(layer.ffn_down_exps, layer.ffn_down_exps_s);
+            reg_scale(layer.ffn_up_exps, layer.ffn_up_exps_s);
 
             // recurrent / linear-attention weight scales (per-tensor, shape {1})
             if (!layer.ssm_in_s && layer.ssm_in) {
@@ -2011,7 +2042,11 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
                                  gguf_find_tensor(ml.metadata, tn(LLM_TENSOR_OUTPUT, "input_scale").str().c_str()) >= 0)) {
                 output_in_s = create_tensor(tn(LLM_TENSOR_OUTPUT, "input_scale"), {1}, TENSOR_NOT_REQUIRED);
             }
+            if (output && output_s) {
+                weight_scales[output] = output_s;
+            }
         }
+        post_arch_tensors(ml);
     }
 
     ml.done_getting_tensors();
@@ -3575,7 +3610,7 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
                         filter_idx = [&](uint32_t il) {
                             return il < hparams.n_layer() && !hparams.is_recr(il) && hparams.is_indexer_full(il);
                         };
-                    } else if (arch == LLM_ARCH_FALCON_H1) {
+                    } else if (arch == LLM_ARCH_FALCON_H1 || arch == LLM_ARCH_INKLING2 || arch == LLM_ARCH_INKLING2_LOOP) {
                         filter_attn = [&](uint32_t) { return true; };
                         filter_recr = [&](uint32_t) { return true; };
                     } else if (arch == LLM_ARCH_NEMOTRON_H || arch == LLM_ARCH_NEMOTRON_H_MOE) {
@@ -3872,6 +3907,10 @@ int32_t llama_model_n_layer_nextn(const llama_model * model) {
     return model->hparams.n_layer_nextn;
 }
 
+enum llama_dflash_variant llama_model_dflash_variant(const llama_model * model) {
+    return model ? model->get_dflash_variant() : LLAMA_DFLASH_VARIANT_NONE;
+}
+
 int32_t llama_model_dflash_selector_top_k(const llama_model * model) {
     return model->hparams.dflash_selector_top_k;
 }
@@ -3963,6 +4002,8 @@ llama_rope_type llama_model_rope_type(const llama_model * model) {
         case LLM_ARCH_KIMI_K31:
         case LLM_ARCH_GLM5_NEXT:
         case LLM_ARCH_STARCODER:
+        case LLM_ARCH_INKLING2:
+        case LLM_ARCH_INKLING2_LOOP:
             return LLAMA_ROPE_TYPE_NONE;
 
         // use what we call a normal RoPE, operating on pairs of consecutive head values

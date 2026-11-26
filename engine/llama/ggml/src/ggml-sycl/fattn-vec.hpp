@@ -72,7 +72,12 @@ static void flash_attn_ext_vec(const char* __restrict__ Q,
                         const int32_t ne33,
                         const int32_t nb31,
                         const int32_t nb32,
-                        const int64_t nb33) {
+                        const int64_t nb33,
+                        const float* __restrict__ bias_table,
+                        const int32_t* __restrict__ bias_indices,
+                        const int32_t bias_nbins,
+                        const int32_t bias_nkv,
+                        const int32_t ne01_raw) {
 
 #ifdef SYCL_FLASH_ATTN
     // Skip unused kernel variants for faster compilation:
@@ -87,7 +92,7 @@ static void flash_attn_ext_vec(const char* __restrict__ Q,
                   nb11, nb12, nb13,
                   nb21, nb22, nb23,
                   ne31, ne32, ne33,
-                  nb31, nb32, nb33);
+                  nb31, nb32, nb33, bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
         return;
     }
 
@@ -321,8 +326,14 @@ static void flash_attn_ext_vec(const char* __restrict__ Q,
                     sum = logit_softcap * sycl::tanh(sum);
                 }
                 if (mask) {
-                    sum += slope * sycl::vec<sycl::half, 1>(maskh[j * ne11 + i_KQ])
-                                       .convert<float, sycl::rounding_mode::automatic>()[0];
+                    float mv = sycl::vec<sycl::half, 1>(maskh[j * ne11 + i_KQ])
+                                   .convert<float, sycl::rounding_mode::automatic>()[0];
+                    if (bias_table && (ic0 + j) < ne01_raw) {
+                        const int64_t qf  = (int64_t) sequence * ne01_raw + ic0 + j;
+                        const int32_t bin = bias_indices[qf * bias_nkv + k_VKQ_0 + i_KQ];
+                        mv += bias_table[(qf * ne02 + head) * bias_nbins + bin];
+                    }
+                    sum += slope * mv;
                 }
 
                 KQ_max_new[j] = sycl::fmax((float) KQ_max_new[j], sum);
@@ -570,7 +581,7 @@ static void flash_attn_ext_vec(const char* __restrict__ Q,
               nb11, nb12, nb13,
               nb21, nb22, nb23,
               ne31, ne32, ne33,
-              nb31, nb32, nb33);
+              nb31, nb32, nb33, bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
 
 #endif // SYCL_FLASH_ATTN
 }

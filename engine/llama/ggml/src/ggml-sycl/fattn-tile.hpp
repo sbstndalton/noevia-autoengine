@@ -429,7 +429,15 @@ static __dpct_inline__ void flash_attn_tile_iter(T_vec_dot * const Q_tmp,
                                                  const int         k_VKQ_0,
                                                  const int         k_VKQ_max,
                                                  const int         col_Q_0,
-                                                 float *           KQ_max_new_shared) {
+                                                 float *           KQ_max_new_shared,
+                                                 const int         sequence,
+                                                 const int         head0,
+                                                 const int         ne02,
+                                                 const float * const __restrict__ bias_table,
+                                                 const int32_t * const __restrict__ bias_indices,
+                                                 const int32_t     bias_nbins,
+                                                 const int32_t     bias_nkv,
+                                                 const int32_t     ne01_raw) {
     auto item_ct1 = sycl::ext::oneapi::this_work_item::get_nd_item<3>();
     constexpr int cpy_nb   = ggml_sycl_get_max_cpy_bytes();
     constexpr int cpy_ne = cpy_nb / 4;
@@ -490,10 +498,17 @@ static __dpct_inline__ void flash_attn_tile_iter(T_vec_dot * const Q_tmp,
             }
 
             if (!oob_check || i_KQ < k_VKQ_sup) {
-                KQ_acc[(i_KQ_0 / (np * warp_size)) * cpw + jc0] +=
-                    (ncols2 > 1 || mask) ? slope * sycl::vec<sycl::half, 1>(mask[j * stride_mask + k_VKQ_0 + i_KQ])
-                                                       .convert<float, sycl::rounding_mode::automatic>()[0] :
-                                           0.0f;
+                float mv = (ncols2 > 1 || mask) ? sycl::vec<sycl::half, 1>(mask[j * stride_mask + k_VKQ_0 + i_KQ])
+                                                      .convert<float, sycl::rounding_mode::automatic>()[0] :
+                                                  0.0f;
+                if (bias_table) {
+                    const int     jc_full = jc0 + (item_ct1.get_local_id(1) / np) * cpw;
+                    const int     h_idx   = head0 + jc_full % ncols2;
+                    const int64_t qf      = (int64_t) sequence * ne01_raw + j;
+                    const int32_t bin     = bias_indices[qf * bias_nkv + k_VKQ_0 + i_KQ];
+                    mv += bias_table[(qf * ne02 + h_idx) * bias_nbins + bin];
+                }
+                KQ_acc[(i_KQ_0 / (np * warp_size)) * cpw + jc0] += slope * mv;
 
                 KQ_max_new[jc0] =
                     sycl::fmax((float) KQ_max_new[jc0],
@@ -694,7 +709,12 @@ static void flash_attn_tile(const char *  Q,
                             const int32_t        ne33,
                             const int32_t        nb31,
                             const int32_t        nb32,
-                            const int64_t        nb33) {
+                            const int64_t        nb33,
+                            const float *        bias_table,
+                            const int32_t *      bias_indices,
+                            const int32_t        bias_nbins,
+                            const int32_t        bias_nkv,
+                            const int32_t        ne01_raw) {
 #ifdef SYCL_FLASH_ATTN
     // Skip unused kernel variants for faster compilation:
     auto item_ct1 = sycl::ext::oneapi::this_work_item::get_nd_item<3>();
@@ -707,7 +727,7 @@ static void flash_attn_tile(const char *  Q,
                   nb11, nb12, nb13,
                   nb21, nb22, nb23,
                   ne31, ne32, ne33,
-                  nb31, nb32, nb33);
+                  nb31, nb32, nb33, bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
         return;
     }
 
@@ -869,7 +889,8 @@ static void flash_attn_tile(const char *  Q,
             flash_attn_tile_iter<warp_size, nwarps, ncols1, ncols2, DKQ, DV, nbatch_fa, nbatch_K, use_logit_softcap,
                                  oob_check>(Q_tmp, K_h2, V_h2, maskh, ne01, logit_softcap, slope, KQ, KV_tmp, stride_K2,
                                             stride_V2, stride_mask, KQ_max, KQ_sum, VKQ, k_VKQ_0, k_VKQ_max, col_Q_0,
-                                            KQ_max_new_shared);
+                                            KQ_max_new_shared, sequence, head0, ne02,
+                                            bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
             k_VKQ_0 += item_ct1.get_group_range(1) * nbatch_fa;
         }
         if (k_VKQ_0 < k_VKQ_max) {
@@ -877,7 +898,8 @@ static void flash_attn_tile(const char *  Q,
             flash_attn_tile_iter<warp_size, nwarps, ncols1, ncols2, DKQ, DV, nbatch_fa, nbatch_K, use_logit_softcap,
                                  oob_check>(Q_tmp, K_h2, V_h2, maskh, ne01, logit_softcap, slope, KQ, KV_tmp, stride_K2,
                                             stride_V2, stride_mask, KQ_max, KQ_sum, VKQ, k_VKQ_0, k_VKQ_max, col_Q_0,
-                                            KQ_max_new_shared);
+                                            KQ_max_new_shared, sequence, head0, ne02,
+                                            bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
         }
     } else {
         // Branch without out-of-bounds checks.
@@ -888,7 +910,8 @@ static void flash_attn_tile(const char *  Q,
             flash_attn_tile_iter<warp_size, nwarps, ncols1, ncols2, DKQ, DV, nbatch_fa, nbatch_K, use_logit_softcap,
                                  oob_check>(Q_tmp, K_h2, V_h2, maskh, ne01, logit_softcap, slope, KQ, KV_tmp, stride_K2,
                                             stride_V2, stride_mask, KQ_max, KQ_sum, VKQ, k_VKQ_0, k_VKQ_max, col_Q_0,
-                                            KQ_max_new_shared);
+                                            KQ_max_new_shared, sequence, head0, ne02,
+                                            bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
         }
     }
 
@@ -1064,7 +1087,7 @@ static void flash_attn_tile(const char *  Q,
               nb11, nb12, nb13,
               nb21, nb22, nb23,
               ne31, ne32, ne33,
-              nb31, nb32, nb33);
+              nb31, nb32, nb33, bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
 #endif // SYCL_FLASH_ATTN
 }
 

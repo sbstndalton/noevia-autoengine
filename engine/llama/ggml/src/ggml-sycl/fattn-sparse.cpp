@@ -298,7 +298,7 @@ static bool sparse_fa_applicable(const ggml_tensor * dst, int64_t & n_kv_g_out) 
     if (n_q < 1 || n_q > row_cap || mask->ne[1] < n_q) {
         return false;
     }
-    if (K->ne[3] != 1 || V->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1) {
+    if (K->ne[3] != 1 || V->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1 || ggml_flash_attn_ext_has_indexed_bias(dst)) {
         return false;
     }
     if (mask->type != GGML_TYPE_F16 || mask->ne[0] < K->ne[1]) {
