@@ -109,3 +109,69 @@ All newly measured runs executed strictly on **GPU1 ONLY** (`renderD129`, 16,303
 | **1× B50 12B-class fast + accurate all-rounder** | **`gemma-4-12b-it-qat-q4_0`** | `-ngl 99 -fa on -c 65536 -b 2048 -ub 1024 -ctk f16 -ctv f16 --jinja --reasoning off` | **15/15 (100%)** coding/reasoning/tools, **49K NIAH PASS**, **`687 pp / 17.3 tg` @ 49K**, **`450 ms` TTFT**, only **`9.0 GiB` VRAM** (leaves 7.2 GiB free). |
 | **1× B50 max 49K decode speed** | **`Inkling-2-Mini-UD-Q4_K_M`** | `5f60181-inkling2-c`, `--n-cpu-moe 6 -t 8 -tb 16` | Highest 49K decode (`20.42 tg`), though 5× slower 49K prefill (`135 pp`) and tighter VRAM (`15.5 GiB`). |
 | **`Ternary-Bonsai-2.5-27B Q2_0-mtp`** | **Hold for SYCL dense `Q2_0` kernel** | `--spec-type draft-mtp --spec-draft-n-max 4` (**MUST omit `LLAMA_MTP_DRAFT_VOCAB`**) | Impressive 27B quality in `13.6 GiB` VRAM with zero 2-bit repetition and `3.72` MTP acc len, but currently `7.86 tg` @ 49K (2.2× slower than Gemma-4-12B) until dense `Q2_0` gets a fast SYCL MMVQ kernel. |
+
+---
+
+## Follow-Up Round — Gemma-4-12B + E2B Speculative Drafting, Dense `Q2_0` SYCL MMVQ (`5f60181-inkling2-d`), and 1× B50 Max-Context + NIAH
+
+- **Date**: 2026-11-27
+- **Isolation & Hygiene**: All runs strictly on **GPU1 ONLY** (`/dev/dri/by-path/pci-0000:08:00.0-render` -> `/dev/dri/renderD129`, `--memory=24g --memory-swap=24g`). `noevia-inference-llama-1` (GPU0) and `noevia-inference-kev-1` untouched and healthy throughout. Draft download `ggml-org/gemma-4-E2B-it-GGUF/gemma-4-E2B-it-Q4_0.gguf` (`2.7 GiB`) placed in `/srv/noevia-models/candidates/hf-downloads/gemma-4-e2b/`; `/srv/noevia-models` free space **84 GiB** (`>= 80 GB` floor). All temp containers removed.
+
+---
+
+### 3. `gemma-4-12b-it-qat-q4_0` + `gemma-4-E2B-it-Q4_0` Speculative Drafting (GPU1 ONLY, `5f60181-inkling2-c`, 64K `f16` KV)
+
+Tested across 5 short prose prompts (`max_tokens=64`), 3 coding prompts (`C1` merge intervals, `C2` LRU cache, `C3` iterative module refactor/edit with high n-gram reuse, `max_tokens=256`), and calibrated 49,152-token `pp`/`tg` (`n_predict=128`, `temperature=0, top_k=1, seed=42`).
+
+| Config (`gemma-4-12b-it-qat-q4_0` + `gemma-4-E2B-it-Q4_0`) | Peak GPU1 VRAM | Short TTFT | Short `tg` | Coding Avg `tg` (`C1 / C2 / C3-edit`) | 49K `pp` | 49K `tg` | Acceptance (Short / Coding / 49K) | Mean Acc Len (C3 / Overall / 49K) | Exact Parity vs Baseline |
+|---|---:|---:|---:|---|---:|---:|---|---|---|
+| **Baseline (no draft)** | **9,040 MiB** | **450.6 ms** | 24.77 | 24.48 (`24.7 / 24.7 / 24.0`) | **684.17** | **17.12** | — | — | REF |
+| **`draft-simple`, `n-max=4`** | 11,186 MiB | 531.4 ms | 26.44 *(+6.7%)* | 39.47 *(`+61.2%`; `36.8 / 39.7 / 41.9`)* | 581.93 | 12.84 *(-25.0%)* | `49.0% / 88.9% / 37.3%` | `4.88 / 3.59 / 2.47` | **5/5 short, 3/3 coding, 122/128 49K** |
+| **`draft-simple`, `n-max=6`** | 11,222 MiB | 506.1 ms | 21.68 *(-12.5%)* | 39.84 *(`+62.7%`; `36.1 / 38.8 / 44.6`)* | 573.33 | 10.51 *(-38.6%)* | `35.5% / 84.0% / 26.8%` | `6.71 / 4.18 / 2.59` | **5/5 short, 3/3 coding**, 41/128 49K |
+| **`draft-simple`, `n-max=8`** *(MMVQ cliff)* | 11,222 MiB | 505.9 ms | 8.50 *(-65.7%)* | 14.51 *(`-40.7%`; `13.0 / 13.6 / 17.0`)* | 565.51 | 4.07 *(-76.2%)* | `35.4% / 78.5% / 18.2%` | `8.50 / 4.78 / 2.44` | 3/5 short, 3/3 coding, 38/128 49K |
+| **`ngram-mod,draft-simple`, `n-max=4`** *(Best Hybrid)* | 11,139 MiB | 500.0 ms | **27.20 *(+9.8%)*** | **44.92 *(`+83.5%`; `37.7 / 40.6 / 56.5` [2.35×])*** | 606.00 | 13.75 *(-19.7%)* | `49.0% / 85.9% / 37.3%` | `7.70 (ngram 52.5) / 3.49 / 2.47` | **5/5 short, 3/3 coding, 122/128 49K** |
+| **`ngram-mod,draft-simple`, `n-max=6`** | 11,196 MiB | 506.9 ms | 21.57 *(-12.9%)* | 44.53 *(`+81.9%`; `35.8 / 38.5 / 59.3` [2.47×])* | 567.49 | 10.49 *(-38.7%)* | `35.5% / 82.1% / 26.8%` | `ngram 54.5 / 4.00 / 2.59` | **5/5 short, 3/3 coding**, 41/128 49K |
+
+**Key Gemma-4 Speculative Findings:**
+- **Coding / refactor win is massive**: `--spec-type ngram-mod,draft-simple --spec-draft-n-max 4` boosts short decode **`+9.8%`** (`24.77 -> 27.20 tg`), average coding **`+83.5%`** (`24.48 -> 44.92 tg`), and iterative code-edit turns **`2.35×–2.47×`** (`24.04 -> 56.49–59.28 tg`) for only `+2.1 GiB` VRAM (`11.1 GiB` peak), with **5/5 short + 3/3 coding exact token parity**.
+- **Critical `n-max=8` MMVQ cliff**: Setting `--spec-draft-n-max 8` produces a `9`-token verify batch, exceeding `MMVQ_MAX_BATCH_SIZE=8` and knocking `gemma-4-12b` out of fast Q4_0 MMVQ into slow GEMM (`-66%` to `-76%` regression). Keep `--spec-draft-n-max <= 7` (sweet spot: **`4`**).
+- **Long-context prose tradeoff**: At 49K raw summarization (`37.3%` E2B acceptance), drafting slows decode (`17.12 -> 13.75 tg`) because E2B runs 4× 49K KV attention steps per verify. By contrast, on focused 127K NIAH recall (81.3% E2B acceptance, Section 5 below), E2B drafting **wins** (`13.32 -> 14.95 tg`, `+12.2%`).
+
+---
+
+### 4. Dedicated Dense `Q2_0` SYCL MMVQ Kernel (`autoengine-llama:5f60181-inkling2-d`, commit `00005870` on `origin/inkling2-b50`)
+
+- **Root-Cause Profiling (`GGML_SYCL_OP_PROFILE=1` on GPU1)**: On `Ternary-Bonsai-2.5-27B-Q2_0.gguf` (`rows=1`), **`90.9%` of total decode time (`4,244.16 ms / 4,666.60 ms`, `136.9 ms/tok`)** was `MUL_MAT|q2_0` running at only **`~54 GB/s`** (<25% of B50 bandwidth): `5120x17408` (`468.7 µs`), `17408x5120` (`461.3 µs`), `5120x248320` (`6.49 ms`). The generic `mul_mat_vec_q` / `vec_dot_q2_0_q8_1` kernel suffered from unaligned byte-by-byte loads (`get_int_from_uint8` on 18-byte `block_q2_0`), 12-op/byte scalar unpack, `WARP_SIZE=32` low occupancy, no SLM `q8_1` cache, and 5× redundant weight loads/unpacks in `mul_mat_vec_q_ncols` (MTP verify).
+- **Implementation (`engine/llama/ggml/src/ggml-sycl/mmvq.cpp`, default-OFF `GGML_SYCL_Q2_0_FAST=1`)**:
+  - Dedicated SIMD16 (`SG=16`, `MMV_Y=8` tunable via `GGML_SYCL_Q2_0_Y`) 2-row dense `Q2_0` MMVQ kernel (`N=1` full SLM `<= 576` `block_q8_1` = `20.7 KB` covering `5120/6144/17408`; `N=2..8` & huge `N=1` tiled SLM `32` Q2_0 blocks = `11.25 KB` for `N=5` MTP verify).
+  - **Coalesced 32-bit weight loads + subgroup shuffle**: loads 4 consecutive `block_q2_0` blocks (`72 B = 18 uint32_t`) via 64B coalesced `p32[lane]` + `select_from_group`, prefetching `row0` & `row1` before unpack/dp4a. (A/B testing confirmed direct `uint16_t` scatter gave only `6.58 tg`, SLM LUT `6.06 tg`, 8-block tiled `11.05 tg`, while 4-block full-SLM coalesced 32-bit hit **`12.22 tg` plain / `25.64 tg` MTP coding**.)
+  - Zero-carry 6-op SWAR 2-bit unpack `(q | (q<<12)) & 0x000F000F -> (t | (t<<6)) & 0x03030303` and unpack-once multi-column (`N=1..8`) accumulation.
+- **Build, Spills & Unit Tests**:
+  - Built cleanly on **N5** (`~/bin/n5run --pull -- bash engine/build-inkling2-sycl.sh`, Intel oneAPI 2026.1.1 + SYCL AOT `bmg_g21`): **ZERO register spills / ZERO warnings** on all new `q2_0_fast` kernels (`libggml-sycl.so.0.29.0` sha256 `d0d24ba781a2...`).
+  - Packaged as clean overlay **`autoengine-llama:5f60181-inkling2-d`** (`533f69867d17`) on `autoengine-llama:5f60181-master` (all new flags default `0`/OFF).
+  - Standalone SYCL parity test **`engine/test-q2_0-sycl.cpp`** (`GGML_SYCL_Q2_0_FAST=1` vs `=0`): **20/20 shapes PASS** (`ncols=64..20480`, odd/even `nrows`, `ncols_dst=1..8`, **`max_abs <= 4.6e-5`, `rel_rmse <= 4e-7`**).
+  - `OP_PROFILE` confirmed `MUL_MAT|q2_0` dropped **`4,244 ms -> 2,162 ms` (`1.96×` faster)**; `5120x17408` `468.7 -> 224.4 µs`, `5120x248320` `6.49 -> 2.87 ms` (`124 GB/s`).
+
+| `Ternary-Bonsai-2.5-27B Q2_0` (1× B50 GPU1, 64K `f16` KV) | Peak GPU1 VRAM | Short TTFT | Short `tg` | Coding `tg` (`C1 / C2`) | 49K `pp` | 49K `tg` | MTP Acceptance (Short / Coding / 49K) | Exact Token Parity vs Default-OFF |
+|---|---:|---:|---:|---|---:|---:|---|---|
+| **Plain, `GGML_SYCL_Q2_0_FAST=0` (Default-OFF)** | 11,987 MiB | 948.2 ms | 6.36 | 6.27 (`6.30 / 6.24`) | 353.35 | 5.56 | N/A | REF (exact baseline match) |
+| **Plain, `GGML_SYCL_Q2_0_FAST=1` (`inkling2-d`)** | **11,987 MiB** | **814.8 ms** *(-14.1%)* | **12.22 *(+92.1%)*** | **12.03 *(+91.9%; `12.06 / 11.99`)*** | **371.06** *(+5.0%)* | **9.42 *(+69.4%)*** | N/A | **128/128 49K exact (100%)**, 2/2 coding exact, 2/5 short exact |
+| *Baseline: MTP `n-max=4` (`inkling2-c`, old `Q2_0`)* | *13,615 MiB* | *973.8 ms* | *9.19* | *~11.8* | *342.89* | *7.86* | *49K `80/182` (`44.0%`)* | *REF* |
+| **MTP `n-max=4`, `GGML_SYCL_Q2_0_FAST=1` (`inkling2-d`, NO `LLAMA_MTP_DRAFT_VOCAB`)** | **13,610 MiB** | **865.4 ms** *(-11.1%)* | **15.92 *(+73.2%)*** | **25.64 *(+117%; `24.98 / 26.30`)*** | 343.79 | **13.15 *(+67.3%)*** | `44.6% / 89.3% / 45.5%` (`mean 3.36` suite, `2.80` 49K) | **128/128 49K exact (100%)**, **2/2 coding exact**, **4/5 short exact** |
+
+---
+
+### 5. Max Context on 1× B50 GPU1 (16,303 MiB VRAM) + Deep-Context Speed & 50%-Depth NIAH Recall
+
+All max-context NIAH checks run via `/v1/chat/completions` (`system: "You are a precise reading comprehension assistant."`, needle `AMBER-FALCON-914` + `48291` at 50% depth, `temperature=0, top_k=1, seed=42`), strictly on GPU1 (`renderD129`).
+
+| Model + Engine | Native Max | Max Fitting Context (`f16` KV) | Max Fitting Context (`q8_0` KV) | Tested Deep Context (`prompt_n`) | Peak GPU1 VRAM | Deep `pp` (`tok/s`) | Deep `tg` (`tok/s`) | Draft/MTP Acc @ Deep Ctx | 50%-Depth NIAH Recall |
+|---|---:|---|---|---|---|---:|---:|---|---|
+| **`gemma-4-12b-it-qat-q4_0`** (solo, `inkling2-c`) | 128K | **128K (`131,072`)** (`10,192 MiB`, 6.1 GiB free) | Not needed (`f16` hits native max) | **126,938** (`128K f16`) | **10,192 MiB** | **474.53** | 13.32 | N/A | **PASS** (exact `AMBER-FALCON-914` + `48291`) |
+| **`gemma-4-12b` + `gemma-4-E2B-Q4_0` (`d4`)** | 128K | **128K (`131,072`)** (`12,800 MiB`, 3.5 GiB free) | Not needed (`f16` hits native max) | **126,938** (`128K f16`) | 12,800 MiB | 401.43 | 14.95 *(+12.2%)* | `26/32` (`81.3%`) | **PASS** (exact `AMBER-FALCON-914` + `48291`) |
+| **`Ternary-Bonsai-2.5-27B Q2_0`** (plain, `inkling2-d`, `Q2_0_FAST=1`) | 262K | **128K (`131,072`)** (`16,008 MiB`, 295 MiB free) | **192K (`196,608`)** (`15,372 MiB`; `229K` OOM) | **192,473** (`192K q8_0`) | 15,372 MiB | 246.07 | 6.51 | N/A | **PASS** (exact `AMBER-FALCON-914` + `48291`) |
+| **`Ternary-Bonsai-2.5-27B Q2_0-mtp`** (`n-max=4`, `inkling2-d`, `Q2_0_FAST=1`) | 262K | **96K (`98,304`)** (`15,505 MiB`; `112K` OOM) | **160K (`163,840`)** loads (`16,202 MiB`, tight); **128K (`131,072`)** clean (`15,111 MiB`, 1.2 GiB free) | **126,937** (`128K q8_0`) | 15,111 MiB | 274.49 | **18.13** *(beats Gemma-12B!)* | `27/32` (`84.4%`) | **PASS** (exact `AMBER-FALCON-914` + `48291`) |
+
+**Takeaway on 1× B50 12B vs 27B:**
+- **`gemma-4-12b-it-qat-q4_0` + `gemma-4-E2B-Q4_0` (`ngram-mod,draft-simple`, `n-max=4`)** is the undisputed **1× B50 coding & all-rounder speed champion**: **100% (15/15)** accuracy, **44.9 tg coding (56.5 tg code-edit)**, **27.2 tg short**, **full 128K native context in `f16` KV** (`10.2 GiB` solo / `12.8 GiB` w/ E2B draft), and **127K NIAH PASS**.
+- **`Ternary-Bonsai-2.5-27B Q2_0-mtp` with `GGML_SYCL_Q2_0_FAST=1` (`5f60181-inkling2-d`)** is now **genuinely fast on 1× B50**: **`+92%` plain (`12.2 tg` short / `9.42 tg` 49K)**, **`+67%–117%` MTP (`15.9 tg` short / `25.6 tg` coding / `13.15 tg` 49K)**, reaches **192K `q8_0` KV plain (192K NIAH PASS!)** and **128K `q8_0` KV MTP (`18.13 tg` @ 127K with 127K NIAH PASS — faster decode at 127K than Gemma-4-12B!)**, all with **128/128 exact 49K token parity**.
