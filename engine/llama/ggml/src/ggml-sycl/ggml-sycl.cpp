@@ -145,6 +145,9 @@ int g_ggml_sycl_async_h2d = 0;
 int g_ggml_sycl_xmx_gather_shapes = GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT;
 int g_ggml_sycl_mmid_sched = GGML_SYCL_MMID_SCHED_DEVICE;
 int g_ggml_sycl_mmid_q2_0 = 0;
+int g_ggml_sycl_q2_0_fast = 0;
+int g_ggml_sycl_q2_0_reorder = -1;
+int g_ggml_sycl_q2_0_glu = -1;
 int g_ggml_sycl_mmid_stats = 0;
 int g_ggml_sycl_dynamic_precision = GGML_SYCL_DYNAMIC_PRECISION_DEFAULT;
 int g_ggml_sycl_dynamic_required_precision = GGML_SYCL_DYNAMIC_PRECISION_F32;
@@ -517,6 +520,9 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_async_h2d = ggml_sycl_get_env("GGML_SYCL_ASYNC_H2D", 0);
         g_ggml_sycl_mmid_sched = ggml_sycl_get_env("GGML_SYCL_MMID_SCHED", GGML_SYCL_MMID_SCHED_DEVICE) & 3;
         g_ggml_sycl_mmid_q2_0 = ggml_sycl_get_env("GGML_SYCL_MMID_Q2_0", 0);
+        g_ggml_sycl_q2_0_fast = ggml_sycl_get_env("GGML_SYCL_Q2_0_FAST", 0);
+        g_ggml_sycl_q2_0_reorder = ggml_sycl_get_env("GGML_SYCL_Q2_0_REORDER", -1);
+        g_ggml_sycl_q2_0_glu = ggml_sycl_get_env("GGML_SYCL_Q2_0_GLU", -1);
         g_ggml_sycl_mmid_stats = ggml_sycl_get_env("GGML_SYCL_MMID_STATS", 0);
         g_ggml_sycl_xmx_gather_shapes = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_SHAPES", GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT);
         g_ggml_sycl_dynamic_precision =
@@ -661,6 +667,9 @@ static void ggml_check_sycl() try {
         GGML_LOG_INFO("  GGML_SYCL_ASYNC_H2D: %d\n", g_ggml_sycl_async_h2d);
         GGML_LOG_INFO("  GGML_SYCL_MMID_SCHED: %d\n", g_ggml_sycl_mmid_sched);
         GGML_LOG_INFO("  GGML_SYCL_MMID_Q2_0: %d\n", g_ggml_sycl_mmid_q2_0);
+        GGML_LOG_INFO("  GGML_SYCL_Q2_0_FAST: %d (reorder=%d, glu=%d)\n",
+                      g_ggml_sycl_q2_0_fast, ggml_sycl_q2_0_reorder_enabled() ? 1 : 0,
+                      ggml_sycl_q2_0_glu_enabled() ? 1 : 0);
         GGML_LOG_INFO("  GGML_SYCL_MMID_STATS: %d\n", g_ggml_sycl_mmid_stats);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_SHAPES: %d\n", g_ggml_sycl_xmx_gather_shapes);
         GGML_LOG_INFO("  GGML_SYCL_DYNAMIC_PRECISION: %s\n",
@@ -909,6 +918,11 @@ ggml_backend_sycl_buffer_init_tensor(ggml_backend_buffer_t buffer,
     if (g_ggml_sycl_enable_optimize && ggml_backend_buffer_get_usage(buffer) != GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
         // set reorder extra buffer based on supported type
         switch (tensor->type) {
+            case GGML_TYPE_Q2_0:
+                if (!ggml_sycl_q2_0_reorder_enabled()) {
+                    break;
+                }
+                [[fallthrough]];
             case GGML_TYPE_Q4_0:
             case GGML_TYPE_Q8_0:
             case GGML_TYPE_Q2_K:
@@ -4753,6 +4767,8 @@ inline bool ggml_sycl_supports_reorder_mmvq(enum ggml_type type) {
         case GGML_TYPE_IQ3_XXS:
         case GGML_TYPE_IQ3_S:
             return true;
+        case GGML_TYPE_Q2_0:
+            return ggml_sycl_q2_0_reorder_enabled();
         case GGML_TYPE_IQ4_NL:
         case GGML_TYPE_IQ4_XS:
             // off by default: the 27B's iq4_xs gate + q5_K up plain-layout fused GLU declines reordered weights
@@ -4948,6 +4964,16 @@ static bool reorder_qw_planar(const char * name, uint8_t * data_device, size_t s
         event.wait();
     }
     return true;
+}
+
+static bool reorder_qw_q2_0(uint8_t * data_device, const int ncols, const int nrows, size_t size, size_t offset,
+                            dpct::queue_ptr stream) {
+    GGML_ASSERT(offset == 0);
+    GGML_ASSERT((size_t) ncols * nrows / 4 == size / sizeof(block_q2_0) * (QK2_0 / 4));
+    return reorder_qw_planar<block_q2_0>(__func__, data_device, size, offsetof(block_q2_0, qs), QK2_0 / 4,
+        [](const block_q2_0 & x, int64_t ib, uint8_t * tail, int64_t) {
+            ((sycl::half *) tail)[ib] = x.d;
+        }, stream);
 }
 
 static bool reorder_qw_q4_0(uint8_t * data_device, const int ncols, const int nrows, size_t size, size_t offset,
@@ -5464,6 +5490,11 @@ static bool reorder_qw(const ggml_tensor * src0, dpct::queue_ptr stream) {
     }
 
     switch (src0->type) {
+        case GGML_TYPE_Q2_0:
+            if (!data_device || ggml_backend_buffer_is_sycl_split(src0->buffer) || (((uintptr_t) data_device) & 15u) != 0u) {
+                return false;
+            }
+            return reorder_qw_q2_0(data_device, ncols, nrows, size, 0, stream);
         case GGML_TYPE_Q4_0:
             return reorder_qw_q4_0(data_device, ncols, nrows, size, 0, stream);
         case GGML_TYPE_Q8_0:
@@ -5923,9 +5954,11 @@ static bool ggml_sycl_mul_mat_glu_fused(ggml_backend_sycl_context & ctx, ggml_cg
     // standard-layout fused path instead; same-type q4_K / q5_K (and opt-in reordered IQ4_XS) keep the reorder path below
     const bool iq4_reorder_fused = g_ggml_sycl_reorder_iq4_glu == 1 && g_ggml_sycl_iq4_reorder &&
         wu->type == GGML_TYPE_IQ4_XS && wg->type == GGML_TYPE_IQ4_XS;
+    const bool q2_0_reorder_fused = ggml_sycl_q2_0_glu_enabled() && ggml_sycl_q2_0_reorder_enabled() &&
+        wu->type == GGML_TYPE_Q2_0 && wg->type == GGML_TYPE_Q2_0;
     const bool reorder_pair = wg->type == wu->type &&
         (wu->type == GGML_TYPE_Q4_K || (wu->type == GGML_TYPE_Q5_K && ggml_sycl_q5_k_mmvq_reuse(ctx.device)) ||
-         iq4_reorder_fused);
+         iq4_reorder_fused || q2_0_reorder_fused);
     if (!reorder_pair) {
         if (g_ggml_sycl_reorder_iq4_glu > 0 && g_ggml_sycl_iq4_reorder) {
             static std::atomic<bool> logged_skip{ false };

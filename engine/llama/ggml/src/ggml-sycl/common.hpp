@@ -123,6 +123,16 @@ enum ggml_sycl_mmid_sched_bit {
 extern int g_ggml_sycl_mmid_sched;
 // GGML_SYCL_MMID_Q2_0 (default 0): Q2_0 experts take the grouped MoE GEMM (plain layout); 0 keeps the per-expert loop
 extern int g_ggml_sycl_mmid_q2_0;
+// GGML_SYCL_Q2_0_FAST (default 0): dense Q2_0 fast SYCL path (SoA reorder + zero-SLM MMVQ + fused SwiGLU/GeGLU)
+extern int g_ggml_sycl_q2_0_fast;
+extern int g_ggml_sycl_q2_0_reorder;
+extern int g_ggml_sycl_q2_0_glu;
+inline bool ggml_sycl_q2_0_reorder_enabled() {
+    return g_ggml_sycl_q2_0_fast > 0 && g_ggml_sycl_q2_0_reorder != 0;
+}
+inline bool ggml_sycl_q2_0_glu_enabled() {
+    return g_ggml_sycl_q2_0_fast > 0 && g_ggml_sycl_q2_0_glu != 0;
+}
 // GGML_SYCL_MMID_STATS (default 0, log only): one line per graph compute with the MUL_MAT_ID calls per path
 extern int g_ggml_sycl_mmid_stats;
 // GGML_SYCL_MMID_GLU_FUSED (default 0): fuse MUL_MAT_ID(gate)+MUL_MAT_ID(up)+GLU(SWIGLU/GEGLU) into one MoE kernel

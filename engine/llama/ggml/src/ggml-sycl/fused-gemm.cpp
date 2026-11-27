@@ -748,6 +748,23 @@ template <typename block_q_t> struct fg_soa {
     static constexpr bool supported = false;
 };
 
+template <> struct fg_soa<block_q2_0> {
+    static constexpr bool supported = true;
+    // [qs][d]
+    template <typename E>
+    static __dpct_inline__ void stage(const uint8_t * x, const size_t nblocks, const size_t ib, const int kb,
+                                      typename E::pair * a) {
+        const uint8_t * qs = x + ib * (QK2_0 / 4) + (QK2_0 / 8) * (kb % 2);
+        const float     d  = (float) ((const sycl::half *) (x + nblocks * (QK2_0 / 4)))[ib];
+#pragma unroll
+        for (int i = 0; i < QK2_0 / 8; ++i) {
+            const int q = qs[i];
+            a[2 * i]     = E::make(d * (float) ((q & 3) - 1), d * (float) (((q >> 2) & 3) - 1));
+            a[2 * i + 1] = E::make(d * (float) (((q >> 4) & 3) - 1), d * (float) ((q >> 6) - 1));
+        }
+    }
+};
+
 template <> struct fg_soa<block_q8_0> {
     static constexpr bool supported = true;
     // [qs][d]
@@ -1120,7 +1137,7 @@ template <typename F> static bool fg_visit_type(ggml_type type, bool reordered, 
         case GGML_TYPE_Q4_K:    return fg_visit_layout<block_q4_K>(reordered, f);
         case GGML_TYPE_Q5_K:    return fg_visit_layout<block_q5_K>(reordered, f);
         case GGML_TYPE_Q6_K:    return fg_visit_layout<block_q6_K>(reordered, f);
-        case GGML_TYPE_Q2_0:    return fg_visit_layout<block_q2_0>(reordered, f); // plain layout only: no fg_soa
+        case GGML_TYPE_Q2_0:    return fg_visit_layout<block_q2_0>(reordered, f);
         default:                return false;
     }
 }

@@ -5,6 +5,7 @@
 #include "element_wise.hpp"
 #include "quants.hpp"
 #include "vecdotq.hpp"
+#include <sycl/ext/intel/experimental/grf_size_properties.hpp>
 
 #ifdef GGML_SYCL_MMVQ_HAS_XMX
 #    include "esimd.hpp"
@@ -1647,6 +1648,541 @@ static void mul_mat_vec_q2_0_q8_1_sycl_switch_ncols(
 }
 
 
+
+// ---------------------------------------------------------------------------
+// Reordered SoA Q2_0 SYCL MMVQ + Fused Gate+Up+GLU kernels (zero SLM, zero shuffles)
+// Layout produced by reorder_qw_q2_0:
+//   [qs: nblocks * 16 bytes (16B aligned)] [d: nblocks * sizeof(half)]
+// Activations vy: quantize_and_reorder_q8_1_soa (per-column SoA).
+// Tunables (all gated behind GGML_SYCL_Q2_0_FAST=1, default 0/OFF):
+//   GGML_SYCL_Q2_0_MODE   : 0 = dword-per-lane 64B unit-stride (default), 1 = block-per-lane 256B uint4
+//   GGML_SYCL_Q2_0_RPSG   : rows per SG for N=1 unfused (1, 2, 4; default 2)
+//   GGML_SYCL_Q2_0_RPSG_N : rows per SG for N>1 unfused (1, 2; default 2)
+//   GGML_SYCL_Q2_0_RPSG_G : rows per SG for fused GLU (1, 2; default 1)
+//   GGML_SYCL_Q2_0_GRF    : 0 = compiler default, 128 = grf_size<128> (default 128)
+//   GGML_SYCL_Q2_0_Y      : subgroups per workgroup (2..32; default 8)
+// ---------------------------------------------------------------------------
+template <int GRF, typename Fn>
+struct q2_0_grf_functor {
+    Fn fn;
+    [[sycl::reqd_sub_group_size(16)]] void operator()(sycl::nd_item<3> item) const {
+        fn(item);
+    }
+    auto get(sycl::ext::oneapi::experimental::properties_tag) const {
+        return sycl::ext::oneapi::experimental::properties{
+            sycl::ext::intel::experimental::grf_size<GRF>
+        };
+    }
+};
+
+template <int GRF, typename Fn>
+static inline void q2_0_submit_nd(sycl::handler & cgh, sycl::nd_range<3> ndr, Fn fn) {
+    if constexpr (GRF > 0) {
+        cgh.parallel_for(ndr, q2_0_grf_functor<GRF, Fn>{ fn });
+    } else {
+        cgh.parallel_for(ndr, [=](sycl::nd_item<3> item) [[sycl::reqd_sub_group_size(16)]] {
+            fn(item);
+        });
+    }
+}
+
+template <int N, int R, bool FUSED_GLU, int GRF>
+static void launch_reorder_q2_0_dword(
+        const void * vup, const void * vgate, const void * vy, float * dst,
+        const int ncols, const int nrows,
+        const int stride_col_y_bytes, const int stride_col_dst,
+        const ggml_glu_op glu_op, const int MMV_Y, dpct::queue_ptr stream) {
+    constexpr int SG = 16;
+    const int rows_per_wg    = MMV_Y * R;
+    const int block_num_y    = (nrows + rows_per_wg - 1) / rows_per_wg;
+    const int blocks_per_row = ncols / QK2_0;
+    const int ib_main        = blocks_per_row & ~3;
+    const size_t nblocks     = (size_t) nrows * (size_t) blocks_per_row;
+    const sycl::range<3> block_nums(1, 1, (unsigned) block_num_y);
+    const sycl::range<3> block_dims(1, (unsigned) MMV_Y, SG);
+
+    const uint32_t *   qs_up = (const uint32_t *) vup;
+    const sycl::half * d_up  = (const sycl::half *) ((const uint8_t *) vup + nblocks * 16u);
+    const uint32_t *   qs_gt = FUSED_GLU ? (const uint32_t *) vgate : nullptr;
+    const sycl::half * d_gt  = FUSED_GLU ? (const sycl::half *) ((const uint8_t *) vgate + nblocks * 16u) : nullptr;
+    const char *       vy_b  = (const char *) vy;
+
+    stream->submit([&](sycl::handler & cgh) {
+        q2_0_submit_nd<GRF>(cgh, sycl::nd_range<3>(block_nums * block_dims, block_dims), [=](sycl::nd_item<3> item) {
+            const int lane  = (int) item.get_local_id(2);
+            const int sg_id = (int) item.get_local_id(1);
+            const int row0  = ((int) item.get_group(2) * MMV_Y + sg_id) * R;
+            if (row0 >= nrows) {
+                return;
+            }
+            const int blk      = lane >> 2;
+            const int half_idx = (lane >> 1) & 1;
+            const int i4       = lane & 1;
+            auto      sg       = item.get_sub_group();
+
+            float acc_u[N][R] = {};
+            [[maybe_unused]] float acc_g[FUSED_GLU ? N : 1][FUSED_GLU ? R : 1] = {};
+
+            for (int ib = 0; ib < ib_main; ib += 4) {
+                uint32_t wu[R];
+                float    du[R];
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    const int    rr     = sycl::min(row0 + r, nrows - 1);
+                    const size_t b_base = (size_t) rr * (size_t) blocks_per_row + (size_t) ib;
+                    wu[r] = qs_up[b_base * 4u + (size_t) lane];
+                    du[r] = (float) d_up[b_base + (size_t) blk];
+                }
+                [[maybe_unused]] uint32_t wg[FUSED_GLU ? R : 1];
+                [[maybe_unused]] float    dg[FUSED_GLU ? R : 1];
+                if constexpr (FUSED_GLU) {
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const int    rr     = sycl::min(row0 + r, nrows - 1);
+                        const size_t b_base = (size_t) rr * (size_t) blocks_per_row + (size_t) ib;
+                        wg[r] = qs_gt[b_base * 4u + (size_t) lane];
+                        dg[r] = (float) d_gt[b_base + (size_t) blk];
+                    }
+                }
+
+                const int y_q8_idx  = 2 * (ib + blk) + half_idx;
+                const int y_qs_byte = y_q8_idx * 32 + i4 * 16;
+
+                if constexpr (N == 1) {
+                    const sycl::int4   u    = *reinterpret_cast<const sycl::int4 *>(vy_b + y_qs_byte);
+                    const sycl::half2  ds8  = reinterpret_cast<const sycl::half2 *>(vy_b + ncols)[y_q8_idx];
+                    const sycl::float2 ds8f = ds8.convert<float, sycl::rounding_mode::automatic>();
+                    const float        hy   = 0.5f * ds8f.y();
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const uint32_t v = wu[r];
+                        int s = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v & 0xFFu), u.x(), 0);
+                        s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 8) & 0xFFu), u.y(), s);
+                        s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 16) & 0xFFu), u.z(), s);
+                        s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v >> 24), u.w(), s);
+                        acc_u[0][r] += du[r] * (s * ds8f.x() - hy);
+                    }
+                    if constexpr (FUSED_GLU) {
+#pragma unroll
+                        for (int r = 0; r < R; ++r) {
+                            const uint32_t v = wg[r];
+                            int s = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v & 0xFFu), u.x(), 0);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 8) & 0xFFu), u.y(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 16) & 0xFFu), u.z(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v >> 24), u.w(), s);
+                            acc_g[0][r] += dg[r] * (s * ds8f.x() - hy);
+                        }
+                    }
+                } else {
+                    int qu[R][4];
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const uint32_t v = wu[r];
+                        qu[r][0] = ggml_sycl_unpack_q2_u8(v & 0xFFu);
+                        qu[r][1] = ggml_sycl_unpack_q2_u8((v >> 8) & 0xFFu);
+                        qu[r][2] = ggml_sycl_unpack_q2_u8((v >> 16) & 0xFFu);
+                        qu[r][3] = ggml_sycl_unpack_q2_u8(v >> 24);
+                    }
+                    [[maybe_unused]] int qg[FUSED_GLU ? R : 1][4];
+                    if constexpr (FUSED_GLU) {
+#pragma unroll
+                        for (int r = 0; r < R; ++r) {
+                            const uint32_t v = wg[r];
+                            qg[r][0] = ggml_sycl_unpack_q2_u8(v & 0xFFu);
+                            qg[r][1] = ggml_sycl_unpack_q2_u8((v >> 8) & 0xFFu);
+                            qg[r][2] = ggml_sycl_unpack_q2_u8((v >> 16) & 0xFFu);
+                            qg[r][3] = ggml_sycl_unpack_q2_u8(v >> 24);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < N; ++c) {
+                        const char *       vy_c = vy_b + (size_t) c * (size_t) stride_col_y_bytes;
+                        const sycl::int4   u    = *reinterpret_cast<const sycl::int4 *>(vy_c + y_qs_byte);
+                        const sycl::half2  ds8  = reinterpret_cast<const sycl::half2 *>(vy_c + ncols)[y_q8_idx];
+                        const sycl::float2 ds8f = ds8.convert<float, sycl::rounding_mode::automatic>();
+                        const float        hy   = 0.5f * ds8f.y();
+#pragma unroll
+                        for (int r = 0; r < R; ++r) {
+                            int s = ggml_sycl_dp4a(qu[r][0], u.x(), 0);
+                            s     = ggml_sycl_dp4a(qu[r][1], u.y(), s);
+                            s     = ggml_sycl_dp4a(qu[r][2], u.z(), s);
+                            s     = ggml_sycl_dp4a(qu[r][3], u.w(), s);
+                            acc_u[c][r] += du[r] * (s * ds8f.x() - hy);
+                        }
+                        if constexpr (FUSED_GLU) {
+#pragma unroll
+                            for (int r = 0; r < R; ++r) {
+                                int s = ggml_sycl_dp4a(qg[r][0], u.x(), 0);
+                                s     = ggml_sycl_dp4a(qg[r][1], u.y(), s);
+                                s     = ggml_sycl_dp4a(qg[r][2], u.z(), s);
+                                s     = ggml_sycl_dp4a(qg[r][3], u.w(), s);
+                                acc_g[c][r] += dg[r] * (s * ds8f.x() - hy);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (ib_main < blocks_per_row && (ib_main + blk) < blocks_per_row) {
+                const int ib       = ib_main;
+                const int y_q8_idx = 2 * (ib + blk) + half_idx;
+                const int y_qs_byte = y_q8_idx * 32 + i4 * 16;
+                uint32_t wu[R];
+                float    du[R];
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    const int    rr     = sycl::min(row0 + r, nrows - 1);
+                    const size_t b_base = (size_t) rr * (size_t) blocks_per_row + (size_t) ib;
+                    wu[r] = qs_up[b_base * 4u + (size_t) lane];
+                    du[r] = (float) d_up[b_base + (size_t) blk];
+                }
+                [[maybe_unused]] uint32_t wg[FUSED_GLU ? R : 1];
+                [[maybe_unused]] float    dg[FUSED_GLU ? R : 1];
+                if constexpr (FUSED_GLU) {
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const int    rr     = sycl::min(row0 + r, nrows - 1);
+                        const size_t b_base = (size_t) rr * (size_t) blocks_per_row + (size_t) ib;
+                        wg[r] = qs_gt[b_base * 4u + (size_t) lane];
+                        dg[r] = (float) d_gt[b_base + (size_t) blk];
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < N; ++c) {
+                    const char *       vy_c = (N == 1) ? vy_b : (vy_b + (size_t) c * (size_t) stride_col_y_bytes);
+                    const sycl::int4   u    = *reinterpret_cast<const sycl::int4 *>(vy_c + y_qs_byte);
+                    const sycl::half2  ds8  = reinterpret_cast<const sycl::half2 *>(vy_c + ncols)[y_q8_idx];
+                    const sycl::float2 ds8f = ds8.convert<float, sycl::rounding_mode::automatic>();
+                    const float        hy   = 0.5f * ds8f.y();
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const uint32_t v = wu[r];
+                        int s = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v & 0xFFu), u.x(), 0);
+                        s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 8) & 0xFFu), u.y(), s);
+                        s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 16) & 0xFFu), u.z(), s);
+                        s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v >> 24), u.w(), s);
+                        acc_u[c][r] += du[r] * (s * ds8f.x() - hy);
+                    }
+                    if constexpr (FUSED_GLU) {
+#pragma unroll
+                        for (int r = 0; r < R; ++r) {
+                            const uint32_t v = wg[r];
+                            int s = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v & 0xFFu), u.x(), 0);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 8) & 0xFFu), u.y(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v >> 16) & 0xFFu), u.z(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v >> 24), u.w(), s);
+                            acc_g[c][r] += dg[r] * (s * ds8f.x() - hy);
+                        }
+                    }
+                }
+            }
+
+#pragma unroll
+            for (int c = 0; c < N; ++c) {
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    float su = sycl::reduce_over_group(sg, acc_u[c][r], sycl::plus<float>());
+                    if constexpr (FUSED_GLU) {
+                        const float sg_val = sycl::reduce_over_group(sg, acc_g[c][r], sycl::plus<float>());
+                        su *= (glu_op == GGML_GLU_OP_SWIGLU) ? op_silu(sg_val) : op_gelu(sg_val);
+                    }
+                    if (lane == 0 && (row0 + r) < nrows) {
+                        dst[(size_t) c * (size_t) stride_col_dst + (size_t) (row0 + r)] = su;
+                    }
+                }
+            }
+        });
+    });
+}
+
+template <int N, int R, bool FUSED_GLU, int GRF>
+static void launch_reorder_q2_0_block(
+        const void * vup, const void * vgate, const void * vy, float * dst,
+        const int ncols, const int nrows,
+        const int stride_col_y_bytes, const int stride_col_dst,
+        const ggml_glu_op glu_op, const int MMV_Y, dpct::queue_ptr stream) {
+    constexpr int SG = 16;
+    const int rows_per_wg    = MMV_Y * R;
+    const int block_num_y    = (nrows + rows_per_wg - 1) / rows_per_wg;
+    const int blocks_per_row = ncols / QK2_0;
+    const size_t nblocks     = (size_t) nrows * (size_t) blocks_per_row;
+    const sycl::range<3> block_nums(1, 1, (unsigned) block_num_y);
+    const sycl::range<3> block_dims(1, (unsigned) MMV_Y, SG);
+
+    const sycl::uint4 * qs4_up = (const sycl::uint4 *) vup;
+    const sycl::half *  d_up   = (const sycl::half *) ((const uint8_t *) vup + nblocks * 16u);
+    const sycl::uint4 * qs4_gt = FUSED_GLU ? (const sycl::uint4 *) vgate : nullptr;
+    const sycl::half *  d_gt   = FUSED_GLU ? (const sycl::half *) ((const uint8_t *) vgate + nblocks * 16u) : nullptr;
+    const char *        vy_b   = (const char *) vy;
+
+    stream->submit([&](sycl::handler & cgh) {
+        q2_0_submit_nd<GRF>(cgh, sycl::nd_range<3>(block_nums * block_dims, block_dims), [=](sycl::nd_item<3> item) {
+            const int lane  = (int) item.get_local_id(2);
+            const int sg_id = (int) item.get_local_id(1);
+            const int row0  = ((int) item.get_group(2) * MMV_Y + sg_id) * R;
+            if (row0 >= nrows) {
+                return;
+            }
+            auto sg = item.get_sub_group();
+
+            float acc_u[N][R] = {};
+            [[maybe_unused]] float acc_g[FUSED_GLU ? N : 1][FUSED_GLU ? R : 1] = {};
+
+            for (int ib = lane; ib < blocks_per_row; ib += SG) {
+                sycl::uint4 wu[R];
+                float       du[R];
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    const int    rr  = sycl::min(row0 + r, nrows - 1);
+                    const size_t idx = (size_t) rr * (size_t) blocks_per_row + (size_t) ib;
+                    wu[r] = qs4_up[idx];
+                    du[r] = (float) d_up[idx];
+                }
+                [[maybe_unused]] sycl::uint4 wg[FUSED_GLU ? R : 1];
+                [[maybe_unused]] float       dg[FUSED_GLU ? R : 1];
+                if constexpr (FUSED_GLU) {
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const int    rr  = sycl::min(row0 + r, nrows - 1);
+                        const size_t idx = (size_t) rr * (size_t) blocks_per_row + (size_t) ib;
+                        wg[r] = qs4_gt[idx];
+                        dg[r] = (float) d_gt[idx];
+                    }
+                }
+
+                // Half 0 (q8_1 block 2*ib) then Half 1 (q8_1 block 2*ib+1) to keep live regs tiny.
+#pragma unroll
+                for (int h = 0; h < 2; ++h) {
+                    const int iby = 2 * ib + h;
+                    if constexpr (N == 1) {
+                        const sycl::int4 * q8p  = reinterpret_cast<const sycl::int4 *>(vy_b + iby * 32);
+                        const sycl::int4   ua   = q8p[0];
+                        const sycl::int4   ub   = q8p[1];
+                        const sycl::half2  ds8  = reinterpret_cast<const sycl::half2 *>(vy_b + ncols)[iby];
+                        const sycl::float2 ds8f = ds8.convert<float, sycl::rounding_mode::automatic>();
+#pragma unroll
+                        for (int r = 0; r < R; ++r) {
+                            const uint32_t va = (h == 0) ? wu[r].x() : wu[r].z();
+                            const uint32_t vb = (h == 0) ? wu[r].y() : wu[r].w();
+                            int s = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(va & 0xFFu), ua.x(), 0);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((va >> 8) & 0xFFu), ua.y(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((va >> 16) & 0xFFu), ua.z(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(va >> 24), ua.w(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(vb & 0xFFu), ub.x(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((vb >> 8) & 0xFFu), ub.y(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((vb >> 16) & 0xFFu), ub.z(), s);
+                            s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(vb >> 24), ub.w(), s);
+                            acc_u[0][r] += du[r] * (s * ds8f.x() - ds8f.y());
+                        }
+                        if constexpr (FUSED_GLU) {
+#pragma unroll
+                            for (int r = 0; r < R; ++r) {
+                                const uint32_t va = (h == 0) ? wg[r].x() : wg[r].z();
+                                const uint32_t vb = (h == 0) ? wg[r].y() : wg[r].w();
+                                int s = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(va & 0xFFu), ua.x(), 0);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((va >> 8) & 0xFFu), ua.y(), s);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((va >> 16) & 0xFFu), ua.z(), s);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(va >> 24), ua.w(), s);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(vb & 0xFFu), ub.x(), s);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((vb >> 8) & 0xFFu), ub.y(), s);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((vb >> 16) & 0xFFu), ub.z(), s);
+                                s     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(vb >> 24), ub.w(), s);
+                                acc_g[0][r] += dg[r] * (s * ds8f.x() - ds8f.y());
+                            }
+                        }
+                    } else {
+                        int qu[R][8];
+#pragma unroll
+                        for (int r = 0; r < R; ++r) {
+                            const uint32_t va = (h == 0) ? wu[r].x() : wu[r].z();
+                            const uint32_t vb = (h == 0) ? wu[r].y() : wu[r].w();
+                            qu[r][0] = ggml_sycl_unpack_q2_u8(va & 0xFFu);
+                            qu[r][1] = ggml_sycl_unpack_q2_u8((va >> 8) & 0xFFu);
+                            qu[r][2] = ggml_sycl_unpack_q2_u8((va >> 16) & 0xFFu);
+                            qu[r][3] = ggml_sycl_unpack_q2_u8(va >> 24);
+                            qu[r][4] = ggml_sycl_unpack_q2_u8(vb & 0xFFu);
+                            qu[r][5] = ggml_sycl_unpack_q2_u8((vb >> 8) & 0xFFu);
+                            qu[r][6] = ggml_sycl_unpack_q2_u8((vb >> 16) & 0xFFu);
+                            qu[r][7] = ggml_sycl_unpack_q2_u8(vb >> 24);
+                        }
+                        [[maybe_unused]] int qg[FUSED_GLU ? R : 1][8];
+                        if constexpr (FUSED_GLU) {
+#pragma unroll
+                            for (int r = 0; r < R; ++r) {
+                                const uint32_t va = (h == 0) ? wg[r].x() : wg[r].z();
+                                const uint32_t vb = (h == 0) ? wg[r].y() : wg[r].w();
+                                qg[r][0] = ggml_sycl_unpack_q2_u8(va & 0xFFu);
+                                qg[r][1] = ggml_sycl_unpack_q2_u8((va >> 8) & 0xFFu);
+                                qg[r][2] = ggml_sycl_unpack_q2_u8((va >> 16) & 0xFFu);
+                                qg[r][3] = ggml_sycl_unpack_q2_u8(va >> 24);
+                                qg[r][4] = ggml_sycl_unpack_q2_u8(vb & 0xFFu);
+                                qg[r][5] = ggml_sycl_unpack_q2_u8((vb >> 8) & 0xFFu);
+                                qg[r][6] = ggml_sycl_unpack_q2_u8((vb >> 16) & 0xFFu);
+                                qg[r][7] = ggml_sycl_unpack_q2_u8(vb >> 24);
+                            }
+                        }
+#pragma unroll
+                        for (int c = 0; c < N; ++c) {
+                            const char *       vy_c = vy_b + (size_t) c * (size_t) stride_col_y_bytes;
+                            const sycl::int4 * q8p  = reinterpret_cast<const sycl::int4 *>(vy_c + iby * 32);
+                            const sycl::int4   ua   = q8p[0];
+                            const sycl::int4   ub   = q8p[1];
+                            const sycl::half2  ds8  = reinterpret_cast<const sycl::half2 *>(vy_c + ncols)[iby];
+                            const sycl::float2 ds8f = ds8.convert<float, sycl::rounding_mode::automatic>();
+#pragma unroll
+                            for (int r = 0; r < R; ++r) {
+                                int s = ggml_sycl_dp4a(qu[r][0], ua.x(), 0);
+                                s     = ggml_sycl_dp4a(qu[r][1], ua.y(), s);
+                                s     = ggml_sycl_dp4a(qu[r][2], ua.z(), s);
+                                s     = ggml_sycl_dp4a(qu[r][3], ua.w(), s);
+                                s     = ggml_sycl_dp4a(qu[r][4], ub.x(), s);
+                                s     = ggml_sycl_dp4a(qu[r][5], ub.y(), s);
+                                s     = ggml_sycl_dp4a(qu[r][6], ub.z(), s);
+                                s     = ggml_sycl_dp4a(qu[r][7], ub.w(), s);
+                                acc_u[c][r] += du[r] * (s * ds8f.x() - ds8f.y());
+                            }
+                            if constexpr (FUSED_GLU) {
+#pragma unroll
+                                for (int r = 0; r < R; ++r) {
+                                    int s = ggml_sycl_dp4a(qg[r][0], ua.x(), 0);
+                                    s     = ggml_sycl_dp4a(qg[r][1], ua.y(), s);
+                                    s     = ggml_sycl_dp4a(qg[r][2], ua.z(), s);
+                                    s     = ggml_sycl_dp4a(qg[r][3], ua.w(), s);
+                                    s     = ggml_sycl_dp4a(qg[r][4], ub.x(), s);
+                                    s     = ggml_sycl_dp4a(qg[r][5], ub.y(), s);
+                                    s     = ggml_sycl_dp4a(qg[r][6], ub.z(), s);
+                                    s     = ggml_sycl_dp4a(qg[r][7], ub.w(), s);
+                                    acc_g[c][r] += dg[r] * (s * ds8f.x() - ds8f.y());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+#pragma unroll
+            for (int c = 0; c < N; ++c) {
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    float su = sycl::reduce_over_group(sg, acc_u[c][r], sycl::plus<float>());
+                    if constexpr (FUSED_GLU) {
+                        const float sg_val = sycl::reduce_over_group(sg, acc_g[c][r], sycl::plus<float>());
+                        su *= (glu_op == GGML_GLU_OP_SWIGLU) ? op_silu(sg_val) : op_gelu(sg_val);
+                    }
+                    if (lane == 0 && (row0 + r) < nrows) {
+                        dst[(size_t) c * (size_t) stride_col_dst + (size_t) (row0 + r)] = su;
+                    }
+                }
+            }
+        });
+    });
+}
+
+template <int N, bool FUSED_GLU>
+static void dispatch_reorder_q2_0_ncols(
+        const void * vup, const void * vgate, const void * vy, float * dst,
+        const int ncols, const int nrows,
+        const int stride_col_y_bytes, const int stride_col_dst,
+        const ggml_glu_op glu_op, dpct::queue_ptr stream) {
+    // Hybrid default (mode=-1): Mode 1 (block-per-lane uint4) for N=1 (190-200 GB/s),
+    // Mode 0 (dword-per-lane 64B unit-stride) for N>1 (MTP verify, zero spills at grf_size<128>).
+    static const int s_mode   = ggml_sycl_get_env("GGML_SYCL_Q2_0_MODE", -1);
+    static const int s_y      = std::max(2, std::min(32, ggml_sycl_get_env("GGML_SYCL_Q2_0_Y", 8)));
+    static const int s_grf    = ggml_sycl_get_env("GGML_SYCL_Q2_0_GRF", 128);
+    static const int s_rpsg   = ggml_sycl_get_env("GGML_SYCL_Q2_0_RPSG", 2);
+    static const int s_rpsg_n = ggml_sycl_get_env("GGML_SYCL_Q2_0_RPSG_N", 4);
+    static const int s_rpsg_g = ggml_sycl_get_env("GGML_SYCL_Q2_0_RPSG_G", 2);
+
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        GGML_LOG_INFO("[sycl-q2_0-reorder] active (mode=%d, Y=%d, grf=%d, rpsg=%d/%d/%d, glu=%d, N=%d, %dx%d)\n",
+                      s_mode, s_y, s_grf, s_rpsg, s_rpsg_n, s_rpsg_g, FUSED_GLU ? 1 : 0, N, ncols, nrows);
+    }
+
+    const bool use_grf128 = (s_grf == 128);
+    if constexpr (FUSED_GLU) {
+        if constexpr (N == 1) {
+            const bool use_block = (s_mode != 0);
+            if (use_block) {
+                if (s_rpsg_g == 1) launch_reorder_q2_0_block<1, 1, true, 128>(vup, vgate, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+                else               launch_reorder_q2_0_block<1, 2, true, 128>(vup, vgate, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+            } else {
+                if (s_rpsg_g == 1) launch_reorder_q2_0_dword<1, 1, true, 128>(vup, vgate, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+                else               launch_reorder_q2_0_dword<1, 2, true, 128>(vup, vgate, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+            }
+        } else if constexpr (N <= 5) {
+            if (s_rpsg_g == 1) {
+                launch_reorder_q2_0_dword<N, 1, true, 128>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+            } else {
+                if (use_grf128) launch_reorder_q2_0_dword<N, 2, true, 128>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+                else            launch_reorder_q2_0_dword<N, 2, true, 0>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+            }
+        } else {
+            launch_reorder_q2_0_dword<N, 1, true, 128>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+        }
+    } else if constexpr (N == 1) {
+        const bool use_block = (s_mode != 0);
+        if (use_block) {
+            if (s_rpsg == 4)      launch_reorder_q2_0_block<1, 4, false, 128>(vup, nullptr, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+            else if (s_rpsg == 1) launch_reorder_q2_0_block<1, 1, false, 128>(vup, nullptr, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+            else                  launch_reorder_q2_0_block<1, 2, false, 128>(vup, nullptr, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+        } else {
+            if (s_rpsg == 4)      launch_reorder_q2_0_dword<1, 4, false, 128>(vup, nullptr, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+            else                  launch_reorder_q2_0_dword<1, 2, false, 128>(vup, nullptr, vy, dst, ncols, nrows, 0, 0, glu_op, s_y, stream);
+        }
+    } else if constexpr (N <= 5) {
+        if (s_rpsg_n == 4) {
+            if (use_grf128) launch_reorder_q2_0_dword<N, 4, false, 128>(vup, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+            else            launch_reorder_q2_0_dword<N, 4, false, 0>(vup, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+        } else {
+            if (use_grf128) launch_reorder_q2_0_dword<N, 2, false, 128>(vup, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+            else            launch_reorder_q2_0_dword<N, 2, false, 0>(vup, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+        }
+    } else {
+        launch_reorder_q2_0_dword<N, 2, false, 128>(vup, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, s_y, stream);
+    }
+}
+
+static void reorder_mul_mat_vec_q2_0_q8_1_sycl(const void * vx, const void * vy, float * dst,
+                                               const int ncols, const int nrows, dpct::queue_ptr stream) {
+    dispatch_reorder_q2_0_ncols<1, false>(vx, nullptr, vy, dst, ncols, nrows, 0, 0, GGML_GLU_OP_SWIGLU, stream);
+}
+
+static void reorder_mul_mat_vec_q2_0_q8_1_sycl_switch_ncols(
+        const void * vx, const void * vy, float * dst,
+        const int ncols, const int nrows, const int ncols_dst,
+        const int stride_col_y_bytes, const int stride_col_dst, dpct::queue_ptr stream) {
+    switch (ncols_dst) {
+        case 1: dispatch_reorder_q2_0_ncols<1, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 2: dispatch_reorder_q2_0_ncols<2, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 3: dispatch_reorder_q2_0_ncols<3, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 4: dispatch_reorder_q2_0_ncols<4, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 5: dispatch_reorder_q2_0_ncols<5, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 6: dispatch_reorder_q2_0_ncols<6, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 7: dispatch_reorder_q2_0_ncols<7, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        case 8: dispatch_reorder_q2_0_ncols<8, false>(vx, nullptr, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, GGML_GLU_OP_SWIGLU, stream); return;
+        default: GGML_ABORT("unsupported ncols_dst=%d for Q2_0 reorder multi-col MMVQ", ncols_dst);
+    }
+}
+
+static bool reorder_mul_mat_vec_q2_0_glu_sycl_switch_ncols(
+        const ggml_glu_op glu_op, const void * vup, const void * vgate, const void * vy, float * dst,
+        const int ncols, const int nrows, const int ncols_dst,
+        const int stride_col_y_bytes, const int stride_col_dst, dpct::queue_ptr stream) {
+    switch (ncols_dst) {
+        case 1: dispatch_reorder_q2_0_ncols<1, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 2: dispatch_reorder_q2_0_ncols<2, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 3: dispatch_reorder_q2_0_ncols<3, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 4: dispatch_reorder_q2_0_ncols<4, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 5: dispatch_reorder_q2_0_ncols<5, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 6: dispatch_reorder_q2_0_ncols<6, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 7: dispatch_reorder_q2_0_ncols<7, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        case 8: dispatch_reorder_q2_0_ncols<8, true>(vup, vgate, vy, dst, ncols, nrows, stride_col_y_bytes, stride_col_dst, glu_op, stream); return true;
+        default: return false;
+    }
+}
+
 static void mul_mat_vec_q2_K_q8_1_sycl(const void *vx, const void *vy,
                                        float *dst, const int ncols,
                                        const int nrows,
@@ -2871,7 +3407,21 @@ void ggml_sycl_op_mul_mat_vec_q(ggml_backend_sycl_context & ctx, const ggml_tens
                 }
                 break;
             case GGML_TYPE_Q2_0:
-                if (i == 0 && src1_ncols > 1 && src1_ncols <= 8) {
+                if ((ggml_tensor_extra_gpu *) dst->src[0]->extra &&
+                    ((ggml_tensor_extra_gpu *) dst->src[0]->extra)->optimized_feature.reorder) {
+                    if (i == 0 && src1_ncols > 1 && src1_ncols <= 8) {
+                        const int stride_col_y_bytes = src1_padded_col_size * q8_1_ts / q8_1_bs;
+                        const int stride_col_dst     = dst->ne[0];
+                        GGML_SYCL_DEBUG("Calling reorder_mul_mat_vec_q2_0_q8_1_sycl_switch_ncols ncols=%d\n", (int)src1_ncols);
+                        reorder_mul_mat_vec_q2_0_q8_1_sycl_switch_ncols(
+                            src0_dd_i, src1_ddq_i, dst_dd_i, ne00, row_diff,
+                            src1_ncols, stride_col_y_bytes, stride_col_dst, stream);
+                        return;
+                    } else {
+                        GGML_SYCL_DEBUG("Calling reorder_mul_mat_vec_q2_0_q8_1_sycl\n");
+                        reorder_mul_mat_vec_q2_0_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
+                    }
+                } else if (i == 0 && src1_ncols > 1 && src1_ncols <= 8) {
                     const int stride_col_y   = src1_padded_col_size / QK8_1;
                     const int stride_col_dst = dst->ne[0];
                     GGML_SYCL_DEBUG("Calling mul_mat_vec_q2_0_q8_1_sycl_switch_ncols ncols=%d\n", (int)src1_ncols);
@@ -5624,6 +6174,9 @@ bool ggml_sycl_mul_mat_vec_q_glu_reorder(enum ggml_type src0_type, enum ggml_glu
         case GGML_TYPE_Q5_K:
             // fusion declines q5_K past 5 columns
             return mul_mat_vec_q_glu_reorder_ncols<GGML_TYPE_Q5_K, 1, 2, 3, 4, 5>(
+                glu_op, vx, vgate, vy, dst, ncols, nrows, ncols_dst, stride_col_y_bytes, stride_col_dst, stream);
+        case GGML_TYPE_Q2_0:
+            return reorder_mul_mat_vec_q2_0_glu_sycl_switch_ncols(
                 glu_op, vx, vgate, vy, dst, ncols, nrows, ncols_dst, stride_col_y_bytes, stride_col_dst, stream);
         case GGML_TYPE_IQ4_XS:
             return mul_mat_vec_q_glu_reorder_ncols<GGML_TYPE_IQ4_XS, 1, 2, 3, 4, 5, 6, 7, 8>(
