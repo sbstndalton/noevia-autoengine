@@ -87,6 +87,11 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
 // true: both H2D copies enqueued, completion events in out[0], out[1]; false: use the legacy exchange
 bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
                                      const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]);
+// Zero-copy direct-host-read allreduce (GGML_SYCL_B50LINK_DIRECT_ADD=1): skips upload queue + H2D memcpy + VRAM scratch.
+bool ggml_sycl_b50link_xchg_allreduce_f32(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          float * out0, float * out1, int64_t nelem, bool use_bf16);
+bool ggml_sycl_b50link_xchg_allreduce_f16(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          sycl::half * out0, sycl::half * out1, int64_t nelem);
 // true once per new relay failure (an exchange whose uploads carried zeros instead of data; the relay waits out
 // stalls and fails only at its hang limit, 30 s by default): the caller fails, so the request fails rather than
 // continuing on invalid numbers; x is legacy-only afterwards. Two callers: the backend's async status right after a

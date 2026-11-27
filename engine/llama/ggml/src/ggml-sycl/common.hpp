@@ -127,6 +127,12 @@ extern int g_ggml_sycl_mmid_q2_0;
 extern int g_ggml_sycl_q2_0_fast;
 extern int g_ggml_sycl_q2_0_reorder;
 extern int g_ggml_sycl_q2_0_glu;
+// GGML_SYCL_B50LINK_DIRECT_ADD (default 0): fuse b50link xchg H2D + add into direct host-USM read kernel on compute queue
+extern int g_ggml_sycl_b50link_direct_add;
+// GGML_SYCL_ALLREDUCE_BF16_MIN (default 32768): element threshold for BF16 wire compression in N=2 SYCL allreduce
+extern int g_ggml_sycl_allreduce_bf16_min;
+// GGML_SYCL_F32_MMV_FAST (default 0): dedicated subgroup-16 float4 F32 MMV kernel for thin matrices (ne01<=1024, ne11<=8)
+extern int g_ggml_sycl_f32_mmv_fast;
 inline bool ggml_sycl_q2_0_reorder_enabled() {
     return g_ggml_sycl_q2_0_fast > 0 && g_ggml_sycl_q2_0_reorder != 0;
 }

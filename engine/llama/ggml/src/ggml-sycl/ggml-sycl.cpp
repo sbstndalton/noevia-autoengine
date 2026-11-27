@@ -148,6 +148,9 @@ int g_ggml_sycl_mmid_q2_0 = 0;
 int g_ggml_sycl_q2_0_fast = 0;
 int g_ggml_sycl_q2_0_reorder = -1;
 int g_ggml_sycl_q2_0_glu = -1;
+int g_ggml_sycl_b50link_direct_add = 0;
+int g_ggml_sycl_allreduce_bf16_min = 32768;
+int g_ggml_sycl_f32_mmv_fast = 0;
 int g_ggml_sycl_mmid_stats = 0;
 int g_ggml_sycl_dynamic_precision = GGML_SYCL_DYNAMIC_PRECISION_DEFAULT;
 int g_ggml_sycl_dynamic_required_precision = GGML_SYCL_DYNAMIC_PRECISION_F32;
@@ -523,6 +526,9 @@ static void ggml_check_sycl() try {
         g_ggml_sycl_q2_0_fast = ggml_sycl_get_env("GGML_SYCL_Q2_0_FAST", 0);
         g_ggml_sycl_q2_0_reorder = ggml_sycl_get_env("GGML_SYCL_Q2_0_REORDER", -1);
         g_ggml_sycl_q2_0_glu = ggml_sycl_get_env("GGML_SYCL_Q2_0_GLU", -1);
+        g_ggml_sycl_b50link_direct_add = ggml_sycl_get_env("GGML_SYCL_B50LINK_DIRECT_ADD", 0);
+        g_ggml_sycl_allreduce_bf16_min = ggml_sycl_get_env("GGML_SYCL_ALLREDUCE_BF16_MIN", 32768);
+        g_ggml_sycl_f32_mmv_fast = ggml_sycl_get_env("GGML_SYCL_F32_MMV_FAST", 0);
         g_ggml_sycl_mmid_stats = ggml_sycl_get_env("GGML_SYCL_MMID_STATS", 0);
         g_ggml_sycl_xmx_gather_shapes = ggml_sycl_get_env("GGML_SYCL_XMX_GATHER_SHAPES", GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT);
         g_ggml_sycl_dynamic_precision =
@@ -671,6 +677,8 @@ static void ggml_check_sycl() try {
                       g_ggml_sycl_q2_0_fast, ggml_sycl_q2_0_reorder_enabled() ? 1 : 0,
                       ggml_sycl_q2_0_glu_enabled() ? 1 : 0);
         GGML_LOG_INFO("  GGML_SYCL_MMID_STATS: %d\n", g_ggml_sycl_mmid_stats);
+        GGML_LOG_INFO("  GGML_SYCL_B50LINK_DIRECT_ADD: %d (bf16_min=%d)\n", g_ggml_sycl_b50link_direct_add, g_ggml_sycl_allreduce_bf16_min);
+        GGML_LOG_INFO("  GGML_SYCL_F32_MMV_FAST: %d\n", g_ggml_sycl_f32_mmv_fast);
         GGML_LOG_INFO("  GGML_SYCL_XMX_GATHER_SHAPES: %d\n", g_ggml_sycl_xmx_gather_shapes);
         GGML_LOG_INFO("  GGML_SYCL_DYNAMIC_PRECISION: %s\n",
                       ggml_sycl_dynamic_precision_names[g_ggml_sycl_dynamic_precision]);
@@ -5647,6 +5655,92 @@ static bool can_use_mul_mat_q(const ggml_tensor * src0, const ggml_tensor * src1
     return src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32;
 }
 
+
+template <int N_COLS>
+static void launch_mul_mat_vec_f32_fast_ncols(
+        const float * vx, const float * vy, float * dst,
+        const int ncols, const int nrows,
+        const int stride_col_y, const int stride_col_dst,
+        dpct::queue_ptr stream) {
+    constexpr int SG = 16;
+    constexpr int NSG = 8;
+    constexpr int WG = SG * NSG; // 128 threads = 8 subgroups per output row
+    const int n4 = ncols >> 2;
+    const sycl::float4 * w4 = reinterpret_cast<const sycl::float4 *>(vx);
+    const sycl::float4 * x4 = reinterpret_cast<const sycl::float4 *>(vy);
+    const int stride_y4 = stride_col_y >> 2;
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<float, 1> smem(sycl::range<1>(NSG * N_COLS), cgh);
+        cgh.parallel_for(
+            sycl::nd_range<1>((size_t) nrows * WG, WG),
+            [=](sycl::nd_item<1> item) [[sycl::reqd_sub_group_size(SG)]] {
+                const int row   = (int) item.get_group(0);
+                const int lid   = (int) item.get_local_id(0);
+                const int sg_id = lid >> 4;
+                const int lane  = lid & 15;
+                auto      sg    = item.get_sub_group();
+
+                const sycl::float4 * wr = w4 + (size_t) row * (size_t) n4;
+                float acc[N_COLS] = {};
+                for (int i = lid; i < n4; i += WG) {
+                    const sycl::float4 wv = wr[i];
+#pragma unroll
+                    for (int c = 0; c < N_COLS; ++c) {
+                        const sycl::float4 xv = x4[(size_t) c * (size_t) stride_y4 + (size_t) i];
+                        acc[c] += wv.x() * xv.x() + wv.y() * xv.y() + wv.z() * xv.z() + wv.w() * xv.w();
+                    }
+                }
+#pragma unroll
+                for (int c = 0; c < N_COLS; ++c) {
+                    const float s = sycl::reduce_over_group(sg, acc[c], sycl::plus<float>());
+                    if (lane == 0) {
+                        smem[sg_id * N_COLS + c] = s;
+                    }
+                }
+                item.barrier(sycl::access::fence_space::local_space);
+                if (sg_id == 0 && lane < N_COLS) {
+                    float total = 0.0f;
+#pragma unroll
+                    for (int k = 0; k < NSG; ++k) {
+                        total += smem[k * N_COLS + lane];
+                    }
+                    dst[(size_t) lane * (size_t) stride_col_dst + (size_t) row] = total;
+                }
+            });
+    });
+}
+
+static bool ggml_sycl_try_mul_mat_vec_f32_fast(
+        ggml_backend_sycl_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+    if (g_ggml_sycl_f32_mmv_fast <= 0) return false;
+    if (src0->type != GGML_TYPE_F32 || src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32) return false;
+    if (!ggml_is_contiguous(src0) || !ggml_is_contiguous(src1)) return false;
+    if (src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1) return false;
+    const int64_t ncols     = src0->ne[0];
+    const int64_t nrows     = src0->ne[1];
+    const int64_t ncols_dst = src1->ne[1];
+    if (ncols_dst < 1 || ncols_dst > 8 || nrows < 1 || nrows > 1024 || (ncols & 3) != 0) return false;
+    if ((((uintptr_t) src0->data & 15u) != 0u) || (((uintptr_t) src1->data & 15u) != 0u)) return false;
+
+    const float * vx = (const float *) src0->data;
+    const float * vy = (const float *) src1->data;
+    float *       d  = (float *) dst->data;
+    const int stride_y   = (int) ncols;
+    const int stride_dst = (int) dst->ne[0];
+    dpct::queue_ptr stream = ctx.stream();
+    switch (ncols_dst) {
+        case 1: launch_mul_mat_vec_f32_fast_ncols<1>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 2: launch_mul_mat_vec_f32_fast_ncols<2>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 3: launch_mul_mat_vec_f32_fast_ncols<3>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 4: launch_mul_mat_vec_f32_fast_ncols<4>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 5: launch_mul_mat_vec_f32_fast_ncols<5>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 6: launch_mul_mat_vec_f32_fast_ncols<6>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 7: launch_mul_mat_vec_f32_fast_ncols<7>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        case 8: launch_mul_mat_vec_f32_fast_ncols<8>(vx, vy, d, (int) ncols, (int) nrows, stride_y, stride_dst, stream); return true;
+        default: return false;
+    }
+}
+
 static void ggml_sycl_mul_mat(ggml_backend_sycl_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
     scope_op_debug_print scope_dbg_print(__func__, dst, /*num_src=*/2);
 
@@ -5743,6 +5837,8 @@ static void ggml_sycl_mul_mat(ggml_backend_sycl_context & ctx, const ggml_tensor
         }
     } else if (use_mul_mat_q) {
         ggml_sycl_op_mul_mat<quantize_q8_1>(ctx, src0, src1, dst, ggml_sycl_op_mul_mat_q);
+    } else if (!split && ggml_sycl_try_mul_mat_vec_f32_fast(ctx, src0, src1, dst)) {
+        return;
     } else {
         ggml_sycl_op_mul_mat<no_quantize_q8_1>(ctx, src0, src1, dst, ggml_sycl_op_mul_mat_sycl);
     }
@@ -9139,6 +9235,10 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     if (tensors[0]->type == GGML_TYPE_F16) {
         sycl::half * f16_out0 = (sycl::half *) tensors[0]->data;
         sycl::half * f16_out1 = (sycl::half *) tensors[1]->data;
+        if (g_ggml_sycl_b50link_direct_add && comm_ctx->xrelay &&
+            ggml_sycl_b50link_xchg_allreduce_f16(comm_ctx->xrelay, q0, q1, f16_out0, f16_out1, nelem)) {
+            return true;
+        }
         sycl::half * f16_tmp0 = (sycl::half *) buf0;
         sycl::half * f16_tmp1 = (sycl::half *) buf1;
 
@@ -9167,9 +9267,14 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
     // cross-device bytes outweigh the 2 extra compress kernels.
     // Below: stay on the FP32 fast path.  Threshold mirrors the CUDA
     // NCCL allreduce pattern for n_backends=2.
-    static constexpr int64_t BF16_THRESHOLD = 32768;
+    const int64_t bf16_threshold = g_ggml_sycl_allreduce_bf16_min > 0 ? g_ggml_sycl_allreduce_bf16_min : 32768;
 
-    if (nelem < BF16_THRESHOLD) {
+    if (g_ggml_sycl_b50link_direct_add && comm_ctx->xrelay &&
+        ggml_sycl_b50link_xchg_allreduce_f32(comm_ctx->xrelay, q0, q1, out0, out1, nelem, nelem >= bf16_threshold)) {
+        return true;
+    }
+
+    if (nelem < bf16_threshold) {
         // b50-link device ring: the same sum, exchanged device-side with no host wait (false = not taken)
         if (comm_ctx->devring && ggml_sycl_b50link_devring_allreduce(comm_ctx->devring, q0, q1, out0, out1, nelem)) {
             return true;

@@ -479,6 +479,229 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
     return true;
 }
 
+bool ggml_sycl_b50link_xchg_allreduce_f32(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          float * out0, float * out1, int64_t nelem, bool use_bf16) {
+    if (!x || x->disabled || nelem <= 0) return false;
+    if (const uint32_t e = x->api.err(x->x); e != 0) {
+        const std::string why = "relay error " + std::to_string(e);
+        xchg_disable(x, why.c_str());
+        return false;
+    }
+    if (x->busy.exchange(true, std::memory_order_acquire)) {
+        xchg_disable(x, "concurrent exchange calls (one compute thread per context is required)");
+        return false;
+    }
+    struct busy_release {
+        std::atomic<bool> & b;
+        ~busy_release() { b.store(false, std::memory_order_release); }
+    } release{ x->busy };
+    const std::thread::id self = std::this_thread::get_id();
+    if (x->owner == std::thread::id()) {
+        x->owner = self;
+    } else if (x->owner != self) {
+        xchg_disable(x, "exchange from a second compute thread (one compute thread per context is required)");
+        return false;
+    }
+    const size_t wire_bytes = (size_t) nelem * (use_bf16 ? sizeof(uint16_t) : sizeof(float));
+    const uint32_t s = x->api.next_slot(x->x);
+    for (int d = 0; d < 2; ++d) {
+        if (x->used[d][s] && x->h2d[d][s].get_info<sycl::info::event::command_execution_status>() !=
+                                 sycl::info::event_command_status::complete) {
+            ++x->guard_waits;
+            x->h2d[d][s].wait();
+        }
+    }
+    xchg_slot_c sl;
+    if (x->api.arm(x->x, wire_bytes, &sl) == 0) return false;
+
+    sycl::event e0, e1;
+    if (!use_bf16) {
+        e0 = q0->memcpy(sl.out[0], out0, wire_bytes);
+        e1 = q1->memcpy(sl.out[1], out1, wire_bytes);
+    } else {
+        auto submit_pack_bf16 = [&](sycl::queue * q, const float * src, void * host_out) {
+            const bool vec4 = (((uintptr_t) src & 15u) == 0u) && (((uintptr_t) host_out & 7u) == 0u) && ((nelem & 3) == 0);
+            return q->submit([&](sycl::handler & h) {
+                if (vec4) {
+                    const size_t n4 = (size_t) (nelem >> 2);
+                    const sycl::float4 * src4 = reinterpret_cast<const sycl::float4 *>(src);
+                    sycl::ushort4 *      dst4 = reinterpret_cast<sycl::ushort4 *>(host_out);
+                    h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                        const sycl::float4 v = src4[i];
+                        dst4[i] = sycl::ushort4(
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.x()) >> 16),
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.y()) >> 16),
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.z()) >> 16),
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.w()) >> 16));
+                    });
+                } else {
+                    uint16_t * dst = reinterpret_cast<uint16_t *>(host_out);
+                    h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                        dst[i] = (uint16_t)(sycl::bit_cast<uint32_t>(src[i]) >> 16);
+                    });
+                }
+            });
+        };
+        e0 = submit_pack_bf16(q0, out0, sl.out[0]);
+        e1 = submit_pack_bf16(q1, out1, sl.out[1]);
+    }
+
+    void * n0 = native_event(e0);
+    void * n1 = native_event(e1);
+    if (!n0 || !n1) {
+        x->api.cancel(x->x, s);
+        xchg_disable(x, "the D2H copies have no native Level Zero events");
+        return false;
+    }
+    x->d2h[0][s] = e0;
+    x->d2h[1][s] = e1;
+    x->api.post(x->x, s, wire_bytes, n0, n1);
+
+    namespace s1 = sycl;
+    using s1::ext::oneapi::level_zero::ownership;
+    sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
+    sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
+
+    sycl::event c0, c1;
+    if (!use_bf16) {
+        auto submit_add_f32 = [&](sycl::queue * q, const sycl::event & go, float * dst, const void * host_inp) {
+            const bool vec4 = (((uintptr_t) dst & 15u) == 0u) && (((uintptr_t) host_inp & 15u) == 0u) && ((nelem & 3) == 0);
+            return q->submit([&](sycl::handler & h) {
+                h.depends_on(go);
+                if (vec4) {
+                    const size_t n4 = (size_t) (nelem >> 2);
+                    sycl::float4 *       dst4 = reinterpret_cast<sycl::float4 *>(dst);
+                    const sycl::float4 * src4 = reinterpret_cast<const sycl::float4 *>(host_inp);
+                    h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                        dst4[i] += src4[i];
+                    });
+                } else {
+                    const float * src = reinterpret_cast<const float *>(host_inp);
+                    h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                        dst[i] += src[i];
+                    });
+                }
+            });
+        };
+        c0 = submit_add_f32(q0, g0, out0, sl.inp[0]);
+        c1 = submit_add_f32(q1, g1, out1, sl.inp[1]);
+    } else {
+        auto submit_add_bf16 = [&](sycl::queue * q, const sycl::event & go, float * dst, const void * host_inp) {
+            const bool vec4 = (((uintptr_t) dst & 15u) == 0u) && (((uintptr_t) host_inp & 7u) == 0u) && ((nelem & 3) == 0);
+            return q->submit([&](sycl::handler & h) {
+                h.depends_on(go);
+                if (vec4) {
+                    const size_t n4 = (size_t) (nelem >> 2);
+                    sycl::float4 *        dst4 = reinterpret_cast<sycl::float4 *>(dst);
+                    const sycl::ushort4 * src4 = reinterpret_cast<const sycl::ushort4 *>(host_inp);
+                    h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                        const sycl::ushort4 p = src4[i];
+                        const sycl::float4  v(
+                            sycl::bit_cast<float>((uint32_t) p.x() << 16),
+                            sycl::bit_cast<float>((uint32_t) p.y() << 16),
+                            sycl::bit_cast<float>((uint32_t) p.z() << 16),
+                            sycl::bit_cast<float>((uint32_t) p.w() << 16));
+                        dst4[i] += v;
+                    });
+                } else {
+                    const uint16_t * src = reinterpret_cast<const uint16_t *>(host_inp);
+                    h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                        dst[i] += sycl::bit_cast<float>((uint32_t) src[i] << 16);
+                    });
+                }
+            });
+        };
+        c0 = submit_add_bf16(q0, g0, out0, sl.inp[0]);
+        c1 = submit_add_bf16(q1, g1, out1, sl.inp[1]);
+    }
+    x->h2d[0][s] = c0;
+    x->h2d[1][s] = c1;
+    x->used[0][s] = x->used[1][s] = true;
+    return true;
+}
+
+bool ggml_sycl_b50link_xchg_allreduce_f16(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          sycl::half * out0, sycl::half * out1, int64_t nelem) {
+    if (!x || x->disabled || nelem <= 0) return false;
+    if (const uint32_t e = x->api.err(x->x); e != 0) {
+        const std::string why = "relay error " + std::to_string(e);
+        xchg_disable(x, why.c_str());
+        return false;
+    }
+    if (x->busy.exchange(true, std::memory_order_acquire)) {
+        xchg_disable(x, "concurrent exchange calls (one compute thread per context is required)");
+        return false;
+    }
+    struct busy_release {
+        std::atomic<bool> & b;
+        ~busy_release() { b.store(false, std::memory_order_release); }
+    } release{ x->busy };
+    const std::thread::id self = std::this_thread::get_id();
+    if (x->owner == std::thread::id()) {
+        x->owner = self;
+    } else if (x->owner != self) {
+        xchg_disable(x, "exchange from a second compute thread (one compute thread per context is required)");
+        return false;
+    }
+    const size_t wire_bytes = (size_t) nelem * sizeof(sycl::half);
+    const uint32_t s = x->api.next_slot(x->x);
+    for (int d = 0; d < 2; ++d) {
+        if (x->used[d][s] && x->h2d[d][s].get_info<sycl::info::event::command_execution_status>() !=
+                                 sycl::info::event_command_status::complete) {
+            ++x->guard_waits;
+            x->h2d[d][s].wait();
+        }
+    }
+    xchg_slot_c sl;
+    if (x->api.arm(x->x, wire_bytes, &sl) == 0) return false;
+
+    sycl::event e0 = q0->memcpy(sl.out[0], out0, wire_bytes);
+    sycl::event e1 = q1->memcpy(sl.out[1], out1, wire_bytes);
+    void * n0 = native_event(e0);
+    void * n1 = native_event(e1);
+    if (!n0 || !n1) {
+        x->api.cancel(x->x, s);
+        xchg_disable(x, "the D2H copies have no native Level Zero events");
+        return false;
+    }
+    x->d2h[0][s] = e0;
+    x->d2h[1][s] = e1;
+    x->api.post(x->x, s, wire_bytes, n0, n1);
+
+    namespace s1 = sycl;
+    using s1::ext::oneapi::level_zero::ownership;
+    sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
+    sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
+
+    auto submit_add_f16 = [&](sycl::queue * q, const sycl::event & go, sycl::half * dst, const void * host_inp) {
+        const bool vec4 = (((uintptr_t) dst & 7u) == 0u) && (((uintptr_t) host_inp & 7u) == 0u) && ((nelem & 3) == 0);
+        return q->submit([&](sycl::handler & h) {
+            h.depends_on(go);
+            if (vec4) {
+                const size_t n4 = (size_t) (nelem >> 2);
+                sycl::half4 *       dst4 = reinterpret_cast<sycl::half4 *>(dst);
+                const sycl::half4 * src4 = reinterpret_cast<const sycl::half4 *>(host_inp);
+                h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                    const sycl::float4 a = dst4[i].convert<float, sycl::rounding_mode::automatic>();
+                    const sycl::float4 b = src4[i].convert<float, sycl::rounding_mode::automatic>();
+                    dst4[i] = (a + b).convert<sycl::half, sycl::rounding_mode::automatic>();
+                });
+            } else {
+                const sycl::half * src = reinterpret_cast<const sycl::half *>(host_inp);
+                h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                    dst[i] = (sycl::half)((float) dst[i] + (float) src[i]);
+                });
+            }
+        });
+    };
+    sycl::event c0 = submit_add_f16(q0, g0, out0, sl.inp[0]);
+    sycl::event c1 = submit_add_f16(q1, g1, out1, sl.inp[1]);
+    x->h2d[0][s] = c0;
+    x->h2d[1][s] = c1;
+    x->used[0][s] = x->used[1][s] = true;
+    return true;
+}
+
 ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::queue * q1) {
     const char * on = std::getenv("GGML_SYCL_B50LINK");
     const bool overlap = on && std::strcmp(on, "3") == 0;
