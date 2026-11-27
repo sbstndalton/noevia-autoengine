@@ -1457,6 +1457,839 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
     }
 }
 
+// Wave-balanced KH=32 (TK=32, NR16=1, NSG=8, grf_size<128>) FP16 DPAS Flash Attention for D=128, R<=16.
+// Inspired by Basalt #730: higher wave occupancy on Xe2 + SLM bias_table preload + single bias_indices load per key.
+static void fattn_dpas_f16_wave32_kernel(const fa_dpas_params p, const int nkvh, const int ne03, dpct::queue_ptr stream) {
+    constexpr int D        = 128;
+    constexpr int RMAX     = 16;
+    constexpr int RTMAX    = 2;
+    constexpr int KG       = 2;
+    constexpr int TK       = 32;       // KH = 32 keys per tile
+    constexpr int NB       = D / 16;   // 8
+    constexpr int NSG      = 8;
+    constexpr int WG       = NSG * 16; // 128 threads
+    constexpr int DPS      = D / NSG;  // 16 head dims per sub-group in P.V
+    constexpr int XT       = DPS / 8;  // 2
+    constexpr int S_STRIDE = TK + 8;   // 40 floats
+    constexpr int PS       = 2 * S_STRIDE; // 80 f16s (5 fa_dpas_int8s)
+    constexpr int RW       = D / 2;    // 64 dwords per f16 row
+    constexpr int SW       = RW + 1;   // 65 dwords (bank-conflict free)
+    constexpr int RV       = RW / 4;   // 16 uint4s per row
+    constexpr int NV       = TK * RV;  // 512 uint4s
+    constexpr int PER      = NV / WG;  // 4 uint4s per thread
+    constexpr int BIAS_SLM_CAP = 2048;
+
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<fa_dpas_short8, 1> sQ(sycl::range<1>(RTMAX * NB * 16), cgh);
+        sycl::local_accessor<fa_dpas_int8, 1>   sP(sycl::range<1>(RMAX * PS / 16), cgh);
+        sycl::local_accessor<float, 1>          sPart(sycl::range<1>(4 * RMAX * S_STRIDE), cgh);
+        sycl::local_accessor<float, 1>          sM(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<float, 1>          sL(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<float, 1>          sA(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<uint32_t, 1>       sKV(sycl::range<1>(TK * SW), cgh);
+        sycl::local_accessor<float, 1>          sBias(sycl::range<1>(BIAS_SLM_CAP), cgh);
+
+        const sycl::nd_range<3> ndr(sycl::range<3>((size_t) ne03 * p.nqc, nkvh, (size_t) p.nsplit * WG),
+                                    sycl::range<3>(1, 1, WG));
+        auto kern = [=](sycl::nd_item<3> it) [[sycl::reqd_sub_group_size(16)]] {
+            const int tid   = it.get_local_id(2);
+            const int split = it.get_group(2);
+            const int kvh   = it.get_group(1);
+            const int seq   = it.get_group(0) / p.nqc;
+            const int c0    = (it.get_group(0) % p.nqc) * p.nq;
+            const int G     = p.G;
+            const int R     = p.nq * G;
+            const int RT    = (R + 7) / 8;
+            auto      sg    = it.get_sub_group();
+            const int w     = tid / 16;
+            const int lane  = tid % 16;
+            short *   sQs   = (short *) &sQ[0];
+            short *   sPs   = (short *) &sP[0];
+            float *   sSf   = (float *) &sP[0];
+
+            // Pack scaled Q to f16 in SLM
+            for (int e = tid; e < RT * 8 * NB; e += WG) {
+                const int  r    = e / NB;
+                const int  b    = e % NB;
+                const int  c    = c0 + r / G;
+                const bool real = r < R && c < p.ne01;
+                const float * qr = (const float *) (p.Q + seq * p.nb03 + (int64_t) (real ? c : 0) * p.nb01 +
+                                                    (int64_t) (kvh * G + (real ? r % G : 0)) * p.nb02) + b * 16;
+                const int t = r / 8;
+                const int m = r % 8;
+#pragma unroll
+                for (int l = 0; l < 16; ++l) {
+                    const float val = real ? qr[l] * p.scale : 0.0f;
+                    sQs[((t * NB + b) * 16 + l) * 8 + m] = (short) sycl::bit_cast<uint16_t>(sycl::half(val));
+                }
+            }
+            for (int e = tid; e < RMAX * PS; e += WG) {
+                sPs[e] = 0;
+            }
+            if (tid < RMAX) {
+                const bool sink = p.sinks && split == 0 && tid < R;
+                sM[tid] = sink ? p.sinks[kvh * G + tid % G] : FA_DPAS_MINF;
+                sL[tid] = sink ? 1.0f : 0.0f;
+                sA[tid] = 1.0f;
+            }
+
+            // Preload indexed bias table into SLM once per WG (768 B for Inkling 2)
+            const bool use_slm_bias = (p.bias_table != nullptr) && (R * p.bias_nbins <= BIAS_SLM_CAP);
+            if (use_slm_bias) {
+                const int total_bias = R * p.bias_nbins;
+                for (int e = tid; e < total_bias; e += WG) {
+                    const int r   = e / p.bias_nbins;
+                    const int bin = e % p.bias_nbins;
+                    const int c   = c0 + r / G;
+                    if (c < p.ne01) {
+                        const int h = kvh * G + r % G;
+                        const int64_t qf = (int64_t) seq * p.ne01 + c;
+                        sBias[e] = p.bias_table[(qf * p.ne02 + h) * p.bias_nbins + bin];
+                    } else {
+                        sBias[e] = 0.0f;
+                    }
+                }
+            }
+            it.barrier(sycl::access::fence_space::local_space);
+
+            const int          kv_lim  = p.d_kv_limit ? sycl::min(*p.d_kv_limit, p.ne11) : p.ne11;
+            const int          chunk   = p.d_kv_limit ? (((((kv_lim + TK - 1) / TK) + p.nsplit - 1) / p.nsplit) * TK) : p.chunk;
+            const int          k_begin = split * chunk;
+            const int          k_end   = sycl::min(k_begin + chunk, kv_lim);
+            const char *       Kh      = p.K + seq * p.nb13 + kvh * p.nb12;
+            const char *       Vh      = p.V + seq * p.nb23 + kvh * p.nb22;
+            const sycl::half * mrow    = p.mask ? (const sycl::half *) (p.mask + (seq % p.ne33) * p.nb33) : nullptr;
+
+            fa_dpas_float8 o[XT];
+#pragma unroll
+            for (int x = 0; x < XT; ++x) {
+                o[x] = 0.0f;
+            }
+
+            auto stage = [&](const char * base, int64_t nb, int t0) {
+                sycl::uint4 v[PER];
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int j   = t0 + key < k_end ? t0 + key : k_begin;
+                    v[i] = ((const sycl::uint4 *) (base + (int64_t) j * nb))[q];
+                }
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int off = key * SW + 4 * q;
+                    sKV[off + 0] = v[i][0];
+                    sKV[off + 1] = v[i][1];
+                    sKV[off + 2] = v[i][2];
+                    sKV[off + 3] = v[i][3];
+                }
+            };
+
+            auto prefetch_rows = [&](const char * base, int64_t nb, int t0) {
+                constexpr int NL = RW * 4 / 64;
+                for (int e = tid; e < TK * NL; e += WG) {
+                    const int j = t0 + e / NL;
+                    if (j < k_end) {
+                        char * pa = const_cast<char *>(base) + (int64_t) j * nb + (e % NL) * 64;
+                        sycl::ext::oneapi::experimental::prefetch(pa, sycl::ext::oneapi::experimental::properties{ sycl::ext::oneapi::experimental::prefetch_hint_L1 });
+                    }
+                }
+            };
+
+            const int kg_q = w & 1;   // 0..1 (16 keys each)
+            const int part = w >> 1;  // 0..3 (2 blocks of 16 dims each = 32 dims)
+            const int b0   = part * 2;
+            const int kk_q = kg_q * 16 + lane;
+
+            for (int t0 = k_begin; t0 < k_end; t0 += TK) {
+                stage(Kh, p.nb11, t0);
+                it.barrier(sycl::access::fence_space::local_space);
+                prefetch_rows(Vh, p.nb21, t0);
+
+                // S = Q K^T across all 8 subgroups (KG=2 x 4 NB-parts)
+                fa_dpas_float8 s[RTMAX];
+#pragma unroll
+                for (int t = 0; t < RTMAX; ++t) {
+                    s[t] = 0.0f;
+                }
+#pragma unroll
+                for (int bi = 0; bi < 2; ++bi) {
+                    const int b = b0 + bi;
+                    const int kbase = kk_q * SW + b * 8;
+                    const fa_dpas_int8 bv = {
+                        (int) sKV[kbase + 0], (int) sKV[kbase + 1], (int) sKV[kbase + 2], (int) sKV[kbase + 3],
+                        (int) sKV[kbase + 4], (int) sKV[kbase + 5], (int) sKV[kbase + 6], (int) sKV[kbase + 7]
+                    };
+#pragma unroll
+                    for (int t = 0; t < RTMAX; ++t) {
+                        if (t < RT) {
+                            fa_dpas_f16(sQ[(t * NB + b) * 16 + lane], bv, s[t]);
+                        }
+                    }
+                }
+#pragma unroll
+                for (int t = 0; t < RTMAX; ++t) {
+                    if (t < RT) {
+#pragma unroll
+                        for (int m = 0; m < 8; ++m) {
+                            const int r = t * 8 + m;
+                            if (r < R) {
+                                sPart[(part * RMAX + r) * S_STRIDE + kk_q] = s[t][m];
+                            }
+                        }
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                // Reduce 4 NB-parts + add mask + indexed bias (bias_indices loaded ONCE per (c, j))
+                if (part == 0) {
+                    const int  j  = t0 + kk_q;
+                    const bool jv = j < k_end;
+                    for (int cl = 0; cl < p.nq; ++cl) {
+                        const int  c  = c0 + cl;
+                        const bool ok = jv && c < p.ne01;
+                        const float mv_mask = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                        int32_t bin = 0;
+                        const int64_t qf = (int64_t) seq * p.ne01 + c;
+                        if (ok && p.bias_table) {
+                            bin = p.bias_indices[qf * p.bias_nkv + j];
+                        }
+                        for (int g = 0; g < G; ++g) {
+                            const int r = cl * G + g;
+                            if (r < R) {
+                                const float sum =
+                                    sPart[(0 * RMAX + r) * S_STRIDE + kk_q] +
+                                    sPart[(1 * RMAX + r) * S_STRIDE + kk_q] +
+                                    sPart[(2 * RMAX + r) * S_STRIDE + kk_q] +
+                                    sPart[(3 * RMAX + r) * S_STRIDE + kk_q];
+                                float mv = mv_mask;
+                                if (ok && p.bias_table) {
+                                    mv += use_slm_bias ? sBias[r * p.bias_nbins + bin]
+                                                       : p.bias_table[(qf * p.ne02 + (kvh * G + g)) * p.bias_nbins + bin];
+                                }
+                                sSf[r * S_STRIDE + kk_q] = ok ? (sum + mv) : -INFINITY;
+                            }
+                        }
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                // Overlap V global loads with online softmax
+                sycl::uint4 v_stage[PER];
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int j   = t0 + key < k_end ? t0 + key : k_begin;
+                    v_stage[i] = ((const sycl::uint4 *) (Vh + (int64_t) j * p.nb21))[q];
+                }
+
+                // Online softmax per row -> P (in-place over S)
+                for (int r = w; r < R; r += NSG) {
+                    float sv[KG];
+                    float mt = -INFINITY;
+#pragma unroll
+                    for (int i = 0; i < KG; ++i) {
+                        sv[i] = sSf[r * S_STRIDE + i * 16 + lane];
+                        mt    = sycl::fmax(mt, sv[i]);
+                    }
+                    mt = sycl::reduce_over_group(sg, mt, sycl::maximum<float>());
+                    const float m_old = sM[r];
+                    const float m_new = sycl::fmax(m_old, mt);
+                    float       lt    = 0.0f;
+#pragma unroll
+                    for (int i = 0; i < KG; ++i) {
+                        const float pv = sycl::native::exp(sv[i] - m_new);
+                        sPs[r * PS + i * 16 + lane] = (short) sycl::bit_cast<uint16_t>(sycl::half(pv));
+                        lt += pv;
+                    }
+                    lt = sycl::reduce_over_group(sg, lt, sycl::plus<float>());
+                    if (lane == 0) {
+                        const float a = sycl::native::exp(m_old - m_new);
+                        sA[r] = a;
+                        sL[r] = sL[r] * a + lt;
+                        sM[r] = m_new;
+                    }
+                }
+
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int off = key * SW + 4 * q;
+                    sKV[off + 0] = v_stage[i][0];
+                    sKV[off + 1] = v_stage[i][1];
+                    sKV[off + 2] = v_stage[i][2];
+                    sKV[off + 3] = v_stage[i][3];
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+                prefetch_rows(Kh, p.nb11, t0 + TK);
+
+                // O^T = diag(alpha) O^T + V^T P^T (NR16 = 1, all 8 subgroups active on DPS=16)
+                const float a = sA[lane];
+#pragma unroll
+                for (int x = 0; x < XT; ++x) {
+                    o[x] *= a;
+                }
+#pragma unroll
+                for (int kg = 0; kg < KG; ++kg) {
+                    const int  kk = kg * 16 + lane;
+                    const int  j  = t0 + kk;
+                    const bool jv = j < k_end;
+                    fa_dpas_short8 va[XT];
+#pragma unroll
+                    for (int x = 0; x < XT; ++x) {
+                        if (jv) {
+                            const int vbase = kk * SW + (w * DPS + x * 8) / 2;
+                            const uint32_t w0 = sKV[vbase + 0];
+                            const uint32_t w1 = sKV[vbase + 1];
+                            const uint32_t w2 = sKV[vbase + 2];
+                            const uint32_t w3 = sKV[vbase + 3];
+                            va[x] = {
+                                (short) (w0 & 0xFFFFu), (short) (w0 >> 16),
+                                (short) (w1 & 0xFFFFu), (short) (w1 >> 16),
+                                (short) (w2 & 0xFFFFu), (short) (w2 >> 16),
+                                (short) (w3 & 0xFFFFu), (short) (w3 >> 16)
+                            };
+                        } else {
+                            va[x] = 0;
+                        }
+                    }
+                    const fa_dpas_int8 pb = sP[(lane * PS + kg * 16) / 16];
+#pragma unroll
+                    for (int x = 0; x < XT; ++x) {
+                        fa_dpas_f16(va[x], pb, o[x]);
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+            }
+
+            const int r = lane;
+            const int c = c0 + r / G;
+            if (r < R && c < p.ne01) {
+                const int64_t jdu = ((int64_t) seq * p.ne01 + c) * p.ne02 + kvh * G + r % G;
+                const float   l   = sL[r];
+#pragma unroll
+                for (int x = 0; x < XT; ++x) {
+#pragma unroll
+                    for (int m = 0; m < 8; ++m) {
+                        const int d = w * DPS + x * 8 + m;
+                        if (p.nsplit == 1) {
+                            p.dst[jdu * p.dst_stride + d] = l > 0.0f ? o[x][m] / l : 0.0f;
+                            if (p.return_lse && w == 0 && x == 0 && m == 0) {
+                                p.dst[jdu * p.dst_stride + D]     = l > 0.0f ? (sM[r] + sycl::log(l)) : -1.0e30f;
+                                p.dst[jdu * p.dst_stride + D + 1] = 0.0f;
+                            }
+                        } else {
+                            p.parts[(jdu * p.nsplit + split) * D + d] = o[x][m];
+                        }
+                    }
+                }
+            }
+            if (p.nsplit > 1 && tid < R && c0 + tid / G < p.ne01) {
+                const int64_t jdu = ((int64_t) seq * p.ne01 + c0 + tid / G) * p.ne02 + kvh * G + tid % G;
+                p.meta[jdu * p.nsplit + split] = sycl::float2(sM[tid], sL[tid]);
+            }
+        };
+        cgh.parallel_for(ndr, sycl::ext::oneapi::experimental::properties{ sycl::ext::intel::experimental::grf_size<128> }, kern);
+    });
+}
+
+// Deep full-attention FP16 DPAS kernel (D=128, NR16=1, KG=8, TK=128, NSG=16, grf_size<128>):
+// Keeps TK=128 minimal barrier rate (3/128 keys) while halving RMAX to 16 (2x Xe2 occupancy),
+// preloading indexed bias_table into SLM (768 B), loading bias_indices once per (c, j),
+// and wave-balancing nsplit across all Xe2 cores at 49K+.
+static void fattn_dpas_f16_deep128_kernel(const fa_dpas_params p, const int nkvh, const int ne03, dpct::queue_ptr stream) {
+    constexpr int D        = 128;
+    constexpr int RMAX     = 16;
+    constexpr int RTMAX    = 2;
+    constexpr int KG       = 8;
+    constexpr int TK       = 128;
+    constexpr int NB       = D / 16;           // 8
+    constexpr int NSG      = FA_DPAS_NSG;      // 16
+    constexpr int WG       = FA_DPAS_WG;       // 256
+    constexpr int DPS      = D / NSG;          // 8
+    constexpr int S_STRIDE = TK + 8;           // 136 floats
+    constexpr int PS       = 2 * S_STRIDE;     // 272 f16s (17 fa_dpas_int8s)
+    constexpr int RW       = D / 2;            // 64 dwords per f16 row
+    constexpr int SW       = RW + 1;           // 65 dwords
+    constexpr int RV       = RW / 4;           // 16 uint4s per row
+    constexpr int NV       = TK * RV;          // 2048 uint4s
+    constexpr int PER      = NV / WG;          // 8 uint4s per thread
+    constexpr int BIAS_SLM_CAP = 2048;
+
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<fa_dpas_short8, 1> sQ(sycl::range<1>(RTMAX * NB * 16), cgh);
+        sycl::local_accessor<fa_dpas_int8, 1>   sP(sycl::range<1>(RMAX * PS / 16), cgh);
+        sycl::local_accessor<float, 1>          sM(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<float, 1>          sL(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<float, 1>          sA(sycl::range<1>(RMAX), cgh);
+        sycl::local_accessor<uint32_t, 1>       sKV(sycl::range<1>(TK * SW), cgh);
+        sycl::local_accessor<float, 1>          sBias(sycl::range<1>(BIAS_SLM_CAP), cgh);
+
+        const sycl::nd_range<3> ndr(sycl::range<3>((size_t) ne03 * p.nqc, nkvh, (size_t) p.nsplit * WG),
+                                    sycl::range<3>(1, 1, WG));
+        auto kern = [=](sycl::nd_item<3> it) [[sycl::reqd_sub_group_size(16)]] {
+            const int tid   = it.get_local_id(2);
+            const int split = it.get_group(2);
+            const int kvh   = it.get_group(1);
+            const int seq   = it.get_group(0) / p.nqc;
+            const int c0    = (it.get_group(0) % p.nqc) * p.nq;
+            const int G     = p.G;
+            const int R     = p.nq * G;
+            const int RT    = (R + 7) / 8;
+            auto      sg    = it.get_sub_group();
+            const int w     = tid / 16;
+            const int lane  = tid % 16;
+            short *   sQs   = (short *) &sQ[0];
+            short *   sPs   = (short *) &sP[0];
+            float *   sSf   = (float *) &sP[0];
+
+            for (int e = tid; e < RT * 8 * NB; e += WG) {
+                const int  r    = e / NB;
+                const int  b    = e % NB;
+                const int  c    = c0 + r / G;
+                const bool real = r < R && c < p.ne01;
+                const float * qr = (const float *) (p.Q + seq * p.nb03 + (int64_t) (real ? c : 0) * p.nb01 +
+                                                    (int64_t) (kvh * G + (real ? r % G : 0)) * p.nb02) + b * 16;
+                const int t = r / 8;
+                const int m = r % 8;
+#pragma unroll
+                for (int l = 0; l < 16; ++l) {
+                    const float val = real ? qr[l] * p.scale : 0.0f;
+                    sQs[((t * NB + b) * 16 + l) * 8 + m] = (short) sycl::bit_cast<uint16_t>(sycl::half(val));
+                }
+            }
+            for (int e = tid; e < RMAX * PS; e += WG) {
+                sPs[e] = 0;
+            }
+            if (tid < RMAX) {
+                const bool sink = p.sinks && split == 0 && tid < R;
+                sM[tid] = sink ? p.sinks[kvh * G + tid % G] : FA_DPAS_MINF;
+                sL[tid] = sink ? 1.0f : 0.0f;
+                sA[tid] = 1.0f;
+            }
+            const bool use_slm_bias = (p.bias_table != nullptr) && (R * p.bias_nbins <= BIAS_SLM_CAP);
+            if (use_slm_bias) {
+                const int total_bias = R * p.bias_nbins;
+                for (int e = tid; e < total_bias; e += WG) {
+                    const int r   = e / p.bias_nbins;
+                    const int bin = e % p.bias_nbins;
+                    const int c   = c0 + r / G;
+                    if (c < p.ne01) {
+                        const int h = kvh * G + r % G;
+                        const int64_t qf = (int64_t) seq * p.ne01 + c;
+                        sBias[e] = p.bias_table[(qf * p.ne02 + h) * p.bias_nbins + bin];
+                    } else {
+                        sBias[e] = 0.0f;
+                    }
+                }
+            }
+            it.barrier(sycl::access::fence_space::local_space);
+
+            const int          kv_lim  = p.d_kv_limit ? sycl::min(*p.d_kv_limit, p.ne11) : p.ne11;
+            const int          chunk   = p.d_kv_limit ? (((((kv_lim + TK - 1) / TK) + p.nsplit - 1) / p.nsplit) * TK) : p.chunk;
+            const int          k_begin = split * chunk;
+            const int          k_end   = sycl::min(k_begin + chunk, kv_lim);
+            const char *       Kh      = p.K + seq * p.nb13 + kvh * p.nb12;
+            const char *       Vh      = p.V + seq * p.nb23 + kvh * p.nb22;
+            const sycl::half * mrow    = p.mask ? (const sycl::half *) (p.mask + (seq % p.ne33) * p.nb33) : nullptr;
+
+            fa_dpas_float8 o = 0.0f;
+
+            auto stage = [&](const char * base, int64_t nb, int t0) {
+                sycl::uint4 v[PER];
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int j   = t0 + key < k_end ? t0 + key : k_begin;
+                    v[i] = ((const sycl::uint4 *) (base + (int64_t) j * nb))[q];
+                }
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int off = key * SW + 4 * q;
+                    sKV[off + 0] = v[i][0];
+                    sKV[off + 1] = v[i][1];
+                    sKV[off + 2] = v[i][2];
+                    sKV[off + 3] = v[i][3];
+                }
+            };
+
+            auto prefetch_rows = [&](const char * base, int64_t nb, int t0) {
+                constexpr int NL = RW * 4 / 64;
+                for (int e = tid; e < TK * NL; e += WG) {
+                    const int j = t0 + e / NL;
+                    if (j < k_end) {
+                        char * pa = const_cast<char *>(base) + (int64_t) j * nb + (e % NL) * 64;
+                        sycl::ext::oneapi::experimental::prefetch(pa, sycl::ext::oneapi::experimental::properties{ sycl::ext::oneapi::experimental::prefetch_hint_L1 });
+                    }
+                }
+            };
+
+            for (int t0 = k_begin; t0 < k_end; t0 += TK) {
+                stage(Kh, p.nb11, t0);
+                it.barrier(sycl::access::fence_space::local_space);
+                prefetch_rows(Vh, p.nb21, t0);
+
+                if (w < KG * RT) {
+                    const int  kg = w % KG;
+                    const int  t  = w / KG;
+                    const int  kk = kg * 16 + lane;
+                    const int  j  = t0 + kk;
+                    const bool jv = j < k_end;
+                    fa_dpas_float8 s = 0.0f;
+#pragma unroll
+                    for (int b = 0; b < NB; ++b) {
+                        const int kbase = kk * SW + b * 8;
+                        const fa_dpas_int8 bv = {
+                            (int) sKV[kbase + 0], (int) sKV[kbase + 1], (int) sKV[kbase + 2], (int) sKV[kbase + 3],
+                            (int) sKV[kbase + 4], (int) sKV[kbase + 5], (int) sKV[kbase + 6], (int) sKV[kbase + 7]
+                        };
+                        fa_dpas_f16(sQ[(t * NB + b) * 16 + lane], bv, s);
+                    }
+                    int     last_c      = -1;
+                    float   cached_mask = 0.0f;
+                    int32_t cached_bin  = 0;
+#pragma unroll
+                    for (int m = 0; m < 8; ++m) {
+                        const int r = t * 8 + m;
+                        if (r < R) {
+                            const int  c  = c0 + r / G;
+                            const bool ok = jv && c < p.ne01;
+                            if (c != last_c) {
+                                last_c = c;
+                                cached_mask = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                if (ok && p.bias_table) {
+                                    const int64_t qf = (int64_t) seq * p.ne01 + c;
+                                    cached_bin = p.bias_indices[qf * p.bias_nkv + j];
+                                }
+                            }
+                            float mv = cached_mask;
+                            if (ok && p.bias_table) {
+                                if (use_slm_bias) {
+                                    mv += sBias[r * p.bias_nbins + cached_bin];
+                                } else {
+                                    const int64_t qf = (int64_t) seq * p.ne01 + c;
+                                    mv += p.bias_table[(qf * p.ne02 + (kvh * G + r % G)) * p.bias_nbins + cached_bin];
+                                }
+                            }
+                            sSf[r * S_STRIDE + kk] = ok ? (s[m] + mv) : -INFINITY;
+                        }
+                    }
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+
+                sycl::uint4 v_stage[PER];
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int j   = t0 + key < k_end ? t0 + key : k_begin;
+                    v_stage[i] = ((const sycl::uint4 *) (Vh + (int64_t) j * p.nb21))[q];
+                }
+
+                if (w < R) {
+                    const int r = w;
+                    float sv[KG];
+                    float mt = -INFINITY;
+#pragma unroll
+                    for (int i = 0; i < KG; ++i) {
+                        sv[i] = sSf[r * S_STRIDE + i * 16 + lane];
+                        mt    = sycl::fmax(mt, sv[i]);
+                    }
+                    mt = sycl::reduce_over_group(sg, mt, sycl::maximum<float>());
+                    const float m_old = sM[r];
+                    const float m_new = sycl::fmax(m_old, mt);
+                    float       lt    = 0.0f;
+#pragma unroll
+                    for (int i = 0; i < KG; ++i) {
+                        const float pv = sycl::native::exp(sv[i] - m_new);
+                        sPs[r * PS + i * 16 + lane] = (short) sycl::bit_cast<uint16_t>(sycl::half(pv));
+                        lt += pv;
+                    }
+                    lt = sycl::reduce_over_group(sg, lt, sycl::plus<float>());
+                    if (lane == 0) {
+                        const float a = sycl::native::exp(m_old - m_new);
+                        sA[r] = a;
+                        sL[r] = sL[r] * a + lt;
+                        sM[r] = m_new;
+                    }
+                }
+
+#pragma unroll
+                for (int i = 0; i < PER; ++i) {
+                    const int e   = tid + i * WG;
+                    const int key = e / RV;
+                    const int q   = e - key * RV;
+                    const int off = key * SW + 4 * q;
+                    sKV[off + 0] = v_stage[i][0];
+                    sKV[off + 1] = v_stage[i][1];
+                    sKV[off + 2] = v_stage[i][2];
+                    sKV[off + 3] = v_stage[i][3];
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+                prefetch_rows(Kh, p.nb11, t0 + TK);
+
+                o *= sA[lane];
+#pragma unroll 1
+                for (int kg = 0; kg < KG; ++kg) {
+                    const int  kk = kg * 16 + lane;
+                    const int  j  = t0 + kk;
+                    const bool jv = j < k_end;
+                    fa_dpas_short8 va;
+                    if (jv) {
+                        const int vbase = kk * SW + (w * DPS) / 2;
+                        const uint32_t w0 = sKV[vbase + 0];
+                        const uint32_t w1 = sKV[vbase + 1];
+                        const uint32_t w2 = sKV[vbase + 2];
+                        const uint32_t w3 = sKV[vbase + 3];
+                        va = {
+                            (short) (w0 & 0xFFFFu), (short) (w0 >> 16),
+                            (short) (w1 & 0xFFFFu), (short) (w1 >> 16),
+                            (short) (w2 & 0xFFFFu), (short) (w2 >> 16),
+                            (short) (w3 & 0xFFFFu), (short) (w3 >> 16)
+                        };
+                    } else {
+                        va = 0;
+                    }
+                    const fa_dpas_int8 pb = sP[(lane * PS + kg * 16) / 16];
+                    fa_dpas_f16(va, pb, o);
+                }
+                it.barrier(sycl::access::fence_space::local_space);
+            }
+
+            const int r = lane;
+            const int c = c0 + r / G;
+            if (r < R && c < p.ne01) {
+                const int64_t jdu = ((int64_t) seq * p.ne01 + c) * p.ne02 + kvh * G + r % G;
+                const float   l   = sL[r];
+#pragma unroll
+                for (int m = 0; m < 8; ++m) {
+                    const int d = w * DPS + m;
+                    if (p.nsplit == 1) {
+                        p.dst[jdu * p.dst_stride + d] = l > 0.0f ? o[m] / l : 0.0f;
+                        if (p.return_lse && w == 0 && m == 0) {
+                            p.dst[jdu * p.dst_stride + D]     = l > 0.0f ? (sM[r] + sycl::log(l)) : -1.0e30f;
+                            p.dst[jdu * p.dst_stride + D + 1] = 0.0f;
+                        }
+                    } else {
+                        p.parts[(jdu * p.nsplit + split) * D + d] = o[m];
+                    }
+                }
+            }
+            if (p.nsplit > 1 && tid < R && c0 + tid / G < p.ne01) {
+                const int64_t jdu = ((int64_t) seq * p.ne01 + c0 + tid / G) * p.ne02 + kvh * G + tid % G;
+                p.meta[jdu * p.nsplit + split] = sycl::float2(sM[tid], sL[tid]);
+            }
+        };
+        cgh.parallel_for(ndr, sycl::ext::oneapi::experimental::properties{ sycl::ext::intel::experimental::grf_size<128> }, kern);
+    });
+}
+
+static void fattn_dpas_f16_deep128_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit, int wave_mult) {
+    constexpr int D  = 128;
+    constexpr int TK = 128;
+
+    const ggml_tensor * Q    = dst->src[0];
+    const ggml_tensor * K    = dst->src[1];
+    const ggml_tensor * V    = dst->src[2];
+    const ggml_tensor * mask = dst->src[3];
+
+    const int ne01 = Q->ne[1];
+    const int ne11 = K->ne[1];
+    const int nkvh = K->ne[2];
+    const int ne03 = Q->ne[3];
+
+    fa_dpas_params p;
+    p.Q     = (const char *) Q->data;
+    p.K     = (const char *) K->data;
+    p.V     = (const char *) V->data;
+    p.mask  = mask ? (const char *) mask->data : nullptr;
+    p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
+    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
+    p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
+    p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
+    p.bias_nkv     = has_ib ? (int) dst->src[7]->ne[0] : 0;
+    p.dst   = (float *) dst->data;
+    memcpy(&p.scale, (const float *) dst->op_params + 0, sizeof(float));
+    p.G     = Q->ne[2] / K->ne[2];
+    p.nq    = std::max(1, std::min(ne01, 16 / p.G));
+    p.nqc   = (ne01 + p.nq - 1) / p.nq;
+    p.ne01  = ne01;
+    p.ne02  = Q->ne[2];
+    p.ne11  = ne11;
+    p.ne33  = mask ? mask->ne[3] : 1;
+    p.nb01  = Q->nb[1];
+    p.nb02  = Q->nb[2];
+    p.nb03  = Q->nb[3];
+    p.nb11  = K->nb[1];
+    p.nb12  = K->nb[2];
+    p.nb13  = K->nb[3];
+    p.nb21  = V->nb[1];
+    p.nb22  = V->nb[2];
+    p.nb23  = V->nb[3];
+    p.nb31  = mask ? mask->nb[1] : 0;
+    p.nb33  = mask ? mask->nb[3] : 0;
+    p.d_kv_limit = d_kv_limit;
+
+    const int nsm        = std::max(1, ggml_sycl_info().devices[ctx.device].nsm);
+    const int xe_cores   = nsm * 2;
+    const int target_wgs = std::max(1, xe_cores * wave_mult);
+    const int base_wgs   = std::max(1, nkvh * ne03 * p.nqc);
+    const int ntiles     = (ne11 + TK - 1) / TK;
+    const int max_splits = std::min(64, std::max(1, ntiles / 2));
+    int nsplit = std::max(1, std::min(target_wgs / base_wgs, max_splits));
+    p.chunk    = ((ntiles + nsplit - 1) / nsplit) * TK;
+    nsplit     = (ne11 + p.chunk - 1) / p.chunk;
+    p.nsplit   = nsplit;
+    p.return_lse = ggml_flash_attn_ext_get_return_lse(dst) ? 1 : 0;
+    p.dst_stride = p.return_lse ? (D + 2) : D;
+
+    static std::atomic<bool> logged_d128{ false };
+    if (!logged_d128.exchange(true, std::memory_order_relaxed)) {
+        GGML_LOG_INFO("[fattn-dpas-f16-deep128] active (wave_mult=%d, D=128, G=%d, ne01=%d, ne11=%d, nkvh=%d, nsm=%d, nsplit=%d, TK=128, slm_bias=%d)\n",
+                      wave_mult, p.G, ne01, ne11, nkvh, nsm, nsplit, (has_ib && p.nq * p.G * p.bias_nbins <= 2048) ? 1 : 0);
+    }
+
+    ggml_sycl_pool_alloc<float>        parts(ctx.pool());
+    ggml_sycl_pool_alloc<sycl::float2> meta(ctx.pool());
+    if (nsplit > 1) {
+        parts.alloc((size_t) nsplit * ggml_nrows(dst) * D);
+        meta.alloc((size_t) nsplit * ggml_nrows(dst));
+    }
+    p.parts = parts.get();
+    p.meta  = meta.get();
+
+    dpct::queue_ptr stream = ctx.stream();
+    fattn_dpas_f16_deep128_kernel(p, nkvh, ne03, stream);
+
+    if (nsplit > 1) {
+        float *        parts_p = parts.get();
+        sycl::float2 * meta_p  = meta.get();
+        float *        dst_p   = (float *) dst->data;
+        stream->submit([&](sycl::handler & cgh) {
+            sycl::local_accessor<uint8_t, 1> lm(sycl::range<1>(nsplit * sizeof(sycl::float2)), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(sycl::range<3>(Q->ne[3], Q->ne[2], (size_t) ne01 * D), sycl::range<3>(1, 1, D)),
+                [=](sycl::nd_item<3>) [[sycl::reqd_sub_group_size(16)]] {
+                    const bool ret_lse = p.return_lse != 0;
+                    flash_attn_combine_results<D>(parts_p, meta_p, dst_p, nsplit,
+                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get(), ret_lse);
+                });
+        });
+    }
+}
+
+static void fattn_dpas_f16_wave32_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit, int wave_mode) {
+    constexpr int D  = 128;
+    constexpr int TK = 32;
+
+    const ggml_tensor * Q    = dst->src[0];
+    const ggml_tensor * K    = dst->src[1];
+    const ggml_tensor * V    = dst->src[2];
+    const ggml_tensor * mask = dst->src[3];
+
+    const int ne01 = Q->ne[1];
+    const int ne11 = K->ne[1];
+    const int nkvh = K->ne[2];
+    const int ne03 = Q->ne[3];
+
+    fa_dpas_params p;
+    p.Q     = (const char *) Q->data;
+    p.K     = (const char *) K->data;
+    p.V     = (const char *) V->data;
+    p.mask  = mask ? (const char *) mask->data : nullptr;
+    p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
+    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
+    p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
+    p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
+    p.bias_nkv     = has_ib ? (int) dst->src[7]->ne[0] : 0;
+    p.dst   = (float *) dst->data;
+    memcpy(&p.scale, (const float *) dst->op_params + 0, sizeof(float));
+    p.G     = Q->ne[2] / K->ne[2];
+    p.nq    = std::max(1, std::min(ne01, 16 / p.G));
+    p.nqc   = (ne01 + p.nq - 1) / p.nq;
+    p.ne01  = ne01;
+    p.ne02  = Q->ne[2];
+    p.ne11  = ne11;
+    p.ne33  = mask ? mask->ne[3] : 1;
+    p.nb01  = Q->nb[1];
+    p.nb02  = Q->nb[2];
+    p.nb03  = Q->nb[3];
+    p.nb11  = K->nb[1];
+    p.nb12  = K->nb[2];
+    p.nb13  = K->nb[3];
+    p.nb21  = V->nb[1];
+    p.nb22  = V->nb[2];
+    p.nb23  = V->nb[3];
+    p.nb31  = mask ? mask->nb[1] : 0;
+    p.nb33  = mask ? mask->nb[3] : 0;
+    p.d_kv_limit = d_kv_limit;
+
+    // Wave-balanced split count (Basalt #730): keep every Xe-core full across deep KV without tail waves
+    const int nsm        = std::max(1, ggml_sycl_info().devices[ctx.device].nsm);
+    const int xe_cores   = nsm * 2;
+    const int wave_mult  = (wave_mode == 2) ? 8 : (wave_mode == 3) ? 2 : 4;
+    const int target_wgs = std::max(1, xe_cores * wave_mult);
+    const int base_wgs   = std::max(1, nkvh * ne03 * p.nqc);
+    const int ntiles     = (ne11 + TK - 1) / TK;
+    const int max_splits = std::min(64, std::max(1, ntiles / 4));
+    int nsplit = std::max(1, std::min(target_wgs / base_wgs, max_splits));
+    p.chunk    = ((ntiles + nsplit - 1) / nsplit) * TK;
+    nsplit     = (ne11 + p.chunk - 1) / p.chunk;
+    p.nsplit   = nsplit;
+    p.return_lse = ggml_flash_attn_ext_get_return_lse(dst) ? 1 : 0;
+    p.dst_stride = p.return_lse ? (D + 2) : D;
+
+    static std::atomic<bool> logged_w32{ false };
+    if (!logged_w32.exchange(true, std::memory_order_relaxed)) {
+        GGML_LOG_INFO("[fattn-dpas-f16-wave32] active (mode=%d, D=128, G=%d, ne01=%d, ne11=%d, nkvh=%d, nsm=%d, nsplit=%d, TK=32, slm_bias=%d)\n",
+                      wave_mode, p.G, ne01, ne11, nkvh, nsm, nsplit, (has_ib && p.nq * p.G * p.bias_nbins <= 2048) ? 1 : 0);
+    }
+
+    ggml_sycl_pool_alloc<float>        parts(ctx.pool());
+    ggml_sycl_pool_alloc<sycl::float2> meta(ctx.pool());
+    if (nsplit > 1) {
+        parts.alloc((size_t) nsplit * ggml_nrows(dst) * D);
+        meta.alloc((size_t) nsplit * ggml_nrows(dst));
+    }
+    p.parts = parts.get();
+    p.meta  = meta.get();
+
+    dpct::queue_ptr stream = ctx.stream();
+    fattn_dpas_f16_wave32_kernel(p, nkvh, ne03, stream);
+
+    if (nsplit > 1) {
+        float *        parts_p = parts.get();
+        sycl::float2 * meta_p  = meta.get();
+        float *        dst_p   = (float *) dst->data;
+        stream->submit([&](sycl::handler & cgh) {
+            sycl::local_accessor<uint8_t, 1> lm(sycl::range<1>(nsplit * sizeof(sycl::float2)), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(sycl::range<3>(Q->ne[3], Q->ne[2], (size_t) ne01 * D), sycl::range<3>(1, 1, D)),
+                [=](sycl::nd_item<3>) [[sycl::reqd_sub_group_size(16)]] {
+                    const bool ret_lse = p.return_lse != 0;
+                    flash_attn_combine_results<D>(parts_p, meta_p, dst_p, nsplit,
+                                                  lm.get_multi_ptr<sycl::access::decorated::no>().get(), ret_lse);
+                });
+        });
+    }
+}
+
 static void fattn_dpas_f16_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit = nullptr) {
     const int D = dst->src[1]->ne[0];
     if (D == 256) {
@@ -1464,6 +2297,29 @@ static void fattn_dpas_f16_dispatch(ggml_backend_sycl_context & ctx, ggml_tensor
         return;
     }
     if (D == 128) {
+        static const int wave32_mode = ggml_sycl_get_env("GGML_SYCL_FA_DPAS_F16_WAVE32", 0);
+        if (wave32_mode > 0) {
+            const int G    = (int) (dst->src[0]->ne[2] / dst->src[1]->ne[2]);
+            const int ne11 = (int) dst->src[1]->ne[1];
+            if (G <= 16) {
+                if (wave32_mode >= 8) {
+                    if (ne11 >= 4096) {
+                        const int wm = (wave32_mode == 8) ? 4 : (wave32_mode == 9) ? 8 : 2;
+                        fattn_dpas_f16_deep128_case(ctx, dst, d_kv_limit, wm);
+                        return;
+                    } else if (ne11 >= 256) {
+                        fattn_dpas_f16_wave32_case(ctx, dst, d_kv_limit, 1);
+                        return;
+                    }
+                } else {
+                    const int min_kv = (wave32_mode >= 4) ? 256 : 2048;
+                    if (ne11 >= min_kv) {
+                        fattn_dpas_f16_wave32_case(ctx, dst, d_kv_limit, wave32_mode & 3);
+                        return;
+                    }
+                }
+            }
+        }
         fattn_dpas_f16_case<128, 2, 8, 2, false>(ctx, dst, d_kv_limit);
         return;
     }

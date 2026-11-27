@@ -2942,6 +2942,260 @@ static int ggml_sycl_moe_fast_v2_mask() {
     return v;
 }
 
+// GGML_SYCL_MOE_NVFP4_FAST bitmask (default 0):
+//   bit 0 (1): Dedicated SIMD16 2-row NVFP4 MoE kernel with SLM block_q8_1 cache & aligned 32-bit loads
+//   bit 1 (2): Multi-token grouped unpack-once path (unpacks NVFP4 weights/scales once across co-active tokens)
+static int ggml_sycl_moe_nvfp4_fast_mask() {
+    static const int v = []() {
+        const char * e = std::getenv("GGML_SYCL_MOE_NVFP4_FAST");
+        return e ? std::atoi(e) : 0;
+    }();
+    return v;
+}
+
+static void launch_mul_mat_vec_q_moe_nvfp4_fast(
+    const void * vx_base, const void * vy_base, const int32_t * ids_dev,
+    float * dst_base, const int ncols, const int nrows, const int n_experts_used,
+    const size_t expert_weight_stride, const size_t dst_row_stride,
+    const size_t src1_row_stride,
+    dpct::queue_ptr stream,
+    const int n_tokens, const size_t ids_token_stride,
+    const size_t dst_token_stride, const size_t src1_token_stride,
+    const bool grouped) {
+    constexpr int SG = 16;
+    static const int s_mmv_y = std::max(2, std::min(16, ggml_sycl_get_env("GGML_SYCL_MOE_NVFP4_Y", 8)));
+    const int MMV_Y = s_mmv_y;
+    const int rows_per_wg = MMV_Y * 2;
+    const int block_num_y = (nrows + rows_per_wg - 1) / rows_per_wg;
+    const int blocks_per_row = ncols / QK_NVFP4;
+    const int n_q8 = ncols / QK8_1;
+    const sycl::range<3> block_nums((unsigned) n_tokens, (unsigned) n_experts_used, (unsigned) block_num_y);
+    const sycl::range<3> block_dims(1, (unsigned) MMV_Y, SG);
+
+    static bool logged_nvfp4 = false;
+    if (!logged_nvfp4) {
+        logged_nvfp4 = true;
+        GGML_LOG_INFO("[sycl-moe-nvfp4-fast] active (mask=%d, MMV_Y=%d, ncols=%d, nrows=%d, grouped=%d)\n",
+                      ggml_sycl_moe_nvfp4_fast_mask(), MMV_Y, ncols, nrows, grouped ? 1 : 0);
+    }
+
+    const bool use_grouped = grouped && ((ggml_sycl_moe_nvfp4_fast_mask() & 2) != 0) &&
+                             n_tokens > 1 && n_tokens <= MMID_GROUP_MAX_TOK && n_experts_used <= 16;
+
+    if (!use_grouped && n_q8 <= 256) {
+        // Single-token / ungrouped SLM-cached activation + 2-row SIMD16 path
+        stream->submit([&](sycl::handler & cgh) {
+            sycl::local_accessor<block_q8_1, 1> sY(sycl::range<1>((size_t) n_q8), cgh);
+            cgh.parallel_for(
+                sycl::nd_range<3>(block_nums * block_dims, block_dims),
+                [=](sycl::nd_item<3> item) [[sycl::reqd_sub_group_size(SG)]] {
+                    const int tok_idx    = item.get_group(0);
+                    const int expert_idx = item.get_group(1);
+                    const int i02        = *(const int32_t *) ((const char *) ids_dev + (size_t) tok_idx * ids_token_stride + (size_t) expert_idx * sizeof(int32_t));
+                    const int row0       = (item.get_group(2) * MMV_Y + item.get_local_id(1)) * 2;
+                    const bool has_row0  = row0 < nrows;
+                    const bool has_row1  = (row0 + 1) < nrows;
+                    const int lane       = item.get_local_id(2);
+
+                    // Uniform across WG: early-out skipped expert slot before SLM fill/barrier
+                    if (i02 == -1) {
+                        if (lane == 0 && has_row0) {
+                            float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                            dst[row0] = 0.0f;
+                            if (has_row1) {
+                                dst[row0 + 1] = 0.0f;
+                            }
+                        }
+                        return;
+                    }
+
+                    const block_q8_1 * y_glob = (const block_q8_1 *) ((const char *) vy_base +
+                        (size_t) tok_idx * src1_token_stride + (size_t) expert_idx * src1_row_stride);
+                    const int tid = item.get_local_id(1) * SG + lane;
+                    const int wg_threads = MMV_Y * SG;
+                    for (int idx = tid; idx < n_q8; idx += wg_threads) {
+                        sY[idx] = y_glob[idx];
+                    }
+                    item.barrier(sycl::access::fence_space::local_space);
+
+                    if (!has_row0) {
+                        return;
+                    }
+
+                    const block_nvfp4 * x = (const block_nvfp4 *) ((const char *) vx_base + (size_t) i02 * expert_weight_stride);
+                    const int blk_in_sg = lane >> 2;      // 0..3 (4 NVFP4 blocks = 256 weights/step)
+                    const int sub       = lane & 3;       // 0..3 (16 weights per lane)
+                    const int is_hi     = sub >> 1;       // 0 or 1 (which block_q8_1 of pair)
+                    const int i8        = (sub & 1) << 2; // 0 or 4 ints inside block_q8_1::qs
+
+                    float acc0 = 0.0f;
+                    float acc1 = 0.0f;
+                    const block_nvfp4 * row0_ptr = x + (size_t) row0 * blocks_per_row;
+                    const block_nvfp4 * row1_ptr = row0_ptr + blocks_per_row;
+                    auto sg = item.get_sub_group();
+                    const int d_src_lane = lane & ~3;
+
+                    for (int ib = blk_in_sg; ib < blocks_per_row; ib += 4) {
+                        const block_q8_1 & yblk = sY[2 * ib + is_hi];
+                        const int32_t * q8 = (const int32_t *) yblk.qs + i8;
+                        const int32_t u0 = q8[0];
+                        const int32_t u1 = q8[1];
+                        const int32_t u2 = q8[2];
+                        const int32_t u3 = q8[3];
+                        const float   yd = (float) yblk.ds[0];
+
+                        {
+                            const block_nvfp4 * b0 = &row0_ptr[ib];
+                            const uint32_t d4_0 = (sub == 0) ? *(const uint32_t *) b0->d : 0u;
+                            const uint32_t d4_b = sycl::select_from_group(sg, d4_0, d_src_lane);
+                            const int32_t * qs32 = (const int32_t *) b0->qs;
+                            const sycl::int2 v0 = get_int_from_mxfp4(qs32[2 * sub + 0]);
+                            const sycl::int2 v1 = get_int_from_mxfp4(qs32[2 * sub + 1]);
+                            int sumi = ggml_sycl_dp4a(v0.x(), u0, 0);
+                            sumi     = ggml_sycl_dp4a(v0.y(), u2, sumi);
+                            sumi     = ggml_sycl_dp4a(v1.x(), u1, sumi);
+                            sumi     = ggml_sycl_dp4a(v1.y(), u3, sumi);
+                            const float d = ggml_sycl_ue4m3_to_fp32((uint8_t) ((d4_b >> (sub * 8)) & 0xFFu)) * yd;
+                            acc0 += d * (float) sumi;
+                        }
+                        if (has_row1) {
+                            const block_nvfp4 * b1 = &row1_ptr[ib];
+                            const uint32_t d4_1 = (sub == 0) ? *(const uint32_t *) b1->d : 0u;
+                            const uint32_t d4_b = sycl::select_from_group(sg, d4_1, d_src_lane);
+                            const int32_t * qs32 = (const int32_t *) b1->qs;
+                            const sycl::int2 v0 = get_int_from_mxfp4(qs32[2 * sub + 0]);
+                            const sycl::int2 v1 = get_int_from_mxfp4(qs32[2 * sub + 1]);
+                            int sumi = ggml_sycl_dp4a(v0.x(), u0, 0);
+                            sumi     = ggml_sycl_dp4a(v0.y(), u2, sumi);
+                            sumi     = ggml_sycl_dp4a(v1.x(), u1, sumi);
+                            sumi     = ggml_sycl_dp4a(v1.y(), u3, sumi);
+                            const float d = ggml_sycl_ue4m3_to_fp32((uint8_t) ((d4_b >> (sub * 8)) & 0xFFu)) * yd;
+                            acc1 += d * (float) sumi;
+                        }
+                    }
+                    const float sum0 = sycl::reduce_over_group(sg, acc0, sycl::plus<float>());
+                    const float sum1 = has_row1 ? sycl::reduce_over_group(sg, acc1, sycl::plus<float>()) : 0.0f;
+                    if (lane == 0) {
+                        float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                        dst[row0] = sum0;
+                        if (has_row1) {
+                            dst[row0 + 1] = sum1;
+                        }
+                    }
+                });
+        });
+        return;
+    }
+
+    // Grouped multi-token unpack-once (or large ncols > 8192) SIMD16 2-row path
+    stream->parallel_for(
+        sycl::nd_range<3>(block_nums * block_dims, block_dims),
+        [=](sycl::nd_item<3> item) [[sycl::reqd_sub_group_size(SG)]] {
+            const int tok_idx    = item.get_group(0);
+            const int expert_idx = item.get_group(1);
+            const int i02        = *(const int32_t *) ((const char *) ids_dev + (size_t) tok_idx * ids_token_stride + (size_t) expert_idx * sizeof(int32_t));
+            const int row0       = (item.get_group(2) * MMV_Y + item.get_local_id(1)) * 2;
+            if (row0 >= nrows) {
+                return;
+            }
+            const bool has_row1 = (row0 + 1) < nrows;
+            const int lane = item.get_local_id(2);
+
+            if (i02 == -1) {
+                if (lane == 0) {
+                    float * dst = (float *) ((char *) dst_base + (size_t) tok_idx * dst_token_stride + (size_t) expert_idx * dst_row_stride);
+                    dst[row0] = 0.0f;
+                    if (has_row1) {
+                        dst[row0 + 1] = 0.0f;
+                    }
+                }
+                return;
+            }
+
+            uint8_t m_tok[MMID_GROUP_MAX_TOK];
+            uint8_t m_slot[MMID_GROUP_MAX_TOK];
+            int cnt = 1;
+            m_tok[0]  = (uint8_t) tok_idx;
+            m_slot[0] = (uint8_t) expert_idx;
+            if (use_grouped) {
+                if (!mmid_group_collect(ids_dev, n_tokens, n_experts_used, ids_token_stride,
+                                        tok_idx, expert_idx, i02, m_tok, m_slot, cnt)) {
+                    return;
+                }
+            }
+
+            const block_nvfp4 * x = (const block_nvfp4 *) ((const char *) vx_base + (size_t) i02 * expert_weight_stride);
+            const block_nvfp4 * row0_ptr = x + (size_t) row0 * blocks_per_row;
+            const block_nvfp4 * row1_ptr = row0_ptr + blocks_per_row;
+            const int blk_in_sg = lane >> 2;
+            const int sub       = lane & 3;
+            const int is_hi     = sub >> 1;
+            const int i8        = (sub & 1) << 2;
+
+            float acc0[MMID_GROUP_MAX_TOK] = {};
+            float acc1[MMID_GROUP_MAX_TOK] = {};
+
+            for (int ib = blk_in_sg; ib < blocks_per_row; ib += 4) {
+                // Unpack NVFP4 weights & UE4M3 scale ONCE across all cnt co-active tokens
+                const block_nvfp4 * b0 = &row0_ptr[ib];
+                const int32_t * qs32_0 = (const int32_t *) b0->qs;
+                const sycl::int2 v0_0 = get_int_from_mxfp4(qs32_0[2 * sub + 0]);
+                const sycl::int2 v1_0 = get_int_from_mxfp4(qs32_0[2 * sub + 1]);
+                const float dw0 = ggml_sycl_ue4m3_to_fp32(b0->d[sub]);
+
+                sycl::int2 v0_1{0, 0}, v1_1{0, 0};
+                float dw1 = 0.0f;
+                if (has_row1) {
+                    const block_nvfp4 * b1 = &row1_ptr[ib];
+                    const int32_t * qs32_1 = (const int32_t *) b1->qs;
+                    v0_1 = get_int_from_mxfp4(qs32_1[2 * sub + 0]);
+                    v1_1 = get_int_from_mxfp4(qs32_1[2 * sub + 1]);
+                    dw1  = ggml_sycl_ue4m3_to_fp32(b1->d[sub]);
+                }
+
+                for (int c = 0; c < cnt; ++c) {
+                    const block_q8_1 * yc = (const block_q8_1 *) ((const char *) vy_base +
+                        (size_t) m_tok[c] * src1_token_stride + (size_t) m_slot[c] * src1_row_stride);
+                    const block_q8_1 & yblk = yc[2 * ib + is_hi];
+                    const int32_t * q8 = (const int32_t *) yblk.qs + i8;
+                    const int32_t u0 = q8[0];
+                    const int32_t u1 = q8[1];
+                    const int32_t u2 = q8[2];
+                    const int32_t u3 = q8[3];
+                    const float   yd = (float) yblk.ds[0];
+
+                    int s0 = ggml_sycl_dp4a(v0_0.x(), u0, 0);
+                    s0     = ggml_sycl_dp4a(v0_0.y(), u2, s0);
+                    s0     = ggml_sycl_dp4a(v1_0.x(), u1, s0);
+                    s0     = ggml_sycl_dp4a(v1_0.y(), u3, s0);
+                    acc0[c] += (dw0 * yd) * (float) s0;
+
+                    if (has_row1) {
+                        int s1 = ggml_sycl_dp4a(v0_1.x(), u0, 0);
+                        s1     = ggml_sycl_dp4a(v0_1.y(), u2, s1);
+                        s1     = ggml_sycl_dp4a(v1_1.x(), u1, s1);
+                        s1     = ggml_sycl_dp4a(v1_1.y(), u3, s1);
+                        acc1[c] += (dw1 * yd) * (float) s1;
+                    }
+                }
+            }
+
+            auto sg = item.get_sub_group();
+            for (int c = 0; c < cnt; ++c) {
+                const float sum0 = sycl::reduce_over_group(sg, acc0[c], sycl::plus<float>());
+                const float sum1 = has_row1 ? sycl::reduce_over_group(sg, acc1[c], sycl::plus<float>()) : 0.0f;
+                if (lane == 0) {
+                    float * dst_c = (float *) ((char *) dst_base +
+                        (size_t) m_tok[c] * dst_token_stride + (size_t) m_slot[c] * dst_row_stride);
+                    dst_c[row0] = sum0;
+                    if (has_row1) {
+                        dst_c[row0 + 1] = sum1;
+                    }
+                }
+            }
+        });
+}
+
 static void launch_mul_mat_vec_q_moe_iq4_nl_fast(
     const void * vx_base, const void * vy_base, const int32_t * ids_dev,
     float * dst_base, const int ncols, const int nrows, const int n_experts_used,
@@ -3865,9 +4119,15 @@ bool ggml_sycl_mul_mat_vec_q_id(
                 expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
             return true;
         case GGML_TYPE_NVFP4:
-            launch_mul_mat_vec_q_moe<QK_NVFP4, QI_NVFP4, block_nvfp4, VDR_NVFP4_Q8_1_MMVQ, vec_dot_nvfp4_q8_1>(
-                vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
-                expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            if ((ggml_sycl_moe_nvfp4_fast_mask() & 1) != 0) {
+                launch_mul_mat_vec_q_moe_nvfp4_fast(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            } else {
+                launch_mul_mat_vec_q_moe<QK_NVFP4, QI_NVFP4, block_nvfp4, VDR_NVFP4_Q8_1_MMVQ, vec_dot_nvfp4_q8_1>(
+                    vx_base, vy, ids_dev, dst_base, ncols, nrows, n_experts_used,
+                    expert_weight_stride, dst_row_stride, src1_row_stride, stream, n_tokens, ids_token_stride, dst_token_stride, src1_token_stride, grouped);
+            }
             return true;
         case GGML_TYPE_IQ2_XXS:
             if (ggml_sycl_moe_iq_slm_enabled()) {

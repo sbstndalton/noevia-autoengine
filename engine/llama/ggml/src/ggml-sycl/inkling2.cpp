@@ -1117,6 +1117,125 @@ static int try_fuse_short_conv(ggml_backend_sycl_context & ctx, ggml_cgraph * cg
     return n - 1;
 }
 
+static void ggml_sycl_op_moe_weighted_sum(
+        ggml_backend_sycl_context & ctx,
+        const ggml_tensor * experts,
+        const ggml_tensor * weights,
+        ggml_tensor * dst) {
+    const int64_t n_embd   = experts->ne[0];
+    const int64_t n_exp    = experts->ne[1];
+    const int64_t n_tokens = experts->ne[2];
+    const float * exp_p    = (const float *) experts->data;
+    const float * w_p      = (const float *) weights->data;
+    float *       dst_p    = (float *) dst->data;
+
+    const int64_t exp_s1 = experts->nb[1] / sizeof(float);
+    const int64_t exp_s2 = experts->nb[2] / sizeof(float);
+    const int64_t w_s1   = weights->nb[1] / sizeof(float);
+    const int64_t w_s2   = weights->nb[2] / sizeof(float);
+    const int64_t dst_s1 = dst->nb[1] / sizeof(float);
+
+    constexpr int WG = 256;
+    const size_t n_groups_d = (size_t) ((n_embd + WG - 1) / WG);
+    ctx.stream()->parallel_for(
+        sycl::nd_range<2>(sycl::range<2>((size_t) n_tokens, n_groups_d * WG), sycl::range<2>(1, WG)),
+        [=](sycl::nd_item<2> item) {
+            const int64_t t = (int64_t) item.get_group(0);
+            const int64_t d = (int64_t) item.get_group(1) * WG + (int64_t) item.get_local_id(1);
+            if (d >= n_embd) {
+                return;
+            }
+            const float * et = exp_p + t * exp_s2 + d;
+            const float * wt = w_p   + t * w_s2;
+            float acc = 0.0f;
+            for (int64_t e = 0; e < n_exp; ++e) {
+                acc += et[e * exp_s1] * wt[e * w_s1];
+            }
+            dst_p[t * dst_s1 + d] = acc;
+        });
+}
+
+static int try_fuse_moe_weighted_sum(ggml_backend_sycl_context & ctx, ggml_cgraph * cgraph, int i) {
+    ggml_tensor * mul = cgraph->nodes[i];
+    if (mul->op != GGML_OP_MUL || mul->type != GGML_TYPE_F32 || !ggml_is_contiguous(mul)) {
+        return 0;
+    }
+    const ggml_tensor * experts = mul->src[0];
+    const ggml_tensor * weights = mul->src[1];
+    if (!experts || !weights || experts->type != GGML_TYPE_F32 || weights->type != GGML_TYPE_F32) {
+        return 0;
+    }
+    if (experts->nb[0] != sizeof(float) || weights->nb[0] != sizeof(float)) {
+        return 0;
+    }
+    if (weights->ne[0] != 1 || experts->ne[1] != weights->ne[1] || experts->ne[2] != weights->ne[2] ||
+        experts->ne[3] != 1 || weights->ne[3] != 1) {
+        return 0;
+    }
+    const int64_t n_embd   = experts->ne[0];
+    const int64_t n_exp    = experts->ne[1];
+    const int64_t n_tokens = experts->ne[2];
+    if (n_exp < 2 || n_exp > 16 || mul->ne[0] != n_embd || mul->ne[1] != n_exp || mul->ne[2] != n_tokens || mul->ne[3] != 1) {
+        return 0;
+    }
+    const int n_total = (int) (2 * n_exp);
+    if (i + n_total > cgraph->n_nodes) {
+        return 0;
+    }
+
+    ggml_tensor ** nd = cgraph->nodes + i;
+    for (int e = 0; e < n_exp; ++e) {
+        const ggml_tensor * v = nd[1 + e];
+        if (v->op != GGML_OP_VIEW || v->view_src != mul || v->type != GGML_TYPE_F32 ||
+            v->ne[0] != n_embd || v->ne[1] != n_tokens || v->ne[2] != 1 || v->ne[3] != 1 ||
+            v->nb[0] != sizeof(float) || v->nb[1] != mul->nb[2] ||
+            v->view_offs != (size_t) e * mul->nb[1]) {
+            return 0;
+        }
+    }
+    auto is_pair = [](const ggml_tensor * t, const ggml_tensor * a, const ggml_tensor * b) {
+        return (t->src[0] == a && t->src[1] == b) || (t->src[0] == b && t->src[1] == a);
+    };
+    const ggml_tensor * prev = nd[1];
+    for (int e = 1; e < n_exp; ++e) {
+        const ggml_tensor * add = nd[n_exp + e];
+        if (add->op != GGML_OP_ADD || add->type != GGML_TYPE_F32 ||
+            add->ne[0] != n_embd || add->ne[1] != n_tokens || add->ne[2] != 1 || add->ne[3] != 1 ||
+            add->nb[0] != sizeof(float) || !is_pair(add, prev, nd[1 + e])) {
+            return 0;
+        }
+        prev = add;
+    }
+
+    ggml_tensor * dst = nd[n_total - 1];
+    if (!ggml_is_contiguous(dst)) {
+        return 0;
+    }
+
+    ggml_op ops[32];
+    ops[0] = GGML_OP_MUL;
+    for (int e = 0; e < n_exp; ++e) {
+        ops[1 + e] = GGML_OP_VIEW;
+    }
+    for (int e = 1; e < n_exp; ++e) {
+        ops[n_exp + e] = GGML_OP_ADD;
+    }
+    const int out = i + n_total - 1;
+    if (!ggml_can_fuse_subgraph(cgraph, i, n_total, ops, &out, 1) ||
+        !ggml_sycl_inkling2_check_memory_ranges(cgraph, i, n_total, &out, 1)) {
+        return 0;
+    }
+
+    static bool logged_wsum = false;
+    if (!logged_wsum) {
+        logged_wsum = true;
+        GGML_LOG_INFO("[sycl-inkling2-fuse] MoE weighted-sum reduction active (n_embd=%lld, n_exp=%lld)\n",
+                      (long long) n_embd, (long long) n_exp);
+    }
+    ggml_sycl_op_moe_weighted_sum(ctx, experts, weights, dst);
+    return n_total - 1;
+}
+
 int ggml_sycl_try_fuse_inkling2(ggml_backend_sycl_context & ctx, ggml_cgraph * cgraph, int i) {
     const int mask = ggml_sycl_inkling2_fuse_mask();
     if (mask == 0) {
@@ -1144,6 +1263,13 @@ int ggml_sycl_try_fuse_inkling2(ggml_backend_sycl_context & ctx, ggml_cgraph * c
             }
             break;
         case GGML_OP_MUL:
+            if ((mask & 32) && (skip = try_fuse_moe_weighted_sum(ctx, cgraph, i))) {
+                break;
+            }
+            if (mask & 2) {
+                skip = try_fuse_l2_clip(ctx, cgraph, i);
+            }
+            break;
         case GGML_OP_L2_NORM:
             if (mask & 2) {
                 skip = try_fuse_l2_clip(ctx, cgraph, i);
