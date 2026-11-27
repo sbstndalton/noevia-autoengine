@@ -731,6 +731,15 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                     GGML_ASSERT(tensor->ne[axis] == 2*key_dim + value_dim);
                     return {{key_dim, 2 + head_ratio}};
                 }
+                const bool ssm_out_gdn_v_grouped = ud->model->hdmd.gdn_v_grouped &&
+                        head_ratio > 1 &&
+                        std::regex_match(tensor_name, pattern_ssm_out_weight) &&
+                        ud->model->hdmd.weight_blocks.count(tensor_name) > 0;
+                if (ssm_out_gdn_v_grouped) {
+                    // prism.hadamard.gdn_v_grouped folds ssm_out in grouped [hd, rep, nk] order,
+                    // so all head_ratio reps of each k-head shard are contiguous along dim 0.
+                    return {{value_dim, 1}};
+                }
                 if (std::regex_match(tensor_name, pattern_attn_gate_weight) || std::regex_match(tensor_name, pattern_ssm_out_weight)) {
                     return {{key_dim, head_ratio}};
                 }
@@ -783,7 +792,15 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
         return {{tensor->ne[axis], 1}};
     };
 
-    auto get_split_granularity = [&](int64_t blck_size, uint32_t il, const std::vector<std::pair<int64_t, uint32_t>> & segments) -> std::vector<int64_t> {
+    auto get_hdmd_block_size = [&](const ggml_tensor * axis0_tensor) -> int64_t {
+        if (!axis0_tensor || ud->model->hdmd.weight_blocks.empty()) {
+            return 1;
+        }
+        const auto it = ud->model->hdmd.weight_blocks.find(axis0_tensor->name);
+        return it == ud->model->hdmd.weight_blocks.end() ? 1 : (int64_t) it->second;
+    };
+
+    auto get_split_granularity = [&](int64_t blck_size, uint32_t il, const std::vector<std::pair<int64_t, uint32_t>> & segments, const ggml_tensor * tensor_axis_0) -> std::vector<int64_t> {
         // for better performance it may make sense to round up blck_size to a higher power of 2 so that more efficient kernels can be used
         if (is_glm5_next && hparams.is_recr(il)) {
             // KDA, each device holds whole heads
@@ -821,7 +838,22 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
             // linear attention
             const int64_t head_dim        = hparams.ssm_d_state;
             const int64_t blck_size_perf  = std::lcm(blck_size, 128);
-            const int64_t granularity_qkv = std::lcm(blck_size_perf, head_dim);
+            int64_t       granularity_qkv = std::lcm(blck_size_perf, head_dim);
+            const int64_t hdmd_bs         = get_hdmd_block_size(tensor_axis_0);
+            const int64_t head_ratio      = hparams.ssm_n_group > 0 ? hparams.ssm_dt_rank / hparams.ssm_n_group : 1;
+            const bool    ssm_out_grouped = ud->model->hdmd.gdn_v_grouped && hdmd_bs > 1 && head_ratio > 1 &&
+                                            ud->model->arch != LLM_ARCH_QWEN3NEXT;
+            if (ssm_out_grouped) {
+                const int64_t group_dim = head_dim * head_ratio;
+                const int64_t g_k_hdmd  = std::lcm(group_dim, hdmd_bs) / group_dim;
+                granularity_qkv         = std::lcm(granularity_qkv, g_k_hdmd * head_dim);
+            } else if (hdmd_bs > 1) {
+                granularity_qkv         = std::lcm(granularity_qkv, hdmd_bs);
+            }
+            if (ssm_out_grouped && std::regex_match(tensor_name, pattern_ssm_out_weight)) {
+                GGML_ASSERT(segments.size() == 1);
+                return {granularity_qkv * head_ratio};
+            }
             if (std::regex_match(tensor_name, pattern_qkv_weight) || std::regex_match(tensor_name, pattern_attn_gate_weight) ||
                     std::regex_match(tensor_name, pattern_ssm_conv1d) || std::regex_match(tensor_name, pattern_ssm_out_weight)) {
                 return std::vector<int64_t>(segments.size(), granularity_qkv);
@@ -850,8 +882,15 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                 blck_size_perf *= 2;
             }
 
-            const int64_t granularity_q    = std::lcm(n_embd_q, blck_size_perf);
-            const int64_t granularity_head = granularity_q / hparams.n_embd_head_k(il); // for tensors with one value per head
+            int64_t       granularity_q = std::lcm(n_embd_q, blck_size_perf);
+            const int64_t hdmd_bs       = get_hdmd_block_size(tensor_axis_0);
+            if (hdmd_bs > 1) {
+                const int64_t n_embd_v  = (int64_t) n_gqa * hparams.n_embd_head_v(il);
+                const int64_t g_kv_hdmd = std::lcm(n_embd_v, hdmd_bs) / n_embd_v;
+                granularity_q           = std::lcm(granularity_q, g_kv_hdmd * (int64_t) n_embd_q);
+            }
+            const int64_t granularity_head   = granularity_q / hparams.n_embd_head_k(il); // for tensors with one value per head
+            const int64_t granularity_q_gate = hdmd_bs > 1 ? 2 * granularity_q : std::lcm((int64_t) 2*n_embd_q, blck_size_perf);
             if (std::regex_match(tensor_name, pattern_attn_gate_bias)) {
                 GGML_ASSERT(segments.size() == 1);
                 return {granularity_head};
@@ -888,7 +927,7 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                 // TODO: deduplicate condition [TAG_SPLIT_QGATE_QWEN]
                 if (ud->model->arch == LLM_ARCH_QWEN3NEXT || ud->model->arch == LLM_ARCH_QWEN35 || ud->model->arch == LLM_ARCH_QWEN35MOE || ud->model->arch == LLM_ARCH_CLEF || ud->model->arch == LLM_ARCH_CLOVER_MOE ||
                         ud->model->arch == LLM_ARCH_QWEN4EXP) {
-                    return {std::lcm(2*n_embd_q, blck_size_perf)};
+                    return {granularity_q_gate};
                 }
                 return {granularity_q};
             }
@@ -922,7 +961,7 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                 // TODO: deduplicate condition [TAG_SPLIT_QGATE_QWEN]
                 if (ud->model->arch == LLM_ARCH_QWEN3NEXT || ud->model->arch == LLM_ARCH_QWEN35 || ud->model->arch == LLM_ARCH_QWEN35MOE || ud->model->arch == LLM_ARCH_CLEF || ud->model->arch == LLM_ARCH_CLOVER_MOE ||
                         ud->model->arch == LLM_ARCH_QWEN4EXP) {
-                    return {std::lcm(2*n_embd_q, blck_size_perf), granularity_kv};
+                    return {granularity_q_gate, granularity_kv};
                 }
                 if (segments.size() == 3) {
                     // uneven K/V head sizes: per-segment granularity, V aligned to whole V heads
@@ -941,7 +980,8 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
                 std::regex_match(tensor_name, pattern_ffn_up_shexp_weight) ||
                 std::regex_match(tensor_name, pattern_ffn_gate_shexp_weight) ||
                 std::regex_match(tensor_name, pattern_ffn_down_shexp_weight)) {
-            const int64_t blck_size_perf = std::lcm(blck_size, 128);
+            const int64_t hdmd_bs        = get_hdmd_block_size(tensor_axis_0);
+            const int64_t blck_size_perf = std::lcm(std::lcm(blck_size, (int64_t) 128), hdmd_bs);
             GGML_ASSERT(segments.size() == 1);
             return {blck_size_perf};
         }
@@ -974,7 +1014,7 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
             }
         }
         const std::vector<std::pair<int64_t, uint32_t>> segments = get_split_segments(split_state.axis, tc.il);
-        const std::vector<int64_t> granularity = get_split_granularity(blck_size, tc.il, segments);
+        const std::vector<int64_t> granularity = get_split_granularity(blck_size, tc.il, segments, tc.tensor_axis_0);
         for (size_t is = 0; is < segments.size(); is++) {
             const int64_t  ne_s = segments[is].first;
             const uint32_t nr_s = segments[is].second;

@@ -1723,6 +1723,9 @@ ggml_tensor * llm_graph_context::build_hadamard_input(
         x = ggml_is_contiguous(x) ? x : ggml_cont(ctx0, x);
         const int64_t ne1 = x->ne[1], ne2 = x->ne[2], ne3 = x->ne[3];
         x = ggml_reshape_4d(ctx0, x, t.perm_hd, t.perm_nk, t.perm_rep, ne1*ne2*ne3);
+        // Under tensor-parallel (-sm tensor), each device holds tiled [hd, nk_j, rep]:
+        // mark perm_rep so ggml-backend-meta splits dim 1 (nk) rather than dim 2 (rep).
+        x->op_params[0] = (int32_t) t.perm_rep;
         x = ggml_cont(ctx0, ggml_permute(ctx0, x, 0, 2, 1, 3));
         x = ggml_reshape_4d(ctx0, x, t.perm_hd*t.perm_nk*t.perm_rep, ne1, ne2, ne3);
     }

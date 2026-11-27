@@ -44,6 +44,10 @@ echo "Linking test-preset-scoping with: $common_libs"
     "$here/test-preset-scoping.cpp" -L "$build/bin" -L "$build/common" -L "$compiler/lib" -shared-intel -Wl,-rpath,"$build/bin:$build/common:$compiler/lib" \
     -lllama-common -lllama -lggml -lggml-base -lggml-cpu -lpthread -o "$build/bin/test-preset-scoping"
 LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-preset-scoping"
+"$compiler/bin/icpx" -std=c++17 -O2 -I "$here/llama/ggml/include" -I "$here/llama/ggml/src" \
+    "$here/test-hadamard-meta.cpp" -L "$build/bin" -L "$compiler/lib" -shared-intel -Wl,-rpath,"$build/bin:$compiler/lib" \
+    -lggml -lggml-base -lggml-cpu -o "$build/bin/test-hadamard-meta"
+LD_LIBRARY_PATH="$build/bin:$LD_LIBRARY_PATH" "$build/bin/test-hadamard-meta"
 for lib in libllama libllama-common libmtmd libggml-base libggml-cpu; do
     source=$(readlink -f "$build/bin/$lib.so")
     cp "$source" "$out/${source##*/}.next"

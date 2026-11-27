@@ -629,11 +629,21 @@ static int ggml_backend_meta_view_slab_dim(const struct ggml_tensor * view, cons
 static bool ggml_backend_meta_mul_slice_rhs(
         const ggml_tensor * tensor, const ggml_backend_meta_split_state & lhs, const ggml_backend_meta_split_state & rhs) {
     // An elementwise gate can pair its local head shard with a mirrored activation of the same shape.
-    return tensor->op == GGML_OP_MUL && (tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) &&
+    // A 1D per-feature weight/sign vector [ne0, 1, 1, 1] (e.g. prism.hadamard.signs) can also be sliced
+    // along axis 0 to match a sharded lhs.
+    const bool same_shape = (tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) &&
+        ggml_are_same_shape(tensor->src[0], tensor->src[1]);
+    const bool bcast_1d = tensor->src[0]->ne[0] == tensor->src[1]->ne[0] &&
+        tensor->src[1]->ne[1] == 1 && tensor->src[1]->ne[2] == 1 && tensor->src[1]->ne[3] == 1 &&
+        ((tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) ||
+         (tensor->src[1]->buffer != nullptr &&
+          ggml_backend_buffer_get_usage(tensor->src[1]->buffer) != GGML_BACKEND_BUFFER_USAGE_COMPUTE));
+    return tensor->op == GGML_OP_MUL &&
+        (same_shape || bcast_1d) &&
         lhs.axis == GGML_BACKEND_SPLIT_AXIS_0 &&
         lhs.n_segments == 1 && lhs.nr[0] == 1 && rhs.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED &&
         tensor->src[0]->type == GGML_TYPE_F32 && tensor->src[1]->type == GGML_TYPE_F32 &&
-        ggml_are_same_shape(tensor->src[0], tensor->src[1]) && ggml_is_contiguous(tensor->src[1]);
+        ggml_is_contiguous(tensor->src[1]);
 }
 
 // Split-KV GPU LSE merge: allows NO_INPLACE F32 SUB (lhs=SPLIT_AXIS_1, rhs=MIRRORED, same shape)
@@ -810,13 +820,20 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
                 for (int dim = 0; dim <= src_ss[0].axis; dim++) {
                     base_ne_in *= tensor->src[0]->ne[dim];
                 }
+                uint32_t effective_nr = src_ss[0].nr[0];
+                if (tensor->op == GGML_OP_RESHAPE && src_ss[0].n_segments == 1 && effective_nr == 1) {
+                    const int32_t tiled_nr = ggml_get_op_params_i32(tensor, 0);
+                    if (tiled_nr > 1 && base_ne_in % tiled_nr == 0) {
+                        effective_nr = (uint32_t) tiled_nr;
+                    }
+                }
                 if (src_ss[0].n_segments == 1) {
-                    base_ne_in /= src_ss[0].nr[0];
-                    if (src_ss[0].axis == ggml_n_dims(tensor->src[0]) - 1 && src_ss[0].nr[0] == 1) {
+                    base_ne_in /= effective_nr;
+                    if (src_ss[0].axis == ggml_n_dims(tensor->src[0]) - 1 && effective_nr == 1) {
                         return {ggml_backend_meta_split_axis(ggml_n_dims(tensor) - 1), {0}, {1}, 1};
                     }
                     if (src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_0 && tensor->ne[0] == tensor->src[0]->ne[0] &&
-                            tensor->ne[1] == 1 && src_ss[0].nr[0] == 1) {
+                            tensor->ne[1] == 1 && effective_nr == 1) {
                         bool complete_rows = true;
                         for (size_t j = 0; j < n_bufs; j++) {
                             const int64_t ne = src_ss[0].ne[j];
@@ -1547,8 +1564,7 @@ static enum ggml_status ggml_backend_meta_buffer_init_tensor_impl(ggml_backend_m
             }
         }
 
-        if (tensor->op == GGML_OP_MUL && (tensor->flags & GGML_TENSOR_FLAG_NO_INPLACE) &&
-                split_dim == GGML_BACKEND_SPLIT_AXIS_0) {
+        if (tensor->op == GGML_OP_MUL && split_dim == GGML_BACKEND_SPLIT_AXIS_0) {
             const auto lhs = ggml_backend_meta_get_split_state(tensor->src[0], /*assume_sync =*/ true);
             const auto rhs = ggml_backend_meta_get_split_state(tensor->src[1], /*assume_sync =*/ true);
             if (ggml_backend_meta_mul_slice_rhs(tensor, lhs, rhs) && ne[0] != 0) {
