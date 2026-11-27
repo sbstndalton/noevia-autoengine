@@ -1,10 +1,11 @@
 # Inkling 2 Mini (`inkling2_loop`) — Intel Arc Pro B50 SYCL Bring-Up, Optimization & Hermes-Agent Concurrency Report
 
 - **Date**: 2026-11-26
-- **Branch / Worktree**: `origin/inkling2-b50` @ `a42b4326` (branched cleanly from `speed-ideas-5 @ 6bba9ed0`; `wt/speed-ideas-5` untouched)
+- **Branch / Worktree**: `origin/inkling2-b50` @ `5322f5aa` (branched cleanly from `speed-ideas-5 @ 6bba9ed0`; `wt/speed-ideas-5` untouched)
 - **Docker Images** (layered once on `autoengine-llama:5f60181-master`, built on N5 via `n5run` with Intel oneAPI 2026.1 + SYCL AOT `bmg_g21`):
   - Baseline: `autoengine-llama:5f60181-inkling2-a` (`sha256:70168d6834d3afdbc20d5061f7433a5d51e7d96d74b73c6c8fc8233159b2b379`, 17.3 GB)
-  - Optimized: `autoengine-llama:5f60181-inkling2-b` (`sha256:a4a1a55f8e00ddbad0b628f82d1a328a17c58ff1dc73a8926399798775b65078`, 17.3 GB)
+  - Round B: `autoengine-llama:5f60181-inkling2-b` (`sha256:a4a1a55f8e00ddbad0b628f82d1a328a17c58ff1dc73a8926399798775b65078`, 17.3 GB)
+  - **Winner (Round C)**: `autoengine-llama:5f60181-inkling2-c` (`sha256:bb9b87d41694ae86f8c6bd1f5b7e002dff47885113b86542c1739e6212fc6563`, 17.32 GB)
 - **Unit Tests**: All 5 N5 CPU unit test suites GREEN (`test-hot-experts`, `test-moe-cpu-mr`, `test-moe-cpu-glu-fused`, `test-kvhost-split` x3 modes, `test-preset-scoping`).
 - **Hardware & Safety**: All runs strictly isolated on **GPU1 ONLY** (`/dev/dri/by-path/pci-0000:08:00.0-render` -> `/dev/dri/renderD129`, `--memory=24g --memory-swap=24g`). `noevia-inference-llama-1` remained live and healthy on GPU0 (`renderD128`) throughout. `/srv/noevia-models` = **104 GiB (~111 GB) free** (`>= 100 GB`).
 
@@ -117,8 +118,11 @@ All 4 concurrent subagents produced clean `finish_reason="tool_calls"` with exac
 
 **Recommended Env Vars**:
 ```
-GGML_SYCL_INKLING2_FUSE=31
+GGML_SYCL_INKLING2_FUSE=63
 GGML_SYCL_FA_DPAS_F16=1
+GGML_SYCL_FA_DPAS_F16_WAVE32=8
+GGML_SYCL_MOE_NVFP4_FAST=3
+GGML_SYCL_TOPK_MOE_BIAS=1
 GGML_SYCL_ASYNC_EVENT_WAIT=1
 GGML_SYCL_ASYNC_H2D=1
 GGML_SCHED_ASYNC_INPUT_H2D=1
@@ -128,7 +132,7 @@ GGML_SCHED_ASYNC_INPUT_H2D=1
 ```
 -m /m/candidates/hf-downloads/inkling-2-mini/Inkling-2-Mini-UD-Q4_K_M.gguf \
   --mmproj /m/candidates/hf-downloads/inkling-2-mini/mmproj-F16.gguf \
-  -ngl 99 --n-cpu-moe 6 -fa on -c 65536 -ctk f16 -ctv f16 -lm none \
+  -ngl 99 --n-cpu-moe 6 -t 8 -tb 16 -fa on -c 65536 -ctk f16 -ctv f16 -lm none \
   -kvu -np 4 -cms 512 -ctxcp 64 --jinja
 ```
 
@@ -141,3 +145,48 @@ GGML_SCHED_ASYNC_INPUT_H2D=1
 # Optional for low-concurrency single-stream speedups on 2xB50:
 # --spec-type draft-dspark --model-draft /m/candidates/hf-downloads/inkling-2-mini/dspark-Inkling-2-Mini-Q8_0.gguf --spec-draft-n-max 8
 ```
+
+---
+
+## 8. Deep SYCL Speedup Round (`5f60181-inkling2-c` @ `5322f5aa`)
+
+Built cleanly on N5 (`~/bin/n5run --pull -- bash engine/build-inkling2-sycl.sh`, Intel oneAPI 2026.1.1 + SYCL AOT `bmg_g21`, zero register spills on new kernels; exact `libggml-cpu.so.0.29.0` preserved from `inkling2-b` with all 5 N5 CPU unit-test suites GREEN). Packaged as single-COPY clean overlay `autoengine-llama:5f60181-inkling2-c` (`sha256:bb9b87d41694ae86f8c6bd1f5b7e002dff47885113b86542c1739e6212fc6563`, 17.32 GB). Verified default-OFF behavior with zero env vars set (`21.11 tg`, zero custom flags active).
+
+### Profile & Architectural Findings
+- **Loop topology**: `loop.start=6`, `loop.end=18`, `loop.count=3` (`n_phys=24`, `n_layer=48`). Physical `blk.0..5` (prelude) and `blk.18..23` (postlude) run **1x/tok**, while `blk.6..17` (core) run **3x/tok**. Static `--n-cpu-moe 6` offloads strictly unlooped prelude layers (`blk.0..5`); `--n-cpu-moe 7+` spills into the 3x looped core.
+- **CPU thread sizing**: Without `-t`, `llama-server` defaulted to `n_threads = 4 / 24` on MS02's 24-core Core Ultra 9 285HX (`cpu = 8.5 ms/tok`). Setting `-t 8 -tb 16` cuts CPU MoE to `5.1 ms/tok` (`-3.4 ms/tok`), while DDR5 bandwidth saturates past 8 threads.
+
+### Kept vs Dropped Verdicts (Every New Flag Defaults to `0`/OFF)
+
+| Target / Optimization | Flag (Default `0`) | Verdict | Measured Impact |
+|---|---|---|---|
+| **Bit-exact IEEE-754 UE4M3 scale decode** (`common.hpp`) | Always-on bit-exact replacement for `sycl::pow(2.0f, ...)` (256/256 identical) | **KEEP** | `-1.05 ms/tok` at 2K (`22.70 -> 23.25 tg`), `197.44 -> 204.06 pp` |
+| **Dedicated NVFP4 MoE SYCL kernel** (`mmvq.cpp`): SIMD16 2-row (`MMV_Y=8`), SLM `q8_1` cache (`ncols<=8192`), shared `d4` via `select_from_group`, 32-bit `qs` loads, uniform `i02==-1` early-out + multi-token grouped unpack-once | `GGML_SYCL_MOE_NVFP4_FAST=3` | **KEEP** | `-0.44 ms/tok` (`23.25 -> 23.49 tg`); `1152x2304` `91.0 -> 80.4 us`; multi-token unpack-once boosts `-np 4` decode |
+| **Biased `topk-moe` + `norm_use_eps` + scale fusion** (`topk-moe.cpp`): fuses `SIGMOID + RESHAPE + ADD(bias) + ARGSORT + VIEW + GET_ROWS + RESHAPE + SUM_ROWS + SCALE(1,eps) + DIV + RESHAPE + SCALE` (`norm=1, scale=1`) | `GGML_SYCL_TOPK_MOE_BIAS=1` | **KEEP** | Collapses ~528 router ops/tok into 48 launches; cuts `launch` overhead `8.4 -> 6.8-7.2 ms/tok` |
+| **MoE weighted-sum fusion** (`inkling2.cpp`): fuses `MUL + n_exp*VIEW + (n_exp-1)*ADD` into 1 kernel | `GGML_SYCL_INKLING2_FUSE=63` (bit `32`) | **KEEP** | Eliminates 168-224 `ADD`/`MUL` launches/tok (`ADD` GPU time `1.84 -> 0.14 ms/tok`) |
+| **Hybrid `wave32` + `deep128` FP16 DPAS FA** (`fattn-dpas.cpp`): `TK=32, NR16=1, NSG=8, grf_size<128>` + SLM `bias_table` for SWA (`256 <= kv < 4096`); `TK=128, NR16=1, NSG=16, grf_size<128>` wave-balanced `nsplit=16` (`wave_mult=4`) for deep full-attn (`kv >= 4096`) | `GGML_SYCL_FA_DPAS_F16_WAVE32=8` | **KEEP** | SWA-1024 `FLASH_ATTN_EXT|kv1536` `71.2 -> 56.3 us` (`-21%`); 16K `tail_wait` `27.4 -> 26.85 ms`; 49K `tail_wait` `34.0 -> 32.6 ms` |
+| **1xB50 CPU thread tuning** (`-t 8 -tb 16`) | CLI flag | **KEEP** | Cuts CPU MoE time `8.5 -> 5.1 ms/tok` (`+5.8%` 49K `tg`, `+9.7%` `-np 4` agg) |
+| **Resident MoE expert cache (`LLAMA_MOE_CACHE`) on 1xB50** | `--moe-cache-mib` | **DROP (1xB50)** | Neutral at `-t 8` (`24.43 vs 24.47 tg` @ 700 MiB); `cpu_share=0.0` thrashes H2D (`20.10 tg`); `>=1500 MiB` regresses or OOMs via SYCL0 compute buffer bloat across looped layers |
+| **`GGML_SYCL_Q8_1_CACHE=1`** | `GGML_SYCL_Q8_1_CACHE` | **DROP** | Regressed (`22.53 vs 22.70 tg`) |
+| **`GGML_CPU_NVFP4_VNNI`** (`arch/x86/quants.c`) | Reverted | **DROP** | Neutral/slower at `-t 8` (`25.83 vs 25.97 tg`, DDR5 bandwidth-bound at `5.0 ms/tok`); reverted cleanly |
+
+### Final Before / After Verification (GPU1 ONLY, 1xB50 16 GiB, `--n-cpu-moe 6`)
+
+#### A. Calibrated 49,152-Token Benchmark (128 decode tokens)
+
+| Build / Config | `pp` (t/s) | `tg` (t/s) | `ms/tok` | `launch` | `cpu` | `tail_wait` | RAM | Parity / Quality |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `5f60181-inkling2-a` (`-t 4`, baseline) | 90.36 | 10.88 | 91.90 | 19.6 ms | - | - | - | Baseline (`splits=182/91`) |
+| `5f60181-inkling2-b` (`-t 4`, prev champ) | 133.64 | 18.32 | 54.58 | 8.4 ms | 8.5 ms | 34.0 ms | - | `sha256=1b7e0284...` |
+| **`5f60181-inkling2-c` (`-t 4`, pure engine)** | **137.46 (+2.9%)** | **19.30 (+5.3% vs b, +77.4% vs a)** | **51.82** | **7.2 ms** | **8.4 ms** | **32.6 ms** | **830.5 MiB** | **59/128 consecutive exact match vs b**, 1-ULP tie at tok 59, coherent 128/128 (`sha256=3d703293...`) |
+| **`5f60181-inkling2-c` (`-t 8 -tb 16`, rec. 1xB50)** | **135.15** | **20.42 (+11.5% vs b, +87.7% vs a)** | **48.97** | **7.2 ms** | **5.1 ms** | **33.0 ms** | **837.7 MiB** | Coherent 128/128 (`tg_3s=20.63 t/s`, `sha256=50ed2544...`) |
+
+#### B. Hermes-Agent `-np 4` Concurrency (6K shared prefix, `-kvu -cms 512 -ctxcp 64 --jinja`, `bench-hermes-v2.py`)
+
+| Build / Config | Cold Prime TTFT / `pp` / `tg` | Wave 2 Wall | Avg TTFT | `cache_n` Hit | Agg Decode (t/s) | Per-Slot `tg` | Tool Calls | Container RAM |
+|---|---|---:|---:|---|---:|---:|---|---:|
+| `5f60181-inkling2-b` (`-t 4`) | 38.01s / 158.8 / 19.49 | 12.18 s | 3.01 s | 6018-6026 (99.85%) | 32.41 | 8.20-8.80 | 4/4 PASS | 3.09 GiB |
+| **`5f60181-inkling2-c` (`-t 4`)** | **37.16s / 162.4 / 20.21** | **11.39 s (-6.5%)** | **2.96 s** | **6018-6026 (99.85%)** | **35.24 (+8.7%)** | **8.95-9.51** | **4/4 PASS** | **3.07 GiB** |
+| **`5f60181-inkling2-c` (`-t 8 -tb 16`)** | **36.99s / 163.2 / 21.49** | **10.62 s (-12.8%)** | **2.94 s** | **6018-6026 (99.85%)** | **38.67 (+19.3%)** | **9.82-10.43** | **4/4 PASS** | **3.08 GiB** |
+
+Artifacts saved in `/srv/noevia-models/b50-scratch/speed5/results/inkling2-gpu1/final-c/`.
