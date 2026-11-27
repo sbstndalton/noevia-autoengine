@@ -1212,10 +1212,408 @@ static void mul_mat_vec_q1_0_q8_1_sycl_switch_ncols(
 }
 
 
+// GGML_SYCL_Q2_0_FAST bitmask (default 0):
+//   bit 0 (1): Dedicated SIMD16 2-row dense Q2_0 MMVQ kernel with full SLM block_q8_1 cache
+//              (<=576 blocks = 20.7 KB covering ncols up to 18432), prefetched coalesced 32-bit
+//              weight loads (4 blocks = 72B = 18 uint32_t) + subgroup shuffle, zero-carry SWAR
+//              2-bit unpack, and tiled-SLM unpack-once multi-column (ncols_dst=1..8).
+static int ggml_sycl_q2_0_fast_mask() {
+    static const int v = []() {
+        const char * e = std::getenv("GGML_SYCL_Q2_0_FAST");
+        return e ? std::atoi(e) : 0;
+    }();
+    return v;
+}
+
+static __dpct_inline__ int ggml_sycl_unpack_q2_u8(const uint32_t q) {
+    // Spread 4 x 2-bit unsigned values [d1d0 c1c0 b1b0 a1a0] into 4 byte lanes [0..3] (zero-carry SWAR).
+    const uint32_t t = (q | (q << 12)) & 0x000F000Fu;
+    return (int) ((t | (t << 6)) & 0x03030303u);
+}
+
+static __dpct_inline__ void ggml_sycl_load_q2_0_4blk(
+        const uint32_t * __restrict__ p32,
+        const sycl::sub_group & sg,
+        const int lane,
+        const int blk,
+        const uint32_t idx_a,
+        const uint32_t idx_b,
+        const uint32_t idx_d,
+        uint32_t & v_out,
+        float & d_out) {
+    const uint32_t w_lo = p32[lane];
+    const uint32_t w_hi = (lane >= 14) ? p32[lane + 2] : 0u;
+    const uint32_t wa_s = sycl::select_from_group(sg, w_lo, idx_a);
+    const uint32_t wb   = sycl::select_from_group(sg, w_lo, idx_b);
+    const uint32_t wd   = sycl::select_from_group(sg, w_lo, idx_d);
+    const uint32_t wa   = (lane >= 14) ? w_hi : wa_s;
+    v_out = (blk & 1) ? wa : ((wa >> 16) | (wb << 16));
+    const uint16_t dh = (uint16_t) ((blk & 1) ? (wd >> 16) : (wd & 0xFFFFu));
+    d_out = (float) sycl::bit_cast<sycl::half>(dh);
+}
+
+template <int N>
+static void launch_mul_mat_vec_q2_0_fast_ncols(
+        const void * vx, const void * vy, float * dst,
+        const int ncols, const int nrows,
+        const int stride_col_y, const int stride_col_dst,
+        dpct::queue_ptr stream) {
+    static_assert(sizeof(block_q2_0) == 18, "block_q2_0 must be 18 bytes");
+    static_assert(sizeof(block_q8_1) == 36, "block_q8_1 must be 36 bytes");
+
+    constexpr int SG = 16;
+    static const int s_mmv_y = std::max(2, std::min(16, ggml_sycl_get_env("GGML_SYCL_Q2_0_Y", 8)));
+    const int MMV_Y = s_mmv_y;
+    const int rows_per_wg = MMV_Y * 2;
+    const int block_num_y = (nrows + rows_per_wg - 1) / rows_per_wg;
+    const int blocks_per_row = ncols / QK2_0;
+    const int n_q8 = ncols / QK8_1;
+    const sycl::range<3> block_nums(1, 1, (unsigned) block_num_y);
+    const sycl::range<3> block_dims(1, (unsigned) MMV_Y, SG);
+
+    static bool logged_q2_0 = false;
+    if (!logged_q2_0) {
+        logged_q2_0 = true;
+        GGML_LOG_INFO("[sycl-q2_0-fast] active (mask=%d, MMV_Y=%d, ncols=%d, nrows=%d, ncols_dst=%d)\n",
+                      ggml_sycl_q2_0_fast_mask(), MMV_Y, ncols, nrows, N);
+    }
+
+    if constexpr (N == 1) {
+        if (n_q8 <= 576) {
+            // Single-token full-SLM path (<= 20.7 KB SLM, covers ncols up to 18432 including 5120/6144/17408).
+            stream->submit([&](sycl::handler & cgh) {
+                sycl::local_accessor<uint32_t, 1> sY_u32(sycl::range<1>((size_t) n_q8 * 9u), cgh);
+                cgh.parallel_for(
+                    sycl::nd_range<3>(block_nums * block_dims, block_dims),
+                    [=](sycl::nd_item<3> item) [[sycl::reqd_sub_group_size(SG)]] {
+                        const int lane       = (int) item.get_local_id(2);
+                        const int sg_id      = (int) item.get_local_id(1);
+                        const int tid        = sg_id * SG + lane;
+                        const int wg_threads = MMV_Y * SG;
+
+                        const uint32_t * y_u32 = (const uint32_t *) vy;
+                        uint32_t * sy_ptr      = sY_u32.get_multi_ptr<sycl::access::decorated::no>().get();
+                        const int total_u32    = n_q8 * 9;
+                        for (int k = tid; k < total_u32; k += wg_threads) {
+                            sy_ptr[k] = y_u32[k];
+                        }
+                        item.barrier(sycl::access::fence_space::local_space);
+
+                        const int row0 = ((int) item.get_group(2) * MMV_Y + sg_id) * 2;
+                        if (row0 >= nrows) {
+                            return;
+                        }
+                        const bool has_row1 = (row0 + 1) < nrows;
+                        const block_q8_1 * sY = (const block_q8_1 *) sy_ptr;
+                        const block_q2_0 * x  = (const block_q2_0 *) vx;
+                        const block_q2_0 * r0 = x + (size_t) row0 * blocks_per_row;
+                        const block_q2_0 * r1 = r0 + blocks_per_row;
+
+                        const int blk      = lane >> 2; // 0..3
+                        const int sub      = lane & 3;  // 0..3
+                        const int half_idx = sub >> 1;  // 0 or 1
+                        const int i8       = (sub & 1) << 2;
+                        const uint32_t idx_a = (lane >= 14) ? 0u : (uint32_t) ((blk >> 1) * 9 + (blk & 1) * 5 + sub);
+                        const uint32_t idx_b = (uint32_t) ((blk >> 1) * 9 + sub + 1);
+                        const uint32_t idx_d = (uint32_t) ((blk >> 1) * 9 + (blk & 1) * 4);
+                        auto sg = item.get_sub_group();
+
+                        float acc0 = 0.0f;
+                        float acc1 = 0.0f;
+                        const int ib_main = blocks_per_row & ~3;
+                        const uint32_t * p0 = (const uint32_t *) r0;
+                        const uint32_t * p1 = (const uint32_t *) r1;
+
+                        for (int ib = 0; ib < ib_main; ib += 4, p0 += 18, p1 += 18) {
+                            const block_q8_1 & yblk = sY[2 * (ib + blk) + half_idx];
+                            const int32_t * q8 = (const int32_t *) yblk.qs + i8;
+                            const int32_t u0 = q8[0];
+                            const int32_t u1 = q8[1];
+                            const int32_t u2 = q8[2];
+                            const int32_t u3 = q8[3];
+                            const sycl::float2 ds8f = yblk.ds.convert<float, sycl::rounding_mode::automatic>();
+                            const float half_y = 0.5f * ds8f.y();
+
+                            // Issue both rows global loads before unpack/dp4a to hide memory latency
+                            const uint32_t w0_lo = p0[lane];
+                            const uint32_t w0_hi = (lane >= 14) ? p0[lane + 2] : 0u;
+                            uint32_t w1_lo = 0u;
+                            uint32_t w1_hi = 0u;
+                            if (has_row1) {
+                                w1_lo = p1[lane];
+                                w1_hi = (lane >= 14) ? p1[lane + 2] : 0u;
+                            }
+
+                            {
+                                const uint32_t wa_s = sycl::select_from_group(sg, w0_lo, idx_a);
+                                const uint32_t wb   = sycl::select_from_group(sg, w0_lo, idx_b);
+                                const uint32_t wd   = sycl::select_from_group(sg, w0_lo, idx_d);
+                                const uint32_t wa   = (lane >= 14) ? w0_hi : wa_s;
+                                const uint32_t v0   = (blk & 1) ? wa : ((wa >> 16) | (wb << 16));
+                                const uint16_t dh0  = (uint16_t) ((blk & 1) ? (wd >> 16) : (wd & 0xFFFFu));
+                                const float    d0   = (float) sycl::bit_cast<sycl::half>(dh0);
+                                int sumi = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v0 & 0xFFu), u0, 0);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v0 >> 8) & 0xFFu), u1, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v0 >> 16) & 0xFFu), u2, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v0 >> 24), u3, sumi);
+                                acc0 += d0 * (sumi * ds8f.x() - half_y);
+                            }
+                            if (has_row1) {
+                                const uint32_t wa_s = sycl::select_from_group(sg, w1_lo, idx_a);
+                                const uint32_t wb   = sycl::select_from_group(sg, w1_lo, idx_b);
+                                const uint32_t wd   = sycl::select_from_group(sg, w1_lo, idx_d);
+                                const uint32_t wa   = (lane >= 14) ? w1_hi : wa_s;
+                                const uint32_t v1   = (blk & 1) ? wa : ((wa >> 16) | (wb << 16));
+                                const uint16_t dh1  = (uint16_t) ((blk & 1) ? (wd >> 16) : (wd & 0xFFFFu));
+                                const float    d1   = (float) sycl::bit_cast<sycl::half>(dh1);
+                                int sumi = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v1 & 0xFFu), u0, 0);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v1 >> 8) & 0xFFu), u1, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v1 >> 16) & 0xFFu), u2, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v1 >> 24), u3, sumi);
+                                acc1 += d1 * (sumi * ds8f.x() - half_y);
+                            }
+                        }
+
+                        if (ib_main < blocks_per_row && (ib_main + blk) < blocks_per_row) {
+                            const int ib = ib_main + blk;
+                            const block_q8_1 & yblk = sY[2 * ib + half_idx];
+                            const int32_t * q8 = (const int32_t *) yblk.qs + i8;
+                            const int32_t u0 = q8[0];
+                            const int32_t u1 = q8[1];
+                            const int32_t u2 = q8[2];
+                            const int32_t u3 = q8[3];
+                            const sycl::float2 ds8f = yblk.ds.convert<float, sycl::rounding_mode::automatic>();
+                            const float half_y = 0.5f * ds8f.y();
+                            {
+                                const block_q2_0 * b0 = &r0[ib];
+                                const uint16_t * qs16 = (const uint16_t *) b0->qs + 2 * sub;
+                                const uint32_t v0 = (uint32_t) qs16[0] | ((uint32_t) qs16[1] << 16);
+                                int sumi = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v0 & 0xFFu), u0, 0);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v0 >> 8) & 0xFFu), u1, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v0 >> 16) & 0xFFu), u2, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v0 >> 24), u3, sumi);
+                                acc0 += (float) b0->d * (sumi * ds8f.x() - half_y);
+                            }
+                            if (has_row1) {
+                                const block_q2_0 * b1 = &r1[ib];
+                                const uint16_t * qs16 = (const uint16_t *) b1->qs + 2 * sub;
+                                const uint32_t v1 = (uint32_t) qs16[0] | ((uint32_t) qs16[1] << 16);
+                                int sumi = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v1 & 0xFFu), u0, 0);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v1 >> 8) & 0xFFu), u1, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8((v1 >> 16) & 0xFFu), u2, sumi);
+                                sumi     = ggml_sycl_dp4a(ggml_sycl_unpack_q2_u8(v1 >> 24), u3, sumi);
+                                acc1 += (float) b1->d * (sumi * ds8f.x() - half_y);
+                            }
+                        }
+
+                        const float sum0 = sycl::reduce_over_group(sg, acc0, sycl::plus<float>());
+                        const float sum1 = has_row1 ? sycl::reduce_over_group(sg, acc1, sycl::plus<float>()) : 0.0f;
+                        if (lane == 0) {
+                            dst[row0] = sum0;
+                            if (has_row1) {
+                                dst[row0 + 1] = sum1;
+                            }
+                        }
+                    });
+            });
+            return;
+        }
+    }
+
+    // Tiled-SLM unpack-once path: handles multi-column N=2..8 (MTP verify) and huge N=1 (ncols > 18432).
+    constexpr int TILE_BLK = 32;
+    constexpr int TILE_Q8  = 2 * TILE_BLK; // 64 block_q8_1 = 2304 B per column (11.25 KB for N=5, 18 KB for N=8)
+    stream->submit([&](sycl::handler & cgh) {
+        sycl::local_accessor<uint32_t, 1> sY_u32(sycl::range<1>((size_t) N * TILE_Q8 * 9u), cgh);
+        cgh.parallel_for(
+            sycl::nd_range<3>(block_nums * block_dims, block_dims),
+            [=](sycl::nd_item<3> item) [[sycl::reqd_sub_group_size(SG)]] {
+                const int lane       = (int) item.get_local_id(2);
+                const int sg_id      = (int) item.get_local_id(1);
+                const int tid        = sg_id * SG + lane;
+                const int wg_threads = MMV_Y * SG;
+
+                const int row0      = ((int) item.get_group(2) * MMV_Y + sg_id) * 2;
+                const bool has_row0 = row0 < nrows;
+                const bool has_row1 = (row0 + 1) < nrows;
+
+                const block_q8_1 * y_base = (const block_q8_1 *) vy;
+                uint32_t * sy_ptr         = sY_u32.get_multi_ptr<sycl::access::decorated::no>().get();
+                const block_q8_1 * sY     = (const block_q8_1 *) sy_ptr;
+                const block_q2_0 * x      = (const block_q2_0 *) vx;
+                const block_q2_0 * r0     = has_row0 ? (x + (size_t) row0 * blocks_per_row) : x;
+                const block_q2_0 * r1     = has_row1 ? (r0 + blocks_per_row) : r0;
+
+                const int blk      = lane >> 2;
+                const int sub      = lane & 3;
+                const int half_idx = sub >> 1;
+                const int i8       = (sub & 1) << 2;
+                const uint32_t idx_a = (lane >= 14) ? 0u : (uint32_t) ((blk >> 1) * 9 + (blk & 1) * 5 + sub);
+                const uint32_t idx_b = (uint32_t) ((blk >> 1) * 9 + sub + 1);
+                const uint32_t idx_d = (uint32_t) ((blk >> 1) * 9 + (blk & 1) * 4);
+                auto sg = item.get_sub_group();
+
+                float acc0[N] = { 0.0f };
+                float acc1[N] = { 0.0f };
+
+                for (int ib_tile = 0; ib_tile < blocks_per_row; ib_tile += TILE_BLK) {
+                    const int tile_blk = sycl::min(TILE_BLK, blocks_per_row - ib_tile);
+                    const int col_u32  = (2 * tile_blk) * 9;
+
+#pragma unroll
+                    for (int c = 0; c < N; ++c) {
+                        const uint32_t * yc = (const uint32_t *) (y_base + (size_t) c * stride_col_y + (size_t) (2 * ib_tile));
+                        uint32_t * dst_c    = sy_ptr + (size_t) c * (TILE_Q8 * 9);
+                        for (int k = tid; k < col_u32; k += wg_threads) {
+                            dst_c[k] = yc[k];
+                        }
+                    }
+                    item.barrier(sycl::access::fence_space::local_space);
+
+                    if (has_row0) {
+                        const int tile_main = tile_blk & ~3;
+                        const uint32_t * p0 = (const uint32_t *) (r0 + ib_tile);
+                        const uint32_t * p1 = (const uint32_t *) (r1 + ib_tile);
+
+                        for (int ib_r = 0; ib_r < tile_main; ib_r += 4, p0 += 18, p1 += 18) {
+                            uint32_t v0 = 0u;
+                            float d0 = 0.0f;
+                            ggml_sycl_load_q2_0_4blk(p0, sg, lane, blk, idx_a, idx_b, idx_d, v0, d0);
+                            const int q0_0 = ggml_sycl_unpack_q2_u8(v0 & 0xFFu);
+                            const int q0_1 = ggml_sycl_unpack_q2_u8((v0 >> 8) & 0xFFu);
+                            const int q0_2 = ggml_sycl_unpack_q2_u8((v0 >> 16) & 0xFFu);
+                            const int q0_3 = ggml_sycl_unpack_q2_u8(v0 >> 24);
+
+                            int q1_0 = 0, q1_1 = 0, q1_2 = 0, q1_3 = 0;
+                            float d1 = 0.0f;
+                            if (has_row1) {
+                                uint32_t v1 = 0u;
+                                ggml_sycl_load_q2_0_4blk(p1, sg, lane, blk, idx_a, idx_b, idx_d, v1, d1);
+                                q1_0 = ggml_sycl_unpack_q2_u8(v1 & 0xFFu);
+                                q1_1 = ggml_sycl_unpack_q2_u8((v1 >> 8) & 0xFFu);
+                                q1_2 = ggml_sycl_unpack_q2_u8((v1 >> 16) & 0xFFu);
+                                q1_3 = ggml_sycl_unpack_q2_u8(v1 >> 24);
+                            }
+
+                            const int y_off = 2 * (ib_r + blk) + half_idx;
+#pragma unroll
+                            for (int c = 0; c < N; ++c) {
+                                const block_q8_1 & yblk = sY[c * TILE_Q8 + y_off];
+                                const int32_t * q8 = (const int32_t *) yblk.qs + i8;
+                                const int32_t u0 = q8[0];
+                                const int32_t u1 = q8[1];
+                                const int32_t u2 = q8[2];
+                                const int32_t u3 = q8[3];
+                                const sycl::float2 ds8f = yblk.ds.convert<float, sycl::rounding_mode::automatic>();
+                                const float half_y = 0.5f * ds8f.y();
+
+                                int s0 = ggml_sycl_dp4a(q0_0, u0, 0);
+                                s0     = ggml_sycl_dp4a(q0_1, u1, s0);
+                                s0     = ggml_sycl_dp4a(q0_2, u2, s0);
+                                s0     = ggml_sycl_dp4a(q0_3, u3, s0);
+                                acc0[c] += d0 * (s0 * ds8f.x() - half_y);
+
+                                if (has_row1) {
+                                    int s1 = ggml_sycl_dp4a(q1_0, u0, 0);
+                                    s1     = ggml_sycl_dp4a(q1_1, u1, s1);
+                                    s1     = ggml_sycl_dp4a(q1_2, u2, s1);
+                                    s1     = ggml_sycl_dp4a(q1_3, u3, s1);
+                                    acc1[c] += d1 * (s1 * ds8f.x() - half_y);
+                                }
+                            }
+                        }
+
+                        if (tile_main < tile_blk && (tile_main + blk) < tile_blk) {
+                            const int ib_r = tile_main + blk;
+                            const int ib   = ib_tile + ib_r;
+                            const block_q2_0 * b0 = &r0[ib];
+                            const uint16_t * qs16_0 = (const uint16_t *) b0->qs + 2 * sub;
+                            const uint32_t v0 = (uint32_t) qs16_0[0] | ((uint32_t) qs16_0[1] << 16);
+                            const int q0_0 = ggml_sycl_unpack_q2_u8(v0 & 0xFFu);
+                            const int q0_1 = ggml_sycl_unpack_q2_u8((v0 >> 8) & 0xFFu);
+                            const int q0_2 = ggml_sycl_unpack_q2_u8((v0 >> 16) & 0xFFu);
+                            const int q0_3 = ggml_sycl_unpack_q2_u8(v0 >> 24);
+                            const float d0 = (float) b0->d;
+
+                            int q1_0 = 0, q1_1 = 0, q1_2 = 0, q1_3 = 0;
+                            float d1 = 0.0f;
+                            if (has_row1) {
+                                const block_q2_0 * b1 = &r1[ib];
+                                const uint16_t * qs16_1 = (const uint16_t *) b1->qs + 2 * sub;
+                                const uint32_t v1 = (uint32_t) qs16_1[0] | ((uint32_t) qs16_1[1] << 16);
+                                q1_0 = ggml_sycl_unpack_q2_u8(v1 & 0xFFu);
+                                q1_1 = ggml_sycl_unpack_q2_u8((v1 >> 8) & 0xFFu);
+                                q1_2 = ggml_sycl_unpack_q2_u8((v1 >> 16) & 0xFFu);
+                                q1_3 = ggml_sycl_unpack_q2_u8(v1 >> 24);
+                                d1   = (float) b1->d;
+                            }
+
+                            const int y_off = 2 * ib_r + half_idx;
+#pragma unroll
+                            for (int c = 0; c < N; ++c) {
+                                const block_q8_1 & yblk = sY[c * TILE_Q8 + y_off];
+                                const int32_t * q8 = (const int32_t *) yblk.qs + i8;
+                                const int32_t u0 = q8[0];
+                                const int32_t u1 = q8[1];
+                                const int32_t u2 = q8[2];
+                                const int32_t u3 = q8[3];
+                                const sycl::float2 ds8f = yblk.ds.convert<float, sycl::rounding_mode::automatic>();
+                                const float half_y = 0.5f * ds8f.y();
+
+                                int s0 = ggml_sycl_dp4a(q0_0, u0, 0);
+                                s0     = ggml_sycl_dp4a(q0_1, u1, s0);
+                                s0     = ggml_sycl_dp4a(q0_2, u2, s0);
+                                s0     = ggml_sycl_dp4a(q0_3, u3, s0);
+                                acc0[c] += d0 * (s0 * ds8f.x() - half_y);
+
+                                if (has_row1) {
+                                    int s1 = ggml_sycl_dp4a(q1_0, u0, 0);
+                                    s1     = ggml_sycl_dp4a(q1_1, u1, s1);
+                                    s1     = ggml_sycl_dp4a(q1_2, u2, s1);
+                                    s1     = ggml_sycl_dp4a(q1_3, u3, s1);
+                                    acc1[c] += d1 * (s1 * ds8f.x() - half_y);
+                                }
+                            }
+                        }
+                    }
+
+                    item.barrier(sycl::access::fence_space::local_space);
+                }
+
+                if (has_row0) {
+#pragma unroll
+                    for (int c = 0; c < N; ++c) {
+                        const float sum0 = sycl::reduce_over_group(sg, acc0[c], sycl::plus<float>());
+                        const float sum1 = has_row1 ? sycl::reduce_over_group(sg, acc1[c], sycl::plus<float>()) : 0.0f;
+                        if (lane == 0) {
+                            dst[(size_t) c * stride_col_dst + row0] = sum0;
+                            if (has_row1) {
+                                dst[(size_t) c * stride_col_dst + row0 + 1] = sum1;
+                            }
+                        }
+                    }
+                }
+            });
+    });
+}
+
+static bool can_use_q2_0_fast(const void * vx, const int ncols) {
+    if ((ggml_sycl_q2_0_fast_mask() & 1) == 0) {
+        return false;
+    }
+    const int blocks_per_row = ncols / QK2_0;
+    // Coalesced 32-bit loads require 4-byte aligned row starts (vx 4B-aligned and even blocks_per_row).
+    return ((((uintptr_t) vx) & 3u) == 0u) && ((blocks_per_row & 1) == 0) && (blocks_per_row >= 4);
+}
+
 static void mul_mat_vec_q2_0_q8_1_sycl(const void * vx, const void * vy,
                                        float * dst, const int ncols,
                                        const int nrows,
                                        dpct::queue_ptr stream) {
+    if (can_use_q2_0_fast(vx, ncols)) {
+        launch_mul_mat_vec_q2_0_fast_ncols<1>(vx, vy, dst, ncols, nrows, 0, 0, stream);
+        return;
+    }
     launch_mul_mat_vec_q<QK2_0, QI2_0, block_q2_0,
                               VDR_Q2_0_Q8_1_MMVQ, vec_dot_q2_0_q8_1, QK2_0>(
         vx, vy, dst, ncols, nrows, 1, 0, 0, stream);
@@ -1229,6 +1627,19 @@ static void mul_mat_vec_q2_0_q8_1_sycl_switch_ncols(
         dpct::queue_ptr stream) {
     if (ncols_dst < 1 || ncols_dst > 8) {
         GGML_ABORT("unsupported ncols_dst=%d for Q2_0 multi-col MMVQ", ncols_dst);
+    }
+    if (can_use_q2_0_fast(vx, ncols)) {
+        switch (ncols_dst) {
+            case 1: launch_mul_mat_vec_q2_0_fast_ncols<1>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 2: launch_mul_mat_vec_q2_0_fast_ncols<2>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 3: launch_mul_mat_vec_q2_0_fast_ncols<3>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 4: launch_mul_mat_vec_q2_0_fast_ncols<4>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 5: launch_mul_mat_vec_q2_0_fast_ncols<5>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 6: launch_mul_mat_vec_q2_0_fast_ncols<6>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 7: launch_mul_mat_vec_q2_0_fast_ncols<7>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            case 8: launch_mul_mat_vec_q2_0_fast_ncols<8>(vx, vy, dst, ncols, nrows, stride_col_y, stride_col_dst, stream); return;
+            default: break;
+        }
     }
     launch_mul_mat_vec_q<QK2_0, QI2_0, block_q2_0,
                               VDR_Q2_0_Q8_1_MMVQ, vec_dot_q2_0_q8_1, QK2_0>(
