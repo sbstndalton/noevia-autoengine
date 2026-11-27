@@ -175,3 +175,36 @@ All max-context NIAH checks run via `/v1/chat/completions` (`system: "You are a 
 **Takeaway on 1× B50 12B vs 27B:**
 - **`gemma-4-12b-it-qat-q4_0` + `gemma-4-E2B-Q4_0` (`ngram-mod,draft-simple`, `n-max=4`)** is the undisputed **1× B50 coding & all-rounder speed champion**: **100% (15/15)** accuracy, **44.9 tg coding (56.5 tg code-edit)**, **27.2 tg short**, **full 128K native context in `f16` KV** (`10.2 GiB` solo / `12.8 GiB` w/ E2B draft), and **127K NIAH PASS**.
 - **`Ternary-Bonsai-2.5-27B Q2_0-mtp` with `GGML_SYCL_Q2_0_FAST=1` (`5f60181-inkling2-d`)** is now **genuinely fast on 1× B50**: **`+92%` plain (`12.2 tg` short / `9.42 tg` 49K)**, **`+67%–117%` MTP (`15.9 tg` short / `25.6 tg` coding / `13.15 tg` 49K)**, reaches **192K `q8_0` KV plain (192K NIAH PASS!)** and **128K `q8_0` KV MTP (`18.13 tg` @ 127K with 127K NIAH PASS — faster decode at 127K than Gemma-4-12B!)**, all with **128/128 exact 49K token parity**.
+
+---
+
+### 6. Reordered SoA `Q2_0` SYCL MMVQ + Fused `Q2_0` Gate+Up+SwiGLU (`autoengine-llama:5f60181-inkling2-e`, commit `48991ee8` on `origin/inkling2-b50`)
+
+- **Root-Cause Profiling (`GGML_SYCL_OP_PROFILE=1` on GPU1, `inkling2-d` baseline)**:
+  - `MUL_MAT|q2_0` remained **75.2% of plain decode** (`89–123 GB/s`) and **75.6% of MTP `rows=5` decode** (`41.7–66.0 GB/s`: `5120x17408` `413.4 µs`, `17408x5120` `475.8 µs`, `5120x248320` `5,421 µs`). By contrast, the MTP draft layer's reordered `q4_0` weights hit **`208.5 GB/s` (`rows=1`)** and **`192.1 GB/s` (`rows=5`)** on the exact same card.
+  - Three bottlenecks held `q2_0_fast` back: (1) misaligned 18-byte block loads + 3× `select_from_group` shuffles per row, (2) 19.6 KB SLM allocation per WG on `17408x5120` + 18 WG barriers/tiled SLM copies on `rows=5`, and (3) unfused `gate + up + SwiGLU` launching 2× `quantize_q8_1`, 2× `MUL_MAT`, and `GLU` with 17.8 MB/tok of intermediate global traffic.
+- **Implementation (ALL flags default `0`/OFF; activated by `GGML_SYCL_Q2_0_FAST=1`)**:
+  - **In-place Zero-VRAM SoA Reorder (`reorder_qw_q2_0`)**: splits `block_q2_0` (`{half d; uint8_t qs[16]}`) into contiguous 16B-aligned `[qs: nblocks*16B]` + `[d: nblocks*2B]` planes (gated by `ggml_sycl_q2_0_reorder_enabled()`, skips split buffers), with native reordered prefill support in `fused-gemm.cpp` (`fg_soa<block_q2_0>`) and `convert.cpp` / `dequantize.hpp` (`dequantize_row_q2_0_sycl_reorder`).
+  - **Hybrid Zero-SLM `grf_size<128>` SIMD16 Reordered `Q2_0` MMVQ (`mmvq.cpp`)**:
+    - `N == 1` (plain decode & MTP draft steps): block-per-lane `sycl::uint4` (16 blocks/iter, 2 rows/SG, zero SLM, zero shuffles) -> **186.7–200.0 GB/s** (**89.3% of B50 224 GB/s ceiling**).
+    - `N == 2..8` (MTP verify `rows=5`): dword-per-lane 64B unit-stride `uint32_t` (4 blocks/iter, 4 rows/SG for `N<=5`, zero SLM, zero barriers) -> **169.7–171.7 GB/s** on FFN/LM-head.
+  - **Fused `Q2_0` Gate + Up + SwiGLU/GeGLU (`fusion.cpp`, `ggml-sycl.cpp`, `mmvq.cpp`)**: single fused launch (2 gate + 2 up rows/SG) reading `q8_1_soa` activations once and applying `SiLU(gate)*up` in registers, eliminating 64 `quantize_q8_1`, 64 `MUL_MAT`, and 64 `GLU` launches per pass.
+- **Build, Spills & Unit Tests**:
+  - Built cleanly on **N5** (`~/bin/n5run --pull -- bash engine/build-inkling2-sycl.sh`, Intel oneAPI 2026.1.1 + SYCL AOT `bmg_g21`): **ZERO register spills** on all new `q2_0` kernels (`libggml-sycl.so.0.29.0` sha256 `dc83fe6e23a7...`).
+  - Packaged as clean overlay **`autoengine-llama:5f60181-inkling2-e`** (`f37f7fed6f15`) on `autoengine-llama:5f60181-master` (all new flags default `0`/OFF).
+  - Expanded standalone SYCL parity test **`engine/test-q2_0-sycl.cpp`** (`FAST=1` vs `FAST=0`): **24/24 shapes PASS** (20 `MUL_MAT` shapes `ncols=64..20480`, `N=1..8`, 3 fused `Gate+Up+SwiGLU` shapes, and 1 decode->reorder->prefill `N=32` test; **`rel_rmse <= 3e-7`**).
+  - Final `OP_PROFILE` on GPU1:
+    - `MUL_MAT|rows1|q2_0 5120x248320`: `2,981 -> 1,788 µs` (**`200.0 GB/s`**, 89.3% of 224 GB/s)
+    - `MUL_MAT+fused2|rows1|q2_0 5120x17408`: `459.1 -> 257.7 µs` (**`194.5 GB/s`**, `1.78×` faster)
+    - `MUL_MAT|rows1|q2_0 17408x5120`: `269.1 -> 131.9 µs` (**`190.1 GB/s`**, `2.04×` faster)
+    - `MUL_MAT+fused2|rows5|q2_0 5120x17408`: `836.0 -> 295.5 µs` (**`169.7 GB/s`**, `2.83×` faster)
+    - `MUL_MAT|rows5|q2_0 17408x5120`: `475.8 -> 226.8 µs` (**`110.5 GB/s`**, `2.10×` faster)
+- **Ready-to-Run 2× B50 Script**: Prepared `/srv/noevia-models/b50-scratch/speed5/run_bonsai_2gpu.sh` (`-sm tensor -ts 50,50`, `GGML_SYCL_B50LINK=3`, `GGML_SYCL_Q2_0_FAST=1`, WITHOUT `LLAMA_MTP_DRAFT_VOCAB`, 49K + full 262K native `q8_0` KV NIAH; not executed on GPU0).
+
+| `Ternary-Bonsai-2.5-27B Q2_0` (1× B50 GPU1, `GGML_SYCL_Q2_0_FAST=1`) | Peak GPU1 VRAM | Short TTFT | Short `tg` | Coding `tg` (`C1 / C2`) | 49K `pp` | 49K `tg` | 127K `q8_0` NIAH `pp / tg` | Exact Token Parity vs Default-OFF |
+|---|---:|---:|---:|---|---:|---:|---|---|
+| *Baseline: Plain, `Q2_0_FAST=0` (Default-OFF)* | *11,987 MiB* | *948.2 ms* | *6.36* | *6.27 (`6.30 / 6.24`)* | *353.35* | *5.56* | *—* | *REF* |
+| *Previous: Plain, `inkling2-d`* | *11,987 MiB* | *814.8 ms* | *12.22* | *12.03 (`12.06 / 11.99`)* | *371.06* | *9.42* | *—* | *128/128 49K, 2/2 C, 2/5 S* |
+| **Plain, `inkling2-e` (`5f60181-inkling2-e`)** | **12,068 MiB** | **692.6 ms** *(-15.0%)* | **20.17 *(+65.1% vs d, 3.17× vs OFF)*** | **20.09 *(+67.0%; `20.11 / 20.08`)*** | **383.99** *(+3.5%)* | **14.60 *(+55.0% vs d)*** | *—* | **128/128 49K (100%)**, **2/2 coding**, 3/5 short |
+| *Previous: MTP `n-max=4`, `inkling2-d` (NO draft vocab)* | *13,610 MiB* | *865.4 ms* | *15.92* | *25.64 (`24.98 / 26.30`)* | *343.79* | *13.15* | *274.49 / 18.13 (PASS)* | *128/128 49K, 2/2 C, 4/5 S* |
+| **MTP `n-max=4`, `inkling2-e` (NO `LLAMA_MTP_DRAFT_VOCAB`)** | **13,611 MiB** *(128K: 15,108 MiB)* | **728.1 ms** *(-15.9%)* | **31.86 *(+100.1% / 2.00× vs d)*** | **51.40 *(+100.5%; `50.08 / 52.72`)*** | **358.26** *(+4.2%)* | **22.40 *(+70.3% vs d; #1 1×B50!)*** | **279.73 / 28.83 *(+59.0%, PASS, 27/32)*** | **128/128 49K (100%)**, **2/2 coding (100%)**, **5/5 short (100%)** |
