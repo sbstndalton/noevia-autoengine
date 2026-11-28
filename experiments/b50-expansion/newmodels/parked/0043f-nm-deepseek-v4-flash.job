@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=79200 est=300 idle=5400 lock=yes containers=eval-srv-deepseek-v4-flash
+# enqueued 2026-11-12T18:53:42Z by b50-sonnet: DeepSeek-V4-Flash UD-IQ3_XXS download complete (re-slotted from parked/)
+cd /home/sebastian/noevia-work/evals
+/home/sebastian/noevia-work/newmodels/scripts/flagship-job.sh deepseek-v4-flash

@@ -1,0 +1,3 @@
+Inventory.remove() lets stock go negative and silently accepts unknown items. It must raise ValueError if removing more than is in stock, and KeyError for unknown items. Stock must be unchanged after a failed remove.
+
+The repository is in /work; run its tests with `cd /work && python -m pytest -q tests`.

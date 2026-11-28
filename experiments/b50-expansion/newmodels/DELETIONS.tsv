@@ -1,0 +1,25 @@
+2026-11-12T00:15:47Z	nemotron-lightning-30b	24G	P1 64.5 vs q36-35b-a3b 85.7
+2026-11-12T04:56:09Z	muse-glimmer-30b	25G	P1 partial (timeout 9000s at 8 t/s), every finished task <= q38-27b-q6
+2026-11-12T06:03:39Z	ornith-1.5-122b-q3	56G	owner 2026-11-12 05:58Z: dropped, superseded (T3 manager)
+2026-11-12T06:03:39Z	nemotron-super-120b	56G	owner 2026-11-12 05:58Z: delete (T3 manager)
+2026-11-12T17:59:59Z	mistral-small4-119b	40G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	nanbeige43-33b	20G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	granite42-30b	17G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	axion-35b	24G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	north-mini-code	18G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	olmo31-32b	19G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T17:59:59Z	qwen-agentworld-35b	21G	owner 2026-11-12 17:58Z: off-lineup test copy deleted (hf-downloads only)
+2026-11-12T19:43:10Z	glm53-rco-152e-q3km	70G	owner 2026-11-12 19:00Z: partial P1 kept in REPORT.md (5 t/s); re-download later for SSD-tier test (hf-downloads copy only)
+2026-11-12T20:56:41Z	strata-flash-next-iq2xs-iq3s	115G	owner 2026-11-12 20:50Z cleanup: superseded by Qwen3.8-Flash-Next UD-Q4_K_XL (download sha256-verified, header readable by model-intake)
+2026-11-12T20:56:41Z	qwen3.8-flash-next-ud-iq1s	62G	owner 2026-11-12 20:50Z cleanup: superseded by Qwen3.8-Flash-Next UD-Q4_K_XL (download sha256-verified, header readable by model-intake) (MTP dir kept)
+2026-11-12T20:56:41Z	mellum21-12b	13G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
+2026-11-12T20:56:41Z	phi4-rv-15b	9.0G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
+2026-11-12T20:56:41Z	heretic-9b	5.3G	owner 2026-11-12 20:50Z cleanup: off-lineup (LINEUP-20261112.md), no queued job
+2026-11-12T22:06:05Z	flint-boot-ssd-copy	24G	owner 2026-11-12 22:35Z: byte-identical (sha256 63c2ecc4...) to candidates/hf-downloads/flint on the 1 TB; boot-SSD duplicate removed
+2026-11-12T23:50:43Z	qwen3-coder-next	36G	owner 2026-11-12 23:40Z: superseded by Qwen3.8 (Coder-Next 2026-01-30); results kept in REPORT/DRAFTS as history; checkrefs OK before
+2026-11-12T23:50:43Z	qwen3-0.6b-draft	610M	owner 2026-11-12 23:40Z: superseded by Qwen3.8 (Coder-Next 2026-01-30); results kept in REPORT/DRAFTS as history; checkrefs OK before
+2026-11-13T04:15:49Z	qwen3.8-27b-ud-q6k-xl	24G	li25 'keep the winner, delete the loser': V3.1 Q4 P1 85.7 @13.9 t/s (MTP) vs Q6 85.4; Q6 loses on size and speed; old pre-V3.1 Q4 kept until autoengine switches its 013a/b jobs to qwen3.8-27b-v31 path
+2026-11-13T06:11:18Z	hf-downloads/deepseek-v4-flash	104207848032	owner-approved (B50 manager)
+2026-11-13T06:11:18Z	qwen36-mtp	22853663008	owner-approved (B50 manager)
+2026-11-13T08:52Z	dflash2-convert-workdir	~0.5G(uv cache+venv, torch cpu)	throwaway: work dir removed, container --rm; output kept at hf-downloads/qwen3.8-27b-dflash2/Qwen3.8-27B-DFlash2-BF16.gguf (3.86 GB)
+2026-11-13T15:14:29Z	hf-downloads/qwen3.8-flash-next-q4 (UD-Q4_K_XL, 4 shards)	111334654778	owner li48 #3: IQ3_XXS passed acceptance (reduced P1 75.2 vs 76.8; 0431); MTP head in qwen3.8-flash-next/ kept

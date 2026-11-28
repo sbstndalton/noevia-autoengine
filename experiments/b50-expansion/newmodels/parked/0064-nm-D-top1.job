@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=36000 est=90 idle=3600 lock=yes containers=eval-srv-axion-35b,eval-srv-flint,eval-srv-gemma4-12b,eval-srv-gemma4-26b-a4b,eval-srv-gemma4-31b,eval-srv-glm47-flash,eval-srv-granite42-30b,eval-srv-heretic-9b,eval-srv-lfm3-1.7b,eval-srv-lfm3-omni-2b,eval-srv-mellum21-12b,eval-srv-mistral-small4-119b,eval-srv-muse-glimmer-30b,eval-srv-nanbeige43-33b,eval-srv-nemotron-bolt-74b,eval-srv-nemotron-bolt-e4b,eval-srv-nemotron-dory-4b,eval-srv-nemotron-lightning-30b,eval-srv-nemotron-super-120b,eval-srv-nm-q36-layer,eval-srv-north-mini-code,eval-srv-olmo31-32b,eval-srv-ornith-122b,eval-srv-phi4-rv-15b,eval-srv-q35-9b,eval-srv-q36-35b-a3b,eval-srv-q38-27b-q6,eval-srv-q38-27b,eval-srv-qwen-agentworld-35b,eval-srv-qwen3-coder-next
+# enqueued 2026-11-11T21:54:15Z by the newmodels agent: pass 2 (group D) for top-1 model, waits for newmodels/TOP2
+cd /home/sebastian/noevia-work/evals
+~/noevia-work/newmodels/scripts/djob.sh 1

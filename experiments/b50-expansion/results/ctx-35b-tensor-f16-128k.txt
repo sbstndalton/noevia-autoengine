@@ -1,0 +1,6 @@
+2026-11-11T02:03:25Z img=dfd8e9bfdc67 env=[-e GGML_SYCL_DEV2DEV_MEMCPY=2] dev=01 model=models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf ctx=131072 fill=115000 kv=f16/f16 split=tensor extra=
+{"fill_tokens_requested": 115000, "prompt_tokens": 114700, "n_needles": 10, "score": 1.0, "per_depth_ok": [true, true, true, true, true, true, true, true, true, true], "prefill_tps": 701.0, "decode_tps": 35.25, "wall_s": 168.2, "completion_tokens": 156, "reasoning_chars": 0, "error": null, "answer_head": "{\n  \"GoldenGranary\": \"888598\",\n  \"NorthernWorkshop\": \"123646\",\n  \"RuggedCompass\": \"495185\",\n  \"BrightOrchard\": \"098418\",\n  \"RuggedRiver\": \"936710\",\n  \"BrightKet"}
+run_s=170
+0.00.217.621 W common_fit_params: failed to fit params to free device memory: llama_params_fit is not implemented for SPLIT_MODE_TENSOR, abort
+2.58.621.822 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 131072, kv_unified = 'false'
+2026-11-11T02:09:17Z end

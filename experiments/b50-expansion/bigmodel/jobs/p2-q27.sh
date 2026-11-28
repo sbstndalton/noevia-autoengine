@@ -1,0 +1,1 @@
+cd ~/noevia-work/bigmodel && DENV="-e GGML_SYCL_DEV2DEV_MEMCPY=2" FILLS=4096,32768 timeout -k 30 840 bin/bm.sh q27-p2 31 01 candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q6_K_XL.gguf -ngl 99 -sm tensor -fa on -ub 1024 -b 2048 -c 40960 -ctk f16 -ctv f16 -t 8 --spec-type draft-mtp --spec-draft-n-max 3 -lv 4

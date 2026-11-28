@@ -1,0 +1,13 @@
+# Sandbox for Inspect tool/code tasks: no network, no host mounts, capped resources.
+services:
+  default:
+    image: eval-sandbox:1
+    init: true
+    command: tail -f /dev/null
+    network_mode: none
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 512
+    labels:
+      eval.owner: evalq
+    x-local: true

@@ -1,0 +1,1 @@
+2026-11-12T22:06:37Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[ --spec-type ngram-simple --spec-ngram-simple-size-m 16]

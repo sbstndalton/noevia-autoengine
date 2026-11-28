@@ -1,0 +1,34 @@
+Monitor from another shell: inspect ctl task list   (inspect ctl --help)
+Running 1 tasks...
+---------------------------------------------------------                       
+gpqa_diamond (8 samples): openai-api/llamacpp/nemotron-dory-4b                  
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 3072,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+Canary String                                                                   
+---------------------------------------------------------                       
+                                                                                
+multiple_... | Steps:   1/8  12% | Samples:   0/  8 | accuracy:  n/a | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   2/8  25% | Samples:   1/  8 | accuracy: 0.00 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   3/8  37% | Samples:   2/  8 | accuracy: 0.00 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   4/8  50% | Samples:   3/  8 | accuracy: 0.33 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   5/8  62% | Samples:   4/  8 | accuracy: 0.25 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   6/8  75% | Samples:   5/  8 | accuracy: 0.20 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   7/8  87% | Samples:   6/  8 | accuracy: 0.17 | openai-api:  0/ 1 | HTTP retries: 0
+multiple_... | Steps:   8/8 100% | Samples:   7/  8 | accuracy: 0.14 | openai-api:  0/ 1 | HTTP retries: 0
+
+---------------------------------------------------------                       
+gpqa_diamond (8 samples): openai-api/llamacpp/nemotron-dory-4b                  
+max_retries: 1, timeout: 2400, max_connections: 1, max_tokens: 3072,            
+temperature: 0.0, seed: 42, sample_shuffle: 42, fail_on_error: False, dataset:  
+Canary String                                                                   
+                                                                                
+total time:                           0:57:04                                   
+openai-api/llamacpp/nemotron-dory-4b  22,113 tokens [I: 1,852, CW: 0, CR: 32, O:
+                                    20,229]                                     
+choice                                                                          
+accuracy  0.125                                                                 
+stderr    0.125                                                                 
+Log:                                                                            
+results/runs/pass1/nemotron-dory-4b/gpqa/2026-11-12T18-38-51-00-00_gpqa-diamond…
+---------------------------------------------------------                       
+                                                                                

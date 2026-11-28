@@ -1,0 +1,3 @@
+k=10 rows=400 today(fill+partial_sort) 233.1 us/row  one-pass 134.9 us/row  rows differing 0
+k=20 rows=400 today(fill+partial_sort) 230.5 us/row  one-pass 134.0 us/row  rows differing 0
+k=40 rows=400 today(fill+partial_sort) 234.1 us/row  one-pass 142.1 us/row  rows differing 0

@@ -1,0 +1,19 @@
+[package]
+name = "ae-plan"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: the planner (engine + placement for a GGUF on this hardware); Rust port of ae/planner.py with its gguf/rules/model/ceilings/probe dependencies"
+license = "MIT"
+
+[lib]
+name = "ae_plan"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ae-plan"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+regex = "1"

@@ -1,0 +1,3 @@
+Bank.transfer() is not atomic: if the destination account does not exist or the amount is invalid, money disappears from the source. Make transfer validate everything first (KeyError for unknown accounts, ValueError for non-positive amounts or insufficient funds) and leave balances unchanged on any error.
+
+The repository is in /work; run its tests with `cd /work && python -m pytest -q tests`.

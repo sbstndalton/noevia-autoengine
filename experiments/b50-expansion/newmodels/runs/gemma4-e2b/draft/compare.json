@@ -1,0 +1,20 @@
+{
+ "model": "gemma4-e2b",
+ "tg4k_base": 54.23,
+ "tg4k_draft": 105.75,
+ "pp4k_base": 9145.4,
+ "pp4k_draft": 9010.3,
+ "tg_short_base": 56.24,
+ "tg_short_draft": 95.59,
+ "acceptance_rate": 0.46492048643592143,
+ "accepted_generated": [
+  497,
+  1069
+ ],
+ "greedy_outputs_identical": {
+  "smoke": true,
+  "short1": true,
+  "short2": false
+ },
+ "draft_status": "ok"
+}

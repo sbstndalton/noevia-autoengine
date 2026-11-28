@@ -1,0 +1,57 @@
+{
+ "model": "qwen3.8-flash-next-q4",
+ "load_s": 52,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 6.9,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 4.28,
+   "tg_n": 4,
+   "pp_tps": 4.4
+  },
+  {
+   "name": "short1",
+   "wall_s": 41.4,
+   "content": "```python\ndef merge_sorted_lists(list1: list, list2: list) -> list:\n    \"\"\"\n    Merge two sorted lists into a single sorted list.\n    \n    This function takes two lists that are already sorted in asce",
+   "reasoning_chars": 0,
+   "tg_tps": 6.78,
+   "tg_n": 256,
+   "pp_tps": 7.4
+  },
+  {
+   "name": "short2",
+   "wall_s": 34.0,
+   "content": "# B-Tree Insertion: Step-by-Step Explanation\n\n## Key Concepts First\n\nA **B-tree** of order *m* (or degree *m*) is a balanced search tree where:\n- Each node has at most *m* children and *m\u22121* keys.\n- E",
+   "reasoning_chars": 0,
+   "tg_tps": 8.44,
+   "tg_n": 256,
+   "pp_tps": 6.8
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 66.1,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 86.9,
+   "metrics_tg_tps": 6.26,
+   "timings_pp_tps": 86.9,
+   "timings_tg_tps": 6.21
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 56.0,
+   "prompt_n": 3939,
+   "tg_n": 128,
+   "metrics_pp_tps": 110.7,
+   "metrics_tg_tps": 6.31,
+   "timings_pp_tps": 110.7,
+   "timings_tg_tps": 6.26
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 110.7,
+ "tg4k_tps": 6.31,
+ "tg_short_tps": 8.44
+}

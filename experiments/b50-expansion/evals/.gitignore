@@ -1,0 +1,9 @@
+.venv/
+logs/
+queue/
+running/
+done/
+failed/
+results/runs/
+__pycache__/
+*.pyc

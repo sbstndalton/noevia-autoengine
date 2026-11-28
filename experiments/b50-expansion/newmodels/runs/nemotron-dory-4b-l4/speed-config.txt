@@ -1,0 +1,1 @@
+2026-11-12T21:54:14Z img=llama-sycl:dory-98a74c97-b50 gguf=candidates/hf-downloads/nemotron-dory-4b/NVIDIA-Nemotron-Labs-Dory1.0-4B-Q5_K_M.gguf dev=0 split=none ctx=32768 denv=[] extra=[--override-kv dory.num_loops=int:4 ]

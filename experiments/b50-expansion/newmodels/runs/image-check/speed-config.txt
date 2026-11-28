@@ -1,0 +1,1 @@
+2026-11-11T23:30:05Z img=llama-sycl:2cbe0ec4-b50 gguf=models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[]

@@ -1,0 +1,57 @@
+{
+ "model": "glm47-flash",
+ "load_s": 15,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.2,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 25.1,
+   "tg_n": 3,
+   "pp_tps": 120.8
+  },
+  {
+   "name": "short1",
+   "wall_s": 9.2,
+   "content": "Here is a Python function that merges two sorted lists into a new sorted list.\n\n```python\ndef merge_sorted_lists(list1, list2):\n    \"\"\"\n    Merges two sorted lists into a single sorted list.\n\n    This",
+   "reasoning_chars": 0,
+   "tg_tps": 28.16,
+   "tg_n": 256,
+   "pp_tps": 136.6
+  },
+  {
+   "name": "short2",
+   "wall_s": 9.2,
+   "content": "A **B-tree** is a self-balancing tree data structure designed for systems that read and write large blocks of data, such as databases and file systems. Unlike a binary search tree (BST), a B-tree can ",
+   "reasoning_chars": 0,
+   "tg_tps": 28.04,
+   "tg_n": 256,
+   "pp_tps": 119.9
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 8.2,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 1338.0,
+   "metrics_tg_tps": 24.67,
+   "timings_pp_tps": 1337.0,
+   "timings_tg_tps": 24.47
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 8.2,
+   "prompt_n": 3939,
+   "tg_n": 128,
+   "metrics_pp_tps": 1396.0,
+   "metrics_tg_tps": 24.59,
+   "timings_pp_tps": 1395.7,
+   "timings_tg_tps": 24.4
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 1396.0,
+ "tg4k_tps": 24.59,
+ "tg_short_tps": 28.04
+}

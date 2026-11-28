@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=9000 est=45 idle=3600 lock=yes containers=eval-srv-lfm3-omni-2b
+# enqueued 2026-11-11T23:08:37Z by the newmodels agent (restart): LFM3 P1 via newmodels/scripts/nmjob.sh
+cd /home/sebastian/noevia-work/evals
+~/noevia-work/newmodels/scripts/nmjob.sh lfm3-omni-2b P1

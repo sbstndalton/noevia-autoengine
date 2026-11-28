@@ -1,0 +1,2 @@
+timeout 600 bash -c "until grep -q \"DONE ornith-1.5-122b-q3 UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00003\" ~/noevia-work/bigmodel/dl.log; do sleep 10; done" || exit 3
+cd ~/noevia-work/bigmodel && FILLS=4096,32768 timeout -k 30 840 bin/bm.sh orn-p2 31 01 candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf -ngl 99 -sm layer -ts 36,13 -fa on -ub 2048 -b 2048 -c 40960 -ctk f16 -ctv f16 --n-cpu-moe 29 -t 16 --no-warmup -lv 4

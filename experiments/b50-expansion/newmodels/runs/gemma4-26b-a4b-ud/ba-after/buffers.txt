@@ -1,0 +1,3 @@
+0.00.608.960 E llama_init_from_model: failed to initialize the context: Gemma4Assistant requires ctx_other to be set (this warning is normal during memory fitting)
+0.00.659.794 W operator(): failed to measure the memory of the extra model, fitting without it: failed to create llama_context from model
+0.04.700.753 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 32768, kv_unified = 'false'

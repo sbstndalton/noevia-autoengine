@@ -1,0 +1,57 @@
+{
+ "model": "gemma4-e2b",
+ "load_s": 3,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.1,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 101.9,
+   "tg_n": 4,
+   "pp_tps": 530.1
+  },
+  {
+   "name": "short1",
+   "wall_s": 2.1,
+   "content": "Here are a few ways to write the Python function, depending on the desired implementation style. The most common and efficient way is the two-pointer approach.\n\n### 1. Two-Pointer Approach (Most Effic",
+   "reasoning_chars": 0,
+   "tg_tps": 124.83,
+   "tg_n": 256,
+   "pp_tps": 741.4
+  },
+  {
+   "name": "short2",
+   "wall_s": 2.7,
+   "content": "A B-tree is a self-balancing tree data structure that maintains sorted data and allows searches, sequential access, insertions, and deletions in logarithmic time. They are particularly well-suited for",
+   "reasoning_chars": 0,
+   "tg_tps": 95.59,
+   "tg_n": 256,
+   "pp_tps": 768.6
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 2.9,
+   "prompt_n": 3945,
+   "tg_n": 128,
+   "metrics_pp_tps": 1970.6,
+   "metrics_tg_tps": 147.23,
+   "timings_pp_tps": 1969.9,
+   "timings_tg_tps": 146.08
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 1.7,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 9010.3,
+   "metrics_tg_tps": 105.75,
+   "timings_pp_tps": 8967.7,
+   "timings_tg_tps": 104.92
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 9010.3,
+ "tg4k_tps": 105.75,
+ "tg_short_tps": 95.59
+}

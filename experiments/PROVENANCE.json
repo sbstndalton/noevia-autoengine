@@ -1,0 +1,22 @@
+{
+  "saved_at_utc_date": "2026-11-06",
+  "source_archives": [
+    {
+      "filename": "synthetic_expert_tiering.zip",
+      "sha256": "aae8e692ddefb8094ecc002e71ebff548c6e4af6c8a61972fd2bab9bca8d587c",
+      "files": 35
+    },
+    {
+      "filename": "noevia_backend_adapter_experiment.zip",
+      "sha256": "3bd414d4a8eefbb43abc07ca2296308bf0787641ad48305b738020875a5c2cf6",
+      "files": 12
+    }
+  ],
+  "original_package_files_preserved_byte_for_byte": true,
+  "original_file_count": 47,
+  "notes": [
+    "Expanded source packages are committed instead of binary ZIP duplicates.",
+    "Historical diagnostic files and initial failed test evidence are intentionally preserved.",
+    "All workloads and effects are synthetic; no existing Noevia repository was modified."
+  ]
+}

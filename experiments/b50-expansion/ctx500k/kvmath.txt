@@ -1,0 +1,8 @@
+ctx=524288  (500K target; ub=1024)
+model                                                                    B/tok f16   KV f16   KV q8   KV q4    SWA weights  w+KVf16
+flint (MoE 256x/6, 49L, full=[0,1,5,..,45,48], NoPE full layers, SWA 513)     28672   14.00G   7.44G   3.94G  0.12G  23.33G   37.45G
+Qwen3.8-27B (dense, 64L, full every 4th = 16, 48 DeltaNet)                   65536   32.00G  17.00G   9.00G  0.00G  16.34G   48.34G
+Qwen3.6-35B-A3B (MoE, 40L, full every 4th = 10)                              20480   10.00G   5.31G   2.81G  0.00G  20.81G   30.81G
+Gemma4-26B-A4B q4_0 (30L, 5 global kv2x512, 25 SWA kv8x256 w1024)            20480   10.00G   5.31G   2.81G  0.39G  13.43G   23.82G
+Ripple-65B IQ3_XXS (dense 80L, 16 full kv8x128, SWA 1024)                    65536   32.00G  17.00G   9.00G  0.50G  26.00G   58.50G
+VRAM: 2 x 17095 MiB = 2 x 16.69 GiB reported (B50); usable after fit margin 768 MiB and compute buffers ~1-2.5 GiB/GPU

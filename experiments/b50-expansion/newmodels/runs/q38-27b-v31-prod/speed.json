@@ -1,0 +1,57 @@
+{
+ "model": "q38-27b-v31-prod",
+ "load_s": 9,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.7,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 12.27,
+   "tg_n": 4,
+   "pp_tps": 61.9
+  },
+  {
+   "name": "short1",
+   "wall_s": 7.5,
+   "content": "```python\ndef merge_sorted_lists(list1: list, list2: list) -> list:\n    \"\"\"Merge two sorted lists into a single sorted list.\n\n    This function takes two lists that are already sorted in ascending ord",
+   "reasoning_chars": 0,
+   "tg_tps": 35.83,
+   "tg_n": 256,
+   "pp_tps": 82.3
+  },
+  {
+   "name": "short2",
+   "wall_s": 9.9,
+   "content": "# B-Tree Insertion: Step-by-Step Explanation\n\n## Prerequisites: B-Tree Properties\n\nA B-tree of **order *m*** (maximum number of children per node) has these properties:\n\n1. Every node has **at most *m",
+   "reasoning_chars": 0,
+   "tg_tps": 27.15,
+   "tg_n": 256,
+   "pp_tps": 78.1
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 15.3,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 424.5,
+   "metrics_tg_tps": 22.25,
+   "timings_pp_tps": 424.3,
+   "timings_tg_tps": 22.07
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 15.2,
+   "prompt_n": 3939,
+   "tg_n": 128,
+   "metrics_pp_tps": 487.7,
+   "metrics_tg_tps": 26.13,
+   "timings_pp_tps": 487.3,
+   "timings_tg_tps": 25.92
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 487.7,
+ "tg4k_tps": 26.13,
+ "tg_short_tps": 27.15
+}

@@ -1,0 +1,3 @@
+The CLI `python csvsum.py FILE COLUMN` should print the sum of the named numeric column of a CSV file with a header row (ignoring blank cells). It currently crashes. Fix csvsum.py.
+
+The repository is in /work; run its tests with `cd /work && python -m pytest -q tests`.

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# ae-launch CONFIG.json --port P --name NAME: exec the exact sealed llama-server command (router entry point).
+# Rust binary (owner 19:50Z: no Python in the runtime path); the Python module is only a fallback if it is not built.
+# Binary: the newest of the shared cargo target dir (host cargo shim, /srv/noevia-models/cargo-targets/<repo>/) and the
+# in-tree rust/ae-launch/target/.
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+rs=""
+for c in "/srv/noevia-models/cargo-targets/$(basename "$here")/release/ae-launch" "$here/rust/ae-launch/target/release/ae-launch"; do
+  [ -x "$c" ] && { [ -z "$rs" ] || [ "$c" -nt "$rs" ]; } && rs=$c
+done
+[ -n "$rs" ] && exec "$rs" "$@"
+cd "$here" && exec python3 -m ae.launch "$@"

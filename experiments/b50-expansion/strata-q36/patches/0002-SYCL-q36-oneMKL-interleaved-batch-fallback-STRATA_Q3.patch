@@ -1,0 +1,65 @@
+From ec741f08853212a57532d0d9fc9ad7e5fb44656d Mon Sep 17 00:00:00 2001
+From: q36 port <q36@localhost>
+Date: Wed, 11 Nov 2026 08:47:54 +0000
+Subject: [PATCH 2/3] SYCL q36: oneMKL interleaved-batch fallback,
+ STRATA_Q36_TRACE layer trace
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sycl/src/qwen35/q36_cuda_compat.hpp | 10 ++++++++--
+ sycl/src/qwen35/q36_engine.dp.cpp   |  2 ++
+ sycl/tools/q36_split.py             |  7 +++++++
+ 3 files changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/sycl/src/qwen35/q36_cuda_compat.hpp b/sycl/src/qwen35/q36_cuda_compat.hpp
+index b944276..ca70926 100644
+--- a/sycl/src/qwen35/q36_cuda_compat.hpp
++++ b/sycl/src/qwen35/q36_cuda_compat.hpp
+@@ -276,8 +276,14 @@ inline cublasStatus_t cublasGemmStridedBatchedEx(cublasHandle_t h, cublasOperati
+                                                  const void* B, int, int ldb, long long sb, const float* beta, void* C, int,
+                                                  int ldc, long long sc, int batch, int, int) {
+     try {
+-        oneapi::mkl::blas::column_major::gemm_batch(*h, q36_op(ta), q36_op(tb), m, n, k, *alpha, (const sycl::half*) A, lda,
+-                                                    sa, (const sycl::half*) B, ldb, sb, *beta, (float*) C, ldc, sc, batch);
++        if (sc >= (long long) ldc * n) {
++            oneapi::mkl::blas::column_major::gemm_batch(*h, q36_op(ta), q36_op(tb), m, n, k, *alpha, (const sycl::half*) A, lda,
++                                                        sa, (const sycl::half*) B, ldb, sb, *beta, (float*) C, ldc, sc, batch);
++        } else {   // interleaved outputs (the attention values: heads side by side in a row): oneMKL refuses them as a batch
++            for (int b = 0; b < batch; ++b)
++                oneapi::mkl::blas::column_major::gemm(*h, q36_op(ta), q36_op(tb), m, n, k, *alpha, (const sycl::half*) A + b * sa,
++                                                      lda, (const sycl::half*) B + b * sb, ldb, *beta, (float*) C + b * sc, ldc);
++        }
+     } catch (const std::exception& e) {
+         std::fprintf(stderr, "strata-q36: oneMKL gemm_batch: %s\n", e.what());
+         return CUBLAS_STATUS_EXECUTION_FAILED;
+diff --git a/sycl/src/qwen35/q36_engine.dp.cpp b/sycl/src/qwen35/q36_engine.dp.cpp
+index 2c6382a..8d65432 100644
+--- a/sycl/src/qwen35/q36_engine.dp.cpp
++++ b/sycl/src/qwen35/q36_engine.dp.cpp
+@@ -2261,6 +2261,8 @@ struct Engine {
+         Q36_LAUNCH(st, T, kThreads, (k_rms), x, m->layers[0].attn_norm, h, N, m->eps);   // later layers: from k_moe_out
+         for (size_t l = 0; l < m->layers.size(); ++l) {
+             const bool last = l + 1 == m->layers.size();
++            static const bool trace = std::getenv("STRATA_Q36_TRACE") != nullptr;
++            if (trace) { st->wait_and_throw(); std::fprintf(stderr, "trace: T %d layer %zu start (dev %d)\n", T, l, cdev); }
+             if (m->dev_of((int64_t) l) != cdev) hop(T, m->dev_of((int64_t) l));
+             layer(m->layers[l], l, T, p0, pos0, graph_mode, verify, last ? m->out_norm : m->layers[l + 1].attn_norm,
+                   last ? hmain : h);
+diff --git a/sycl/tools/q36_split.py b/sycl/tools/q36_split.py
+index 6abe8db..559bcf8 100644
+--- a/sycl/tools/q36_split.py
++++ b/sycl/tools/q36_split.py
+@@ -425,3 +425,10 @@ struct Mat {""")
+ s = s.replace("K::native_router_topk(", "q36_router_topk(")
+ open(p, "w").write(s)
+ print("router edits applied")
++
++# ---- STRATA_Q36_TRACE=1: a wait and a log line after the embedding and after every layer (hang hunting)
++s = open(p).read()
++rep("""            if (m->dev_of((int64_t) l) != cdev) hop(T, m->dev_of((int64_t) l));""", """            static const bool trace = std::getenv("STRATA_Q36_TRACE") != nullptr;
++            if (trace) { st->wait_and_throw(); std::fprintf(stderr, "trace: T %d layer %zu start (dev %d)\\n", T, l, cdev); }
++            if (m->dev_of((int64_t) l) != cdev) hop(T, m->dev_of((int64_t) l));""")
++open(p, "w").write(s)
+-- 
+2.53.0
+

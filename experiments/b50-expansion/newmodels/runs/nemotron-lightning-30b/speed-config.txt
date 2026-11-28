@@ -1,0 +1,1 @@
+2026-11-11T23:31:40Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/nemotron-lightning-30b/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[-ts 55,45]

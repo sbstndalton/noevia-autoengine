@@ -1,0 +1,83 @@
+{
+ "phases": [
+  {
+   "name": "warmup",
+   "prompt_n": 18,
+   "pp_tps": 3.6,
+   "tg_n": 21,
+   "tg_tps": 4.6,
+   "draft_n": null,
+   "draft_acc": null,
+   "wall_s": 9.4,
+   "min_memavail_mib": 50887,
+   "nvme0n1_read_gb": 21.32,
+   "nvme1n1_read_gb": 0.0,
+   "nvme0n1_read_mbps": 2260.0,
+   "nvme1n1_read_mbps": 0.0,
+   "text": "Rivers are flowing waterways that carve through landscapes, sustaining ecosystems and human civilizations along their banks."
+  },
+  {
+   "name": "short",
+   "prompt_n": 29,
+   "pp_tps": 11.4,
+   "tg_n": 256,
+   "tg_tps": 6.41,
+   "draft_n": null,
+   "draft_acc": null,
+   "wall_s": 42.4,
+   "min_memavail_mib": 50101,
+   "nvme0n1_read_gb": 47.35,
+   "nvme1n1_read_gb": 0.13,
+   "nvme0n1_read_mbps": 1117.0,
+   "nvme1n1_read_mbps": 3.0,
+   "text": "# Merge Two Sorted Lists\n\nHere's a Python function that merges two sorted lists into a single sorted list:\n\n```python\ndef merge_sorted_lists(list1, list2):\n    \"\"\"\n    Merge two sorted lists into a single sorted list.\n\n    Uses a two-pointer technique to efficiently combine the lists\n    in O(n + m)"
+  },
+  {
+   "name": "short",
+   "prompt_n": 25,
+   "pp_tps": 6.9,
+   "tg_n": 256,
+   "tg_tps": 7.4,
+   "draft_n": null,
+   "draft_acc": null,
+   "wall_s": 38.2,
+   "min_memavail_mib": 50209,
+   "nvme0n1_read_gb": 39.56,
+   "nvme1n1_read_gb": 0.02,
+   "nvme0n1_read_mbps": 1037.0,
+   "nvme1n1_read_mbps": 0.0,
+   "text": "# B-tree Insertion, Step by Step\n\nA B-tree insert always adds new keys as **leaf nodes** (in a B+tree) or somewhere in the node where they belong (in a standard B-tree). The core challenge is handling **overflow** when a node gets too full. I'll explain the standard B-tree case, which is the most co"
+  },
+  {
+   "name": "short",
+   "prompt_n": 28,
+   "pp_tps": 8.1,
+   "tg_n": 114,
+   "tg_tps": 6.74,
+   "draft_n": null,
+   "draft_acc": null,
+   "wall_s": 20.3,
+   "min_memavail_mib": 49901,
+   "nvme0n1_read_gb": 24.83,
+   "nvme1n1_read_gb": 0.01,
+   "nvme0n1_read_mbps": 1220.0,
+   "nvme1n1_read_mbps": 0.0,
+   "text": "```json\n[\n  {\"name\": \"Mercury\", \"radius_km\": 2439.7},\n  {\"name\": \"Venus\", \"radius_km\": 6051.8},\n  {\"name\": \"Earth\", \"radius_km\": 6371.0},\n  {\"name\": \"Mars\", \"radius_km\": 3389.5},\n  {\"name\": \"Jupiter\", \"radius_km\": 69911.0}\n]\n```"
+  },
+  {
+   "name": "fill4096",
+   "prompt_n": 3953,
+   "pp_tps": 72.1,
+   "tg_n": 128,
+   "tg_tps": 10.1,
+   "draft_n": null,
+   "draft_acc": null,
+   "wall_s": 67.5,
+   "min_memavail_mib": 49360,
+   "nvme0n1_read_gb": 49.53,
+   "nvme1n1_read_gb": 0.1,
+   "nvme0n1_read_mbps": 734.0,
+   "nvme1n1_read_mbps": 1.0
+  }
+ ]
+}

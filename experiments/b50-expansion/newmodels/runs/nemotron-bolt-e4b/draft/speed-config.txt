@@ -1,0 +1,1 @@
+2026-11-12T11:56:02Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf dev=0 split=none ctx=32768 denv=[] extra=[ --model-draft /m/candidates/hf-downloads/gemma4-e4b/mtp-gemma-4-E4B-it.gguf --spec-type draft-mtp --spec-draft-n-max 4]

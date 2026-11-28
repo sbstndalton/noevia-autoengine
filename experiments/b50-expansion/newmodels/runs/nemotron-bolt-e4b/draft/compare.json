@@ -1,0 +1,20 @@
+{
+ "model": "nemotron-bolt-e4b",
+ "tg4k_base": 33.42,
+ "tg4k_draft": 115.44,
+ "pp4k_base": 3541.0,
+ "pp4k_draft": 3519.7,
+ "tg_short_base": 34.41,
+ "tg_short_draft": 69.6,
+ "acceptance_rate": 0.5971143174250833,
+ "accepted_generated": [
+  538,
+  901
+ ],
+ "greedy_outputs_identical": {
+  "smoke": true,
+  "short1": true,
+  "short2": false
+ },
+ "draft_status": "ok"
+}

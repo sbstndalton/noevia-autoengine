@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=7200 est=60 idle=3600 lock=yes containers=eval-srv-flint
+# enqueued 2026-11-11T09:01:16Z
+cd /home/sebastian/noevia-work/evals
+bin/gate-smoke.sh && bin/run-model.sh flint P1 pass1

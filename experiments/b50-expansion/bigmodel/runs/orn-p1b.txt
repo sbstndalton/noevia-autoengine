@@ -1,0 +1,2 @@
+2026-11-11T09:46:25Z img=dfd8e9bfdc67 cap=31g dev=01 model=candidates/hf-downloads/ornith-1.5-122b/UD-Q4_K_XL/Ornith-1.5-122B-UD-Q4_K_XL-00001-of-00003.gguf args=-ngl 99 -sm layer -ts 40,9 -fa on -ub 4096 -b 4096 -c 40960 -ctk f16 -ctv f16 --n-cpu-moe 34 -t 16 -lv 4
+load_s=382 ok=1

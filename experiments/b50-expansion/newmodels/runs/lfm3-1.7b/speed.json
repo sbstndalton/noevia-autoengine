@@ -1,0 +1,57 @@
+{
+ "model": "lfm3-1.7b",
+ "load_s": 6,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.7,
+   "content": "17 * 23 = ?\n\nWe can compute this as:\n17 * 20 = 340  \n17 * 3 = 51  \nSo, 340 + 51 = 391\n\nThus, 17 \u00d7 23 = 391.\n\nAnswer: 391",
+   "reasoning_chars": 0,
+   "tg_tps": 92.99,
+   "tg_n": 55,
+   "pp_tps": 548.2
+  },
+  {
+   "name": "short1",
+   "wall_s": 2.5,
+   "content": "```python\ndef merge_sorted_lists(list1: list, list2: list) -> list:\n    \"\"\"\n    Merge two sorted lists into a single sorted list.\n\n    Parameters:\n    - list1: A sorted list of elements (ascending ord",
+   "reasoning_chars": 0,
+   "tg_tps": 93.4,
+   "tg_n": 235,
+   "pp_tps": 820.3
+  },
+  {
+   "name": "short2",
+   "wall_s": 2.8,
+   "content": "## How a B\u2011Tree Insert Works \u2013 Step\u2011by\u2011Step\n\nA **B\u2011tree** is a balanced search tree that keeps all keys in each node within a specified range (the *order* or *degree*).  \nWhen you want to insert a new",
+   "reasoning_chars": 0,
+   "tg_tps": 92.58,
+   "tg_n": 256,
+   "pp_tps": 904.2
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 5.5,
+   "prompt_n": 3941,
+   "tg_n": 128,
+   "metrics_pp_tps": 969.9,
+   "metrics_tg_tps": 91.25,
+   "timings_pp_tps": 969.7,
+   "timings_tg_tps": 90.54
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 2.1,
+   "prompt_n": 3940,
+   "tg_n": 128,
+   "metrics_pp_tps": 6154.6,
+   "metrics_tg_tps": 91.04,
+   "timings_pp_tps": 6146.6,
+   "timings_tg_tps": 90.33
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 6154.6,
+ "tg4k_tps": 91.04,
+ "tg_short_tps": 92.58
+}

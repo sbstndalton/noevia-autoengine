@@ -1,0 +1,23 @@
+[package]
+name = "expert-predict"
+version = "0.1.0"
+edition = "2021"
+description = "autoengine: host-side next-layer expert predictor (id co-occurrence + previous token + prior) for the SSD sink prefetch hint (research/EXPERT-PREDICTOR.md, env AE_EXPERT_PREDICT); C ABI aep_*"
+license = "MIT"
+
+[lib]
+name = "expert_predict"
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "expert-predict"
+path = "src/bin/expert-predict.rs"
+
+[dependencies]
+# the AECT0001 trace reader (rust/verify-batch/src/trace.rs)
+verify-batch = { path = "../verify-batch" }
+
+[profile.release]
+panic = "abort"
+debug = false
+opt-level = 3

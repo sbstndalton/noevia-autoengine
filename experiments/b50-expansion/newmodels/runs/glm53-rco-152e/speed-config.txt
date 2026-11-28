@@ -1,0 +1,1 @@
+2026-11-12T15:09:47Z img=llama-sycl:2cbe0ec4-b50 gguf=candidates/hf-downloads/glm53-rco-152e/GLM-5.3-Flash-Coder-RCO-152E-Q3_K_M-00001-of-00002.gguf dev=01 split=layer ctx=32768 denv=[--memory=31g --memory-swap=31g] extra=[-ts 36,9 -ub 512 -b 512 --n-cpu-moe 38 -t 16 --no-warmup ]

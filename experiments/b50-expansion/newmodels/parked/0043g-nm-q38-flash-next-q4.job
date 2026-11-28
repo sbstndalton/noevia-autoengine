@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=79200 est=300 idle=5400 lock=yes containers=eval-srv-qwen3.8-flash-next-q4
+# enqueued 2026-11-12 by b50-sonnet: Flash-Next UD-Q4_K_XL download complete
+cd /home/sebastian/noevia-work/evals
+/home/sebastian/noevia-work/newmodels/scripts/flagship-job.sh qwen3.8-flash-next-q4

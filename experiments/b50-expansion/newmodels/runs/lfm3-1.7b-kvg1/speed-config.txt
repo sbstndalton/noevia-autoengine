@@ -1,0 +1,1 @@
+2026-11-12T17:13:52Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf dev=01 split=layer ctx=32768 denv=[] extra=[-ts 0,1 -ot .*=SYCL0 ]

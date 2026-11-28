@@ -1,0 +1,57 @@
+{
+ "model": "gemma4-26b-a4b-ud",
+ "load_s": 6,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.3,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 39.95,
+   "tg_n": 4,
+   "pp_tps": 143.8
+  },
+  {
+   "name": "short1",
+   "wall_s": 6.5,
+   "content": "Here is a clean, efficient implementation of a merge function using the two-pointer technique. This approach has a time complexity of $O(n + m)$, where $n$ and $m$ are the lengths of the two lists.\n\n`",
+   "reasoning_chars": 0,
+   "tg_tps": 40.42,
+   "tg_n": 256,
+   "pp_tps": 186.3
+  },
+  {
+   "name": "short2",
+   "wall_s": 6.5,
+   "content": "To understand a B-tree insertion, you must first remember the core rule: **A B-tree is always balanced.** Unlike a Binary Search Tree, where you only add leaves, a B-tree grows **upward** from the roo",
+   "reasoning_chars": 0,
+   "tg_tps": 40.35,
+   "tg_n": 256,
+   "pp_tps": 180.7
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 8.6,
+   "prompt_n": 3945,
+   "tg_n": 128,
+   "metrics_pp_tps": 777.4,
+   "metrics_tg_tps": 37.03,
+   "timings_pp_tps": 777.3,
+   "timings_tg_tps": 36.74
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 6.5,
+   "prompt_n": 3953,
+   "tg_n": 128,
+   "metrics_pp_tps": 1382.5,
+   "metrics_tg_tps": 37.08,
+   "timings_pp_tps": 1382.1,
+   "timings_tg_tps": 36.79
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 1382.5,
+ "tg4k_tps": 37.08,
+ "tg_short_tps": 40.35
+}

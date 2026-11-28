@@ -1,0 +1,47 @@
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index 40e93ccab..79f304e9d 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -37,6 +37,7 @@
+ #include <signal.h>
+ #if defined(__gnu_linux__)
+ #include <syscall.h>
++#include <sys/mman.h>
+ #endif
+ 
+ #ifdef GGML_USE_OPENMP
+@@ -1680,6 +1681,34 @@ static void ggml_compute_forward_mul_mat_id(
+         }
+     }
+ 
++#if defined(__linux__)
++    // bigmodel: NVMe-tier prefetch for mmap-backed experts (GGML_CPU_MOE_PREFETCH=1).
++    // The selected experts are known here; without this the compute threads fault their pages in one
++    // readahead window at a time. Ask the kernel to start reading every selected expert at once
++    // (async MADV_WILLNEED), split over the threads, so the NVMe sees a deep queue.
++    {
++        static int prefetch_on = -1;
++        if (prefetch_on < 0) {
++            const char * e = getenv("GGML_CPU_MOE_PREFETCH");
++            prefetch_on = e != NULL && atoi(e) > 0;
++        }
++        if (prefetch_on && src0->buffer != NULL && ggml_backend_buffer_is_host(src0->buffer)) {
++            // matrix_row_counts is written by thread 0 above; wait for it
++            ggml_barrier(params->threadpool);
++            const uintptr_t pg = 4096;
++            for (int cur_a = ith; cur_a < n_as; cur_a += nth) {
++                if (matrix_row_counts[cur_a] == 0) {
++                    continue;
++                }
++                const uintptr_t a = (uintptr_t) ((const char *) src0->data + cur_a*nb02);
++                const uintptr_t b = a + nb02;
++                const uintptr_t a0 = a & ~(pg - 1);
++                madvise((void *) a0, (size_t) (b - a0), MADV_WILLNEED);
++            }
++        }
++    }
++#endif
++
+     // reset current_chunk
+     for (int cur_a = ith; cur_a < n_as; cur_a += nth) {
+         atomic_int * current_chunk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);

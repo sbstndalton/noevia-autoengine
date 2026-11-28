@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=79200 est=300 idle=5400 lock=yes containers=eval-srv-deepseek-v4-flash
+# enqueued 2026-11-12T07:10:41Z by the newmodels agent: owner lineup 2026-11-12 (MoE first, then flagships, then dense/small)
+cd /home/sebastian/noevia-work/evals
+/home/sebastian/noevia-work/newmodels/scripts/flagship-job.sh deepseek-v4-flash

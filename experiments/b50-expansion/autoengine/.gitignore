@@ -1,0 +1,14 @@
+vendor/
+__pycache__/
+state/tmp/
+state/membw
+*.tmp
+engine/strata/build-sycl-aot/
+engine/inferssd/build-ae/
+rust/*/target/
+engine/llama/build-ae/
+engine/llama-unsloth/
+rules.json.lock
+rules.json.tmp
+state/profile/vt-*/
+tools/pciebw/pciebw

@@ -1,0 +1,49 @@
+2026-11-11T10:16:13Z img=dfd8e9bfdc67 cap=31g dev=01 model=candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf args=-ngl 99 -sm layer -ts 36,13 -fa on -ub 2048 -b 2048 -c 40960 -ctk f16 -ctv f16 --n-cpu-moe 29 -t 16 --no-warmup -lv 4
+load_s=82 ok=1
+{"name": "warmup", "prompt_n": 18, "pp_tps": 4.2, "tg_n": 21, "tg_tps": 6.0, "draft_n": null, "draft_acc": null, "wall_s": 7.6, "min_memavail_mib": 50648, "nvme0n1_read_gb": 12.83, "nvme1n1_read_gb": 0.0, "nvme0n1_read_mbps": 1685.0, "nvme1n1_read_mbps": 0.0, "text": "Rivers are flowing waterways that carve through landscapes, sustaining ecosystems and human civilizations along their banks."}
+{"name": "short", "prompt_n": 29, "pp_tps": 15.2, "tg_n": 256, "tg_tps": 9.59, "draft_n": null, "draft_acc": null, "wall_s": 28.7, "min_memavail_mib": 50366, "nvme0n1_read_gb": 17.08, "nvme1n1_read_gb": 0.0, "nvme0n1_read_mbps": 596.0, "nvme1n1_read_mbps": 0.0, "text": "# Merging Two Sorted Lists\n\nHere's a Python function that merges two sorted lists into a single sorted list using an efficient two-pointer approach:\n\n```python\ndef merge_sorted_lists(list1, list2):\n    \"\"\"\n    Merge two sorted lists into a single sorted list.\n\n    Uses a two-pointer technique to eff"}
+{"name": "short", "prompt_n": 25, "pp_tps": 23.4, "tg_n": 256, "tg_tps": 14.51, "draft_n": null, "draft_acc": null, "wall_s": 18.9, "min_memavail_mib": 49915, "nvme0n1_read_gb": 1.87, "nvme1n1_read_gb": 0.0, "nvme0n1_read_mbps": 99.0, "nvme1n1_read_mbps": 0.0, "text": "# B-tree Insertion\n\nA B-tree insert adds a key while maintaining the tree's balance and the invariant that all nodes stay at least half-full. The key insight: **you always insert into a leaf, and you split full nodes on the way down** (in the classic approach) or split them after insertion (bottom-u"}
+{"name": "short", "prompt_n": 28, "pp_tps": 30.7, "tg_n": 149, "tg_tps": 15.04, "draft_n": null, "draft_acc": null, "wall_s": 10.9, "min_memavail_mib": 49667, "nvme0n1_read_gb": 0.63, "nvme1n1_read_gb": 0.0, "nvme0n1_read_mbps": 58.0, "nvme1n1_read_mbps": 0.0, "text": "```json\n[\n  {\n    \"name\": \"Mercury\",\n    \"radius_km\": 2439.7\n  },\n  {\n    \"name\": \"Venus\",\n    \"radius_km\": 6051.8\n  },\n  {\n    \"name\": \"Earth\",\n    \"radius_km\": 6371.0\n  },\n  {\n    \"name\": \"Mars\",\n    \"radius_km\": 3389.5\n  },\n  {\n    \"name\": \"Jupiter\",\n    \"radius_km\": 69911.0\n  }\n]\n```"}
+{"name": "fill4096", "prompt_n": 3953, "pp_tps": 243.8, "tg_n": 128, "tg_tps": 15.35, "draft_n": null, "draft_acc": null, "wall_s": 24.7, "min_memavail_mib": 49256, "nvme0n1_read_gb": 0.38, "nvme1n1_read_gb": 0.01, "nvme0n1_read_mbps": 15.0, "nvme1n1_read_mbps": 0.0}
+{"name": "fill32768", "prompt_n": 32480, "pp_tps": 294.3, "tg_n": 128, "tg_tps": 13.81, "draft_n": null, "draft_acc": null, "wall_s": 119.9, "min_memavail_mib": 48700, "nvme0n1_read_gb": 0.17, "nvme1n1_read_gb": 0.0, "nvme0n1_read_mbps": 1.0, "nvme1n1_read_mbps": 0.0}
+0.00.788.463 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.00.818.093 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+0.00.818.096 I llama_model_loader: - kv   0:                       general.architecture str              = qwen35moe
+0.00.818.097 I llama_model_loader: - kv   1:                               general.type str              = model
+0.00.818.098 I llama_model_loader: - kv   2:                     general.sampling.top_k i32              = 20
+0.00.818.101 I llama_model_loader: - kv   3:                     general.sampling.top_p f32              = 0.950000
+0.00.818.101 I llama_model_loader: - kv   4:                      general.sampling.temp f32              = 0.600000
+0.00.818.101 I llama_model_loader: - kv   5:                               general.name str              = Ornith 1.5 122B
+0.00.818.101 I llama_model_loader: - kv   6:                           general.basename str              = Ornith-1.5
+0.00.818.102 I llama_model_loader: - kv   7:                         general.size_label str              = 122B
+0.00.818.102 I llama_model_loader: - kv   8:                            general.license str              = mit
+0.00.818.103 I llama_model_loader: - kv   9:                      qwen35moe.block_count u32              = 49
+0.00.818.103 I llama_model_loader: - kv  10:                   qwen35moe.context_length u32              = 262144
+0.00.818.104 I llama_model_loader: - kv  11:                 qwen35moe.embedding_length u32              = 3072
+0.00.818.104 I llama_model_loader: - kv  12:             qwen35moe.attention.head_count u32              = 32
+0.00.818.104 I llama_model_loader: - kv  13:          qwen35moe.attention.head_count_kv u32              = 2
+0.00.818.105 I llama_model_loader: - kv  14:          qwen35moe.rope.dimension_sections arr[i32,4]       = [11, 11, 10, 0]
+0.00.818.106 I llama_model_loader: - kv  15:                   qwen35moe.rope.freq_base f32              = 10000000.000000
+0.00.818.107 I llama_model_loader: - kv  16: qwen35moe.attention.layer_norm_rms_epsilon f32              = 0.000001
+0.00.818.107 I llama_model_loader: - kv  17:                     qwen35moe.expert_count u32              = 256
+0.00.818.107 I llama_model_loader: - kv  18:                qwen35moe.expert_used_count u32              = 8
+0.00.818.107 I llama_model_loader: - kv  19:             qwen35moe.attention.key_length u32              = 256
+0.00.818.108 I llama_model_loader: - kv  20:           qwen35moe.attention.value_length u32              = 256
+0.00.818.108 I llama_model_loader: - kv  21:                          general.file_type u32              = 12
+0.00.818.108 I llama_model_loader: - kv  22:       qwen35moe.expert_feed_forward_length u32              = 1024
+0.00.818.108 I llama_model_loader: - kv  23: qwen35moe.expert_shared_feed_forward_length u32              = 1024
+0.00.818.108 I llama_model_loader: - kv  24:             qwen35moe.nextn_predict_layers u32              = 1
+0.00.818.109 I llama_model_loader: - kv  25:                  qwen35moe.ssm.conv_kernel u32              = 4
+0.00.818.109 I llama_model_loader: - kv  26:                   qwen35moe.ssm.state_size u32              = 128
+0.00.818.109 I llama_model_loader: - kv  27:                  qwen35moe.ssm.group_count u32              = 16
+0.00.818.109 I llama_model_loader: - kv  28:               qwen35moe.ssm.time_step_rank u32              = 64
+0.00.818.109 I llama_model_loader: - kv  29:                   qwen35moe.ssm.inner_size u32              = 8192
+0.00.818.111 I llama_model_loader: - kv  30:       qwen35moe.attention.recurrent_layers arr[bool,49]     = [true, true, true, false, true, true,...
+0.00.818.111 I llama_model_loader: - kv  31:          qwen35moe.full_attention_interval u32              = 4
+0.00.818.111 I llama_model_loader: - kv  32:             qwen35moe.rope.dimension_count u32              = 64
+0.00.818.111 I llama_model_loader: - kv  33:               general.quantization_version u32              = 2
+0.00.818.111 I llama_model_loader: - kv  34:                       tokenizer.ggml.model str              = gpt2
+0.00.818.112 I llama_model_loader: - kv  35:                         tokenizer.ggml.pre str              = qwen35
+0.00.818.113 I llama_model_loader: - kv  36:                      tokenizer.ggml.tokens arr[str,248320]  = ["!", "\"", "#", "$", "%", "&", "'", ...
+0.00.818.114 I llama_model_loader: - kv  37:                  tokenizer.ggml.token_type arr[i32,248320]  = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ...
+2026-11-11T10:21:06Z end

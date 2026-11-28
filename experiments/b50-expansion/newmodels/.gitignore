@@ -1,0 +1,4 @@
+hdr/
+logs/dl.log
+*.pyc
+__pycache__/

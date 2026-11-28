@@ -1,0 +1,1168 @@
+{
+ "gemma4-12b": {
+  "gpqa": [
+   0.5,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.9,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "gemma4-26b-a4b-ud": {
+  "gpqa": [
+   0.5,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.5,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.4,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.8,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.875,
+   8,
+   "success"
+  ]
+ },
+ "gemma4-26b-a4b": {
+  "gpqa": [
+   0.75,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.3,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.7,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "gemma4-31b": {
+  "gpqa": [
+   0.875,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.9,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "gemma4-e2b": {
+  "gpqa": [
+   0.5,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.733,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.625,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.965,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.6,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "gemma4-e4b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.8,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.9,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.875,
+   8,
+   "success"
+  ]
+ },
+ "glm47-flash": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.896,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.6,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "glm53-rco-152e": {
+  "gpqa": [
+   null,
+   0,
+   "started"
+  ],
+  "mmlu_pro": [
+   null,
+   0,
+   "started"
+  ]
+ },
+ "granite42-30b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.4,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   2,
+   "success"
+  ]
+ },
+ "heretic-9b": {
+  "gpqa": [
+   0.25,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.733,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.4,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.125,
+   8,
+   "success"
+  ]
+ },
+ "lfm3-1.7b-kvg1": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.467,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   0.5,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.8,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.5,
+   8,
+   "success"
+  ]
+ },
+ "lfm3-1.7b": {
+  "gpqa": [
+   0.25,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.533,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.965,
+   12,
+   "success"
+  ],
+  "math": [
+   0.4,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.5,
+   8,
+   "success"
+  ]
+ },
+ "muse-glimmer-30b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   1,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.875,
+   8,
+   "success"
+  ]
+ },
+ "nanbeige43-33b": {
+  "gpqa": [
+   0.625,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   0.4,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.8,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   null,
+   0,
+   "started"
+  ]
+ },
+ "nemotron-bolt-74b": {
+  "gpqa": [
+   0.25,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "nemotron-bolt-e4b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.75,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "nemotron-dory-4b-4loop-partial": {
+  "gpqa": [
+   0.125,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.764,
+   12,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.4,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   6,
+   "success"
+  ]
+ },
+ "nemotron-dory-4b": {
+  "gpqa": [
+   0.125,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.733,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.764,
+   12,
+   "success"
+  ],
+  "math": [
+   0.8,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.5,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.875,
+   8,
+   "success"
+  ]
+ },
+ "nemotron-lightning-30b": {
+  "gpqa": [
+   0.125,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.8,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.826,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.3,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.6,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   0.375,
+   8,
+   "success"
+  ]
+ },
+ "ornith-122b": {
+  "bfcl": [
+   0.8,
+   20,
+   "success"
+  ],
+  "browse": [
+   1.0,
+   5,
+   "success"
+  ],
+  "desk_a11y": [
+   1.0,
+   5,
+   "success"
+  ],
+  "gpqa": [
+   0.625,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.8,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   1.0,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   0.8,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "minifix": [
+   1.0,
+   5,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.9,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   7,
+   "success"
+  ]
+ },
+ "q35-9b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.6,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "q36-35b-a3b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.6,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "q38-27b-q6": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.6,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "q38-27b-v31-prod": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.8,
+   10,
+   "success"
+  ]
+ },
+ "q38-27b-v31": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   1.0,
+   12,
+   "success"
+  ],
+  "math": [
+   1.0,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   0.9,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.7,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "q38-27b": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.861,
+   12,
+   "success"
+  ],
+  "math": [
+   0.9,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   null,
+   0,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.9,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "qwen3-coder-next": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.867,
+   15,
+   "success"
+  ],
+  "humaneval_tools": [
+   0.875,
+   8,
+   "success"
+  ],
+  "ifeval": [
+   0.931,
+   12,
+   "success"
+  ],
+  "math": [
+   0.8,
+   10,
+   "success"
+  ],
+  "math_tools": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mbpp": [
+   1.0,
+   10,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.4,
+   10,
+   "success"
+  ],
+  "svg_art": [
+   1.0,
+   8,
+   "success"
+  ]
+ },
+ "qwen3.8-flash-next-q4": {
+  "gpqa": [
+   0.375,
+   8,
+   "success"
+  ],
+  "humaneval": [
+   0.933,
+   15,
+   "success"
+  ],
+  "ifeval": [
+   0.965,
+   12,
+   "success"
+  ],
+  "mmlu_pro": [
+   0.8,
+   10,
+   "success"
+  ]
+ }
+}

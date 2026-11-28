@@ -1,0 +1,1 @@
+2026-11-12T22:00:31Z img=llama-sycl:459ab1cd-combo-b50 gguf=candidates/hf-downloads/gemma4-26b-a4b-ud/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf dev=01 split=layer ctx=32768 denv=[] extra=[ --model-draft /m/candidates/hf-downloads/gemma4-e2b/gemma-4-E2B-it-UD-Q8_K_XL.gguf --spec-type draft-simple --spec-draft-n-max 6]

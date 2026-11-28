@@ -1,0 +1,57 @@
+{
+ "model": "nemotron-lightning-30b",
+ "load_s": 22,
+ "runs": [
+  {
+   "name": "smoke",
+   "wall_s": 0.7,
+   "content": "391",
+   "reasoning_chars": 0,
+   "tg_tps": 34.28,
+   "tg_n": 4,
+   "pp_tps": 53.8
+  },
+  {
+   "name": "short1",
+   "wall_s": 7.0,
+   "content": "Here is a Python function that merges two sorted lists. It uses the standard two-pointer technique to efficiently combine the lists in linear time.\n\n```python\ndef merge_sorted_lists(list1, list2):\n   ",
+   "reasoning_chars": 0,
+   "tg_tps": 38.64,
+   "tg_n": 256,
+   "pp_tps": 68.4
+  },
+  {
+   "name": "short2",
+   "wall_s": 7.0,
+   "content": "Inserting a key into a B-tree is a recursive process that ensures the tree remains balanced. Unlike a Binary Search Tree (BST), where you might have to rebalance the tree after insertion, a B-tree han",
+   "reasoning_chars": 0,
+   "tg_tps": 38.48,
+   "tg_n": 256,
+   "pp_tps": 68.8
+  },
+  {
+   "name": "fill4k_1",
+   "wall_s": 8.6,
+   "prompt_n": 3951,
+   "tg_n": 128,
+   "metrics_pp_tps": 746.1,
+   "metrics_tg_tps": 39.18,
+   "timings_pp_tps": 746.0,
+   "timings_tg_tps": 38.88
+  },
+  {
+   "name": "fill4k_2",
+   "wall_s": 7.1,
+   "prompt_n": 3941,
+   "tg_n": 128,
+   "metrics_pp_tps": 1046.2,
+   "metrics_tg_tps": 39.58,
+   "timings_pp_tps": 1046.0,
+   "timings_tg_tps": 39.27
+  }
+ ],
+ "smoke_ok": true,
+ "pp4k_tps": 1046.2,
+ "tg4k_tps": 39.58,
+ "tg_short_tps": 38.48
+}
