@@ -1,12 +1,36 @@
-# Upstream digest (since 2026-11-27, generated 2026-11-28 08:01Z; 35 new, 61 total)
+# Upstream digest (since 2026-11-28, generated 2026-11-28 20:01Z; 25 new, 40 total)
 
 Triage rule (owner): for each NEW item that could help our B50 speed work (SYCL kernels, MTP/speculative, MoE/expert cache, KV, quant reorder, Level Zero/IGC/oneDNN, new engines' tricks), decide quickly: try it (build on N5, 49152-token screen, token parity), adopt if it helps, record the verdict in UPSTREAM-LOG.md.
 
 ## NEW
+- 2026-11-28 [llama.cpp release] b12835 https://github.com/ggml-org/llama.cpp/releases/tag/b12835
+- 2026-11-28 [llama.cpp release] b12833 https://github.com/ggml-org/llama.cpp/releases/tag/b12833
+- 2026-11-28 [llama.cpp release] b12832 https://github.com/ggml-org/llama.cpp/releases/tag/b12832
+- 2026-11-28 [engine release jesdga95/basalt] v0.6.0 Basalt 0.6.0 https://github.com/jesdga95/basalt/releases/tag/v0.6.0 | # 0.6.0  2026-11-28. Taken from `main`. Build from source: [building](https://github.com/jesdga95/basalt/blob/v0.6.0/docs/building.md), or take a release archive ([platforms](https://github.com/jesdga95/basalt/blob/v0.6.0/docs/platforms.md#release-archives)). Two models join: Google's Gemma 4 (the 2
+- 2026-11-28 [engine jesdga95/basalt] web: a slot's context of 1,048,576 reads 1M, as the context panel does https://github.com/jesdga95/basalt/commit/87d3b5e0ca392eb6f9349586a1cf2b1d28df7e3d
+- 2026-11-28 [engine jesdga95/basalt] web: a context from a million tokens up reads in M, not as 1000k https://github.com/jesdga95/basalt/commit/cb7921a357db18a087f0f420d7954931d0b87e7d
+- 2026-11-28 [engine jesdga95/basalt] single model: an unknown non-blank model name is served by the one model, not a 404 (#457) https://github.com/jesdga95/basalt/commit/feeb419ab52c87698d4e5eb842be19c84ce8bab1
+- 2026-11-28 [engine jesdga95/basalt] server: listen on IPv6 when the host is an IPv6 literal (#458) https://github.com/jesdga95/basalt/commit/3618cdac5fa15f32021b4446b769e6c1b230b59a
+- 2026-11-28 [engine jesdga95/basalt] serve: run decode windows between single-GPU dense prompt chunks (#850) https://github.com/jesdga95/basalt/commit/a9d44e1059819ae7b8b873beca031fc73259188e
+- 2026-11-28 [engine jesdga95/basalt] serve: report the expert cache hit rate per request, not per session (#585) https://github.com/jesdga95/basalt/commit/f7c9c8ba4ac70a703ae6bc09cb989981848a88f2
+- 2026-11-28 [engine jesdga95/basalt] kernels/prefill/tests: fix FP8/FP4 NaN, softcap guards, warp router NaN, atomic caches, wait_abort init, rope float32, and GPU test bugs (#791) https://github.com/jesdga95/basalt/commit/66c06cd989dd1861cbd05a883c7b1dd0fddc1978
+- 2026-11-28 [engine jesdga95/basalt] inkling2: lossless DSpark VRAM reclamation (~316 MiB), w1 PCIe fix, and fused q8_1 Markov step (#825) https://github.com/jesdga95/basalt/commit/e3ffb4961c46fbf6a5a9120e74424c50c276c3dc
+- 2026-11-28 [engine jesdga95/basalt] inkling2: fall back to native_expert_grouped for Q8_0 / non-NVFP4/MXFP8 expert layers (#859) (#917) https://github.com/jesdga95/basalt/commit/23d0d815c2fe0bce9946615ec4c875d9550031c7
+- 2026-11-28 [engine jesdga95/basalt] inkling2: add --kv nvfp4 (E2M1 + E4M3/16) KV cache mode (#702) https://github.com/jesdga95/basalt/commit/76c3722c81d15325bc8e08695b9f1be2c41f79d6
+- 2026-11-28 [engine jesdga95/basalt] hy4flash: match PeerShare token cap to kMaxChunk (fix multi-GPU >16k prompt error) https://github.com/jesdga95/basalt/commit/f5478b09609e25efff325e59e7398d1da983f437
+- 2026-11-28 [engine jesdga95/basalt] feat: added support for text completions endpoint, GBNF grammar and more samplers at no performance cost (#655) https://github.com/jesdga95/basalt/commit/74b7d916c354f8198bfd5872986a5e2787d12a0e
+- 2026-11-28 [engine jesdga95/basalt] core: the file cache keep is at most what the RAM tier is short of (#915) https://github.com/jesdga95/basalt/commit/1852afc0f6ea740f1bc75e8eb1e8ee85439ba576
+- 2026-11-28 [engine jesdga95/basalt] community: add/update giveen RTX 5090 + 285K runs (23d0d815c2) https://github.com/jesdga95/basalt/commit/a6819bf81e2d6cf9796a4da9d285518efbcbde1b
+- 2026-11-28 [engine jesdga95/basalt] Merge pull request #926 from giveen/bench/giveen-2026-11-28 https://github.com/jesdga95/basalt/commit/90dd7ac1e0ed8da95dd498b5b22c03c2453ab6cd
+- 2026-11-28 [engine Niko1221/Strata] terminal: settings register regenerated (STRATA_INK_ADMIT_PROF, STRATA_INK_IQ_TG, STRATA_INK_PREFILL_MIN_SLOT, the new line numbers) https://github.com/Niko1221/Strata/commit/5c1c590574e80d023028840e1f02c1f43aa8a1da
+- 2026-11-28 [engine Niko1221/Strata] release prep 0.1.71: strata-inkling 0.1.70 -> 0.1.71 (the three version strings of the inkling shape) https://github.com/Niko1221/Strata/commit/8db8753d55850a1e36cf61db19faf8f08fa90f30
+- 2026-11-28 [engine Niko1221/Strata] inkling2(cuda): the fast prefill reduces the MoE output without atomics: the same tokens on every start for long prompts (STRATA_INK_5090_PF_ATOMIC=1 restores the old path) https://github.com/Niko1221/Strata/commit/90577e65a5c2632e1623c1e9ddab52146bc1f330
+- 2026-11-28 [engine Niko1221/Strata] cuda: auto kv-offload only when the experts would not fit next to the K/V in VRAM (more than 16 slots, a card under 30 GiB) https://github.com/Niko1221/Strata/commit/ca536f2bb7866cc3e714b9e3706af0bd60163a7c
+- 2026-11-27 [engine Niko1221/Strata] inkling2(cuda): the RTX 5090 C1 draft policy runs on a fixed cost model: the same greedy tokens on every server start https://github.com/Niko1221/Strata/commit/6cbe48e05b5a19452aea59573e19627742fe144e
+- 2026-11-27 [engine Niko1221/Strata] inkling2 CUDA: the RCO tensor-core prefill kernels decode each weight block once for 8 token groups (STRATA_INK_IQ_TG), IQ4_NL down in the same kernel https://github.com/Niko1221/Strata/commit/93e5e3932a15fe0de1a4d8f8c4d83772e251965d
+
+## ALREADY SEEN
 - 2026-11-28 [stack intel/llvm] nightly-2026-11-28 DPC++ daily 2026-11-28 https://github.com/intel/llvm/releases/tag/nightly-2026-11-28 | Daily build 2026-11-28
-- 2026-11-28 [llama.cpp release] b12823 https://github.com/ggml-org/llama.cpp/releases/tag/b12823
-- 2026-11-28 [llama.cpp release] b12822 https://github.com/ggml-org/llama.cpp/releases/tag/b12822
-- 2026-11-28 [llama.cpp release] b12821 https://github.com/ggml-org/llama.cpp/releases/tag/b12821
 - 2026-11-28 [engine rizagp/inferzero] gemm_check: the 35B's device lost found (a null stage buffer); decode_w8 refuses one; --stage https://github.com/rizagp/inferzero/commit/7f8799962d2730a42f1f5337b58ef7bbf9ca44ca
 - 2026-11-28 [engine rizagp/inferzero] gemm_check stage 3 passes: the 35B-A3B's experts, 3 layers x 3 routings; expert paths counted apart in the summary; CHANGELOG https://github.com/rizagp/inferzero/commit/414f5f89bdbea12a84f6dd61232498c093ec4f5e
 - 2026-11-28 [engine rizagp/inferzero] fix/xram-budget: the tier's room and guard as pure functions with a host-only test; no tier on the iGPU (the Researcher) https://github.com/rizagp/inferzero/commit/b247bb9afbc2111c9bdb62d7ccd9e45ad9bf71cb
@@ -21,49 +45,4 @@ Triage rule (owner): for each NEW item that could help our B50 speed work (SYCL 
 - 2026-11-28 [engine rizagp/inferzero] Merge feat/gemm-check: tools/gemm_check, today's GEMM, fused and expert forms against CPU references at random sizes (Phase 0, design step 0); decode_w8 refuses a missing or small buffer https://github.com/rizagp/inferzero/commit/e055af21f5090c8b12993a8e46df9e039b1e454d
 - 2026-11-28 [engine rizagp/inferzero] .github/release-notes/2026.11.28.01.md: the RAM tier under Windows' mapping budget (#100), unknown switches named, the refusals, the checking tools https://github.com/rizagp/inferzero/commit/63d4318c7104659397dcd6803f816c1431374bf9
 - 2026-11-28 [engine release rizagp/inferzero] 2026.11.28.01 2026.11.28.01 https://github.com/rizagp/inferzero/releases/tag/2026.11.28.01 | ## The RAM tier no longer runs a split model out of memory; unknown switches named  - **A split model's RAM tier stays under Windows' mapping budget** (#100). On Windows, every GPU counts all the RAM the GPUs map, so a split model's experts kept in RAM must fit one GPU's share. The automatic size no
-- 2026-11-28 [engine jesdga95/basalt] tests: adapter_builtin_test expects ERNIE-5.5 and Gemma 4 by their BASALT_MODELS switches https://github.com/jesdga95/basalt/commit/b8db6e284c6fc8b8c5a1630001f20c9c5fa90a8f
-- 2026-11-28 [engine jesdga95/basalt] serve: open a Gemma 4 prompt with the template's bos_token https://github.com/jesdga95/basalt/commit/1dde9985152b8a2cc29f6e1b1f9420681e9f531f
-- 2026-11-28 [engine jesdga95/basalt] model: an adapter names its model from the pack's metadata (Gemma 4 names each size) https://github.com/jesdga95/basalt/commit/b7cf92f4a5b52cfc3c04d48d08e6c85d190b2d5b
-- 2026-11-28 [engine jesdga95/basalt] gemma4: the session reports its KV format and expert placement https://github.com/jesdga95/basalt/commit/4fbce12f557e99ef3314c337398c85cdb8217859
-- 2026-11-28 [engine jesdga95/basalt] gemma4: kernels_parity iterates its two calls by reference (range-loop-construct under -Werror) https://github.com/jesdga95/basalt/commit/81b613bc378dfa89a8f68ca54468d71c9e1593dc
-- 2026-11-28 [engine jesdga95/basalt] gemma4: code review fixes https://github.com/jesdga95/basalt/commit/b82e3d6bb0567cd48737b1104d2fc5cdca15685f
-- 2026-11-28 [engine jesdga95/basalt] gemma4: a checkpoint holds the window's cells before its position, not the whole ring https://github.com/jesdga95/basalt/commit/33bbe622786707fdbc1dea44c7e44fc165196c9b
-- 2026-11-28 [engine jesdga95/basalt] docs: stateless docs, architecture and ci folders, comments without hardware or history https://github.com/jesdga95/basalt/commit/e284ecf934c622ba1c358f820cf3c6dba272a3b5
-- 2026-11-28 [engine jesdga95/basalt] docs: Gemma 4 precision: the quality suite on every pack, the CPU experts https://github.com/jesdga95/basalt/commit/13b27105e0d415fd47f251a08a02703483cb2311
-- 2026-11-28 [engine jesdga95/basalt] docs: Gemma 4 in the README and the models index (the packs, the cards by default) https://github.com/jesdga95/basalt/commit/94ee6363275e4b399a6aa16a5790783106bf884f
-- 2026-11-28 [engine jesdga95/basalt] docs: Gemma 4 guide: the expert tier, what fits on 32 GB and 16 GB cards per KV format, speeds, basalt-bench --quality https://github.com/jesdga95/basalt/commit/dd5d070eb65a102cc22c5475eff03bbf6aa01c5b
-- 2026-11-28 [engine jesdga95/basalt] community: allow Gemma 4 runs in check_benchmarks.py and docs https://github.com/jesdga95/basalt/commit/5209c644c5ff518fd31a4b9a43bc521e2c39c4fe
-- 2026-11-28 [engine jesdga95/basalt] community: a size or a version in a pack name is no quant label; Gemma 4 names its pack format https://github.com/jesdga95/basalt/commit/e2b6db9d790aa6f8c71d800de07c3173f2d2370e
-- 2026-11-28 [engine jesdga95/basalt] Merge remote-tracking branch 'origin/main' into gemma4 https://github.com/jesdga95/basalt/commit/d4eb82029547a5911526fa749ad8cef671445553
-- 2026-11-28 [engine jesdga95/basalt] Merge pull request #867 from jesdga95/gemma4 https://github.com/jesdga95/basalt/commit/19c977a35ee18c709fb94c05f1308df4c96daa6e
-- 2026-11-27 [engine rizagp/inferzero] gemm_check stage 3 (work in progress): the experts' paths on the same rows; a device lost on the 35B's full run https://github.com/rizagp/inferzero/commit/38562ee7246b6c5c0729632db2d6583c516caae0
-- 2026-11-27 [engine rizagp/inferzero] gemm_check stage 2: today's fused forms against their unfused chains, bit for bit, at random sizes https://github.com/rizagp/inferzero/commit/47a6a9d7506b0d34e97fa4a5ef60c50c61b91b76
-
-## ALREADY SEEN
-- 2026-11-27 [llama.cpp/src] moe-cache : support experts selected on another backend (#33133) https://github.com/ggml-org/llama.cpp/commit/e7ec6361dc3c57ca6ffb773c750daaa90196b1c5
-- 2026-11-27 [llama.cpp/src] graph : read recurrent states in place instead of copying (#28841) (#30139) https://github.com/ggml-org/llama.cpp/commit/7b74cb92d67384373e87512f4ffd2dbef756b944
-- 2026-11-27 [llama.cpp/src] ggml: support quant scales for fp8 and nvfp4 (#28898) https://github.com/ggml-org/llama.cpp/commit/a386950136a817a6e0368446922a48431920103c
-- 2026-11-27 [llama.cpp/ggml/src/ggml-sycl] sycl: dequantize reordered q6_K in f32 like the canonical kernel (#32726) https://github.com/ggml-org/llama.cpp/commit/ed2153e708de813c35559102aed43b3085179c27
-- 2026-11-27 [llama.cpp/ggml/src/ggml-sycl] ggml: support quant scales for fp8 and nvfp4 (#28898) https://github.com/ggml-org/llama.cpp/commit/a386950136a817a6e0368446922a48431920103c
-- 2026-11-27 [engine release rizagp/inferzero] 2026.11.27.04 2026.11.27.04 https://github.com/rizagp/inferzero/releases/tag/2026.11.27.04 | ## Split models warm up at start; an API-only mode for use behind a reverse proxy  - **A model split over several GPUs warms its kernels at start**, as one GPU always did. Every card of a tensor split (`--gpus N`) and every stage of a layer split (`--split layer`) compiles the kernels its first prom
-- 2026-11-27 [engine release Niko1221/Strata] v0.2.23 Strata 0.2.23 https://github.com/Niko1221/Strata/releases/tag/v0.2.23 | # Strata 0.2.23  The app and the Terminal are 0.2.23. Control and the Inkling engines (every backend) are 0.1.70, and so are the Windows and Mac Qwen engines. The Linux and aarch64 Qwen engines (0.1.69) and the Hy4 engine (0.1.67) have no changes, so nothing is downloaded for them.  ## What's ne
-- 2026-11-27 [engine ikawrakow/ik_llama.cpp] server : parse the request's expiring logit bias before the sampler is created (#3020) https://github.com/ikawrakow/ik_llama.cpp/commit/c9643aeba313e38bf49d03596c0c14484b2021f9
-- 2026-11-27 [engine ikawrakow/ik_llama.cpp] sampling : penalties on the window only, greedy pick from the logits (#3001) https://github.com/ikawrakow/ik_llama.cpp/commit/20eaec39bdcb54a10e07cf76fbebfc0fdb7b2774
-- 2026-11-27 [engine ikawrakow/ik_llama.cpp] Fix docker CUDA 12 build (#3017) https://github.com/ikawrakow/ik_llama.cpp/commit/64958a552a18bac6da95e2a24f5f3d2e55e25a59
-- 2026-11-27 [engine ikawrakow/ik_llama.cpp] Fix compiler warning https://github.com/ikawrakow/ik_llama.cpp/commit/b945c312369effb54ec4de59bbb7f659651669e4
-- 2026-11-27 [engine Niko1221/Strata] tui: list, import and remove custom builds in the terminal https://github.com/Niko1221/Strata/commit/e9632d068ac7755426006197dcc560c63683ba37
-- 2026-11-27 [engine Niko1221/Strata] tests: list the new process start (engine --info) in the spawn-site list https://github.com/Niko1221/Strata/commit/a028763c3c8e1ab751fa3ca248a6fa0e6ee429ff
-- 2026-11-27 [engine Niko1221/Strata] release prep 0.2.23: app and Terminal 0.2.23, Control and strata-inkling 0.1.70, release data and generated pages https://github.com/Niko1221/Strata/commit/4560d03793482ef367294cfbd86a4df8d5679e72
-- 2026-11-27 [engine Niko1221/Strata] prefill(hip): the STRATA_PF_SYNC_DEBUG memory-kind query in moe_fused_iq.cu compiles on HIP https://github.com/Niko1221/Strata/commit/c159570f64ceb205f920cf370043fafb31fac87f
-- 2026-11-27 [engine Niko1221/Strata] inkling2/sycl: the fast Intel Arc set is refused on Battlemage (the exact set runs), decided by the device's architecture https://github.com/Niko1221/Strata/commit/cd5fec5d36f6082201a710c0c300e0eef26159e3
-- 2026-11-27 [engine Niko1221/Strata] inkling2/metal: DFlash 2 is back on for the 16 KiB-aligned SQ-20 pack on an Apple M5 Max (not in the exact mode, plain from 3072 tokens of context) https://github.com/Niko1221/Strata/commit/eae3ca0ffbc86d892166b2b7a09423fe3cc29d81
-- 2026-11-27 [engine Niko1221/Strata] inkling2(hip): R9700 multi-slot decode rows (more than 16 rows from two or more slots) run the FP8 trunk and MoE on every layer, the drafter-tapped layers included https://github.com/Niko1221/Strata/commit/82bb6a65cd1b2e1d35c5c5fa008b3f32330a1dc7
-- 2026-11-27 [engine Niko1221/Strata] docs: --model-path takes .strata files and custom builds; --custom-label https://github.com/Niko1221/Strata/commit/90d46e3243f2967adfa30411896753ddb2492122
-- 2026-11-27 [engine Niko1221/Strata] control: no console window when the engine is asked for --info https://github.com/Niko1221/Strata/commit/94e4dbc0775aaacde715560731c112a9fd434283
-- 2026-11-27 [engine Niko1221/Strata] control: custom builds, a person's own .gguf / .strata files of a model the engines run, used in place under their own name https://github.com/Niko1221/Strata/commit/e28d9222fa326cdd09322cfcb3d2e0e5d04331c1
-- 2026-11-27 [engine Niko1221/Strata] control: an engine's --info answer counts only for that engine's own family https://github.com/Niko1221/Strata/commit/55bb8997e5d3d1cc0f0d83c6b9f2d385bd88041a
-- 2026-11-27 [engine Niko1221/Strata] control: a .strata whose manifest this Python cannot unpack is read by the installed engine https://github.com/Niko1221/Strata/commit/e22ac39130f904cd34ad586cc49f5d03c32632f4
-- 2026-11-27 [engine Niko1221/Strata] control, tui: fixes from the full suite run https://github.com/Niko1221/Strata/commit/25b4677591bccf023620bbb4ab84941df9ca3fc7
-- 2026-11-27 [engine Niko1221/Strata] ci(b70): the EXACT == OFF token check compares generated ids on both sides (the OFF side was the dump-ref message) https://github.com/Niko1221/Strata/commit/f5b40610ad503174e891a676534cd8974360b14f
-- 2026-11-27 [engine Niko1221/Strata] app: use local model files (.strata or .gguf), name them, pick them next to the official builds https://github.com/Niko1221/Strata/commit/63efcd48bf4fcacdf607dec18dae36c357db1636
 
