@@ -1,0 +1,53 @@
+[
+ {
+  "prompt": "What is 17*23? Answer with just the number.",
+  "answer": "391",
+  "reasoning_chars": 0,
+  "finish": "stop",
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 24,
+   "prompt_ms": 316.957,
+   "prompt_per_token_ms": 13.206541666666666,
+   "prompt_per_second": 75.72005035383349,
+   "predicted_n": 4,
+   "predicted_ms": 66.347,
+   "predicted_per_token_ms": 22.115666666666666,
+   "predicted_per_second": 45.216814626132305
+  }
+ },
+ {
+  "prompt": "Explain in two sentences why the sky is blue.",
+  "answer": "The sky appears blue because of a phenomenon called Rayleigh scattering, where the Earth's atmosphere scatters shorter wavelengths of sunlight, such as blue and violet, more effectively than longer wavelengths. This scattered blue light reaches our eyes from all parts of the sky, making it appear blue to us.",
+  "reasoning_chars": 0,
+  "finish": "stop",
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 19,
+   "prompt_ms": 128.592,
+   "prompt_per_token_ms": 6.768000000000001,
+   "prompt_per_second": 147.75413711583923,
+   "predicted_n": 59,
+   "predicted_ms": 1229.542,
+   "predicted_per_token_ms": 21.198999999999998,
+   "predicted_per_second": 47.17203641681211
+  }
+ },
+ {
+  "prompt": "Write a Python function is_prime(n) that returns True for prime numbers. Code only.",
+  "answer": "```python\ndef is_prime(n):\n    \"\"\"\n    Checks if a given integer n is a prime number.\n\n    Args:\n        n: An integer.\n\n    Returns:\n        True if n is a prime number, False otherwise.\n    \"\"\"\n    if n <= 1:\n        return False\n    if n <= 3:\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0:\n            return False\n        i += 6\n    return True\n```",
+  "reasoning_chars": 0,
+  "finish": "stop",
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 29,
+   "prompt_ms": 97.748,
+   "prompt_per_token_ms": 3.3706206896551727,
+   "prompt_per_second": 296.6812620207063,
+   "predicted_n": 158,
+   "predicted_ms": 3321.595,
+   "predicted_per_token_ms": 21.156656050955412,
+   "predicted_per_second": 47.26644879944726
+  }
+ }
+]

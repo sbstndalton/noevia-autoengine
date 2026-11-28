@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-qwen35-4b-q6",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-qwen35-4b/Qwen3.5-4B-UD-Q6_K_XL.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 6.0,
+ "started": "2026-11-18T04:48:38Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 116866,
+ "corpus_repeats": 0.24,
+ "prompt_sha256": "8b20ccb06b986d151735aa3cb51a0689ce96414d2e3fcc103754eed432b21e70",
+ "depths": [
+  0.053,
+  0.155,
+  0.27,
+  0.391,
+  0.491,
+  0.571,
+  0.643,
+  0.746,
+  0.835,
+  0.924
+ ],
+ "prompt_tokens": 116878,
+ "completion_tokens": 163,
+ "first_answer_s": 91.9750119310338,
+ "first_reasoning_s": null,
+ "wall_s": 99.3,
+ "prefill_tps": 1272.7774905231283,
+ "decode_tps": 22.009649465084,
+ "prompt_n": 116878,
+ "prompt_ms": 91829.091,
+ "cache_n": 0,
+ "predicted_n": 163,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.053,
+   true
+  ],
+  [
+   0.155,
+   true
+  ],
+  [
+   0.27,
+   true
+  ],
+  [
+   0.391,
+   true
+  ],
+  [
+   0.491,
+   true
+  ],
+  [
+   0.571,
+   true
+  ],
+  [
+   0.643,
+   true
+  ],
+  [
+   0.746,
+   true
+  ],
+  [
+   0.835,
+   true
+  ],
+  [
+   0.924,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 8814.5703125,
+ "gpu_vram_resident_mib": 8814.5703125,
+ "gpu_system_peak_mib": 186.0,
+ "container_anon_peak_mib": 632.484375,
+ "host_memavail_min_gb": 41.7,
+ "spilled": "no",
+ "answer": "{\n  \"Project GoldenGranary\": 888598,\n  \"Project NorthernWorkshop\": 123646,\n  \"Project RuggedCompass\": 495185,\n  \"Project BrightOrchard\": 098418,\n  \"Project RuggedRiver\": 936710,\n  \"Project BrightKettle\": 636944,\n  \"Project AmberCompass\": 279267,\n  \"Project SilverGranary\": 991188,\n  \"Project HiddenMountain\": 032075,\n  \"Project AmberRiver\": 681098\n}",
+ "error": null,
+ "finished": "2026-11-18T04:50:18Z"
+}

@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-lfm3-1.7b-q8",
+ "ctx": 65536,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 4.0,
+ "started": "2026-11-17T10:37:11Z",
+ "server_n_ctx": 65536,
+ "target_tokens": 58982,
+ "max_tokens": 600,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 58264,
+ "corpus_repeats": 0.11,
+ "prompt_sha256": "9db044102924369c9beb5a0e7700a71b5c97590a57c335183f7d129e63e1f783",
+ "depths": [
+  0.038,
+  0.152,
+  0.238,
+  0.331,
+  0.448,
+  0.545,
+  0.674,
+  0.766,
+  0.881,
+  0.966
+ ],
+ "prompt_tokens": 58275,
+ "completion_tokens": 600,
+ "first_answer_s": 14.683122825983446,
+ "first_reasoning_s": null,
+ "wall_s": 23.4,
+ "prefill_tps": 3979.012119343734,
+ "decode_tps": 68.92199215624005,
+ "prompt_n": 58275,
+ "prompt_ms": 14645.595000000001,
+ "cache_n": 0,
+ "predicted_n": 600,
+ "finish_reason": "length",
+ "cut_off": true,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.038,
+   true
+  ],
+  [
+   0.152,
+   true
+  ],
+  [
+   0.238,
+   true
+  ],
+  [
+   0.331,
+   true
+  ],
+  [
+   0.448,
+   true
+  ],
+  [
+   0.545,
+   true
+  ],
+  [
+   0.674,
+   true
+  ],
+  [
+   0.766,
+   true
+  ],
+  [
+   0.881,
+   true
+  ],
+  [
+   0.966,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 3027.9140625,
+ "gpu_vram_resident_mib": 3027.9140625,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 379.83203125,
+ "host_memavail_min_gb": 45.9,
+ "spilled": "no",
+ "answer": "We need to find all occurrences of \"Project [Name]: the vault code for Project [Name] is NNNNNN.\" and extract the project name and its corresponding vault code.\n\nLet's scan through the text:\n\n- Project GoldenGranary: 888598\n- Project NorthernWorkshop: 123646\n- Project RuggedCompass: 495185\n- Project BrightOrchard: 098418\n- Project AmberCompass: 279267\n- Project SilverGranary: 991188\n- Project AmberRiver: 681098\n\nAlso, there are mentions of other projects like:\n- Project RuggedRiver: 936710\n- Project HiddenMountain: 032075\n- etc.\n\nBut we need to list only those explicitly mentioned with \"Project X:\" and the vault code.\n\nLet me go through systematically:\n\n1. \"Project GoldenGranary: the vault code for Project GoldenGranary is 888598.\" \u2192 GoldenGranary: 888598\n\n2. Later: \"Project NorthernWorkshop: the vault code for Project NorthernWorkshop is 123646.\" \u2192 NorthernWorkshop: 123646\n\n3. \"Project RuggedCompass: the vault code for Project RuggedCompass is 495185.\" \u2192 RuggedCompass: 495185\n\n4. \"Project BrightOrchard: the vault code for Project BrightOrchard is 098418.\" \u2192 BrightOrchard: 098418\n\n5. \"Project AmberCompass: the vault code for Project AmberCompass is 279267.\" \u2192 AmberCompass: 279267\n\n6. \"Project SilverGranary: the vault code for Project SilverGranary is 991188.\" \u2192 SilverGranary: 991188\n\n7. \"Project AmberRiver: the vault code for Project AmberRiver is 681098.\" \u2192 AmberRiver: 681098\n\n8. \"Project RuggedRiver: the vault code for Project RuggedRiver is 936710.\" \u2192 RuggedRiver: 936710\n\n9. \"Project HiddenMountain: the vault code for Project HiddenMountain is 032075.\" \u2192 HiddenMountain: 032075\n\n10. Also, there's \"Project BrightKettle\" but it says \"Project BrightKettle: the vault code for Project BrightKettle is 636944.\" Wait, let me check again.\n\nLooking at the text:\n\n- \"Project BrightKettle: the vault code for Project BrightKettle is 636944.\" \u2192 BrightKettle: 636944\n\nI need to make sure I didn't miss any. Let's list all project names and codes found in the material:\n\nFrom scanning:\n- GoldenGranary: 888598\n- NorthernWorkshop: 123646\n- RuggedCompass: ",
+ "error": null,
+ "finished": "2026-11-17T10:37:34Z"
+}

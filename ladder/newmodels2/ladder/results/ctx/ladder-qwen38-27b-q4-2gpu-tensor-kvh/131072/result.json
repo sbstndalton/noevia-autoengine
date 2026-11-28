@@ -1,0 +1,18 @@
+{
+ "conf": "ladder-qwen38-27b-q4-2gpu-tensor-kvh",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": false,
+ "status": "fail",
+ "reason": "did not load (the server did not become healthy; see server-gpu.log)",
+ "n_needles": 10,
+ "recalled": 0,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-kvhot-b gguf=candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf reasoning=off extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2]",
+ "load_s": null,
+ "started": "2026-11-19T06:21:00Z",
+ "finished": "2026-11-19T06:21:00Z"
+}

@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-bolt-e4b-q8",
+ "ctx": 65536,
+ "native_max": 131072,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 10.0,
+ "started": "2026-11-17T10:52:55Z",
+ "server_n_ctx": 65536,
+ "target_tokens": 58982,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 58194,
+ "corpus_repeats": 0.1,
+ "prompt_sha256": "783ccd24730ba6a62abf22d76d6a99f580083bf34adab02358cebd2f3730277c",
+ "depths": [
+  0.037,
+  0.138,
+  0.227,
+  0.317,
+  0.439,
+  0.531,
+  0.657,
+  0.757,
+  0.87,
+  0.961
+ ],
+ "prompt_tokens": 58203,
+ "completion_tokens": 127,
+ "first_answer_s": 23.0656798069831,
+ "first_reasoning_s": null,
+ "wall_s": 27.9,
+ "prefill_tps": 2534.7085842888478,
+ "decode_tps": 26.09426075373479,
+ "prompt_n": 58203,
+ "prompt_ms": 22962.403000000002,
+ "cache_n": 0,
+ "predicted_n": 127,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.037,
+   true
+  ],
+  [
+   0.138,
+   true
+  ],
+  [
+   0.227,
+   true
+  ],
+  [
+   0.317,
+   true
+  ],
+  [
+   0.439,
+   true
+  ],
+  [
+   0.531,
+   true
+  ],
+  [
+   0.657,
+   true
+  ],
+  [
+   0.757,
+   true
+  ],
+  [
+   0.87,
+   true
+  ],
+  [
+   0.961,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 6723.6171875,
+ "gpu_vram_resident_mib": 6723.6171875,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 509.8046875,
+ "host_memavail_min_gb": 45.7,
+ "spilled": "no",
+ "answer": "{\"GoldenGranary\": 888598, \"NorthernWorkshop\": 123646, \"RuggedCompass\": 495185, \"RuggedRiver\": 936710, \"BrightOrchard\": 098418, \"HiddenMountain\": 032075, \"BrightKettle\": 636944, \"AmberCompass\": 279267, \"AmberRiver\": 681098, \"SilverGranary\": 991188}",
+ "error": null,
+ "finished": "2026-11-17T10:53:23Z"
+}

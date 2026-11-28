@@ -1,0 +1,5 @@
+#!/bin/bash
+# evalq: timeout=600 est=3 idle=540 lock=yes containers=eval-srv-ladder-speed5-27b-g241-l
+set -euo pipefail
+SPEED5_EXTRA_DENV="-e GGML_SYCL_FA_ONEDNN_NOSYNC=1" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh" ladder-speed5-27b-g241-l smoke 27b-g241-l-smoke

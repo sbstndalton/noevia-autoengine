@@ -1,0 +1,20 @@
+#!/bin/bash
+# evalq: timeout=1200 est=8 idle=900 lock=yes containers=eval-srv-ladder-speed5-fn262k-m,eval-srv-ladder-speed5-27b-g262-m,speed5-tbo-m
+set -euo pipefail
+R=$(getent group render | cut -d: -f3)
+echo "=== test-backend-ops LIGHTNING_INDEXER (GGML_SYCL_INDEXER_DPAS=1, nh=4, F32+F16+BF16+Q8_0, SYCL0) ==="
+docker run --rm --name speed5-tbo-m --network none --device=/dev/dri --group-add "$R" \
+  -e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 \
+  --entrypoint /app/test-backend-ops autoengine-llama:5f60181-speed-r5-m \
+  test -b SYCL0 -o LIGHTNING_INDEXER -p "nh=4.*type_K=(f32|f16|bf16|q8_0)"
+echo "=== test-backend-ops GATED_DELTA_NET (GGML_SYCL_GDN_COLS=0 auto, SYCL0) ==="
+docker run --rm --name speed5-tbo-m --network none --device=/dev/dri --group-add "$R" \
+  -e GGML_SYCL_GDN_COLS=0 \
+  --entrypoint /app/test-backend-ops autoengine-llama:5f60181-speed-r5-m \
+  test -b SYCL0 -o GATED_DELTA_NET
+echo "=== smoke ladder-speed5-fn262k-m (INDEXER_DPAS=1, GDN_COLS=0) ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh" ladder-speed5-fn262k-m smoke fn262k-m-smoke
+echo "=== smoke ladder-speed5-27b-g262-m (GDN_COLS=0) ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_GDN_COLS=0" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh" ladder-speed5-27b-g262-m smoke 27b-g262-m-smoke

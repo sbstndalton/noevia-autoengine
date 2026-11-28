@@ -1,0 +1,4 @@
+tp-ubatch equal 106 compared 106
+tp-trace equal 62508 compared 62508
+tp-input equal 1696 compared 1696
+target-logits equal 16 compared 16

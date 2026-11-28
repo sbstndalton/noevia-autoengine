@@ -1,0 +1,2664 @@
+{
+ "vdir": "/home/sebastian/noevia-work/agents/newmodels2/speed-ideas/results/dense-vtune-4k",
+ "ctx": "4k",
+ "tick_hz": 10000000000.0,
+ "marker_hz": 1000000000.0,
+ "window_vs_server_err_pct": 0.06,
+ "server_decode_ms": 10274.5,
+ "window_ms": 10267.8,
+ "passes": 72,
+ "pass_ms_server": 138.9662361111111,
+ "pass_ms_window": 142.609,
+ "decode": {
+  "cache_n": 4092,
+  "prompt_n": 4,
+  "prompt_ms": 268.882,
+  "prompt_per_token_ms": 67.2205,
+  "prompt_per_second": 14.876414189123853,
+  "predicted_n": 160,
+  "predicted_ms": 10005.569,
+  "predicted_per_token_ms": 62.92810691823899,
+  "predicted_per_second": 15.89115021844335,
+  "draft_n": 141,
+  "draft_n_accepted": 88,
+  "passes": 72,
+  "pass_ms": 138.9662361111111
+ },
+ "n_gpu_instances": 379726,
+ "n_host_calls": 404433,
+ "cards": {
+  "dev1": {
+   "busy_pct": 56.8,
+   "busy_ms_per_pass": 81.038,
+   "kernel_ms_per_pass": 77.604,
+   "copy_ms_per_pass": 3.434,
+   "idle_ms_per_pass": 61.571,
+   "instances_per_pass": 2635.5
+  },
+  "dev2": {
+   "busy_pct": 32.8,
+   "busy_ms_per_pass": 46.738,
+   "kernel_ms_per_pass": 45.416,
+   "copy_ms_per_pass": 1.321,
+   "idle_ms_per_pass": 95.871,
+   "instances_per_pass": 2638.5
+  }
+ },
+ "kernels": [
+  {
+   "kernel": "xmx_mul_mat_launch_ks<xmx_traits_q45_k>",
+   "class": "MUL_MAT",
+   "per_pass": 412.0,
+   "ms_per_pass": 46.8166,
+   "us_mean": 113.63,
+   "matvec": true,
+   "dims": [
+    [
+     "7040",
+     46.0,
+     10.3474
+    ],
+    [
+     "8000",
+     42.0,
+     4.4807
+    ],
+    [
+     "4800",
+     55.0,
+     4.4679
+    ],
+    [
+     "5760",
+     38.0,
+     4.1941
+    ],
+    [
+     "7680",
+     38.0,
+     3.8641
+    ],
+    [
+     "6880",
+     10.0,
+     3.7198
+    ],
+    [
+     "3840",
+     24.0,
+     3.0608
+    ],
+    [
+     "9600",
+     19.0,
+     2.3739
+    ]
+   ]
+  },
+  {
+   "kernel": "launch_mul_mat_vec_q_glu<iq4_xs>",
+   "class": "MUL_MAT",
+   "per_pass": 56.0,
+   "ms_per_pass": 23.5622,
+   "us_mean": 420.75,
+   "matvec": true,
+   "dims": [
+    [
+     "176128",
+     15.0,
+     7.8425
+    ],
+    [
+     "180224",
+     12.0,
+     6.3195
+    ],
+    [
+     "102400",
+     15.0,
+     4.9884
+    ],
+    [
+     "98304",
+     12.0,
+     3.5649
+    ],
+    [
+     "178176",
+     1.0,
+     0.5222
+    ],
+    [
+     "100352",
+     1.0,
+     0.3247
+    ]
+   ]
+  },
+  {
+   "kernel": "xmx_mul_mat_launch_ks<xmx_traits_q6_k>",
+   "class": "MUL_MAT",
+   "per_pass": 93.97,
+   "ms_per_pass": 14.2873,
+   "us_mean": 152.04,
+   "matvec": true,
+   "dims": [
+    [
+     "197500",
+     0.99,
+     2.9859
+    ],
+    [
+     "7040",
+     8.0,
+     2.2249
+    ],
+    [
+     "112920",
+     0.99,
+     1.7098
+    ],
+    [
+     "5760",
+     14.0,
+     1.534
+    ],
+    [
+     "4800",
+     10.0,
+     1.0491
+    ],
+    [
+     "3840",
+     7.0,
+     0.8598
+    ],
+    [
+     "7680",
+     5.0,
+     0.6306
+    ],
+    [
+     "2880",
+     9.0,
+     0.6178
+    ]
+   ]
+  },
+  {
+   "kernel": "reorder_mul_mat_vec_iq_q8_1_sycl_ncols",
+   "class": "MUL_MAT",
+   "per_pass": 106.0,
+   "ms_per_pass": 12.705,
+   "us_mean": 119.86,
+   "matvec": true,
+   "dims": [
+    [
+     "81920",
+     50.0,
+     6.6163
+    ],
+    [
+     "102400",
+     10.0,
+     1.1492
+    ],
+    [
+     "176128",
+     6.0,
+     1.0508
+    ],
+    [
+     "98304",
+     9.0,
+     0.931
+    ],
+    [
+     "180224",
+     3.0,
+     0.5402
+    ],
+    [
+     "122880",
+     4.0,
+     0.5338
+    ],
+    [
+     "61440",
+     7.0,
+     0.5211
+    ],
+    [
+     "147456",
+     2.0,
+     0.3013
+    ]
+   ]
+  },
+  {
+   "kernel": "dequantize_mul_mat_vec_q6_K_sycl_reorder_esimd",
+   "class": "MUL_MAT",
+   "per_pass": 19.75,
+   "ms_per_pass": 5.9621,
+   "us_mean": 301.88,
+   "matvec": true,
+   "dims": [
+    [
+     "125092",
+     1.97,
+     2.3534
+    ],
+    [
+     "10240",
+     11.83,
+     1.7198
+    ],
+    [
+     "71516",
+     1.97,
+     1.3483
+    ],
+    [
+     "18432",
+     1.97,
+     0.3541
+    ],
+    [
+     "6144",
+     1.97,
+     0.1208
+    ],
+    [
+     "315984",
+     0.01,
+     0.0418
+    ],
+    [
+     "180656",
+     0.01,
+     0.0239
+    ]
+   ]
+  },
+  {
+   "kernel": "zeCommandListAppendMemoryCopy",
+   "class": "COPY",
+   "per_pass": 623.56,
+   "ms_per_pass": 4.7554,
+   "us_mean": 7.63,
+   "matvec": false,
+   "dims": [
+    [
+     "",
+     623.56,
+     4.7554
+    ]
+   ]
+  },
+  {
+   "kernel": "fattn_dpas_kernel",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 32.0,
+   "ms_per_pass": 2.5882,
+   "us_mean": 80.88,
+   "matvec": false,
+   "dims": [
+    [
+     "4352 x 2",
+     15.78,
+     1.3771
+    ],
+    [
+     "4352 x 3",
+     7.89,
+     0.7713
+    ],
+    [
+     "8704",
+     7.78,
+     0.4047
+    ],
+    [
+     "8192 x 2",
+     0.22,
+     0.0152
+    ],
+    [
+     "4096 x 3",
+     0.11,
+     0.0111
+    ],
+    [
+     "4352",
+     0.11,
+     0.0046
+    ],
+    [
+     "8192",
+     0.11,
+     0.0043
+    ]
+   ]
+  },
+  {
+   "kernel": "get_rows_sycl_float",
+   "class": "GET_ROWS",
+   "per_pass": 197.94,
+   "ms_per_pass": 2.5285,
+   "us_mean": 12.77,
+   "matvec": false,
+   "dims": [
+    [
+     "589824",
+     23.0,
+     0.7786
+    ],
+    [
+     "491520",
+     24.0,
+     0.685
+    ],
+    [
+     "294912",
+     24.0,
+     0.4364
+    ],
+    [
+     "196608",
+     23.0,
+     0.3051
+    ],
+    [
+     "23040",
+     23.0,
+     0.0715
+    ],
+    [
+     "19200",
+     24.0,
+     0.0704
+    ],
+    [
+     "11520",
+     24.0,
+     0.0616
+    ],
+    [
+     "7680",
+     23.0,
+     0.0565
+    ]
+   ]
+  },
+  {
+   "kernel": "rms_norm_mul_f32_sycl",
+   "class": "RMS_NORM",
+   "per_pass": 451.67,
+   "ms_per_pass": 2.0144,
+   "us_mean": 4.46,
+   "matvec": false,
+   "dims": [
+    [
+     "3072",
+     256.67,
+     1.1162
+    ],
+    [
+     "192 x 3",
+     37.92,
+     0.1736
+    ],
+    [
+     "288 x 3",
+     32.08,
+     0.1364
+    ],
+    [
+     "32 x 3",
+     15.56,
+     0.0914
+    ],
+    [
+     "480 x 3",
+     23.33,
+     0.0807
+    ],
+    [
+     "576 x 3",
+     22.36,
+     0.0785
+    ],
+    [
+     "1024",
+     15.78,
+     0.0746
+    ],
+    [
+     "96 x 3",
+     8.75,
+     0.0536
+    ]
+   ]
+  },
+  {
+   "kernel": "quantize_row_q8_1_sycl",
+   "class": "MUL_MAT",
+   "per_pass": 907.97,
+   "ms_per_pass": 1.6922,
+   "us_mean": 1.86,
+   "matvec": false,
+   "dims": [
+    [
+     "7680",
+     628.39,
+     1.1022
+    ],
+    [
+     "16896",
+     30.14,
+     0.0936
+    ],
+    [
+     "16512",
+     31.11,
+     0.0906
+    ],
+    [
+     "9600",
+     31.11,
+     0.0789
+    ],
+    [
+     "9216",
+     30.58,
+     0.0782
+    ],
+    [
+     "6912",
+     31.11,
+     0.0508
+    ],
+    [
+     "2304",
+     31.44,
+     0.0384
+    ],
+    [
+     "5760",
+     23.33,
+     0.0352
+    ]
+   ]
+  },
+  {
+   "kernel": "xmx_mul_mat_launch_ks<xmx_traits_q8_0>",
+   "class": "MUL_MAT",
+   "per_pass": 236.0,
+   "ms_per_pass": 1.5756,
+   "us_mean": 6.68,
+   "matvec": true,
+   "dims": [
+    [
+     "40",
+     96.0,
+     0.3627
+    ],
+    [
+     "640",
+     18.0,
+     0.2897
+    ],
+    [
+     "960",
+     12.0,
+     0.2799
+    ],
+    [
+     "60",
+     48.0,
+     0.1865
+    ],
+    [
+     "20",
+     48.0,
+     0.1755
+    ],
+    [
+     "3840",
+     2.0,
+     0.1708
+    ],
+    [
+     "320",
+     12.0,
+     0.1104
+    ]
+   ]
+  },
+  {
+   "kernel": "launch_gated_delta_net",
+   "class": "GATED_DELTA_NET",
+   "per_pass": 96.0,
+   "ms_per_pass": 1.5394,
+   "us_mean": 16.04,
+   "matvec": false,
+   "dims": [
+    [
+     "576 x 4 x 32",
+     23.0,
+     0.5208
+    ],
+    [
+     "480 x 4 x 32",
+     24.0,
+     0.4652
+    ],
+    [
+     "288 x 4 x 32",
+     24.0,
+     0.3126
+    ],
+    [
+     "192 x 4 x 32",
+     23.0,
+     0.2091
+    ],
+    [
+     "528 x 4 x 32",
+     1.0,
+     0.0214
+    ],
+    [
+     "240 x 4 x 32",
+     1.0,
+     0.0102
+    ]
+   ]
+  },
+  {
+   "kernel": "dequantize_mul_mat_vec_glu_reorder_esimd",
+   "class": "MUL_MAT",
+   "per_pass": 3.94,
+   "ms_per_pass": 1.335,
+   "us_mean": 338.45,
+   "matvec": true,
+   "dims": [
+    [
+     "45056",
+     1.97,
+     0.8584
+    ],
+    [
+     "24576",
+     1.97,
+     0.4766
+    ]
+   ]
+  },
+  {
+   "kernel": "set_rows_sycl",
+   "class": "SET_ROWS",
+   "per_pass": 107.89,
+   "ms_per_pass": 0.8025,
+   "us_mean": 7.44,
+   "matvec": false,
+   "dims": [
+    [
+     "69120",
+     22.68,
+     0.246
+    ],
+    [
+     "57600",
+     23.67,
+     0.2143
+    ],
+    [
+     "34560",
+     23.67,
+     0.1739
+    ],
+    [
+     "23040",
+     23.01,
+     0.1154
+    ],
+    [
+     "768",
+     5.89,
+     0.0157
+    ],
+    [
+     "256",
+     3.94,
+     0.01
+    ],
+    [
+     "63360",
+     0.99,
+     0.0095
+    ],
+    [
+     "2304",
+     1.94,
+     0.0064
+    ]
+   ]
+  },
+  {
+   "kernel": "concat_T_sycl_non_cont",
+   "class": "CONCAT",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.7494,
+   "us_mean": 7.81,
+   "matvec": false,
+   "dims": [
+    [
+     "122880",
+     23.0,
+     0.248
+    ],
+    [
+     "102400",
+     24.0,
+     0.2262
+    ],
+    [
+     "61440",
+     24.0,
+     0.148
+    ],
+    [
+     "40960",
+     23.0,
+     0.1116
+    ],
+    [
+     "112640",
+     1.0,
+     0.0103
+    ],
+    [
+     "51200",
+     1.0,
+     0.0053
+    ]
+   ]
+  },
+  {
+   "kernel": "bin_bcast_sycl<op_add>",
+   "class": "ADD",
+   "per_pass": 259.94,
+   "ms_per_pass": 0.6766,
+   "us_mean": 2.6,
+   "matvec": false,
+   "dims": [
+    [
+     "7680",
+     248.89,
+     0.6476
+    ],
+    [
+     "2560",
+     3.94,
+     0.0105
+    ],
+    [
+     "10240",
+     3.56,
+     0.0096
+    ],
+    [
+     "5120",
+     3.56,
+     0.0088
+    ]
+   ]
+  },
+  {
+   "kernel": "flash_attn_tile",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 5.94,
+   "ms_per_pass": 0.6611,
+   "us_mean": 111.21,
+   "matvec": false,
+   "dims": [
+    [
+     "32 x 28 x 9",
+     1.97,
+     0.3254
+    ],
+    [
+     "32 x 112 x 9",
+     0.99,
+     0.1385
+    ],
+    [
+     "32 x 84 x 3",
+     1.97,
+     0.1336
+    ],
+    [
+     "32 x 336 x 3",
+     0.99,
+     0.0617
+    ],
+    [
+     "32 x 56 x 9",
+     0.01,
+     0.0013
+    ],
+    [
+     "32 x 168 x 3",
+     0.01,
+     0.0006
+    ]
+   ]
+  },
+  {
+   "kernel": "rms_norm_scale_f32_sycl",
+   "class": "RMS_NORM",
+   "per_pass": 192.0,
+   "ms_per_pass": 0.511,
+   "us_mean": 2.66,
+   "matvec": false,
+   "dims": [
+    [
+     "160 x 3",
+     46.67,
+     0.1244
+    ],
+    [
+     "96 x 3",
+     46.67,
+     0.1222
+    ],
+    [
+     "64 x 3",
+     44.72,
+     0.1207
+    ],
+    [
+     "192 x 3",
+     44.72,
+     0.1196
+    ],
+    [
+     "80 x 3",
+     1.94,
+     0.0051
+    ],
+    [
+     "176 x 3",
+     1.94,
+     0.005
+    ],
+    [
+     "160 x 4",
+     0.67,
+     0.0018
+    ],
+    [
+     "96 x 4",
+     0.67,
+     0.0018
+    ]
+   ]
+  },
+  {
+   "kernel": "set_rows_sycl_q",
+   "class": "SET_ROWS",
+   "per_pass": 64.0,
+   "ms_per_pass": 0.3682,
+   "us_mean": 5.75,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     64.0,
+     0.3682
+    ]
+   ]
+  },
+  {
+   "kernel": "rope_multi_sycl",
+   "class": "ROPE",
+   "per_pass": 75.89,
+   "ms_per_pass": 0.3102,
+   "us_mean": 4.09,
+   "matvec": false,
+   "dims": [
+    [
+     "36 x 256",
+     15.68,
+     0.0915
+    ],
+    [
+     "18 x 256",
+     10.72,
+     0.062
+    ],
+    [
+     "54 x 256",
+     8.75,
+     0.0516
+    ],
+    [
+     "6 x 256",
+     17.65,
+     0.0466
+    ],
+    [
+     "3 x 256",
+     10.72,
+     0.0237
+    ],
+    [
+     "9 x 256",
+     8.75,
+     0.0218
+    ],
+    [
+     "1 x 256",
+     1.97,
+     0.0064
+    ],
+    [
+     "24 x 256",
+     0.35,
+     0.002
+    ]
+   ]
+  },
+  {
+   "kernel": "kernel_ssm_conv_impl",
+   "class": "SSM_CONV",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.2763,
+   "us_mean": 2.88,
+   "matvec": false,
+   "dims": [
+    [
+     "23040",
+     22.36,
+     0.0723
+    ],
+    [
+     "19200",
+     23.33,
+     0.071
+    ],
+    [
+     "11520",
+     23.33,
+     0.063
+    ],
+    [
+     "7680",
+     22.69,
+     0.0575
+    ],
+    [
+     "21248",
+     0.97,
+     0.0031
+    ],
+    [
+     "9728",
+     0.97,
+     0.0027
+    ],
+    [
+     "15360",
+     0.65,
+     0.0019
+    ],
+    [
+     "30720",
+     0.32,
+     0.0011
+    ]
+   ]
+  },
+  {
+   "kernel": "reorder_mul_mat_vec_q8_0_q8_1_sycl_ncols",
+   "class": "MUL_MAT",
+   "per_pass": 2.0,
+   "ms_per_pass": 0.2144,
+   "us_mean": 107.22,
+   "matvec": true,
+   "dims": [
+    [
+     "81920",
+     2.0,
+     0.2144
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_backend_sycl_comm_allreduce_tensor",
+   "class": "ALLREDUCE",
+   "per_pass": 267.89,
+   "ms_per_pass": 0.2013,
+   "us_mean": 0.75,
+   "matvec": false,
+   "dims": [
+    [
+     "15360",
+     252.78,
+     0.1902
+    ],
+    [
+     "5120",
+     7.89,
+     0.0056
+    ],
+    [
+     "20480",
+     3.61,
+     0.0029
+    ],
+    [
+     "10240",
+     3.61,
+     0.0026
+    ]
+   ]
+  },
+  {
+   "kernel": "xmx_mul_mat_launch_ks<xmx_traits_q3_k>",
+   "class": "MUL_MAT",
+   "per_pass": 2.0,
+   "ms_per_pass": 0.1965,
+   "us_mean": 98.25,
+   "matvec": true,
+   "dims": [
+    [
+     "14080",
+     1.0,
+     0.1243
+    ],
+    [
+     "7680",
+     1.0,
+     0.0722
+    ]
+   ]
+  },
+  {
+   "kernel": "add_unary_mul_sycl",
+   "class": "ADD",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.1909,
+   "us_mean": 1.99,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     96.0,
+     0.1909
+    ]
+   ]
+  },
+  {
+   "kernel": "unary_mul_sycl",
+   "class": "MUL",
+   "per_pass": 133.94,
+   "ms_per_pass": 0.1686,
+   "us_mean": 1.26,
+   "matvec": false,
+   "dims": [
+    [
+     "13824",
+     31.11,
+     0.0411
+    ],
+    [
+     "4608",
+     33.42,
+     0.0393
+    ],
+    [
+     "11520",
+     23.33,
+     0.031
+    ],
+    [
+     "6912",
+     23.33,
+     0.0301
+    ],
+    [
+     "9216",
+     16.33,
+     0.0195
+    ],
+    [
+     "1536",
+     1.97,
+     0.0019
+    ],
+    [
+     "12800",
+     0.97,
+     0.0013
+    ],
+    [
+     "5888",
+     0.97,
+     0.0013
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_cpy_f32_i32_sycl",
+   "class": "CPY",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.1661,
+   "us_mean": 1.73,
+   "matvec": false,
+   "dims": [
+    [
+     "32",
+     96.0,
+     0.1661
+    ]
+   ]
+  },
+  {
+   "kernel": "fattn_dpas_case",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 32.0,
+   "ms_per_pass": 0.1504,
+   "us_mean": 4.7,
+   "matvec": false,
+   "dims": [
+    [
+     "768 x 12",
+     15.56,
+     0.0627
+    ],
+    [
+     "768 x 6",
+     7.78,
+     0.0494
+    ],
+    [
+     "768 x 18",
+     7.78,
+     0.0339
+    ],
+    [
+     "1024 x 12",
+     0.22,
+     0.0014
+    ],
+    [
+     "512 x 12",
+     0.22,
+     0.0008
+    ],
+    [
+     "1024 x 18",
+     0.11,
+     0.0007
+    ],
+    [
+     "1024 x 6",
+     0.11,
+     0.0007
+    ],
+    [
+     "512 x 18",
+     0.11,
+     0.0004
+    ]
+   ]
+  },
+  {
+   "kernel": "launch_fwht",
+   "class": "OTHER",
+   "per_pass": 128.0,
+   "ms_per_pass": 0.1354,
+   "us_mean": 1.06,
+   "matvec": false,
+   "dims": [
+    [
+     "16 x 36",
+     23.44,
+     0.0332
+    ],
+    [
+     "16 x 8",
+     16.0,
+     0.0162
+    ],
+    [
+     "16 x 24",
+     16.0,
+     0.0152
+    ],
+    [
+     "16 x 12",
+     15.78,
+     0.0144
+    ],
+    [
+     "16 x 56",
+     7.78,
+     0.0121
+    ],
+    [
+     "16 x 144",
+     15.67,
+     0.0115
+    ],
+    [
+     "16 x 20",
+     7.78,
+     0.0115
+    ],
+    [
+     "16 x 4",
+     8.22,
+     0.0081
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_sycl_op_unary",
+   "class": "UNARY",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.122,
+   "us_mean": 1.27,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     96.0,
+     0.122
+    ]
+   ]
+  },
+  {
+   "kernel": "q8_0_esimd_launch<esimd_dmmv_row_pair_policy>",
+   "class": "MUL_MAT",
+   "per_pass": 7.89,
+   "ms_per_pass": 0.1195,
+   "us_mean": 15.15,
+   "matvec": true,
+   "dims": [
+    [
+     "3072",
+     3.94,
+     0.0862
+    ],
+    [
+     "1024",
+     3.94,
+     0.0333
+    ]
+   ]
+  },
+  {
+   "kernel": "scale_f32_sycl",
+   "class": "SCALE",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.0855,
+   "us_mean": 0.89,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     96.0,
+     0.0855
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_cpy_f32_f32_sycl",
+   "class": "CPY",
+   "per_pass": 37.94,
+   "ms_per_pass": 0.0776,
+   "us_mean": 2.05,
+   "matvec": false,
+   "dims": [
+    [
+     "9216",
+     15.68,
+     0.0317
+    ],
+    [
+     "4608",
+     10.72,
+     0.0207
+    ],
+    [
+     "13824",
+     8.75,
+     0.0199
+    ],
+    [
+     "1536",
+     1.97,
+     0.0036
+    ],
+    [
+     "6144",
+     0.35,
+     0.0007
+    ],
+    [
+     "12288",
+     0.22,
+     0.0005
+    ],
+    [
+     "18432",
+     0.12,
+     0.0004
+    ],
+    [
+     "3072",
+     0.12,
+     0.0002
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_sycl_op_arange",
+   "class": "OTHER",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.071,
+   "us_mean": 0.74,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     96.0,
+     0.071
+    ]
+   ]
+  },
+  {
+   "kernel": "add_rms_norm_mul_f32_sycl",
+   "class": "RMS_NORM",
+   "per_pass": 7.94,
+   "ms_per_pass": 0.0608,
+   "us_mean": 7.65,
+   "matvec": false,
+   "dims": [
+    [
+     "1024",
+     3.94,
+     0.0313
+    ],
+    [
+     "3072",
+     3.89,
+     0.0286
+    ],
+    [
+     "4096",
+     0.06,
+     0.0004
+    ],
+    [
+     "2048",
+     0.06,
+     0.0004
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_sycl_op_unary_gated",
+   "class": "GLU",
+   "per_pass": 28.0,
+   "ms_per_pass": 0.0576,
+   "us_mean": 2.06,
+   "matvec": false,
+   "dims": [
+    [
+     "33792",
+     6.81,
+     0.0161
+    ],
+    [
+     "33024",
+     5.83,
+     0.0136
+    ],
+    [
+     "18432",
+     6.81,
+     0.0119
+    ],
+    [
+     "19200",
+     5.83,
+     0.0105
+    ],
+    [
+     "33536",
+     0.97,
+     0.0023
+    ],
+    [
+     "18944",
+     0.97,
+     0.0017
+    ],
+    [
+     "45056",
+     0.1,
+     0.0003
+    ],
+    [
+     "44032",
+     0.08,
+     0.0002
+    ]
+   ]
+  },
+  {
+   "kernel": "launch_fattn",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 5.94,
+   "ms_per_pass": 0.0336,
+   "us_mean": 5.66,
+   "matvec": false,
+   "dims": [
+    [
+     "256 x 6",
+     1.97,
+     0.0146
+    ],
+    [
+     "768 x 6",
+     0.97,
+     0.0076
+    ],
+    [
+     "256 x 18",
+     1.97,
+     0.0069
+    ],
+    [
+     "768 x 18",
+     0.97,
+     0.0042
+    ],
+    [
+     "512 x 6",
+     0.01,
+     0.0001
+    ],
+    [
+     "1024 x 6",
+     0.01,
+     0.0001
+    ],
+    [
+     "512 x 18",
+     0.01,
+     0.0001
+    ],
+    [
+     "1024 x 18",
+     0.01,
+     0.0001
+    ]
+   ]
+  },
+  {
+   "kernel": "concat_T_sycl",
+   "class": "CONCAT",
+   "per_pass": 5.94,
+   "ms_per_pass": 0.007,
+   "us_mean": 1.18,
+   "matvec": false,
+   "dims": [
+    [
+     "10240",
+     3.94,
+     0.0042
+    ],
+    [
+     "10240 x 3",
+     1.94,
+     0.0027
+    ],
+    [
+     "10240 x 4",
+     0.03,
+     0.0
+    ],
+    [
+     "10240 x 2",
+     0.03,
+     0.0
+    ]
+   ]
+  }
+ ],
+ "top20_non_matvec": [
+  {
+   "kernel": "fattn_dpas_kernel",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 32.0,
+   "ms_per_pass": 2.5882,
+   "us_mean": 80.88,
+   "matvec": false,
+   "dims": [
+    [
+     "4352 x 2",
+     15.78,
+     1.3771
+    ],
+    [
+     "4352 x 3",
+     7.89,
+     0.7713
+    ],
+    [
+     "8704",
+     7.78,
+     0.4047
+    ],
+    [
+     "8192 x 2",
+     0.22,
+     0.0152
+    ],
+    [
+     "4096 x 3",
+     0.11,
+     0.0111
+    ],
+    [
+     "4352",
+     0.11,
+     0.0046
+    ],
+    [
+     "8192",
+     0.11,
+     0.0043
+    ]
+   ]
+  },
+  {
+   "kernel": "get_rows_sycl_float",
+   "class": "GET_ROWS",
+   "per_pass": 197.94,
+   "ms_per_pass": 2.5285,
+   "us_mean": 12.77,
+   "matvec": false,
+   "dims": [
+    [
+     "589824",
+     23.0,
+     0.7786
+    ],
+    [
+     "491520",
+     24.0,
+     0.685
+    ],
+    [
+     "294912",
+     24.0,
+     0.4364
+    ],
+    [
+     "196608",
+     23.0,
+     0.3051
+    ],
+    [
+     "23040",
+     23.0,
+     0.0715
+    ],
+    [
+     "19200",
+     24.0,
+     0.0704
+    ],
+    [
+     "11520",
+     24.0,
+     0.0616
+    ],
+    [
+     "7680",
+     23.0,
+     0.0565
+    ]
+   ]
+  },
+  {
+   "kernel": "rms_norm_mul_f32_sycl",
+   "class": "RMS_NORM",
+   "per_pass": 451.67,
+   "ms_per_pass": 2.0144,
+   "us_mean": 4.46,
+   "matvec": false,
+   "dims": [
+    [
+     "3072",
+     256.67,
+     1.1162
+    ],
+    [
+     "192 x 3",
+     37.92,
+     0.1736
+    ],
+    [
+     "288 x 3",
+     32.08,
+     0.1364
+    ],
+    [
+     "32 x 3",
+     15.56,
+     0.0914
+    ],
+    [
+     "480 x 3",
+     23.33,
+     0.0807
+    ],
+    [
+     "576 x 3",
+     22.36,
+     0.0785
+    ],
+    [
+     "1024",
+     15.78,
+     0.0746
+    ],
+    [
+     "96 x 3",
+     8.75,
+     0.0536
+    ]
+   ]
+  },
+  {
+   "kernel": "quantize_row_q8_1_sycl",
+   "class": "MUL_MAT",
+   "per_pass": 907.97,
+   "ms_per_pass": 1.6922,
+   "us_mean": 1.86,
+   "matvec": false,
+   "dims": [
+    [
+     "7680",
+     628.39,
+     1.1022
+    ],
+    [
+     "16896",
+     30.14,
+     0.0936
+    ],
+    [
+     "16512",
+     31.11,
+     0.0906
+    ],
+    [
+     "9600",
+     31.11,
+     0.0789
+    ],
+    [
+     "9216",
+     30.58,
+     0.0782
+    ],
+    [
+     "6912",
+     31.11,
+     0.0508
+    ],
+    [
+     "2304",
+     31.44,
+     0.0384
+    ],
+    [
+     "5760",
+     23.33,
+     0.0352
+    ]
+   ]
+  },
+  {
+   "kernel": "launch_gated_delta_net",
+   "class": "GATED_DELTA_NET",
+   "per_pass": 96.0,
+   "ms_per_pass": 1.5394,
+   "us_mean": 16.04,
+   "matvec": false,
+   "dims": [
+    [
+     "576 x 4 x 32",
+     23.0,
+     0.5208
+    ],
+    [
+     "480 x 4 x 32",
+     24.0,
+     0.4652
+    ],
+    [
+     "288 x 4 x 32",
+     24.0,
+     0.3126
+    ],
+    [
+     "192 x 4 x 32",
+     23.0,
+     0.2091
+    ],
+    [
+     "528 x 4 x 32",
+     1.0,
+     0.0214
+    ],
+    [
+     "240 x 4 x 32",
+     1.0,
+     0.0102
+    ]
+   ]
+  },
+  {
+   "kernel": "set_rows_sycl",
+   "class": "SET_ROWS",
+   "per_pass": 107.89,
+   "ms_per_pass": 0.8025,
+   "us_mean": 7.44,
+   "matvec": false,
+   "dims": [
+    [
+     "69120",
+     22.68,
+     0.246
+    ],
+    [
+     "57600",
+     23.67,
+     0.2143
+    ],
+    [
+     "34560",
+     23.67,
+     0.1739
+    ],
+    [
+     "23040",
+     23.01,
+     0.1154
+    ],
+    [
+     "768",
+     5.89,
+     0.0157
+    ],
+    [
+     "256",
+     3.94,
+     0.01
+    ],
+    [
+     "63360",
+     0.99,
+     0.0095
+    ],
+    [
+     "2304",
+     1.94,
+     0.0064
+    ]
+   ]
+  },
+  {
+   "kernel": "concat_T_sycl_non_cont",
+   "class": "CONCAT",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.7494,
+   "us_mean": 7.81,
+   "matvec": false,
+   "dims": [
+    [
+     "122880",
+     23.0,
+     0.248
+    ],
+    [
+     "102400",
+     24.0,
+     0.2262
+    ],
+    [
+     "61440",
+     24.0,
+     0.148
+    ],
+    [
+     "40960",
+     23.0,
+     0.1116
+    ],
+    [
+     "112640",
+     1.0,
+     0.0103
+    ],
+    [
+     "51200",
+     1.0,
+     0.0053
+    ]
+   ]
+  },
+  {
+   "kernel": "bin_bcast_sycl<op_add>",
+   "class": "ADD",
+   "per_pass": 259.94,
+   "ms_per_pass": 0.6766,
+   "us_mean": 2.6,
+   "matvec": false,
+   "dims": [
+    [
+     "7680",
+     248.89,
+     0.6476
+    ],
+    [
+     "2560",
+     3.94,
+     0.0105
+    ],
+    [
+     "10240",
+     3.56,
+     0.0096
+    ],
+    [
+     "5120",
+     3.56,
+     0.0088
+    ]
+   ]
+  },
+  {
+   "kernel": "flash_attn_tile",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 5.94,
+   "ms_per_pass": 0.6611,
+   "us_mean": 111.21,
+   "matvec": false,
+   "dims": [
+    [
+     "32 x 28 x 9",
+     1.97,
+     0.3254
+    ],
+    [
+     "32 x 112 x 9",
+     0.99,
+     0.1385
+    ],
+    [
+     "32 x 84 x 3",
+     1.97,
+     0.1336
+    ],
+    [
+     "32 x 336 x 3",
+     0.99,
+     0.0617
+    ],
+    [
+     "32 x 56 x 9",
+     0.01,
+     0.0013
+    ],
+    [
+     "32 x 168 x 3",
+     0.01,
+     0.0006
+    ]
+   ]
+  },
+  {
+   "kernel": "rms_norm_scale_f32_sycl",
+   "class": "RMS_NORM",
+   "per_pass": 192.0,
+   "ms_per_pass": 0.511,
+   "us_mean": 2.66,
+   "matvec": false,
+   "dims": [
+    [
+     "160 x 3",
+     46.67,
+     0.1244
+    ],
+    [
+     "96 x 3",
+     46.67,
+     0.1222
+    ],
+    [
+     "64 x 3",
+     44.72,
+     0.1207
+    ],
+    [
+     "192 x 3",
+     44.72,
+     0.1196
+    ],
+    [
+     "80 x 3",
+     1.94,
+     0.0051
+    ],
+    [
+     "176 x 3",
+     1.94,
+     0.005
+    ],
+    [
+     "160 x 4",
+     0.67,
+     0.0018
+    ],
+    [
+     "96 x 4",
+     0.67,
+     0.0018
+    ]
+   ]
+  },
+  {
+   "kernel": "set_rows_sycl_q",
+   "class": "SET_ROWS",
+   "per_pass": 64.0,
+   "ms_per_pass": 0.3682,
+   "us_mean": 5.75,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     64.0,
+     0.3682
+    ]
+   ]
+  },
+  {
+   "kernel": "rope_multi_sycl",
+   "class": "ROPE",
+   "per_pass": 75.89,
+   "ms_per_pass": 0.3102,
+   "us_mean": 4.09,
+   "matvec": false,
+   "dims": [
+    [
+     "36 x 256",
+     15.68,
+     0.0915
+    ],
+    [
+     "18 x 256",
+     10.72,
+     0.062
+    ],
+    [
+     "54 x 256",
+     8.75,
+     0.0516
+    ],
+    [
+     "6 x 256",
+     17.65,
+     0.0466
+    ],
+    [
+     "3 x 256",
+     10.72,
+     0.0237
+    ],
+    [
+     "9 x 256",
+     8.75,
+     0.0218
+    ],
+    [
+     "1 x 256",
+     1.97,
+     0.0064
+    ],
+    [
+     "24 x 256",
+     0.35,
+     0.002
+    ]
+   ]
+  },
+  {
+   "kernel": "kernel_ssm_conv_impl",
+   "class": "SSM_CONV",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.2763,
+   "us_mean": 2.88,
+   "matvec": false,
+   "dims": [
+    [
+     "23040",
+     22.36,
+     0.0723
+    ],
+    [
+     "19200",
+     23.33,
+     0.071
+    ],
+    [
+     "11520",
+     23.33,
+     0.063
+    ],
+    [
+     "7680",
+     22.69,
+     0.0575
+    ],
+    [
+     "21248",
+     0.97,
+     0.0031
+    ],
+    [
+     "9728",
+     0.97,
+     0.0027
+    ],
+    [
+     "15360",
+     0.65,
+     0.0019
+    ],
+    [
+     "30720",
+     0.32,
+     0.0011
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_backend_sycl_comm_allreduce_tensor",
+   "class": "ALLREDUCE",
+   "per_pass": 267.89,
+   "ms_per_pass": 0.2013,
+   "us_mean": 0.75,
+   "matvec": false,
+   "dims": [
+    [
+     "15360",
+     252.78,
+     0.1902
+    ],
+    [
+     "5120",
+     7.89,
+     0.0056
+    ],
+    [
+     "20480",
+     3.61,
+     0.0029
+    ],
+    [
+     "10240",
+     3.61,
+     0.0026
+    ]
+   ]
+  },
+  {
+   "kernel": "add_unary_mul_sycl",
+   "class": "ADD",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.1909,
+   "us_mean": 1.99,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     96.0,
+     0.1909
+    ]
+   ]
+  },
+  {
+   "kernel": "unary_mul_sycl",
+   "class": "MUL",
+   "per_pass": 133.94,
+   "ms_per_pass": 0.1686,
+   "us_mean": 1.26,
+   "matvec": false,
+   "dims": [
+    [
+     "13824",
+     31.11,
+     0.0411
+    ],
+    [
+     "4608",
+     33.42,
+     0.0393
+    ],
+    [
+     "11520",
+     23.33,
+     0.031
+    ],
+    [
+     "6912",
+     23.33,
+     0.0301
+    ],
+    [
+     "9216",
+     16.33,
+     0.0195
+    ],
+    [
+     "1536",
+     1.97,
+     0.0019
+    ],
+    [
+     "12800",
+     0.97,
+     0.0013
+    ],
+    [
+     "5888",
+     0.97,
+     0.0013
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_cpy_f32_i32_sycl",
+   "class": "CPY",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.1661,
+   "us_mean": 1.73,
+   "matvec": false,
+   "dims": [
+    [
+     "32",
+     96.0,
+     0.1661
+    ]
+   ]
+  },
+  {
+   "kernel": "fattn_dpas_case",
+   "class": "FLASH_ATTN_EXT",
+   "per_pass": 32.0,
+   "ms_per_pass": 0.1504,
+   "us_mean": 4.7,
+   "matvec": false,
+   "dims": [
+    [
+     "768 x 12",
+     15.56,
+     0.0627
+    ],
+    [
+     "768 x 6",
+     7.78,
+     0.0494
+    ],
+    [
+     "768 x 18",
+     7.78,
+     0.0339
+    ],
+    [
+     "1024 x 12",
+     0.22,
+     0.0014
+    ],
+    [
+     "512 x 12",
+     0.22,
+     0.0008
+    ],
+    [
+     "1024 x 18",
+     0.11,
+     0.0007
+    ],
+    [
+     "1024 x 6",
+     0.11,
+     0.0007
+    ],
+    [
+     "512 x 18",
+     0.11,
+     0.0004
+    ]
+   ]
+  },
+  {
+   "kernel": "launch_fwht",
+   "class": "OTHER",
+   "per_pass": 128.0,
+   "ms_per_pass": 0.1354,
+   "us_mean": 1.06,
+   "matvec": false,
+   "dims": [
+    [
+     "16 x 36",
+     23.44,
+     0.0332
+    ],
+    [
+     "16 x 8",
+     16.0,
+     0.0162
+    ],
+    [
+     "16 x 24",
+     16.0,
+     0.0152
+    ],
+    [
+     "16 x 12",
+     15.78,
+     0.0144
+    ],
+    [
+     "16 x 56",
+     7.78,
+     0.0121
+    ],
+    [
+     "16 x 144",
+     15.67,
+     0.0115
+    ],
+    [
+     "16 x 20",
+     7.78,
+     0.0115
+    ],
+    [
+     "16 x 4",
+     8.22,
+     0.0081
+    ]
+   ]
+  },
+  {
+   "kernel": "ggml_sycl_op_unary",
+   "class": "UNARY",
+   "per_pass": 96.0,
+   "ms_per_pass": 0.122,
+   "us_mean": 1.27,
+   "matvec": false,
+   "dims": [
+    [
+     "256",
+     96.0,
+     0.122
+    ]
+   ]
+  }
+ ],
+ "classes_ms_per_pass": {
+  "MUL_MAT": {
+   "dev1": 69.14,
+   "dev2": 39.326,
+   "sum": 108.466
+  },
+  "COPY": {
+   "dev1": 3.434,
+   "dev2": 1.321,
+   "sum": 4.755
+  },
+  "FLASH_ATTN_EXT": {
+   "dev1": 2.028,
+   "dev2": 1.405,
+   "sum": 3.433
+  },
+  "RMS_NORM": {
+   "dev1": 1.311,
+   "dev2": 1.275,
+   "sum": 2.586
+  },
+  "GET_ROWS": {
+   "dev1": 1.646,
+   "dev2": 0.883,
+   "sum": 2.529
+  },
+  "GATED_DELTA_NET": {
+   "dev1": 1.007,
+   "dev2": 0.532,
+   "sum": 1.539
+  },
+  "SET_ROWS": {
+   "dev1": 0.678,
+   "dev2": 0.492,
+   "sum": 1.171
+  },
+  "ADD": {
+   "dev1": 0.446,
+   "dev2": 0.422,
+   "sum": 0.867
+  },
+  "CONCAT": {
+   "dev1": 0.488,
+   "dev2": 0.268,
+   "sum": 0.756
+  },
+  "ROPE": {
+   "dev1": 0.156,
+   "dev2": 0.154,
+   "sum": 0.31
+  },
+  "SSM_CONV": {
+   "dev1": 0.151,
+   "dev2": 0.126,
+   "sum": 0.276
+  },
+  "CPY": {
+   "dev1": 0.124,
+   "dev2": 0.12,
+   "sum": 0.244
+  },
+  "OTHER": {
+   "dev1": 0.102,
+   "dev2": 0.104,
+   "sum": 0.206
+  },
+  "ALLREDUCE": {
+   "dev1": 0.101,
+   "dev2": 0.101,
+   "sum": 0.201
+  },
+  "MUL": {
+   "dev1": 0.087,
+   "dev2": 0.081,
+   "sum": 0.169
+  },
+  "UNARY": {
+   "dev1": 0.062,
+   "dev2": 0.06,
+   "sum": 0.122
+  },
+  "SCALE": {
+   "dev1": 0.043,
+   "dev2": 0.042,
+   "sum": 0.085
+  },
+  "GLU": {
+   "dev1": 0.033,
+   "dev2": 0.025,
+   "sum": 0.058
+  }
+ },
+ "copies": {
+  "per_pass": 623.6,
+  "ms_per_pass": 4.755,
+  "by_kind": {
+   "zeCommandListAppendMemoryCopy|p4|dev1": {
+    "per_pass": 205.97,
+    "ms_per_pass": 2.142
+   },
+   "zeCommandListAppendMemoryCopy|p3|dev1": {
+    "per_pass": 104.32,
+    "ms_per_pass": 1.292
+   },
+   "zeCommandListAppendMemoryCopy|p4|dev2": {
+    "per_pass": 205.97,
+    "ms_per_pass": 0.966
+   },
+   "zeCommandListAppendMemoryCopy|p3|dev2": {
+    "per_pass": 107.29,
+    "ms_per_pass": 0.355
+   }
+  }
+ },
+ "host_calls": {
+  "zeEventHostSynchronize": {
+   "per_pass": 342.72,
+   "ms_per_pass": 41.988
+  },
+  "zeCommandListAppendLaunchKernelWithArguments": {
+   "per_pass": 4650.42,
+   "ms_per_pass": 12.231
+  },
+  "zeCommandListAppendMemoryCopy": {
+   "per_pass": 623.54,
+   "ms_per_pass": 8.869
+  },
+  "zeKernelCreate": {
+   "per_pass": 0.44,
+   "ms_per_pass": 0.008
+  }
+ },
+ "host_waits": {
+  "calls_per_pass": 342.72,
+  "ms_per_pass": 41.988,
+  "by_call": {
+   "zeEventHostSynchronize": {
+    "per_pass": 342.72,
+    "ms_per_pass": 41.988
+   }
+  }
+ },
+ "segments": {
+  "gap_threshold_ms": 0.3,
+  "count": 423,
+  "per_pass": 5.88,
+  "between_idle_ms_per_pass": 4.79
+ },
+ "both_idle_gaps": {
+  "0.01-0.05": {
+   "per_pass": 229.46,
+   "ms_per_pass": 4.82
+  },
+  "0.05-0.3": {
+   "per_pass": 11.29,
+   "ms_per_pass": 1.316
+  },
+  "0.3-1": {
+   "per_pass": 4.25,
+   "ms_per_pass": 2.152
+  },
+  "1-5": {
+   "per_pass": 1.57,
+   "ms_per_pass": 2.136
+  },
+  "<0.01": {
+   "per_pass": 4097.04,
+   "ms_per_pass": 14.903
+  },
+  ">5": {
+   "per_pass": 0.04,
+   "ms_per_pass": 0.502
+  }
+ },
+ "segment_kinds": [
+  {
+   "kernels": "1-92",
+   "count": 214,
+   "per_pass": 2.97,
+   "dur_ms_median": 2.637,
+   "dur_ms_mean": 2.061,
+   "gap_before_ms_median": 0.368,
+   "gap_before_ms_mean": 0.658
+  },
+  {
+   "kernels": "142-5007",
+   "count": 209,
+   "per_pass": 2.9,
+   "dur_ms_median": 39.375,
+   "dur_ms_mean": 45.367,
+   "gap_before_ms_median": 0.964,
+   "gap_before_ms_mean": 0.979
+  }
+ ],
+ "segment_sample": [
+  {
+   "dur_ms": 23.479,
+   "n": 767,
+   "gap_before_ms": 8.47
+  },
+  {
+   "dur_ms": 9.172,
+   "n": 482,
+   "gap_before_ms": 3.517
+  },
+  {
+   "dur_ms": 0.805,
+   "n": 4,
+   "gap_before_ms": 0.303
+  },
+  {
+   "dur_ms": 0.277,
+   "n": 2,
+   "gap_before_ms": 0.313
+  },
+  {
+   "dur_ms": 1.402,
+   "n": 6,
+   "gap_before_ms": 0.305
+  },
+  {
+   "dur_ms": 0.237,
+   "n": 2,
+   "gap_before_ms": 0.343
+  },
+  {
+   "dur_ms": 0.241,
+   "n": 2,
+   "gap_before_ms": 0.336
+  },
+  {
+   "dur_ms": 1.945,
+   "n": 8,
+   "gap_before_ms": 0.337
+  },
+  {
+   "dur_ms": 0.242,
+   "n": 2,
+   "gap_before_ms": 0.34
+  },
+  {
+   "dur_ms": 0.245,
+   "n": 2,
+   "gap_before_ms": 0.344
+  },
+  {
+   "dur_ms": 1.962,
+   "n": 8,
+   "gap_before_ms": 0.359
+  },
+  {
+   "dur_ms": 0.238,
+   "n": 2,
+   "gap_before_ms": 0.356
+  },
+  {
+   "dur_ms": 0.241,
+   "n": 2,
+   "gap_before_ms": 0.341
+  },
+  {
+   "dur_ms": 0.28,
+   "n": 2,
+   "gap_before_ms": 0.341
+  },
+  {
+   "dur_ms": 1.394,
+   "n": 6,
+   "gap_before_ms": 0.301
+  },
+  {
+   "dur_ms": 0.24,
+   "n": 2,
+   "gap_before_ms": 0.342
+  },
+  {
+   "dur_ms": 0.245,
+   "n": 2,
+   "gap_before_ms": 0.342
+  },
+  {
+   "dur_ms": 1.949,
+   "n": 8,
+   "gap_before_ms": 0.344
+  },
+  {
+   "dur_ms": 0.238,
+   "n": 2,
+   "gap_before_ms": 0.346
+  },
+  {
+   "dur_ms": 0.244,
+   "n": 2,
+   "gap_before_ms": 0.345
+  },
+  {
+   "dur_ms": 1.932,
+   "n": 8,
+   "gap_before_ms": 0.329
+  },
+  {
+   "dur_ms": 0.233,
+   "n": 2,
+   "gap_before_ms": 0.326
+  },
+  {
+   "dur_ms": 0.23,
+   "n": 2,
+   "gap_before_ms": 0.327
+  },
+  {
+   "dur_ms": 1.931,
+   "n": 8,
+   "gap_before_ms": 0.321
+  }
+ ],
+ "idle_in_segments": {
+  "dev1": {
+   "in_segment_idle_ms_per_pass": 56.161,
+   "next_to_copy_ms_per_pass": 8.086,
+   "other_ms_per_pass": 48.075
+  },
+  "dev2": {
+   "in_segment_idle_ms_per_pass": 90.611,
+   "next_to_copy_ms_per_pass": 80.558,
+   "other_ms_per_pass": 10.053
+  }
+ },
+ "synced_vs_unsynced": {
+  "MUL_MAT": {
+   "synced_ms": 132.306,
+   "synced_calls": 939.1,
+   "unsynced_ms": 108.466,
+   "ratio": 1.22
+  },
+  "ALLREDUCE": {
+   "synced_ms": 6.44,
+   "synced_calls": 133.9,
+   "unsynced_ms": 4.956,
+   "ratio": 1.3
+  },
+  "RMS_NORM": {
+   "synced_ms": 5.632,
+   "synced_calls": 643.3,
+   "unsynced_ms": 2.586,
+   "ratio": 2.18
+  },
+  "FLASH_ATTN_EXT": {
+   "synced_ms": 3.938,
+   "synced_calls": 37.9,
+   "unsynced_ms": 3.433,
+   "ratio": 1.15
+  },
+  "GET_ROWS": {
+   "synced_ms": 3.408,
+   "synced_calls": 197.9,
+   "unsynced_ms": 2.529,
+   "ratio": 1.35
+  },
+  "ADD": {
+   "synced_ms": 2.791,
+   "synced_calls": 363.8,
+   "unsynced_ms": 0.867,
+   "ratio": 3.22
+  },
+  "GATED_DELTA_NET": {
+   "synced_ms": 1.938,
+   "synced_calls": 96.0,
+   "unsynced_ms": 1.539,
+   "ratio": 1.26
+  },
+  "SET_ROWS": {
+   "synced_ms": 1.76,
+   "synced_calls": 171.8,
+   "unsynced_ms": 1.171,
+   "ratio": 1.5
+  },
+  "CONCAT": {
+   "synced_ms": 1.309,
+   "synced_calls": 101.9,
+   "unsynced_ms": 0.756,
+   "ratio": 1.73
+  },
+  "UNARY": {
+   "synced_ms": 1.201,
+   "synced_calls": 229.9,
+   "unsynced_ms": 0.122,
+   "ratio": 9.84
+  },
+  "SSM_CONV": {
+   "synced_ms": 0.701,
+   "synced_calls": 96.0,
+   "unsynced_ms": 0.276,
+   "ratio": 2.54
+  },
+  "ROPE": {
+   "synced_ms": 0.634,
+   "synced_calls": 75.8,
+   "unsynced_ms": 0.31,
+   "ratio": 2.05
+  },
+  "CPY": {
+   "synced_ms": 0.609,
+   "synced_calls": 96.0,
+   "unsynced_ms": 0.244,
+   "ratio": 2.5
+  },
+  "SCALE": {
+   "synced_ms": 0.464,
+   "synced_calls": 96.0,
+   "unsynced_ms": 0.085,
+   "ratio": 5.46
+  },
+  "ARANGE": {
+   "synced_ms": 0.453,
+   "synced_calls": 96.0,
+   "unsynced_ms": 0.0,
+   "ratio": null
+  },
+  "CONT": {
+   "synced_ms": 0.266,
+   "synced_calls": 37.9,
+   "unsynced_ms": 0.0,
+   "ratio": null
+  },
+  "GLU": {
+   "synced_ms": 0.179,
+   "synced_calls": 28.0,
+   "unsynced_ms": 0.058,
+   "ratio": 3.09
+  }
+ },
+ "synced_passes_0533": 36
+}

@@ -1,0 +1,1 @@
+2026-11-18T04:38:00Z img=autoengine-llama:5f60181-master gguf=models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf dev=1 ctx=131072 kv=gpu/f16 denv=[ --memory=30g --memory-swap=30g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 ]

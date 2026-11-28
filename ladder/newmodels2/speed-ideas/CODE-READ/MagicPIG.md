@@ -1,0 +1,8 @@
+# CODE-READ: MagicPIG (Infini-AI-Lab/MagicPIG) - LSH sampling attention on CPU
+Read: library/lsh/{lsh.cc,lsh.h}, library/sparse_attention/sparse_attention.cc (AVX512-BF16 `qk_kernel_bf16_impl`, `avx512_exp_ps`, `softmax_kernel`), models/llama.py (`LSHSparseAttnServer`), README.
+1. KV lives in CPU RAM. Per layer, GPU computes q/k/v, SimHash codes (K bits x L tables, e.g. K=10, L=170) are computed for the query and for new keys; `LSH::fill`/`fastfill` build per-table buckets of key indices; the CPU `sparse_attention` kernel scores only keys that collide with the query in >= some tables (a sampled set, ~2-4% of tokens), computes q.k with AVX512 BF16 kernels (`qk_kernel_bf16_impl`) and a polynomial AVX512 `exp` (`avx512_exp_ps`), `softmax_kernel` returns max and expsum per head for a merge with the GPU part. The importance-weight correction and the sink/local window are from the paper, not line-checked here.
+2. Ours: no CPU attention for 27B; kvhost-split computes host-resident KV layers densely on CPU. Our CPU has AVX2 + AVX-VNNI, no AVX512/BF16 (Core Ultra 9 285HX), so the kernels do not map 1:1.
+3. Port: LSH index build per KV head at prefill (K x L bit hashes per key; at 262K tokens x 16 layers x 4 KV heads...) + CPU sampler + importance-weighted softmax. L.
+4. LOSSY (random sampling estimator).
+5. Source: README l.33: 1.76-4.99x decoding throughput vs GPU-only attention (L20 GPUs + Intel 8563C CPU simulating different VRAM sizes), accuracy kept on RULER at a few percent of tokens.
+6. Screen: same arithmetic cap as ShadowKV.md (<= +13% at 214K for 27B, 0 at 49K). **VERDICT: DROP.**

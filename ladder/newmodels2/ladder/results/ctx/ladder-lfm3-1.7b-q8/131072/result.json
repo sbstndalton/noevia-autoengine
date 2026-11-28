@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-lfm3-1.7b-q8",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 9,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 3.0,
+ "started": "2026-11-17T10:38:01Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 600,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 116748,
+ "corpus_repeats": 0.24,
+ "prompt_sha256": "8b20ccb06b986d151735aa3cb51a0689ce96414d2e3fcc103754eed432b21e70",
+ "depths": [
+  0.053,
+  0.155,
+  0.27,
+  0.391,
+  0.491,
+  0.571,
+  0.643,
+  0.746,
+  0.835,
+  0.924
+ ],
+ "prompt_tokens": 116759,
+ "completion_tokens": 384,
+ "first_answer_s": 36.89127990900306,
+ "first_reasoning_s": null,
+ "wall_s": 43.7,
+ "prefill_tps": 3170.937366009368,
+ "decode_tps": 55.929930749107676,
+ "prompt_n": 116759,
+ "prompt_ms": 36821.604,
+ "cache_n": 0,
+ "predicted_n": 384,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.053,
+   true
+  ],
+  [
+   0.155,
+   true
+  ],
+  [
+   0.27,
+   true
+  ],
+  [
+   0.391,
+   true
+  ],
+  [
+   0.491,
+   false
+  ],
+  [
+   0.571,
+   true
+  ],
+  [
+   0.643,
+   true
+  ],
+  [
+   0.746,
+   true
+  ],
+  [
+   0.835,
+   true
+  ],
+  [
+   0.924,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 3924.53125,
+ "gpu_vram_resident_mib": 3924.53125,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 426.59375,
+ "host_memavail_min_gb": 45.8,
+ "spilled": "no",
+ "answer": "{\n  \"Project NorthernWorkshop\": 123646,\n  \"Project RuggedCompass\": 495185,\n  \"Project AmberCompass\": 279267,\n  \"Project BrightOrchard\": 098418,\n  \"Project SilverGranary\": 991188,\n  \"Project RuggedRiver\": 681098,\n  \"Project HiddenMountain\": 032075,\n  \"Project GoldenGranary\": 888598,\n  \"Project BrightKettle\": 636944,\n  \"Project Project NorthernWorkshop\" is not listed, but I see:\n  - \"Project RuggedCompass: 495185\"\n  - \"Project RuggedRiver: 936710\" (found earlier)\n  Let me check again for all projects mentioned in the text:\n\nFrom scanning the document:\n- Project GoldenGranary: 888598\n- Project NorthernWorkshop: 123646\n- Project BrightOrchard: 098418\n- Project RuggedCompass: 495185\n- Project AmberCompass: 279267\n- Project SilverGranary: 991188\n- Project RuggedRiver: 936710\n- Project HiddenMountain: 032075\n- Project AmberRiver: 681098\n\nLet me list them properly:\n\n{\n  \"Project GoldenGranary\": 888598,\n  \"Project NorthernWorkshop\": 123646,\n  \"Project BrightOrchard\": 098418,\n  \"Project RuggedCompass\": 495185,\n  \"Project AmberCompass\": 279267,\n  \"Project SilverGranary\": 991188,\n  \"Project RuggedRiver\": 936710,\n  \"Project HiddenMountain\": 032075,\n  \"Project AmberRiver\": 681098\n}",
+ "error": null,
+ "finished": "2026-11-17T10:38:45Z"
+}

@@ -1,0 +1,69 @@
+=== plain first, sole prompt 49152-1, first 512-token ubatch
+0.10.802.749 I [tp-ubatch] kind=0 pos=0 rows=512
+0.11.130.519 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=0 type=q5_K shape=5120,768,1,1 hash=52ad167c3eaa053a
+0.11.144.133 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.162.744 I [tp-trace] graph=0x29aadc30 sub=6 dev=1 node=11 phase=op op=MUL_MAT name=Vcur-3 shape=768,512,1,1 hash=a9a77e9a17ca2d73,174c2fbcd8dd26ad,d24ea801ef782d26
+0.11.165.190 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=0 type=q4_K shape=5120,768,1,1 hash=49356c8afc4e8c1d
+0.11.176.154 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.176.453 I [tp-trace] graph=0x29aadc30 sub=6 dev=1 node=16 phase=op op=MUL_MAT name=Kcur-3 shape=768,512,1,1 hash=b03c8592e7ec11b8,0866793799a4034a,245c2ad9e165cae6
+onednn_verbose,v1,primitive,exec,gpu:1,matmul,jit:gemm:any,undef,src:f16::blocked:abc::f0 wei:f16::blocked:cab::f0 dst:f32::blocked:cab::f0,attr-scratchpad:user attr-fpmath:f16,,1x768x5120:1x5120x512,0.299072
+3.32.089.664 I [target-logits] index=3 row=0 outputs=1 hash=2d544b832403b3a4
+3.32.100.358 I [tp-ubatch] kind=0 pos=49152 rows=1
+=== plain repeat, sole prompt 49152-1, first 512-token ubatch
+0.10.811.941 I [tp-ubatch] kind=0 pos=0 rows=512
+0.11.142.955 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=0 type=q5_K shape=5120,768,1,1 hash=52ad167c3eaa053a
+0.11.156.750 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.175.033 I [tp-trace] graph=0x2d649c30 sub=6 dev=1 node=11 phase=op op=MUL_MAT name=Vcur-3 shape=768,512,1,1 hash=292ff27c2059c93f,a4a9862bee97ccb0,51b7fc796a51bd04
+0.11.177.665 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=0 type=q4_K shape=5120,768,1,1 hash=49356c8afc4e8c1d
+0.11.188.207 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.188.517 I [tp-trace] graph=0x2d649c30 sub=6 dev=1 node=16 phase=op op=MUL_MAT name=Kcur-3 shape=768,512,1,1 hash=21d468699597b43d,94395e7e75817cc2,02bfaf6813a8f95f
+onednn_verbose,v1,primitive,exec,gpu:1,matmul,jit:gemm:any,undef,src:f16::blocked:abc::f0 wei:f16::blocked:cab::f0 dst:f32::blocked:cab::f0,attr-scratchpad:user attr-fpmath:f16,,1x768x5120:1x5120x512,0.397949
+3.31.883.237 I [target-logits] index=3 row=0 outputs=1 hash=cc1cb0508a1d7f8d
+3.31.893.221 I [tp-ubatch] kind=0 pos=49152 rows=1
+--- plain repeats, first differing operators
+(1, 'op', 'MUL_MAT', 'Vcur-3', 0): sub,node,shape,hash left=(6, 11, (768, 512, 1, 1), 'd24ea801ef782d26') right=(6, 11, (768, 512, 1, 1), '51b7fc796a51bd04')
+(1, 'op', 'RESHAPE', 'Vcur-3', 0): sub,node,shape,hash left=(6, 12, (256, 3, 512, 1), '415c2e0688c335e8') right=(6, 12, (256, 3, 512, 1), '68db3c7ec2b3a9a3')
+(1, 'op', 'RESHAPE', 'Vcur-3 (reshaped)', 0): sub,node,shape,hash left=(6, 13, (64, 6144, 1, 1), 'cf1bd9fa9ea72d80') right=(6, 13, (64, 6144, 1, 1), '5d7ccdcdd5a70f8a')
+(1, 'op', 'MUL_MAT', 'node_215', 0): sub,node,shape,hash left=(6, 14, (64, 6144, 1, 1), '48fb036614a2d5fe') right=(6, 14, (64, 6144, 1, 1), '49f7103004e9e0d9')
+(1, 'op', 'RESHAPE', ' (reshaped)', 1): sub,node,shape,hash left=(6, 15, (256, 3, 512, 1), '59589a760cb7e8e0') right=(6, 15, (256, 3, 512, 1), '392eb2fc1b217d85')
+different=502 comparable=588 only_left=0 only_right=0
+49152-1: match c276669f8dcca1d6576daffb39e3e37a826d342f6de19def7492aaf5b7d89765
+1/1 equal. SHA-256 b517759897767b9298d3e776b1965afa8eff443d16e278d0987424b080aa2ba6 / b517759897767b9298d3e776b1965afa8eff443d16e278d0987424b080aa2ba6
+=== d2 first, sole prompt 49152-1, first 512-token ubatch
+0.10.840.035 I [tp-ubatch] kind=0 pos=0 rows=512
+0.11.240.837 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=0 type=q5_K shape=5120,768,1,1 hash=52ad167c3eaa053a
+0.11.250.539 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.264.340 I [tp-trace] graph=0x1558abd0 sub=6 dev=1 node=11 phase=op op=MUL_MAT name=Vcur-3 shape=768,512,1,1 hash=ac19380af41a9de2,2b1e0bac11f684c4,7e850249be5a1780
+0.11.266.637 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=0 type=q4_K shape=5120,768,1,1 hash=49356c8afc4e8c1d
+0.11.276.511 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.276.778 I [tp-trace] graph=0x1558abd0 sub=6 dev=1 node=16 phase=op op=MUL_MAT name=Kcur-3 shape=768,512,1,1 hash=87ceb300c2a96918,a5170ed427611007,aba370ac6a02125d
+onednn_verbose,v1,primitive,exec,gpu:1,matmul,jit:gemm:any,undef,src:f16::blocked:abc::f0 wei:f16::blocked:cab::f0 dst:f32::blocked:cab::f0,attr-scratchpad:user attr-fpmath:f16,,1x768x5120:1x5120x512,0.279785
+3.40.170.812 I [target-logits] index=3 row=0 outputs=1 hash=ea32158cfe6b339b
+3.40.203.889 I [tp-ubatch] kind=0 pos=49152 rows=3
+=== d2 repeat, sole prompt 49152-1, first 512-token ubatch
+0.10.851.898 I [tp-ubatch] kind=0 pos=0 rows=512
+0.11.172.589 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=0 type=q5_K shape=5120,768,1,1 hash=52ad167c3eaa053a
+0.11.182.397 I [tp-input] sub=6 dev=1 node=11 name=Vcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.196.432 I [tp-trace] graph=0x45493b70 sub=6 dev=1 node=11 phase=op op=MUL_MAT name=Vcur-3 shape=768,512,1,1 hash=3c8d2b930ae8b032,864a6080c947e8ef,412a835dbc8a97c7
+0.11.198.781 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=0 type=q4_K shape=5120,768,1,1 hash=49356c8afc4e8c1d
+0.11.208.510 I [tp-input] sub=6 dev=1 node=16 name=Kcur-3 src=1 type=f32 shape=5120,512,1,1 hash=aaad6adcabe7d167
+0.11.208.817 I [tp-trace] graph=0x45493b70 sub=6 dev=1 node=16 phase=op op=MUL_MAT name=Kcur-3 shape=768,512,1,1 hash=8958af461696d0e9,3c697b4aef5f9ded,bd4f2179998dcac4
+onednn_verbose,v1,primitive,exec,gpu:1,matmul,jit:gemm:any,undef,src:f16::blocked:abc::f0 wei:f16::blocked:cab::f0 dst:f32::blocked:cab::f0,attr-scratchpad:user attr-fpmath:f16,,1x768x5120:1x5120x512,0.24292
+3.40.144.772 I [target-logits] index=3 row=0 outputs=1 hash=b13a5867367427b8
+3.40.177.571 I [tp-ubatch] kind=0 pos=49152 rows=3
+--- d2 repeats, first differing operators
+(1, 'op', 'MUL_MAT', 'Vcur-3', 0): sub,node,shape,hash left=(6, 11, (768, 512, 1, 1), '7e850249be5a1780') right=(6, 11, (768, 512, 1, 1), '412a835dbc8a97c7')
+(1, 'op', 'RESHAPE', 'Vcur-3', 0): sub,node,shape,hash left=(6, 12, (256, 3, 512, 1), 'de408b7f3c1fee79') right=(6, 12, (256, 3, 512, 1), '0a600ec88690685a')
+(1, 'op', 'RESHAPE', 'Vcur-3 (reshaped)', 0): sub,node,shape,hash left=(6, 13, (64, 6144, 1, 1), 'cf1bd9fa9ea72d80') right=(6, 13, (64, 6144, 1, 1), '5d7ccdcdd5a70f8a')
+(1, 'op', 'MUL_MAT', 'node_227', 0): sub,node,shape,hash left=(6, 14, (64, 6144, 1, 1), '48fb036614a2d5fe') right=(6, 14, (64, 6144, 1, 1), '49f7103004e9e0d9')
+(1, 'op', 'RESHAPE', ' (reshaped)', 1): sub,node,shape,hash left=(6, 15, (256, 3, 512, 1), '77e0823b8b6047a1') right=(6, 15, (256, 3, 512, 1), 'a39f6b321878a8da')
+different=506 comparable=592 only_left=0 only_right=0
+49152-1: match c276669f8dcca1d6576daffb39e3e37a826d342f6de19def7492aaf5b7d89765
+1/1 equal. SHA-256 b517759897767b9298d3e776b1965afa8eff443d16e278d0987424b080aa2ba6 / b517759897767b9298d3e776b1965afa8eff443d16e278d0987424b080aa2ba6
+--- first target verify row versus plain decode row, with distinct prefill logits already observed
+(0, 'before', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), 'e8df34f0c5a64434') right=(0, 63, (5120, 3, 1, 1), '14e33777d01e2604')
+(1, 'before', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), '7ea33768c113d290') right=(0, 63, (5120, 3, 1, 1), '1def12be7e6503ea')
+(0, 'after', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), '509403fd02c01e42') right=(0, 63, (5120, 3, 1, 1), '35e49f6033bad1fa')
+(1, 'after', 'MUL_MAT', 'linear_attn_out-0', 0): sub,node,shape,hash left=(0, 59, (5120, 1, 1, 1), '509403fd02c01e42') right=(0, 63, (5120, 3, 1, 1), '35e49f6033bad1fa')
+(0, 'before', 'MUL_MAT', 'ffn_out-0', 0): sub,node,shape,hash left=(1, 6, (5120, 1, 1, 1), 'd3b4615ab7f466c7') right=(1, 6, (5120, 3, 1, 1), 'a8d0ed2386a8091c')
+different=574 comparable=584 only_left=12 only_right=10

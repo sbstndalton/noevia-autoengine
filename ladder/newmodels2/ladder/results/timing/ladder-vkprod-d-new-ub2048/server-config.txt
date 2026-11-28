@@ -1,0 +1,1 @@
+2026-11-17T10:00:22Z img=ghcr.io/ggml-org/llama.cpp@sha256:2d9c3250035f658f5b3e67ee8d3919dbac0979248bf5a1323998ec376af5d749 imgid=sha256:2d9c3250035f658f5b3e67ee8d3919dbac0979248bf5a1323998ec376af5d749 gguf=models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf dev=1 ctx=32768 denv=[] reasoning=off ngl=[-ngl 99] extra=[-ub 2048 -b 8192 -ctk f16 -ctv f16]

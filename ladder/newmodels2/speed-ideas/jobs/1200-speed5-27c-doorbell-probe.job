@@ -1,0 +1,9 @@
+#!/bin/bash
+# evalq: timeout=600 est=2 idle=300 lock=yes containers=eval-probe-doorbell
+# Task 3 step 1: SYCL L0 host-flag ping-pong doorbell probe (200 round trips, abort if median > 30 us)
+set -euo pipefail
+docker run --rm --name eval-probe-doorbell \
+  --device /dev/dri \
+  -v /home/sebastian/noevia-work/wt/speed-ideas-5/out/speed5-sycl:/probe:ro \
+  autoengine-llama:5f60181-speed-r5-ag \
+  bash -c "LD_LIBRARY_PATH=/app:\${LD_LIBRARY_PATH:-} /probe/sycl-doorbell-probe 200 20000"

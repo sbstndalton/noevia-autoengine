@@ -1,0 +1,8 @@
+#!/bin/bash
+# evalq: timeout=5400 est=35 idle=4800 lock=yes containers=eval-srv-ladder-speed5-27b-g262-m
+set -euo pipefail
+TIMING_SIZES="49152 214559" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 \
+  SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-m 27b-g262-m-gdn \
+  "gdn-c4|-e GGML_SYCL_GDN_COLS=0|||sycl-gdn-blocked" \
+  "gdn-leg|-e GGML_SYCL_GDN_COLS=-1|||"

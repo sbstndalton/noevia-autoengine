@@ -1,0 +1,14 @@
+#!/bin/bash
+# evalq: timeout=1200 est=4 idle=3000 lock=yes containers=eval-srv-ladder-speed5-27b-g262-ad
+# Cheap Split-KV repro on speed-r5-ad: 49,152 prompt, HOT_CELLS=4096, TILE=4096 -> crosses boundary at token 4,097 in ~1 min.
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e OMP_WAIT_POLICY=active"
+
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=600 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-ad 27b-f16-diag4k \
+  "split4k-49k|$EBASE -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=4096|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV" || true
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ad
+echo "=== split4k-49k DIAGNOSTICS ==="
+grep -hE "KV buffer size|\[kv-split-hotcold\]|META-GET-NONCONTIG|META-SET-NONCONTIG|GGML_ASSERT|prompt eval time|eval time|GPU0 VRAM|failed|abort" "$RES/timing-27b-f16-diag4k-split4k-49k/server.log" 2>/dev/null | tail -n 50 || true

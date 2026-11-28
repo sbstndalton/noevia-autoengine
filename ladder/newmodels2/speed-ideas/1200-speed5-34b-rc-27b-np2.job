@@ -1,0 +1,118 @@
+#!/bin/bash
+# evalq: timeout=3600 est=18 idle=2400 lock=yes containers=eval-srv-ladder-speed5-27b-g262-as,eval-srv-rc-fn-np2
+# RC validation 34b: (1) Qwen3.8-27B 49K x3 on :5f60181-speed-r5-as with shared container env (decode + parity vs ref), (2) Flash-Next np=2 concurrency crash check
+set -euo pipefail
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+
+# Part 1: 27B 49K x3 on speed-r5-as (with full shared container env including Flash-Next flags to verify zero conflict/regression)
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -t 16 -tb 16"
+E27B="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_CPU_FA_F16_FAST_DECODE=1 -e GGML_CPU_FA_F16_CHUNK_TOK=1024 -e OMP_WAIT_POLICY=active -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=176128 -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_QUANT_REUSE=7 -e GGML_SYCL_SPARSE_FA_FAST=1 -e GGML_SYCL_MOE_FAST_V2=7 -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_QUANT_REUSE_V2=4 -e GGML_SCHED_ASYNC_INPUT_H2D=1"
+REF27B="/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ae/timing-27b-f16-fix4k-split4k-49k/tokens.json"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 SPEED5_REF_JSON="$REF27B" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-as "27b-34b-as" \
+  "rc-as-27b|$E27B|$F16|zero-copy Meta hot-FA|MTP draft head trimmed"
+
+# Part 2: Flash-Next np=2 concurrency crash check on speed-r5-as
+W=$HOME/noevia-work
+LAD=$W/agents/newmodels2/ladder
+IMG=autoengine-llama:5f60181-speed-r5-as
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+NAME=eval-srv-rc-fn-np2
+PORT=18097
+OUT=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-as/np2-34b
+mkdir -p "$OUT"
+DEV=both
+SPLIT=layer
+GPU2_GPU0_BUDGET_MIB=15500
+GPU2_TAG="rc-fn-np2"
+. "$LAD/gpu2.sh"
+gpu2_args
+G2STOP=$OUT/gpu2stop
+rm -f "$G2STOP" "$G2STOP.done"
+R=$(getent group render | cut -d: -f3)
+G2PID=
+cleanup_np2() {
+  rc=$?
+  touch "$G2STOP.done"
+  if [[ -n $G2PID ]]; then wait "$G2PID" || true; fi
+  docker logs "$NAME" > "$OUT/server.log" 2>&1 || true
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  if [[ -s $G2STOP ]]; then cat "$G2STOP" >&2; exit 96; fi
+  exit "$rc"
+}
+trap cleanup_np2 EXIT
+gpu2_watch "$NAME" "$G2STOP" $$ & G2PID=$!
+
+echo "=== START Flash-Next np=2 concurrency check ($IMG) ==="
+docker run -d --name "$NAME" --memory=40g --memory-swap=40g $DEVA --group-add "$R" \
+  -v /srv/noevia-models:/m:ro -p "127.0.0.1:${PORT}:8080" \
+  -e GGML_SYCL_SPARSE_FA=1 -e GGML_SYCL_SPARSE_FA_FAST=1 -e GGML_SYCL_SPARSE_FA_MAX_ROWS=16 \
+  -e GGML_SYCL_TOP_K_MASK=1 -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_IQ4_REORDER=1 \
+  -e GGML_SYCL_QUANT_REUSE=7 -e GGML_SYCL_QUANT_REUSE_V2=4 -e GGML_SYCL_MMID_Q2_0=1 \
+  -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=16 -e GGML_CPU_MMID_MULTIROW=1 -e GGML_CPU_MMID_MAYA=1 \
+  -e GGML_CPU_MMID_GLU_FUSED=0 -e GGML_SYCL_FA_SHRINK_SCRATCH=1 -e GGML_SYCL_INDEXER_DPAS=1 \
+  -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 \
+  -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_FAST_V2=7 \
+  -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 \
+  -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SCHED_ASYNC_INPUT_H2D=1 -e GGML_SCHED_TIMELINE=0 \
+  -e OMP_WAIT_POLICY=active -e LLAMA_MTP_DRAFT_VOCAB=98304 \
+  -e LLAMA_MOE_CACHE_SEED="$SEED" -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 \
+  -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 \
+  -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 \
+  -e LLAMA_MOE_CACHE_PREFETCH=1 \
+  -e LLAMA_PREFILL_CHUNK_WHILE_DECODE=512 -e LLAMA_PREFILL_DECODE_TIMESLICE=2 \
+  -e LLAMA_PREFILL_SHORT_FIRST=1 -e LLAMA_COMMON_VERIFY_WIDTH=1 \
+  --entrypoint /app/llama-server "$IMG" \
+  -m /m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
+  --n-gpu-layers auto -fa on -c 262144 --jinja --reasoning off \
+  -sm layer -ts 50,50 --fit on --fit-target 1240,1024 -b 2048 -ub 1024 \
+  --spec-draft-n-ubatch 64 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -lm mmap --no-warmup \
+  --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-p-min 0.5 \
+  --model-draft /m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf \
+  --cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 \
+  --port 8080 --host 0.0.0.0 -np 2 -kvu --no-webui >/dev/null
+
+ready=0
+for i in $(seq 1 150); do
+  if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/health" 2>/dev/null | grep -q ok; then ready=1; break; fi
+  if [ -z "$(docker ps -q --filter "name=^${NAME}$")" ]; then break; fi
+  sleep 2
+done
+if [ "$ready" -eq 0 ]; then
+  echo "FAILED to start Flash-Next np=2" >&2
+  docker logs --tail 30 "$NAME" >&2 || true
+  exit 6
+fi
+m0=$(gpu2_mine_gpu0_mib "$NAME")
+echo "np=2 ready GPU0 VRAM $m0 MiB"
+
+python3 - "$PORT" << "PY"
+import concurrent.futures, json, sys, time, urllib.request
+base = f"http://127.0.0.1:{sys.argv[1]}"
+def make_prompt(sid):
+    chunk = f"In study {sid}, careful observation of archival records reveals structured patterns across decades of data. "
+    return f"Document {sid}. " + chunk * 2600 + f"\nSummarize Document {sid} briefly:"
+def call(sid):
+    body = json.dumps({"prompt": make_prompt(sid), "n_predict": 128, "temperature": 0.0, "seed": 42, "stream": False, "cache_prompt": False}).encode()
+    req = urllib.request.Request(f"{base}/completion", data=body, headers={"Content-Type": "application/json"})
+    t0 = time.monotonic()
+    with urllib.request.urlopen(req, timeout=1200) as r:
+        obj = json.loads(r.read().decode())
+    dt = time.monotonic() - t0
+    tm = obj.get("timings", {})
+    return {"sid": sid, "wall": dt, "prompt_n": tm.get("prompt_n", 0), "pp": tm.get("prompt_per_second", 0.0), "pred_n": tm.get("predicted_n", 0), "tg": tm.get("predicted_per_second", 0.0), "ok": len(obj.get("content", "")) > 0}
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+    res = [f.result() for f in [ex.submit(call, 1), ex.submit(call, 2)]]
+for r in res:
+    print(f"NP2_SLOT {r[sid]}: ok={r[ok]} prompt_n={r[prompt_n]} pp={r[pp]:.2f} pred_n={r[pred_n]} tg={r[tg]:.2f} wall={r[wall]:.1f}s")
+    assert r["ok"] and r["pred_n"] >= 64, f"slot {r[sid]} failed: {r}"
+print("NP2_CONCURRENCY_PASS")
+PY
+m1=$(gpu2_mine_gpu0_mib "$NAME")
+echo "np=2 final GPU0 VRAM $m1 MiB"

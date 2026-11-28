@@ -1,0 +1,3 @@
+#!/bin/bash
+# evalq: timeout=14280 est=160 idle=240 lock=yes containers=eval-srv-ladder-kvhost-j-h9-241
+KVHOST_RECALL=1 KVHOST_DEADLINE=13800 KVHOST_REQUIRE_SMOKE_JOB=1000-kvhost-24a-j-h9-241-smoke bash /home/sebastian/noevia-work/agents/newmodels2/kvhost/run-check.sh ladder-kvhost-j-h9-241

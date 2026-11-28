@@ -1,0 +1,4 @@
+ladder-gemma4-26b-qatud	unsloth/gemma-4-26B-A4B-it-qat-GGUF	gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf
+ladder-gemma4-12b-qatud	unsloth/gemma-4-12B-it-qat-GGUF	gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
+ladder-gemma4-12b-qatud	unsloth/gemma-4-12B-it-qat-GGUF	mtp-gemma-4-12B-it.gguf
+ladder-lfm3-1.7b	LiquidAI/LFM3-1.7B-GGUF	LFM3-1.7B-QAD-Q4_0.gguf

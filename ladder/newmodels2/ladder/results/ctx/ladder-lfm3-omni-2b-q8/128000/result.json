@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-lfm3-omni-2b-q8",
+ "ctx": 128000,
+ "native_max": 128000,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "cut off (the answer hit the 1536-token cap with 2 of 10 needles given)",
+ "n_needles": 10,
+ "recalled": 2,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/lfm3-omni-2b/LFM3-Omni-2B-Q8_0.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 3.0,
+ "started": "2026-11-17T11:22:28Z",
+ "server_n_ctx": 128000,
+ "target_tokens": 115200,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 113765,
+ "corpus_repeats": 0.23,
+ "prompt_sha256": "37e2dae0504584e68c5a0e23884c9c7a717a45cb7ba3bf68fff5aa51a19a2df4",
+ "depths": [
+  0.054,
+  0.152,
+  0.272,
+  0.396,
+  0.501,
+  0.571,
+  0.652,
+  0.751,
+  0.843,
+  0.934
+ ],
+ "prompt_tokens": 113776,
+ "completion_tokens": 1536,
+ "first_answer_s": 35.89105642796494,
+ "first_reasoning_s": null,
+ "wall_s": 62.9,
+ "prefill_tps": 3176.2251662691456,
+ "decode_tps": 56.789009554538126,
+ "prompt_n": 113776,
+ "prompt_ms": 35821.138,
+ "cache_n": 0,
+ "predicted_n": 1536,
+ "finish_reason": "length",
+ "cut_off": true,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.054,
+   false
+  ],
+  [
+   0.152,
+   false
+  ],
+  [
+   0.272,
+   false
+  ],
+  [
+   0.396,
+   false
+  ],
+  [
+   0.501,
+   false
+  ],
+  [
+   0.571,
+   false
+  ],
+  [
+   0.652,
+   true
+  ],
+  [
+   0.751,
+   false
+  ],
+  [
+   0.843,
+   false
+  ],
+  [
+   0.934,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 3885.90234375,
+ "gpu_vram_resident_mib": 3885.90234375,
+ "gpu_system_peak_mib": 195.640625,
+ "container_anon_peak_mib": 449.8984375,
+ "host_memavail_min_gb": 45.4,
+ "spilled": "no",
+ "answer": "[\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"681098\"},\n  {\"Project\": \"Project AmberCompass\", \"Vault Code\": \"279267\"},\n  {\"Project\": \"Project AmberGranary\", \"Vault Code\": \"888598\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"681098\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"Project\": \"Project AmberRiver\", \"Vault Code\": \"936710\"},\n  {\"P",
+ "error": null,
+ "finished": "2026-11-17T11:23:32Z"
+}

@@ -1,0 +1,21 @@
+#!/bin/bash
+# evalq: timeout=5400 est=30 idle=4800 lock=yes containers=eval-srv-ladder-speed5-fn262k-n
+# Fixed rerun of 20a/20b/20c/20c2 for 15.5G offline-prod window:
+# Fix #1 (20a/20b rc=6 SYCL1 OOM): balanced -ts 58,42 so SYCL0/SYCL1 hold equal % experts and SYCL1 keeps MTP headroom
+# Fix #2 (20c rc=127 & 20c2 no-op smoke): use speed5-run-arm.sh (not bash gpu2.sh)
+# Fix #3 (20c2 rc=96 GPU0 15628>15500): cap SYCL0 DEV_MIB<=8800 (-ub 512) / <=8600 (-ub 1024) for runtime compute growth
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+RUNARM="$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh"
+SCREEN="$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh"
+
+echo "=== smoke: fn262k-n cache balanced -ts 58,42 DEV_MIB=8800,6600 ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=8800,6600 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1" \
+  SPEED5_EXTRA_ARGS="--cpu-moe --moe-cache-mib 15400 --moe-cache-cpu-share 1.0 -ts 58,42 -t 16" \
+  bash "$RUNARM" ladder-speed5-fn262k-n smoke fn262k-n-c3-smoke
+
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 \
+  SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$SCREEN" ladder-speed5-fn262k-n fn262k-n-c3 \
+  "cache-bal-ub512|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=8800,6600 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e GGML_SCHED_TIMELINE=4|--cpu-moe --moe-cache-mib 15400 --moe-cache-cpu-share 1.0 -ts 58,42 -t 16|moe-cache-opt|sycl-indexer-dpas" \
+  "cache-bal-ub1024|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=8400,6200 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e GGML_SCHED_TIMELINE=4|--cpu-moe --moe-cache-mib 14600 --moe-cache-cpu-share 1.0 -ts 58,42 -t 16 -b 2048 -ub 1024|moe-cache-opt|sycl-indexer-dpas"

@@ -1,0 +1,3 @@
+#!/bin/bash
+# evalq: timeout=2100 est=16 idle=2100 lock=yes containers=eval-srv-ladder-kvhost-c-h4-48
+bash /home/sebastian/noevia-work/agents/newmodels2/kvhost/run-check.sh ladder-kvhost-c-h4-48

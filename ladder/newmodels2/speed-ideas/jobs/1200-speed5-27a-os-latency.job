@@ -1,0 +1,58 @@
+#!/bin/bash
+# evalq: timeout=3600 est=25 idle=3000 lock=yes containers=eval-srv-ladder-speed5-fn262k-ag
+# Task 1: Transient OS latency A/B on MS02 (b50-host-apply vs baseline) at 49,152, 256 tokens x3 repeats
+set -euo pipefail
+SD="$HOME/noevia-work/agents/newmodels2/speed-ideas"
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800"
+A8="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-ag
+
+# Safety check: llama-1 offline and no PAUSE
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+
+revert_os() {
+  bash "$SD/os-latency-revert.sh" || true
+}
+trap revert_os EXIT
+
+echo "=== OS BASELINE ==="
+echo "cpu0 governor: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)"
+echo "cpu0 epp:      $(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference)"
+echo "pcie aspm:     $(cat /sys/module/pcie_aspm/parameters/policy)"
+for d in /sys/class/drm/card*/device/tile0/gt0/freq0; do
+  echo "$d: min=$(cat $d/min_freq) max=$(cat $d/max_freq) rp0=$(cat $d/rp0_freq)"
+done
+echo "vm: swappiness=$(cat /proc/sys/vm/swappiness) vfs_cache_pressure=$(cat /proc/sys/vm/vfs_cache_pressure)"
+
+# Arm 0: Baseline (default OS)
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-ag "fn-27a-osbase" \
+  "os-base|$CBASE|$A8|MoE cache size|MTP draft head trimmed"
+
+# Apply transient OS latency settings
+echo "=== APPLYING b50-host-apply ==="
+sudo -n /usr/local/sbin/b50-host-apply
+echo "cpu0 governor: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)"
+echo "cpu0 epp:      $(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference)"
+echo "pcie aspm:     $(cat /sys/module/pcie_aspm/parameters/policy)"
+for d in /sys/class/drm/card*/device/tile0/gt0/freq0; do
+  echo "$d: min=$(cat $d/min_freq) max=$(cat $d/max_freq)"
+done
+
+# Arm 1: Tuned OS, compare tokens against os-base
+BASE_JSON="$RES/timing-fn-27a-osbase-os-base/tokens.json"
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 SPEED5_REF_JSON="$BASE_JSON" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-ag "fn-27a-ostuned" \
+  "os-tuned|$CBASE|$A8|MoE cache size|MTP draft head trimmed"
+
+echo "=== OS A/B SUMMARY ==="
+for tag in fn-27a-osbase-os-base fn-27a-ostuned-os-tuned; do
+  echo "--- $tag ---"
+  grep -hE "statistics        draft-mtp:|prompt eval time|eval time" "$RES/timing-$tag/server.log" 2>/dev/null | tail -n 15 || true
+done

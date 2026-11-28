@@ -1,0 +1,17 @@
+#!/bin/bash
+# evalq: timeout=5400 est=45 idle=4800 lock=yes containers=eval-srv-ladder-speed5-27b-g262-s
+# Priority #1: 27B f16 KV max native context bisect (h=0 172K/180K) + full 262,144 with host-KV GPU prefill & grouped F16 CPU decode (h=6, h=5) + OMP_WAIT_POLICY=active. 49,152 prompt, 64 tokens.
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+HENV="-e GGML_SYCL_GDN_COLS=0 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e OMP_WAIT_POLICY=active"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-s 27b-f16-r5s \
+  "f16-172k-h0|-e GGML_SYCL_GDN_COLS=0 -e OMP_WAIT_POLICY=active|$F16 -c 172032|sycl-gdn-blocked|" \
+  "f16-180k-h0|-e GGML_SYCL_GDN_COLS=0 -e OMP_WAIT_POLICY=active|$F16 -c 180224|sycl-gdn-blocked|" \
+  "f16-262k-h6|$HENV -e LLAMA_KV_HOST_LAYERS=6|$F16 -t 16 -tb 16|LLAMA_KV_HOST_GPU_PREFILL=1|cpu-fa-f16-grouped" \
+  "f16-262k-h5|$HENV -e LLAMA_KV_HOST_LAYERS=5|$F16 -t 16 -tb 16|LLAMA_KV_HOST_GPU_PREFILL=1|cpu-fa-f16-grouped"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-s
+for a in f16-172k-h0 f16-180k-h0 f16-262k-h6 f16-262k-h5; do
+  echo "=== $a ==="
+  grep -hE "KV buffer size|host-KV GPU|cpu-fa-f16-grouped|statistics        draft-mtp:|failed to allocate|out of memory" "$RES/timing-27b-f16-r5s-$a/server.log" 2>/dev/null | head -n 12 || true
+done

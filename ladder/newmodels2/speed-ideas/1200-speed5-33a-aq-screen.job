@@ -1,0 +1,52 @@
+#!/bin/bash
+# evalq: timeout=7200 est=55 idle=3000 lock=yes containers=eval-srv-ladder-speed5-fn262k-aq
+# speed-r5-aq screen: isolate MOE_IQ_SIMD16=1/2, BF16_NCOLS=6, QUANT_REUSE_V2=3, ASYNC_INPUT_H2D=1, and combined
+set -euo pipefail
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=8 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_FAST_V2=7 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e GGML_SYCL_IQ4_REORDER=1 -e GGML_SYCL_QUANT_REUSE=7 -e GGML_SYCL_SPARSE_FA_FAST=1"
+A8="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+EARLY_ABORT=1 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-aq "fn-33a-aq" \
+  "base|$CBASE -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_MOE_IQ_SIMD16=0 -e GGML_SYCL_QUANT_REUSE_V2=0 -e GGML_SCHED_ASYNC_INPUT_H2D=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "iq-s16-1r|$CBASE -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_MOE_IQ_SIMD16=1 -e GGML_SYCL_QUANT_REUSE_V2=0 -e GGML_SCHED_ASYNC_INPUT_H2D=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "iq-s16-2r|$CBASE -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_QUANT_REUSE_V2=0 -e GGML_SCHED_ASYNC_INPUT_H2D=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "bf16-6|$CBASE -e GGML_SYCL_BF16_NCOLS=6 -e GGML_SYCL_MOE_IQ_SIMD16=0 -e GGML_SYCL_QUANT_REUSE_V2=0 -e GGML_SCHED_ASYNC_INPUT_H2D=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "qreuse-v2|$CBASE -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_MOE_IQ_SIMD16=0 -e GGML_SYCL_QUANT_REUSE_V2=3 -e GGML_SCHED_ASYNC_INPUT_H2D=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "qwg4|$CBASE -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_MOE_IQ_SIMD16=0 -e GGML_SYCL_QUANT_REUSE_V2=4 -e GGML_SCHED_ASYNC_INPUT_H2D=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "async-inp|$CBASE -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_MOE_IQ_SIMD16=0 -e GGML_SYCL_QUANT_REUSE_V2=0 -e GGML_SCHED_ASYNC_INPUT_H2D=1|$A8|MoE cache size|MTP draft head trimmed" \
+  "all|$CBASE -e GGML_SYCL_BF16_NCOLS=6 -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_QUANT_REUSE_V2=7 -e GGML_SCHED_ASYNC_INPUT_H2D=1|$A8|MoE cache size|MTP draft head trimmed"
+
+python3 - << "PY"
+import os, re, statistics
+res = "/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-aq"
+for arm in ["base", "iq-s16-1r", "iq-s16-2r", "bf16-6", "qreuse-v2", "qwg4", "async-inp", "all"]:
+    p = f"{res}/timing-fn-33a-aq-{arm}/server.log"
+    if not os.path.exists(p): continue
+    walls, gpus, cpus, launches, gws = [], [], [], [], []
+    acc = ""
+    with open(p) as f:
+        for l in f:
+            if "sched_timeline: sched=2 rows=5 " in l:
+                m = re.search(r"wall=([\d.]+) gpu_wait=([\d.]+).*?cpu=([\d.]+) launch=([\d.]+)", l)
+                if m:
+                    walls.append(float(m.group(1))/1000.0)
+                    gpus.append(float(m.group(2))/1000.0)
+                    cpus.append(float(m.group(3))/1000.0)
+                    launches.append(float(m.group(4))/1000.0)
+                m2 = re.search(r"gw_s=\[([^\]]+)\]", l)
+                if m2:
+                    gws.append(m2.group(1))
+            if "statistics        draft-mtp:" in l:
+                acc = l.strip()
+    if walls:
+        print(f"ARM {arm}: n={len(walls)} rows5_wall={statistics.mean(walls):.2f}(med {statistics.median(walls):.2f}) gpu_wait={statistics.mean(gpus):.2f}(med {statistics.median(gpus):.2f}) cpu={statistics.mean(cpus):.2f} launch={statistics.mean(launches):.2f} gw_s={gws[-1] if gws else \"-\"}")
+    if acc:
+        print(f"  {acc}")
+PY

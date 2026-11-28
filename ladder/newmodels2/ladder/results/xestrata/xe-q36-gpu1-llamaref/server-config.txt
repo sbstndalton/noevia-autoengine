@@ -1,0 +1,2 @@
+2026-11-17T11:28:56Z kind=llama img=autoengine-llama:5f60181-master imgid=sha256:c851866569a380f29e715d398bc413fff59dc7c0c38622b0a4c3ccbd449c18a2 devs=1 mem=30g cfg= gguf=models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf ctx=32768 envx=[] llama_args=[--n-gpu-layers auto --fit on -b 2048 -ctk f16 -ctv f16 --cache-ram 0] sizes=1024,4096,14336 runs=3 note=[stage 1 reference, GPU1 + RAM]
+load_to_end_s=146

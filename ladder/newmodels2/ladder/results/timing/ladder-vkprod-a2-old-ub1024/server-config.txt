@@ -1,0 +1,1 @@
+2026-11-17T09:43:35Z img=noevia-embed:b11610-n5 imgid=sha256:d64043576ad8fb29170563c769a997dbc1b9928f0d4a127fb9e4a9706ccb475b gguf=models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf dev=1 ctx=32768 denv=[] reasoning=off ngl=[-ngl 99] extra=[-ub 1024 -b 2048 -ctk f16 -ctv f16]

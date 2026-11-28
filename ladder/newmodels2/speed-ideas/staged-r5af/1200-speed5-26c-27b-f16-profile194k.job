@@ -1,0 +1,14 @@
+#!/bin/bash
+# evalq: timeout=3600 est=18 idle=3000 lock=yes containers=eval-srv-ladder-speed5-27b-g262-ae
+# Task C (profile): 27B f16 Split-KV @ 194,560 tokens with GGML_SCHED_TIMELINE=1 + GGML_CPU_OP_PROF=1 (16 decode tokens)
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=1 -e GGML_CPU_OP_PROF=1"
+
+TIMING_SIZES="194560" SPEED5_RUNS=1 CAPTURE_TOKENS=16 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=2400 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-ae 27b-f16-prof194k \
+  "prof152k-194k|$EBASE -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=155648|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ae/timing-27b-f16-prof194k-prof152k-194k
+echo "=== 26c PROFILE SUMMARY ==="
+grep -hE "timeline|cpu-op-prof|cpu-fa-f16-grouped|kv-split-hotcold|prompt eval time|eval time" "$RES/server.log" 2>/dev/null | tail -n 80 || true

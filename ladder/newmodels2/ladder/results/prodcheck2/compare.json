@@ -1,0 +1,75 @@
+{
+ "a": "sycl",
+ "b": "base11610",
+ "embed": {
+  "nomic-embed-text-v1": {
+   "pass": true,
+   "dim_a": 768,
+   "dim_b": 768,
+   "cos": [
+    0.99905,
+    0.99917,
+    0.99896,
+    0.99891,
+    0.999
+   ],
+   "min_cos": 0.99891,
+   "rank_a": true,
+   "rank_b": true,
+   "pairs_a": [
+    0.8038,
+    0.6039,
+    0.2729
+   ],
+   "pairs_b": [
+    0.8082,
+    0.6044,
+    0.2705
+   ]
+  },
+  "embeddinggemma-2-Q8_0": {
+   "pass": true,
+   "same_on_both": true,
+   "error_a": "{\"error\": {\"code\": 501, \"message\": \"This server does not support embeddings. Start it with `--embeddings`\", \"type\": \"not_supported_error\"}}",
+   "error_b": "{\"error\": {\"code\": 500, \"message\": \"model name=embeddinggemma-2-Q8_0 failed to load\", \"type\": \"server_error\"}}"
+  }
+ },
+ "rerank": {
+  "qwen3-reranker-0.6b-q8_0": {
+   "pass": true,
+   "same_on_both": true,
+   "scores_a": null,
+   "scores_b": null,
+   "err_a": "/v1/rerank 501 {\"error\": {\"code\": 501, \"message\": \"This server does not support reranking. Start it with `--reranking`\", \"type\": \"not_s; /rerank 501 {\"error\": {\"code\": 501, \"message\": \"This server does not support reranking. Start it with `--reranking`\", \"type\": \"not_s",
+   "err_b": "/v1/rerank 501 {\"error\": {\"code\": 501, \"message\": \"This server does not support reranking. Start it with `--reranking`\", \"type\": \"not_s; /rerank 501 {\"error\": {\"code\": 501, \"message\": \"This server does not support reranking. Start it with `--reranking`\", \"type\": \"not_s"
+  }
+ },
+ "moe": {
+  "Qwen3.6-35B-A3B-UD-Q4_K_XL": {
+   "pass": true,
+   "loads_a": true,
+   "loads_b": true,
+   "same_text": false,
+   "decode_a": 14.044668482915393,
+   "decode_b": 13.477732588307717,
+   "text_a": "The three primary colors of light are red, green, and blue. Screens use them because these specific wavelengths can be combined in various intensities to stimulate the human eye's cone cells and create the perception of a wide spectrum of other colors.|",
+   "text_b": "The three primary colors of light are red, green, and blue. Screens use them because these specific wavelengths can be combined in various intensities to stimulate the human eye's color receptors and create the perception of virtually any other color.|",
+   "err_a": null,
+   "err_b": null
+  },
+  "gemma-4-26B_q4_0-it": {
+   "pass": true,
+   "loads_a": true,
+   "loads_b": true,
+   "same_text": true,
+   "decode_a": 20.13805867149718,
+   "decode_b": 20.167349651178633,
+   "text_a": "The three primary colors of light are **red, green, and blue**.\n\nScreens use these colors because they can be combined in varying intensities to create the full spectrum of colors visible to the human eye.|",
+   "text_b": "The three primary colors of light are **red, green, and blue**.\n\nScreens use these colors because they can be combined in varying intensities to create the full spectrum of colors visible to the human eye.|",
+   "err_a": null,
+   "err_b": null
+  }
+ },
+ "pass": true,
+ "why": []
+}

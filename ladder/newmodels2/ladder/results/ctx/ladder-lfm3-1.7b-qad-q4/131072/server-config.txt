@@ -1,0 +1,1 @@
+2026-11-19T12:49:30Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-lfm3-1.7b/LFM3-1.7B-QAD-Q4_0.gguf dev=1 ctx=131072 kv=gpu/f16 denv=[ --memory=33g --memory-swap=33g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 ]

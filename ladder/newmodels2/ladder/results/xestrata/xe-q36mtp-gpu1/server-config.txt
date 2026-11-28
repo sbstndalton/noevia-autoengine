@@ -1,0 +1,2 @@
+2026-11-17T11:45:03Z kind=xemaya img=ladder-xemaya:0.1.0-beta.1 imgid=sha256:ad10426018cda71d097af2653ad65c6bd71f7fc5da23db9373ccf05b68e96953 devs=1 mem=30g cfg=q36mtp.json gguf= ctx=32768 envx=[] llama_args=[] sizes=1024,4096,14336 runs=3 note=[stage 1, GPU1 only, MTP file, drafting at the engine default]
+load_to_end_s=157

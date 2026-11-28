@@ -1,0 +1,64 @@
+#!/bin/bash
+# evalq: timeout=3600 est=20 idle=2400 lock=yes containers=eval-srv-ladder-speed5-fn262k-master,eval-srv-ladder-speed5-fn262k-as
+# RC validation 34a: Flash-Next IQ3_XXS 262K f16 KV, 49,152 x3 on :5f60181-master vs :5f60181-speed-r5-as (tok/s + hash parity)
+set -euo pipefail
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+MBASE="-e OMP_WAIT_POLICY=active"
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=8 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_MOE_FAST_V2=7 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e GGML_SYCL_BF16_NCOLS=3 -e GGML_SYCL_IQ4_REORDER=1 -e GGML_SYCL_QUANT_REUSE=7 -e GGML_SYCL_SPARSE_FA_FAST=1 -e GGML_SYCL_MOE_IQ_SIMD16=2 -e GGML_SYCL_QUANT_REUSE_V2=4 -e GGML_SCHED_ASYNC_INPUT_H2D=1"
+A8="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-master "fn-34a-master" \
+  "master|$MBASE|$A8||"
+
+REF="/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-master/timing-fn-34a-master-master/tokens.json"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 SPEED5_REF_JSON="$REF" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-as "fn-34a-as" \
+  "rc-as|$CBASE|$A8|MoE cache size|MTP draft head trimmed"
+
+python3 - << "PY"
+import json, os, re, statistics
+for label, conf, tag in [
+    ("master", "ladder-speed5-fn262k-master", "fn-34a-master-master"),
+    ("rc-as",  "ladder-speed5-fn262k-as",     "fn-34a-as-rc-as"),
+]:
+    d = f"/srv/noevia-models/b50-scratch/speed5/results/{conf}/timing-{tag}"
+    p = f"{d}/server.log"
+    tj = f"{d}/tokens.json"
+    print(f"=== {label} ===")
+    if os.path.exists(tj):
+        data = json.load(open(tj))
+        tgs = []
+        for r in data.get("rows", []):
+            tg = r.get("tg_tok_s") or r.get("predicted_per_second") or 0
+            pp = r.get("pp_tok_s") or r.get("prompt_per_second") or 0
+            sha = (r.get("sha256") or "")[:12]
+            if tg: tgs.append(float(tg))
+            print(f"  case={r.get(\"case\")} pp={pp} tg={tg} sha={sha}")
+        if tgs:
+            print(f"  tg med={statistics.median(tgs):.2f} mean={statistics.mean(tgs):.2f} max={max(tgs):.2f}")
+    if os.path.exists(p):
+        walls, gpus, cpus, launches = [], [], [], []
+        acc = ""
+        for l in open(p):
+            if "sched_timeline: sched=2 rows=5 " in l:
+                m = re.search(r"wall=([\d.]+) gpu_wait=([\d.]+).*?cpu=([\d.]+) launch=([\d.]+)", l)
+                if m:
+                    walls.append(float(m.group(1))/1000.0)
+                    gpus.append(float(m.group(2))/1000.0)
+                    cpus.append(float(m.group(3))/1000.0)
+                    launches.append(float(m.group(4))/1000.0)
+            if "statistics        draft-mtp:" in l:
+                acc = l.strip()
+        if walls:
+            print(f"  rows=5 n={len(walls)} wall={statistics.mean(walls):.2f} (med {statistics.median(walls):.2f}) gpu_wait={statistics.mean(gpus):.2f} (med {statistics.median(gpus):.2f}) cpu={statistics.mean(cpus):.2f} launch={statistics.mean(launches):.2f}")
+        if acc:
+            print(f"  {acc}")
+PY

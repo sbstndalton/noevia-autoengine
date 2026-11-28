@@ -1,0 +1,56 @@
+{
+ "meta": {
+  "model": "ladder-qwen36-35b-q4-2gpu",
+  "corpus_sha256": "2adccc3c63146602f51556bbedbdd87aeb2038f766e303168b7080985748a832",
+  "chars_per_token": 4.055,
+  "max_tokens": 384,
+  "sizes": [
+   1024,
+   4096
+  ],
+  "runs": 3,
+  "cache_prompt": false,
+  "temperature": 0.0,
+  "started": "2026-11-18T13:19:54Z",
+  "note": "mtptune arm=g1 depth=1 mode=greedy img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf head=builtin extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16]"
+ },
+ "summary": [
+  {
+   "target": 1024,
+   "n": 0,
+   "prompt_tokens": null,
+   "first_reasoning_s": null,
+   "first_answer_s": null,
+   "prefill_tps": null,
+   "decode_tps": null,
+   "reasoning_tokens": null,
+   "completion_tokens": null,
+   "capped_no_answer": 0,
+   "capped_after_answer": 0,
+   "errors": 1
+  },
+  {
+   "target": 4096,
+   "n": 0,
+   "prompt_tokens": null,
+   "first_reasoning_s": null,
+   "first_answer_s": null,
+   "prefill_tps": null,
+   "decode_tps": null,
+   "reasoning_tokens": null,
+   "completion_tokens": null,
+   "capped_no_answer": 0,
+   "capped_after_answer": 0,
+   "errors": 0
+  }
+ ],
+ "rows": [
+  {
+   "target": 1024,
+   "run": 1,
+   "status": "error",
+   "prompt_sha256": "0f5ef51534fb82674a958565f7bfe3ac5b6ba3cfd79795346c5a0264c62f986a",
+   "error": "RemoteDisconnected('Remote end closed connection without response')"
+  }
+ ]
+}

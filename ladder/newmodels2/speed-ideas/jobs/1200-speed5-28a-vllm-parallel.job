@@ -1,0 +1,157 @@
+#!/bin/bash
+# evalq: timeout=7200 est=45 idle=6000 lock=yes containers=eval-srv-vllm-fn,eval-srv-vllm-27b
+# Task 3: vLLM-style concurrency (--parallel 1/2/4, -kvu, >=49152 tok prompts, time-slice + common verify width + row cap 16)
+set -euo pipefail
+IMG=autoengine-llama:5f60181-speed-r5-aj
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+R=$(stat -c %g /dev/dri/renderD128)
+
+trap "docker rm -f eval-srv-vllm-fn eval-srv-vllm-27b >/dev/null 2>&1 || true" EXIT
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: prod llama-1 running" >&2; exit 1
+fi
+
+run_bench() {
+  local tag=$1 np=$2 do_stall=$3 port=$4 name=$5
+  shift 5
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  echo "=== START $tag (np=$np) ==="
+  docker run -d --name "$name" --device /dev/dri --group-add "$R" \
+    -v /srv/noevia-models:/m:ro -p "127.0.0.1:${port}:8080" \
+    --entrypoint /app/llama-server \
+    "$@" --port 8080 --host 0.0.0.0 -np "$np" -kvu --no-webui >/dev/null
+  local ready=0
+  for i in $(seq 1 150); do
+    if curl -fsS --max-time 3 "http://127.0.0.1:${port}/health" 2>/dev/null | grep -q ok; then ready=1; break; fi
+    if [ -z "$(docker ps -q --filter "name=^${name}$")" ]; then break; fi
+    sleep 2
+  done
+  if [ "$ready" -eq 0 ]; then
+    echo "FAILED to start $tag:" >&2
+    docker logs --tail 30 "$name" >&2 || true
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    return 6
+  fi
+
+  python3 - "$tag" "$np" "$do_stall" "$port" << "PY"
+import concurrent.futures, json, sys, time, urllib.request
+
+tag, np_slots, do_stall, port = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+base = f"http://127.0.0.1:{port}"
+
+def make_prompt(seed_id, target_words=44000):
+    topics = ["astronomy", "botany", "cartography", "metallurgy", "geology", "acoustics"]
+    t = topics[seed_id % len(topics)]
+    hdr = f"Document {seed_id} about {t} research and historical records. "
+    chunk = f"In study {seed_id} on {t}, careful observation of samples reveals structured patterns across decades of archival data. "
+    reps = max(1, (target_words - 10) // len(chunk.split()))
+    return hdr + (chunk * reps) + f"\nSummarize the main themes of Document {seed_id} in detail:"
+
+def call_one(seed_id, max_tok=256, target_words=44000, record_gaps=False):
+    prompt = make_prompt(seed_id, target_words=target_words)
+    body = json.dumps({
+        "prompt": prompt, "n_predict": max_tok, "temperature": 0.0, "seed": 42,
+        "stream": True, "cache_prompt": False
+    }).encode()
+    req = urllib.request.Request(f"{base}/completion", data=body, headers={"Content-Type": "application/json"})
+    t0 = time.monotonic()
+    ttft = None
+    last_t = None
+    gaps = []
+    timings = {}
+    with urllib.request.urlopen(req, timeout=2400) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"): continue
+            js = line[5:].strip()
+            if not js or js == "[DONE]": continue
+            obj = json.loads(js)
+            now = time.monotonic()
+            if obj.get("content"):
+                if ttft is None:
+                    ttft = now - t0
+                elif record_gaps and last_t is not None:
+                    gaps.append(now - last_t)
+                last_t = now
+            if "timings" in obj and obj["timings"]:
+                timings = obj["timings"]
+    t_end = time.monotonic()
+    return {
+        "seed": seed_id,
+        "t0": t0, "t_end": t_end, "wall": t_end - t0,
+        "ttft": ttft or 0.0,
+        "prompt_n": timings.get("prompt_n", 0),
+        "pp": timings.get("prompt_per_second", 0.0),
+        "pred_n": timings.get("predicted_n", 0),
+        "pred_ms": timings.get("predicted_ms", 0.0),
+        "tg": timings.get("predicted_per_second", 0.0),
+        "gaps": gaps,
+    }
+
+# 1. Concurrent np_slots requests (>=49152 tokens each)
+with concurrent.futures.ThreadPoolExecutor(max_workers=np_slots) as ex:
+    futs = [ex.submit(call_one, i, 256, 44000, False) for i in range(np_slots)]
+    res = [f.result() for f in futs]
+
+t_first_tok = min(r["t0"] + r["ttft"] for r in res)
+t_last_end = max(r["t_end"] for r in res)
+dec_span = max(0.001, t_last_end - t_first_tok)
+total_pred = sum(r["pred_n"] for r in res)
+agg_dec_tps = total_pred / dec_span
+sum_pred_tps = sum(r["tg"] for r in res)
+t_span = max(r["t_end"] for r in res) - min(r["t0"] for r in res)
+print(f"RESULT {tag} np={np_slots}: span={t_span:.1f}s agg_dec_tps={agg_dec_tps:.2f} sum_pred_tps={sum_pred_tps:.2f}")
+for idx, r in enumerate(res):
+    print(f"  slot={idx}: prompt_n={r[\"prompt_n\"]} pp={r[\"pp\"]:.2f} tg={r[\"tg\"]:.2f} ttft={r[\"ttft\"]:.1f}s pred_n={r[\"pred_n\"]} pred_ms={r[\"pred_ms\"]:.0f}")
+
+# 2. Optional stall test + classifier test (only for np==2 and do_stall==1)
+if do_stall and np_slots >= 2:
+    print(f"--- STALL TEST {tag} (slot A decoding while slot B prefills 49K+) ---")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        fa = ex.submit(call_one, 10, 256, 44000, True)
+        # Wait until slot A finishes prefill and starts decoding (estimate: wait 5s after polling /slots or fixed small delay? Poll /slots!)
+        started_dec = False
+        for _ in range(600):
+            try:
+                sl = json.loads(urllib.request.urlopen(f"{base}/slots", timeout=3).read())
+                if any(s.get("is_processing") and s.get("next_token", [{}])[0].get("n_decoded", 0) >= 5 for s in sl):
+                    started_dec = True
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
+        fb = ex.submit(call_one, 11, 64, 44000, False)
+        ra = fa.result()
+        rb = fb.result()
+    gaps = sorted(ra["gaps"])
+    max_g = gaps[-1] if gaps else 0.0
+    p95_g = gaps[int(0.95 * (len(gaps) - 1))] if gaps else 0.0
+    print(f"STALL {tag}: started_dec={started_dec} slotA tg={ra[\"tg\"]:.2f} max_tok_gap={max_g:.2f}s p95_gap={p95_g:.3f}s wall={ra[\"wall\"]:.1f}s | slotB prompt_n={rb[\"prompt_n\"]} ttft={rb[\"ttft\"]:.1f}s pp={rb[\"pp\"]:.2f} tg={rb[\"tg\"]:.2f}")
+
+    # 3. Classifier call (short prompt, 8 tok) DURING a 49K prefill
+    print(f"--- CLASSIFIER TEST {tag} (short 512-tok call during 49K prefill) ---")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_long = ex.submit(call_one, 12, 16, 44000, False)
+        time.sleep(5.0)
+        f_cls = ex.submit(call_one, 13, 8, 350, False)
+        r_cls = f_cls.result()
+        r_long = f_long.result()
+    print(f"CLASSIFIER {tag}: cls_wall={r_cls[\"wall\"]:.3f}s cls_ttft={r_cls[\"ttft\"]:.3f}s cls_prompt_n={r_cls[\"prompt_n\"]} cls_pred_n={r_cls[\"pred_n\"]} | long_pp={r_long[\"pp\"]:.2f} long_ttft={r_long[\"ttft\"]:.1f}s")
+PY
+  docker rm -f "$name" >/dev/null 2>&1 || true
+}
+
+FN_BASE_DENV=(--memory=40g --memory-swap=40g -e GGML_SYCL_SPARSE_FA=1 -e GGML_SYCL_SPARSE_FA_MAX_ROWS=16 -e GGML_SYCL_TOP_K_MASK=1 -e GGML_SYCL_BF16_NCOLS=1 -e GGML_SYCL_MMID_Q2_0=1 -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=16 -e GGML_CPU_MMID_MULTIROW=1 -e GGML_SYCL_FA_SHRINK_SCRATCH=1 -e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED="$SEED" -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800)
+FN_VLLM_DENV=(-e LLAMA_COMMON_VERIFY_WIDTH=1 -e LLAMA_PREFILL_CHUNK_WHILE_DECODE=512 -e LLAMA_PREFILL_DECODE_TIMESLICE=2)
+FN_ARGS=("$IMG" -m /m/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-gpu-layers auto -fa on -c 262144 --jinja --reasoning off -sm layer -ts 50,50 --fit on --fit-target 1240,1024 -b 2048 -ub 1024 --spec-draft-n-ubatch 64 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -lm mmap --no-warmup --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-p-min 0.5 --model-draft /m/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0)
+
+run_bench "fn-np1"       1 0 18081 eval-srv-vllm-fn "${FN_BASE_DENV[@]}" "${FN_ARGS[@]}"
+run_bench "fn-np2-vllm"  2 1 18081 eval-srv-vllm-fn "${FN_BASE_DENV[@]}" "${FN_VLLM_DENV[@]}" "${FN_ARGS[@]}"
+run_bench "fn-np4-vllm"  4 0 18081 eval-srv-vllm-fn "${FN_BASE_DENV[@]}" "${FN_VLLM_DENV[@]}" "${FN_ARGS[@]}"
+
+M27_DENV=(--memory=36g --memory-swap=36g -e GGML_SYCL_ZERO_PADDING_KERNEL=1 -e LLAMA_KV_HOST_LAYERS=0 -e GGML_SYCL_DEV2DEV_MEMCPY=2 -e SYCL_ENABLE_DEFAULT_CONTEXTS=0 -e GGML_SYCL_IQ4NL_NCOLS=1 -e GGML_SYCL_IQ4_REORDER=1 -e GGML_SYCL_XCHG_CHUNKS=4 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e GGML_SYCL_DNN_DETERMINISTIC=1 -e LLAMA_QWEN35_ALIGN_PREFILL_FFN=1 -e GGML_SYCL_XMX_FIXED_DECODE_TILE=1 -e GGML_SYCL_ALIGN_PLAIN_GLU=1 -e GGML_SYCL_ALIGN_FFN_DECODE=1 -e GGML_SYCL_B50LINK=3 -e GGML_SYCL_FA_DPAS_VERIFY_PLAN=2 -e GGML_SYCL_FA_DPAS_SHARED_KV=2 -e LLAMA_QWEN35_MTP_KV_ONLY=1 -e GGML_SYCL_REORDER_IQ4_GLU=1 -e GGML_SYCL_FA_SHRINK_SCRATCH=1 -e GGML_SYCL_FA_ONEDNN_NOSYNC=1 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_CPU_FA_F16_FAST_DECODE=1 -e OMP_WAIT_POLICY=active -e LLAMA_KV_SPLIT_HOT_CELLS=176128 -e LLAMA_COMMON_VERIFY_WIDTH=1 -e LLAMA_PREFILL_CHUNK_WHILE_DECODE=512 -e LLAMA_PREFILL_DECODE_TIMESLICE=2)
+M27_ARGS=("$IMG" -m /m/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-gpu-layers auto -fa on -c 262144 --jinja --reasoning off -sm tensor -ts 14255,14255 --fit on --fit-target 1240,1024 -b 1024 -ub 512 --spec-draft-n-ubatch 24 -t 16 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16 --spec-type draft-mtp --spec-draft-n-max 2)
+
+run_bench "27b-np1"      1 0 18082 eval-srv-vllm-27b "${M27_DENV[@]}" "${M27_ARGS[@]}"
+run_bench "27b-np2-vllm" 2 1 18082 eval-srv-vllm-27b "${M27_DENV[@]}" "${M27_ARGS[@]}"
+run_bench "27b-np4-vllm" 4 0 18082 eval-srv-vllm-27b "${M27_DENV[@]}" "${M27_ARGS[@]}"

@@ -1,0 +1,13 @@
+#!/bin/bash
+# evalq: timeout=900 est=6 idle=780 lock=yes containers=eval-srv-ladder-speed5-fn262k-n
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+echo "=== smoke 1: fn262k-n base (-t 24) ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0" \
+  SPEED5_EXTRA_ARGS="-t 24" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh" ladder-speed5-fn262k-n smoke fn262k-n-smoke
+echo "=== smoke 2: fn262k-n moe-cache (NEG_SLOT=1, SORT_SEED=1, ADAPT_EVERY=8, 16.5G) ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=8500,8000 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1" \
+  SPEED5_EXTRA_ARGS="--cpu-moe --moe-cache-mib 16500 --moe-cache-cpu-share 1.0 -ts 50,50 -t 24" \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh" ladder-speed5-fn262k-n smoke fn262k-n-cache-smoke
+grep -E "moe-cache-opt|seeded|MiB used" /srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-n/smoke-fn262k-n-cache-smoke/server.log | head -n 20 || true

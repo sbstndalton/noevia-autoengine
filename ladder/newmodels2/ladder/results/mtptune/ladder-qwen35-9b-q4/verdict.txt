@@ -1,0 +1,1 @@
+ladder-qwen35-9b-q4: no drafting (best was depth 3 at +60.6%: 6 of 6 texts differ); at temperature 0.7 the best is depth 3 probabilistic at +66.2%

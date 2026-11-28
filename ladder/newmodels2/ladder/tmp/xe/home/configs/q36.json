@@ -1,0 +1,15 @@
+{
+ "exe": "/opt/xemaya/engine/strata",
+ "args": [
+  "--native",
+  "/m/models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+  "--max-context",
+  "32768",
+  "--expert-profile",
+  "/opt/xemaya/data/expert-profile-qwen36.bin"
+ ],
+ "cwd": "/xhome/configs/q36",
+ "tokenizer": "/xhome/configs/q36/tokenizer",
+ "model_name": "q36",
+ "log": "/out/engine.log"
+}

@@ -1,0 +1,19 @@
+#!/bin/bash
+# evalq: timeout=4800 est=30 idle=4200 lock=yes containers=eval-srv-ladder-speed5-27b-g262-ag
+# Task C (fix): 27B f16 Split-KV @ 194,560 with direct AVX2+F16C GGML_CPU_FA_F16_FAST_DECODE (-t 16 and -t 24)
+# Ref: 25q pp=220.29 / tg=6.49 / ms/pass=323.38 / acc=34/57 / sha=87ab5d90d5ec
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+EBASE="-e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_GPU_TILE=4096 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e GGML_CPU_FA_F16_FAST_DECODE=1 -e OMP_WAIT_POLICY=active -e LLAMA_KV_HOST_LAYERS=0 -e LLAMA_KV_SPLIT_HOT_CELLS=155648"
+
+TIMING_SIZES="194560" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=2400 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-ag 27b-f16-fast194k \
+  "fast-t16|$EBASE|$F16 -t 16 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV" \
+  "fast-t24|$EBASE|$F16 -t 24 -tb 16|zero-copy Meta hot-FA|parallel GPU hot-KV"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-27b-g262-ag
+for a in fast-t16 fast-t24; do
+  echo "=== $a ==="
+  grep -hE "\[cpu-fa-f16-fast\]|\[kv-split-hotcold\]|statistics        draft-mtp:|prompt eval time|eval time|GPU0 VRAM" \
+    "$RES/timing-27b-f16-fast194k-$a/server.log" 2>/dev/null | tail -n 15 || true
+done

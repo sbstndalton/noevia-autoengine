@@ -1,0 +1,28 @@
+#!/bin/bash
+# evalq: timeout=7200 est=60 idle=6600 lock=yes containers=eval-srv-ladder-speed5-27b-g262-m,eval-srv-ladder-speed5-fn262k-q
+# Owner rule 2026-11-24: never quantise KV. f16-KV track: which native contexts fit on 2x16 GiB (h=0 vs host-KV layers), 49,152 speed, 64 tokens.
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+SCREEN="$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh"
+echo "=== 27B f16 KV (conf ladder-speed5-27b-g262-m, image r5-m) ==="
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$SCREEN" ladder-speed5-27b-g262-m 27b-f16 \
+  "q8-262k-ref|-e GGML_SYCL_GDN_COLS=0||sycl-gdn-blocked|" \
+  "f16-262k-h0|-e GGML_SYCL_GDN_COLS=0|$F16|sycl-gdn-blocked|" \
+  "f16-172k-h0|-e GGML_SYCL_GDN_COLS=0|$F16 -c 172032|sycl-gdn-blocked|" \
+  "f16-262k-h6|-e GGML_SYCL_GDN_COLS=0 -e LLAMA_KV_HOST_LAYERS=6|$F16|sycl-gdn-blocked|" || true
+echo "=== Flash-Next f16 KV 262K (conf ladder-speed5-fn262k-q, best r5-q config, expert cache -3.6 GiB) ==="
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1"
+A="--cpu-moe --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 4 -tb 16"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$SCREEN" ladder-speed5-fn262k-q fn-f16 \
+  "q8-ref|$C0 -e LLAMA_MOE_CACHE_DEV_MIB=9200,5600|$A --moe-cache-mib 14800|llama_moe_cache|" \
+  "f16-262k|$C0 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800|$A --moe-cache-mib 11200 $F16|llama_moe_cache|" || true
+for c in ladder-speed5-27b-g262-m ladder-speed5-fn262k-q; do
+  for d in /srv/noevia-models/b50-scratch/speed5/results/$c/timing-*f16*; do
+    [[ -d $d ]] || continue
+    echo "=== $(basename $d) ==="; grep -hE "llama_kv_cache: size|KV buffer size|host layers|LLAMA_KV_HOST|failed to allocate|out of memory|n_ctx_seq" $d/server.log 2>/dev/null | head -8 | cut -c1-200
+    grep -hE "ready GPU0|peak GPU0" $d/*.txt $d/config 2>/dev/null | head -2
+  done
+done

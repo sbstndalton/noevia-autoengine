@@ -1,0 +1,25 @@
+#!/bin/bash
+# evalq: timeout=3600 est=20 idle=3000 lock=yes containers=eval-srv-ladder-speed5-fn262k-am
+# Task 1: Screen GGML_SYCL_IQ4_REORDER=1 on top of GGML_SYCL_BF16_NCOLS=3 at 49K, 256 tok x3
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+CBASE="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=0 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=8 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e GGML_SYCL_BF16_NCOLS=3"
+A8="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 8 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+
+if docker ps --format "{{.Names}}" | grep -qx "noevia-inference-llama-1"; then
+  echo "ABORT: production llama-1 is running" >&2; exit 1
+fi
+if [ -f "$HOME/noevia-work/evals/queue/PAUSE" ]; then
+  echo "ABORT: queue/PAUSE exists" >&2; exit 1
+fi
+
+EARLY_ABORT=1 TIMING_SIZES="49152" SPEED5_RUNS=3 CAPTURE_TOKENS=256 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1200 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-am "fn-29b-iq4reord" \
+  "bf16-base|$CBASE -e GGML_SYCL_IQ4_REORDER=0|$A8|MoE cache size|MTP draft head trimmed" \
+  "iq4-reord|$CBASE -e GGML_SYCL_IQ4_REORDER=1|$A8|MoE cache size|MTP draft head trimmed"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-am
+for arm in bf16-base iq4-reord; do
+  echo "=== TIMELINE $arm ==="
+  grep -E "sched_timeline:|slot print_timing:|draft-mtp:" "$RES/fn-29b-iq4reord-$arm/server.log" 2>/dev/null | tail -n 16 || true
+done

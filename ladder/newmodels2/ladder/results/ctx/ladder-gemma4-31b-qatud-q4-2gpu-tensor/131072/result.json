@@ -1,0 +1,18 @@
+{
+ "conf": "ladder-gemma4-31b-qatud-q4-2gpu-tensor",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "ram",
+ "kv_type": "f16",
+ "loaded": false,
+ "status": "fail",
+ "reason": "did not load (the server did not become healthy; see server-ram.log)",
+ "n_needles": 10,
+ "recalled": 0,
+ "mock": false,
+ "retried": "KV on the GPU did not load (out of GPU memory); retried once with the KV cache in system RAM",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/gemma4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf reasoning=off extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2 --model-draft /m/candidates/hf-downloads/gemma4-31b-mtp/mtp-gemma-4-31B-it.gguf]",
+ "load_s": null,
+ "started": "2026-11-19T06:19:21Z",
+ "finished": "2026-11-19T06:19:21Z"
+}

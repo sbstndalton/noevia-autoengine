@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-gemma4-e2b-q8",
+ "ctx": 32768,
+ "native_max": 131072,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "needles missed (4 of 10 recalled, 9 needed)",
+ "n_needles": 10,
+ "recalled": 4,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/gemma4-e2b/gemma-4-E2B-it-UD-Q8_K_XL.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 4.0,
+ "started": "2026-11-17T11:02:31Z",
+ "server_n_ctx": 32768,
+ "target_tokens": 29491,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 29361,
+ "corpus_repeats": 0.05,
+ "prompt_sha256": "37364252892e5af9b4fd524d317f53c6c04d7519b05d1b90b9ebfdc5571de437",
+ "depths": [
+  0.032,
+  0.129,
+  0.244,
+  0.355,
+  0.429,
+  0.524,
+  0.614,
+  0.714,
+  0.822,
+  0.952
+ ],
+ "prompt_tokens": 29370,
+ "completion_tokens": 72,
+ "first_answer_s": 5.696597978996579,
+ "first_reasoning_s": null,
+ "wall_s": 7.2,
+ "prefill_tps": 5206.129583880107,
+ "decode_tps": 46.28666833124826,
+ "prompt_n": 29370,
+ "prompt_ms": 5641.427,
+ "cache_n": 0,
+ "predicted_n": 72,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.032,
+   true
+  ],
+  [
+   0.129,
+   true
+  ],
+  [
+   0.244,
+   true
+  ],
+  [
+   0.355,
+   true
+  ],
+  [
+   0.429,
+   false
+  ],
+  [
+   0.524,
+   false
+  ],
+  [
+   0.614,
+   false
+  ],
+  [
+   0.714,
+   false
+  ],
+  [
+   0.822,
+   false
+  ],
+  [
+   0.952,
+   false
+  ]
+ ],
+ "gpu_vram_peak_mib": 3340.734375,
+ "gpu_vram_resident_mib": 3340.734375,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 462.17578125,
+ "host_memavail_min_gb": 45.5,
+ "spilled": "no",
+ "answer": "```json\n{\n  \"Project GoldenGranary\": \"888598\",\n  \"Project NorthernWorkshop\": \"123646\",\n  \"Project RuggedCompass\": \"495185\",\n  \"Project BrightOrchard\": \"098418\"\n}\n```",
+ "error": null,
+ "finished": "2026-11-17T11:02:38Z"
+}

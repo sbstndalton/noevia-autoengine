@@ -1,0 +1,23 @@
+#!/bin/bash
+# evalq: timeout=5400 est=30 idle=4800 lock=yes containers=eval-srv-ladder-speed5-fn262k-n
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+# Step 1: Verify rebalanced DEV_MIB=10000,6800 smoke (SYCL0 +1500 MiB, SYCL1 -1200 MiB for MTP headroom)
+EXTRA_DOCKER_ARGS="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=10000,6800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1" \
+  EXTRA_SERVER_ARGS="--cpu-moe --moe-cache-mib 16800 --moe-cache-cpu-share 1.0 -ts 50,50 -t 16" \
+  bash "/home/sebastian/noevia-work/agents/newmodels2/ladder/gpu2.sh" smoke ladder-speed5-fn262k-n fn262k-n-cache-fix-smoke
+
+# Step 2: 49152-1 screen of fixed cache-neg-adapt (10000,6800, -ub 512), cache-neg-ub1024 (9200,5600, -ub 1024), cache-neg-nopin (10000,6800, pin=0, adapt=4)
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1500 \
+  SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-n fn262k-n-c2 \
+  "cache-neg-adapt|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=10000,6800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e GGML_SCHED_TIMELINE=4|--cpu-moe --moe-cache-mib 16800 --moe-cache-cpu-share 1.0 -ts 50,50 -t 16|moe-cache-opt|sycl-indexer-dpas" \
+  "cache-neg-ub1024|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=9200,5600 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1|--cpu-moe --moe-cache-mib 14800 --moe-cache-cpu-share 1.0 -ts 50,50 -t 16 -b 2048 -ub 1024|moe-cache-opt|sycl-indexer-dpas" \
+  "cache-neg-nopin|-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e LLAMA_MOE_CACHE_DEV_MIB=10000,6800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.0 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=4 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=4 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.15 -e LLAMA_MOE_CACHE_PREFETCH=1|--cpu-moe --moe-cache-mib 16800 --moe-cache-cpu-share 1.0 -ts 50,50 -t 16|moe-cache-opt|sycl-indexer-dpas"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-n
+for a in cache-neg-adapt cache-neg-ub1024 cache-neg-nopin; do
+  LOG="$RES/timing-fn262k-n-c2-$a/server.log"
+  echo "=== TIMELINE & CACHE STATS: $a ==="
+  grep -E "llama_moe_cache:|sched_timeline:.*rows=[2-6] " "$LOG" 2>/dev/null | tail -n 14 || true
+done

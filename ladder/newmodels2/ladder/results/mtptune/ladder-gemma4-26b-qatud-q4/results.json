@@ -1,0 +1,1716 @@
+{
+ "model": "ladder-gemma4-26b-qatud-q4",
+ "min_gain_pct": 3.0,
+ "min_tokens": 256,
+ "temps": [
+  "0",
+  "0.7"
+ ],
+ "problems": [
+  "baseline_text_not_repeatable"
+ ],
+ "control": {
+  "compared": 6,
+  "mismatch": 6,
+  "prompt_differs": 0,
+  "missing": 0,
+  "details": [
+   {
+    "prompt": "1024/1",
+    "first_diff_char": 22,
+    "base_chars": 1998,
+    "arm_chars": 1998,
+    "base_at": "\u0000### Report on Python Language Syntax and the Argpar",
+    "arm_at": "\u0000### Report on Python Programming Concepts and the A"
+   },
+   {
+    "prompt": "1024/2",
+    "first_diff_char": 344,
+    "base_chars": 2061,
+    "arm_chars": 2074,
+    "base_at": "s and contains several abrupt cut-offs, this report will fol",
+    "arm_at": "s and contains several abrupt endings, this report will foll"
+   },
+   {
+    "prompt": "1024/3",
+    "first_diff_char": 125,
+    "base_chars": 2143,
+    "arm_chars": 2243,
+    "base_at": "n of disparate fragments from various technical documents, l",
+    "arm_at": "n of disparate fragments from several distinct technical doc"
+   },
+   {
+    "prompt": "4096/1",
+    "first_diff_char": 199,
+    "base_chars": 1929,
+    "arm_chars": 1991,
+    "base_at": " of several distinct types of technical documentation and so",
+    "arm_at": " of several distinct types of documents: Python programming "
+   },
+   {
+    "prompt": "4096/2",
+    "first_diff_char": 5,
+    "base_chars": 2128,
+    "arm_chars": 2058,
+    "base_at": "\u0000### Comprehensive Report on the Pr",
+    "arm_at": "\u0000### Report on Technical Documentat"
+   },
+   {
+    "prompt": "4096/3",
+    "first_diff_char": 154,
+    "base_chars": 2132,
+    "arm_chars": 2103,
+    "base_at": "distinct technical documents, likely extracted from differen",
+    "arm_at": "distinct technical documents, primarily focusing on the Pyth"
+   }
+  ]
+ },
+ "baseline_drift_pct": -3.82,
+ "best_at_sampling_temp": {
+  "0.7": {
+   "arm": "g1",
+   "gain_pct": 29.14
+  }
+ },
+ "verdict": "ladder-gemma4-26b-qatud-q4: no drafting (check not valid: baseline text not repeatable); at temperature 0.7 the best is depth 1 greedy at +29.1%",
+ "winning_depth": 0,
+ "arms": {
+  "base": {
+   "arm": "base",
+   "depth": 0,
+   "mode": "none",
+   "status": "ok",
+   "draft_flags": "",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 31.697352683449875,
+       "wall_decode_tps": 31.697092950508477,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 30.52094390202697,
+       "wall_decode_tps": 30.52129231691727,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "cc1f52d8c149a9d7ba7caf45bcb1b7f3cfa6328df801f12c7ebca753f2641bb0",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "ee63e79c170aee8ac479f46ae2ed74e9ccb42538c197d7499f9581e589151c1e",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "1a4aeb9c453459397a407d4af59f583a1a87d61ae518e90c1a4cc087909d31da",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "ef6ba03873456e1201708936af3e78f877bc222b0bb73cfe9c5c36a02d666ebf",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "8e74057862f16bcab49f666e8af60587bb742c3502d7a90e4a9f9566dc3cb00d",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "5077b7ee56ca66eaf16db83ccd994c76f9386f27a9f44a5ae604e53ddf57989d",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 32.58555580153065,
+       "wall_decode_tps": 32.58585367079464,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 31.04421303852084,
+       "wall_decode_tps": 31.045049061732158,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "e0a21153bc6fafac0e4f97bc3d4f954b8387fac662587671cc0cd8cebd9e3f0e",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "e6390e75f604a5c6099292a3933300a38ceabb6ed9780d41ce32bdb93d1f33d0",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "5f03f3dadb3275237ef8734426a482723b97be60b82194a16d873cb5b5af698e",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "f1acf1f9e0bd9ed7eeb130aa1332a0a9303e8c2c4d6c0a14dc142f03211676cd",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "2516d21429bcfb8db0e02ecc1fa5d4a312ffd3dce252a81ef9ed739c2c2eccdb",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "a4b0331708b90b9d3eaf55d4b53575c818e49f4259f61099c424ef1fe785fafd",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": null,
+   "gain_t0": null,
+   "gain_sampling": {
+    "0.7": null
+   }
+  },
+  "base2": {
+   "arm": "base2",
+   "depth": 0,
+   "mode": "none",
+   "status": "ok",
+   "draft_flags": "",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 30.971003216294207,
+       "wall_decode_tps": 30.97143803939254,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 29.93773966313555,
+       "wall_decode_tps": 29.938075046655456,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "0c83967605be95b9e234638e60778f329f06ae8012a7848a136b4abb352bd191",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "392c4d0c17ace7d1a58582f29685ee8c68dbad174f5499e5339f96c6cf7e0dd1",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "5ed4273e9e1839d8db4000bbe10f1cac27d806f12ada836606e92acebb8b7ad3",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "8bb1272f3776689f12726472776836671383ef819c6cdb779d985d475af4195f",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "b88ecc5f5014de42949e2e1666805cbbba25a9168cd6377a0d6db2d4a093b472",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "fae3572a59738a246ddbfad6988b932443232f1569da4152f7fde32ae2624b35",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 31.179198085678646,
+       "wall_decode_tps": 31.178072591005954,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 30.012959642991532,
+       "wall_decode_tps": 30.01227939476845,
+       "draft_n": 0,
+       "draft_n_accepted": 0,
+       "accept_rate": null
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 0,
+     "draft_n_accepted": 0,
+     "accept_rate": null,
+     "per_pos": null,
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "2ca04cd5baceb856ca84d9aeb7b1f83e9e41c14ac72bb47da4b29e44abfb0245",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "9f585b1d0dbe90fe92b2a352c50dabe584649cffad6c7fa9f801df22045c2879",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "fce68ae40834558383a07f82045ffd2e0bef5844fdf78abbcd52c0f70d58af6e",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "59f15bf9cfd31f24373aadacc363574f415bf6ff813b1df9aad3fdf26851f7e3",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "f6a8b99a0783c20b7044a5351b119ffbec3f93ea743b899eb59497ea8ad5e57f",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "4d16892fbc18cdb13cda729ee40e77a1ae0a6b8bca076544fe3c9f47837f3914",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 22,
+      "base_chars": 1998,
+      "arm_chars": 1998,
+      "base_at": "\u0000### Report on Python Language Syntax and the Argpar",
+      "arm_at": "\u0000### Report on Python Programming Concepts and the A"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 344,
+      "base_chars": 2061,
+      "arm_chars": 2074,
+      "base_at": "s and contains several abrupt cut-offs, this report will fol",
+      "arm_at": "s and contains several abrupt endings, this report will foll"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 125,
+      "base_chars": 2143,
+      "arm_chars": 2243,
+      "base_at": "n of disparate fragments from various technical documents, l",
+      "arm_at": "n of disparate fragments from several distinct technical doc"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 199,
+      "base_chars": 1929,
+      "arm_chars": 1991,
+      "base_at": " of several distinct types of technical documentation and so",
+      "arm_at": " of several distinct types of documents: Python programming "
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 5,
+      "base_chars": 2128,
+      "arm_chars": 2058,
+      "base_at": "\u0000### Comprehensive Report on the Pr",
+      "arm_at": "\u0000### Report on Technical Documentat"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 154,
+      "base_chars": 2132,
+      "arm_chars": 2103,
+      "base_at": "distinct technical documents, likely extracted from differen",
+      "arm_at": "distinct technical documents, primarily focusing on the Pyth"
+     }
+    ]
+   },
+   "gain_t0": null,
+   "gain_sampling": {
+    "0.7": null
+   }
+  },
+  "g1": {
+   "arm": "g1",
+   "depth": 1,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 1 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 40.60412578204023,
+       "wall_decode_tps": 40.6037324021486,
+       "draft_n": 659,
+       "draft_n_accepted": 488,
+       "accept_rate": 0.7405
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 39.73475031118638,
+       "wall_decode_tps": 39.73426062197575,
+       "draft_n": 656,
+       "draft_n_accepted": 491,
+       "accept_rate": 0.7485
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 1315,
+     "draft_n_accepted": 979,
+     "accept_rate": 0.7445,
+     "per_pos": {
+      "verify_steps": 1315,
+      "accept_per_pos": [
+       0.7445
+      ],
+      "mean_accepted_per_step": 0.744
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "81672268effc2cc8e284bfa0797753b0db36dcc895f1a718fc319c7fd9f26912",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "8b3ade41c1003e4bd23c0947dc2bea4ec482add4cc6d08f90aafdc88bd505bde",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "6fd5a60ae471628eea90244d304b709d3fd583ad519a6ce76c7d4b68c6086647",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "dff5aa65ceaa6e733f7b66eb0c9e9c0d4e835eeaa538cbc9dc6e38704e1a4954",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "d5ff408a93a871c6a84ff0fccaeb5452ea91e75ebbdce5c8eb3ef74c5d743708",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "f9200167fd597babfd57fed8d8ec0673d10ba393e17aa2efa7ac6f6fb5f5babc",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 41.21022043594388,
+       "wall_decode_tps": 41.20620691685113,
+       "draft_n": 663,
+       "draft_n_accepted": 485,
+       "accept_rate": 0.7315
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 39.77676820716655,
+       "wall_decode_tps": 39.778114453615814,
+       "draft_n": 654,
+       "draft_n_accepted": 494,
+       "accept_rate": 0.7554
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 1317,
+     "draft_n_accepted": 979,
+     "accept_rate": 0.7434,
+     "per_pos": {
+      "verify_steps": 1317,
+      "accept_per_pos": [
+       0.7434
+      ],
+      "mean_accepted_per_step": 0.743
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "1fc5b6fb3ce72d584568cd2badbf5fda277afc7a3102c8d0de7ea6710690cee2",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "39411210ade8263dfa067d678055e42a8d992b0d47c2f6e240f1f5e337d1fc25",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "7104d8df18f887f6212c665edc885e85a5ea8c5384018c380ee7458fe6232f69",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "629072e00ec10ef68d90d6d3563f45434533da5c0aa5b44983dbc2d78a03baa4",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "2d21c9f4aa6391a461e063f1d962884c35b0b38a3ef36699d396fcb54ab73546",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "ab53762c28c5986feddf02f3d446b11202203a7e27d316892d571dcf1731b432",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 22,
+      "base_chars": 1998,
+      "arm_chars": 1978,
+      "base_at": "\u0000### Report on Python Language Syntax and the Argpar",
+      "arm_at": "\u0000### Report on Python Programming Concepts and the A"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 89,
+      "base_chars": 2061,
+      "arm_chars": 2029,
+      "base_at": "ovided text is a fragmented collection of technical document",
+      "arm_at": "ovided text is a fragmented compilation of three distinct ty"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 333,
+      "base_chars": 2143,
+      "arm_chars": 2228,
+      "base_at": "es. Because the material is non-contiguous and covers differ",
+      "arm_at": "es. Because the material is not a single cohesive document b"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 38,
+      "base_chars": 1929,
+      "arm_chars": 1913,
+      "base_at": "ort on the Provided Technical Documentation and Source Code\n",
+      "arm_at": "ort on the Provided Technical and Legal Documentation\n\nThe p"
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 116,
+      "base_chars": 2128,
+      "arm_chars": 2137,
+      "base_at": "s a fragmented compilation of several distinct technical doc",
+      "arm_at": "s a fragmented compilation of various technical documents, p"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 116,
+      "base_chars": 2132,
+      "arm_chars": 2065,
+      "base_at": "s a fragmented compilation of several distinct technical doc",
+      "arm_at": "s a fragmented compilation of various technical documents, p"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.2647,
+     "4096": 1.2813
+    },
+    "gain_pct": 27.3,
+    "min_ratio": 1.2647
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.281,
+      "4096": 1.3019
+     },
+     "gain_pct": 29.14,
+     "min_ratio": 1.281
+    }
+   }
+  },
+  "g2": {
+   "arm": "g2",
+   "depth": 2,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 2 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.96354527975978,
+       "wall_decode_tps": 38.96381291350812,
+       "draft_n": 1050,
+       "draft_n_accepted": 623,
+       "accept_rate": 0.5933
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.19102953542657,
+       "wall_decode_tps": 38.19112582706439,
+       "draft_n": 1043,
+       "draft_n_accepted": 625,
+       "accept_rate": 0.5992
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2093,
+     "draft_n_accepted": 1248,
+     "accept_rate": 0.5963,
+     "per_pos": {
+      "verify_steps": 1049,
+      "accept_per_pos": [
+       0.7226,
+       0.4671
+      ],
+      "mean_accepted_per_step": 1.19
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "d85c817d10651187fbe036cfa5097b0bba4d8f69b7f7539ede8e989978508fff",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "f65978c5cae18475d4037e2c260e7e5ebad105363d01876b3d1d2b0523831ba8",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "7b423a4ff9319f6247a8109d03ac8cdcf3d4613d04d988f90e498da93b836ad4",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "8db38b2f629add03335df841f3eb63a2a21444bfd24d62864918c0c1bc3e01e5",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "2e8d9e155436879b7089bd80028e474696576b35d35f26756c4f783a3480a467",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "1c35516fa290af2725a6572310514a2c0d39c8f2c5f4ac6ce10692f1276881da",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 41.01159653755045,
+       "wall_decode_tps": 41.01048043752404,
+       "draft_n": 1004,
+       "draft_n_accepted": 645,
+       "accept_rate": 0.6424
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.90184657822709,
+       "wall_decode_tps": 38.90036060864894,
+       "draft_n": 1008,
+       "draft_n_accepted": 643,
+       "accept_rate": 0.6379
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2012,
+     "draft_n_accepted": 1288,
+     "accept_rate": 0.6402,
+     "per_pos": {
+      "verify_steps": 1007,
+      "accept_per_pos": [
+       0.7597,
+       0.5194
+      ],
+      "mean_accepted_per_step": 1.279
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "199aa96f56ef4169e274f6063a450d55aa64da130656fae7342ae6a474e354e8",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "3b068bff9f5a8b5138a6134648b5eb4102185d4c7923aa3f0ac8da376ceec944",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "1be117871144fbf86bf05729ae98e3ac828a787d8b8e7bf15f17c31558bd5479",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "107de2119df64eb0c754734e98f646289accd8635463349cb2b86cded11c8015",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "9543c74321c9224908baa26ce1fa7cca73a0a07f58be2138b8f73adf3b292c75",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "44f211527131347294caf9784a787cb13dc11ee450607593aca0ae20ab72a832",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 22,
+      "base_chars": 1998,
+      "arm_chars": 1936,
+      "base_at": "\u0000### Report on Python Language Syntax and the Argpar",
+      "arm_at": "\u0000### Report on Python Programming Concepts and the A"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 76,
+      "base_chars": 2061,
+      "arm_chars": 1983,
+      "base_at": "ation\n\nThe provided text is a fragmented collection of techn",
+      "arm_at": "ation\n\nThe provided text is a composite of three distinct ty"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 504,
+      "base_chars": 2143,
+      "arm_chars": 2205,
+      "base_at": "ctional purpose and technical subject matter.\n\n#### I. Legal",
+      "arm_at": "ctional purpose and technical meaning.\n\n#### Legal Definitio"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 199,
+      "base_chars": 1929,
+      "arm_chars": 1932,
+      "base_at": " of several distinct types of technical documentation and so",
+      "arm_at": " of several distinct types of documents: Python programming "
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 5,
+      "base_chars": 2128,
+      "arm_chars": 2219,
+      "base_at": "\u0000### Comprehensive Report on the Pr",
+      "arm_at": "\u0000### Report on Technical Documentat"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 116,
+      "base_chars": 2132,
+      "arm_chars": 2091,
+      "base_at": "s a fragmented compilation of several distinct technical doc",
+      "arm_at": "s a fragmented compilation of various technical documents, p"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.2586,
+     "4096": 1.2531
+    },
+    "gain_pct": 25.58,
+    "min_ratio": 1.2531
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.2292,
+      "4096": 1.2513
+     },
+     "gain_pct": 24.02,
+     "min_ratio": 1.2292
+    }
+   }
+  },
+  "g3": {
+   "arm": "g3",
+   "depth": 3,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 3 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.72712925396786,
+       "wall_decode_tps": 38.726584136700005,
+       "draft_n": 1310,
+       "draft_n_accepted": 709,
+       "accept_rate": 0.5412
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 37.946028066388315,
+       "wall_decode_tps": 37.94505197764723,
+       "draft_n": 1309,
+       "draft_n_accepted": 710,
+       "accept_rate": 0.5424
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2619,
+     "draft_n_accepted": 1419,
+     "accept_rate": 0.5418,
+     "per_pos": {
+      "verify_steps": 877,
+      "accept_per_pos": [
+       0.7514,
+       0.5188,
+       0.3478
+      ],
+      "mean_accepted_per_step": 1.618
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "0b4b1c218781cff0c8db0d4455abe37fa57362ef46aaf7a0274df390cf59a581",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "ac58bc76f9a7cab22056e6345a3b55babc40d2a0b37d32e381febc59118937db",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "217a7c8111fbf7528973793f96e64633fe7c8ad7c2cee62045591d1cb5422169",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "2626db7ed942d1331d5e34a4272542fc2557433f9fed0ee007b6087bbc3728d2",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "a638d1ddddabdafe3859001de28b1906f5320383ccd789d2e1a8e150eed61ab6",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "2daaba8b19175bb9f53f24efda501e2a33f8e8d7c123e211c09c2e78596199ae",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 39.14389941305613,
+       "wall_decode_tps": 39.14421598218445,
+       "draft_n": 1269,
+       "draft_n_accepted": 724,
+       "accept_rate": 0.5705
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.6880449597508,
+       "wall_decode_tps": 38.686285270333165,
+       "draft_n": 1268,
+       "draft_n_accepted": 723,
+       "accept_rate": 0.5702
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2537,
+     "draft_n_accepted": 1447,
+     "accept_rate": 0.5704,
+     "per_pos": {
+      "verify_steps": 848,
+      "accept_per_pos": [
+       0.77,
+       0.5448,
+       0.3915
+      ],
+      "mean_accepted_per_step": 1.706
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "5605dc5600482c1704d7627c4403450964436fa5bc0d0b04a8b15c7214fe5f23",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "d92cf40feb3a45a93badd82ab663f7ee46445df920c01e4339f5418a3c111207",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "89c5edc1f7a3de290cc358681f227e07a82758ec4ae9df042b55c03767e0bc89",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "83b6a3bbd0256e40ba30c6bd59f49ca0d124d046b95cfb39abd25ff1e440eab6",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "fdd3b9dc55401f582fb7133a60e1a43d8ad1ec6848e03e50efb2e940e0130806",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "318eb38dd99e23337689930da0cd496c789bfdada00e296a11fd11c9663f5314",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 22,
+      "base_chars": 1998,
+      "arm_chars": 1925,
+      "base_at": "\u0000### Report on Python Language Syntax and the Argpar",
+      "arm_at": "\u0000### Report on Python Programming Concepts and the A"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 344,
+      "base_chars": 2061,
+      "arm_chars": 2069,
+      "base_at": "s and contains several abrupt cut-offs, this report will fol",
+      "arm_at": "s and contains several abrupt endings, this report will foll"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 333,
+      "base_chars": 2143,
+      "arm_chars": 2171,
+      "base_at": "es. Because the material is non-contiguous and covers differ",
+      "arm_at": "es. Because the material is not a single cohesive document b"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 199,
+      "base_chars": 1929,
+      "arm_chars": 1957,
+      "base_at": " of several distinct types of technical documentation and so",
+      "arm_at": " of several distinct types of documents: Python programming "
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 164,
+      "base_chars": 2128,
+      "arm_chars": 2126,
+      "base_at": "echnical documents, including excerpts from a software licen",
+      "arm_at": "echnical documents, including sections from a software licen"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 154,
+      "base_chars": 2132,
+      "arm_chars": 2063,
+      "base_at": "distinct technical documents, likely extracted from differen",
+      "arm_at": "distinct technical documents, primarily focusing on the Pyth"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.2013,
+     "4096": 1.2462
+    },
+    "gain_pct": 22.35,
+    "min_ratio": 1.2013
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.2218,
+      "4096": 1.2433
+     },
+     "gain_pct": 23.25,
+     "min_ratio": 1.2218
+    }
+   }
+  },
+  "g4": {
+   "arm": "g4",
+   "depth": 4,
+   "mode": "greedy",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 4 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 35.801559527150204,
+       "wall_decode_tps": 35.80070994334519,
+       "draft_n": 1605,
+       "draft_n_accepted": 745,
+       "accept_rate": 0.4642
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 34.21753345724309,
+       "wall_decode_tps": 34.21541927474251,
+       "draft_n": 1671,
+       "draft_n_accepted": 729,
+       "accept_rate": 0.4363
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 3276,
+     "draft_n_accepted": 1474,
+     "accept_rate": 0.4499,
+     "per_pos": {
+      "verify_steps": 822,
+      "accept_per_pos": [
+       0.7409,
+       0.5097,
+       0.3285,
+       0.2141
+      ],
+      "mean_accepted_per_step": 1.793
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "fa146fdafdb6082ac0f065e5617809e251ab9885068dc1b5711dfffbbbbbbf63",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "343a308ec56dc30cc5d9035d52d078efe3dafe00ffc5724abc36fd0936f7777f",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "4391ee1d57d72a7235317a7244bea480e3666ae4bcb6242627d35bd3a0011af1",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "d865517edc059a3bd528b8b3e1592b4497db6c827900a1a365a93b222d7ebfee",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "a95dc2b8a26488913685988be8c62d2fc198243d1eb8456e2a91da5ebd192688",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "52a2ae7a17ce645dad23f0def13ce186c3219adcabcff008d390c5b9a3fe1d04",
+       "tokens": 384
+      }
+     }
+    },
+    "0": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 33.752138920631275,
+       "wall_decode_tps": 33.75089138648395,
+       "draft_n": 1651,
+       "draft_n_accepted": 733,
+       "accept_rate": 0.444
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 34.05091865911216,
+       "wall_decode_tps": 34.05134551718604,
+       "draft_n": 1639,
+       "draft_n_accepted": 735,
+       "accept_rate": 0.4484
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 3290,
+     "draft_n_accepted": 1468,
+     "accept_rate": 0.4462,
+     "per_pos": {
+      "verify_steps": 827,
+      "accept_per_pos": [
+       0.7352,
+       0.4994,
+       0.3253,
+       0.2152
+      ],
+      "mean_accepted_per_step": 1.775
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "f1767d12dd774a361e489bff472e8626142823d8963e3796a1c05cd8a303d796",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "077cefbaecb655c4e472bb0970c8d6ff3751dce2846b5586d1a3298695ea565d",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "b76522f95704212c13d43fd2ce756fefd5a017afed760983e3571fec0b8f3784",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "0a9c7489142484eaf0182c96db8d13e946d4799150ad5552b5de03c32e2b1a8e",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "4a944ab23b3c941f871a8e815f63589b589d0562fe50367d519116f5943c7bcc",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "527b94a1e2113be0b80a31b08d7d703052f8700312c6d70a322bc196eda66080",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "text_check": {
+    "compared": 6,
+    "mismatch": 6,
+    "prompt_differs": 0,
+    "missing": 0,
+    "details": [
+     {
+      "prompt": "1024/1",
+      "first_diff_char": 22,
+      "base_chars": 1998,
+      "arm_chars": 1970,
+      "base_at": "\u0000### Report on Python Language Syntax and the Argpar",
+      "arm_at": "\u0000### Report on Python Programming Concepts and the A"
+     },
+     {
+      "prompt": "1024/2",
+      "first_diff_char": 344,
+      "base_chars": 2061,
+      "arm_chars": 2049,
+      "base_at": "s and contains several abrupt cut-offs, this report will fol",
+      "arm_at": "s and contains several abrupt endings, this report will foll"
+     },
+     {
+      "prompt": "1024/3",
+      "first_diff_char": 242,
+      "base_chars": 2143,
+      "arm_chars": 2260,
+      "base_at": "icenses, programming language documentation (specifically Py",
+      "arm_at": "icenses, programming language specifications, and API docume"
+     },
+     {
+      "prompt": "4096/1",
+      "first_diff_char": 222,
+      "base_chars": 1929,
+      "arm_chars": 1978,
+      "base_at": "pes of technical documentation and source code. It includes ",
+      "arm_at": "pes of technical documentation: Python programming language "
+     },
+     {
+      "prompt": "4096/2",
+      "first_diff_char": 164,
+      "base_chars": 2128,
+      "arm_chars": 2148,
+      "base_at": "echnical documents, including excerpts from a software licen",
+      "arm_at": "echnical documents, including sections from a software licen"
+     },
+     {
+      "prompt": "4096/3",
+      "first_diff_char": 5,
+      "base_chars": 2132,
+      "arm_chars": 2005,
+      "base_at": "\u0000### Comprehensive Report on the Pr",
+      "arm_at": "\u0000### Report on the Provided Technic"
+     }
+    ]
+   },
+   "gain_t0": {
+    "ratios": {
+     "1024": 1.0358,
+     "4096": 1.0969
+    },
+    "gain_pct": 6.59,
+    "min_ratio": 1.0358
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.1295,
+      "4096": 1.1211
+     },
+     "gain_pct": 12.53,
+     "min_ratio": 1.1211
+    }
+   }
+  },
+  "p1": {
+   "arm": "p1",
+   "depth": 1,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 1 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 40.57573901345652,
+       "wall_decode_tps": 40.57590449149852,
+       "draft_n": 652,
+       "draft_n_accepted": 495,
+       "accept_rate": 0.7592
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 39.73939259116611,
+       "wall_decode_tps": 39.741228697806335,
+       "draft_n": 649,
+       "draft_n_accepted": 499,
+       "accept_rate": 0.7689
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 1301,
+     "draft_n_accepted": 994,
+     "accept_rate": 0.764,
+     "per_pos": {
+      "verify_steps": 1301,
+      "accept_per_pos": [
+       0.764
+      ],
+      "mean_accepted_per_step": 0.764
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "08726f63215dea1f66dd1e3f615cadb5b3a1f14256008c2b17951155a062c51e",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "9b9eb19a64dd6aca52e861f6e94f27c01295c93c20b96278047a1853bc57137b",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "afcd8230eee611469596f804452c1e78f85b5a26d3a95d9a98565a1bf237ab17",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "425353ff285b1c67321f41451a0d0d72fa716fa8cb0ec23bbd2d316a44bb2d90",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "5d3fefae77f18dc31a5ea839d55815e83f6dfc01b07bc199e5a64f1480223fd8",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "d0e42fe3740a86c847165ba7adddc8d5d90402296e86d79c97e95d072732092d",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.2801,
+      "4096": 1.302
+     },
+     "gain_pct": 29.1,
+     "min_ratio": 1.2801
+    }
+   }
+  },
+  "p2": {
+   "arm": "p2",
+   "depth": 2,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 2 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 41.08522050909845,
+       "wall_decode_tps": 41.08486983662083,
+       "draft_n": 1018,
+       "draft_n_accepted": 638,
+       "accept_rate": 0.6267
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.90688910977889,
+       "wall_decode_tps": 38.90773971139407,
+       "draft_n": 1026,
+       "draft_n_accepted": 633,
+       "accept_rate": 0.617
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2044,
+     "draft_n_accepted": 1271,
+     "accept_rate": 0.6218,
+     "per_pos": {
+      "verify_steps": 1024,
+      "accept_per_pos": [
+       0.7285,
+       0.5127
+      ],
+      "mean_accepted_per_step": 1.241
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "795dc56bbfb6da0a67e4524e23df9c83a01900c65c4dce8e33191c953f4737fd",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "efb096296686cfcc9471226a07b8e7f90a7f8ba308ad7bcd9aba9f191a841d1b",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "73180833854c083309d73fdb5f0c40d4d5300a231b1d3ababe59138e6654d871",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "a8a3ef0756b46068077eb341987e3129a7275a3163bac2e049c2bdc17c430a8b",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "ec81f58bce1d166e27c986f9979d86f065fd96292c5ea1dadc05358b7b37bab7",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "952b98e06a2bfdc568d03c0dfeda1d6bf044649f4e55ff206bfd36648ad59aa2",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.2962,
+      "4096": 1.2748
+     },
+     "gain_pct": 28.54,
+     "min_ratio": 1.2748
+    }
+   }
+  },
+  "p3": {
+   "arm": "p3",
+   "depth": 3,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 3 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 41.32138674142349,
+       "wall_decode_tps": 41.31893950760634,
+       "draft_n": 1285,
+       "draft_n_accepted": 719,
+       "accept_rate": 0.5595
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 38.487089591211834,
+       "wall_decode_tps": 38.4853608226777,
+       "draft_n": 1301,
+       "draft_n_accepted": 713,
+       "accept_rate": 0.548
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 2586,
+     "draft_n_accepted": 1432,
+     "accept_rate": 0.5538,
+     "per_pos": {
+      "verify_steps": 866,
+      "accept_per_pos": [
+       0.7621,
+       0.5277,
+       0.3637
+      ],
+      "mean_accepted_per_step": 1.654
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "c1a9894cae87edfd42435dd4b69533c600575d5486a22c364bf8adba8d130322",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "29e80c6115266f2068fb1cf77574afee496b48e966369d68d6bb3fba9c5f9ad6",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "35d3e68e4762510d31dbad410b53c0540febf7e9582ec4865747bfb374538c7d",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "f1143bea7d9256cf08270b8c6deca1938d790978066bc67c5449c5c20710dd95",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "e613a6a01c694ce628cf0f5509b9c36cb70f465d1fbf8a099f0cb23c2ce7cde4",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "55a9e0f99b7f13f5dcfebd3dfe4a75974f34c7cdf1e8c8f4f6f8377339a0c6bb",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.3036,
+      "4096": 1.261
+     },
+     "gain_pct": 28.21,
+     "min_ratio": 1.261
+    }
+   }
+  },
+  "p4": {
+   "arm": "p4",
+   "depth": 4,
+   "mode": "probabilistic",
+   "status": "ok",
+   "draft_flags": "--spec-type draft-mtp --spec-draft-n-max 4 --model-draft /m/models/gemma4-26b-qat/mtp-gemma-4-26B-A4B-it-Q4_0.gguf --spec-draft-sampling probabilistic",
+   "temps": {
+    "0.7": {
+     "sizes": {
+      "1024": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 1021,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 35.77890393616521,
+       "wall_decode_tps": 35.77715723882764,
+       "draft_n": 1586,
+       "draft_n_accepted": 750,
+       "accept_rate": 0.4729
+      },
+      "4096": {
+       "n": 3,
+       "errors": 0,
+       "prompt_tokens": 4119,
+       "completion_tokens": 384,
+       "min_completion_tokens": 384,
+       "decode_tps": 35.3679966172312,
+       "wall_decode_tps": 35.36752966065705,
+       "draft_n": 1632,
+       "draft_n_accepted": 739,
+       "accept_rate": 0.4528
+      }
+     },
+     "errors": 0,
+     "requests": 6,
+     "draft_n": 3218,
+     "draft_n_accepted": 1489,
+     "accept_rate": 0.4627,
+     "per_pos": {
+      "verify_steps": 807,
+      "accept_per_pos": [
+       0.7361,
+       0.5304,
+       0.3532,
+       0.2255
+      ],
+      "mean_accepted_per_step": 1.845
+     },
+     "texts": {
+      "1024/1": {
+       "prompt": "50cbcd5b9538322510dd5ac152489982fcf31450e9bf73143292b321d20f74ae",
+       "text": "c7bdf7d7c4feb69d458faacbef79b27e7a4c6a37f1481a0e3f2ce86eb5cf8fed",
+       "tokens": 384
+      },
+      "1024/2": {
+       "prompt": "5daa9b3385884600f26eefb43a6eb32c20e32a918801581878740ef158347935",
+       "text": "8b4558142258f788c5a4d8b83b4477dd8303455ebf19fdb192e85e550344770c",
+       "tokens": 384
+      },
+      "1024/3": {
+       "prompt": "d6bb1cf089fadbccab6ca2b853243e515394b1ca8d6b476c499f0c39647ffe44",
+       "text": "c2c509f0587bacc58ebf880b57ce1be44fd9055f4aaa32abcb71f83a790f46dd",
+       "tokens": 384
+      },
+      "4096/1": {
+       "prompt": "1f9f92d7482bb9f35b525c9c833ef0c0ccc97bf9935c520a4342c76a7a643293",
+       "text": "b3f5f2f295dc3e708f692eca3903f74ced3b1002c6728af59cac798c0df71fd1",
+       "tokens": 384
+      },
+      "4096/2": {
+       "prompt": "2c90abc0bd6b9deb8a1d38269bbbbfa8258992fb9920de1629f1effaf2a1c4ae",
+       "text": "3ee991af1bf5d3218b45a035e4333cac4f3ee9f7cf2e152373d16b5a1a7ce4df",
+       "tokens": 384
+      },
+      "4096/3": {
+       "prompt": "e2dafbb2dc23f96875db7bf19565f0edfa821b129458799b0ba3ae0fabac4455",
+       "text": "38134de5087185172bbd444f18e0fdbd59f786ffb3df832f69e83ae7ec4898af",
+       "tokens": 384
+      }
+     }
+    }
+   },
+   "gain_sampling": {
+    "0.7": {
+     "ratios": {
+      "1024": 1.1288,
+      "4096": 1.1588
+     },
+     "gain_pct": 14.37,
+     "min_ratio": 1.1288
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,11 @@
+#!/bin/bash
+# evalq: timeout=7200 est=50 idle=6600 lock=yes containers=eval-srv-ladder-speed5-27b-g262-m
+# 27B f16 KV: largest native context with h=0, and full 262,144 with host KV layers. 49152, 64 tokens.
+set -euo pipefail
+F16="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-27b-g262-m 27b-f16b \
+  "f16-172k-h0|-e GGML_SYCL_GDN_COLS=0|$F16 -c 172032|sycl-gdn-blocked|" \
+  "f16-180k-h0|-e GGML_SYCL_GDN_COLS=0|$F16 -c 180224|sycl-gdn-blocked|" \
+  "f16-262k-h6-ub256|-e GGML_SYCL_GDN_COLS=0 -e LLAMA_KV_HOST_LAYERS=6|$F16 -ub 256|sycl-gdn-blocked|" \
+  "f16-262k-h8|-e GGML_SYCL_GDN_COLS=0 -e LLAMA_KV_HOST_LAYERS=8|$F16|sycl-gdn-blocked|"

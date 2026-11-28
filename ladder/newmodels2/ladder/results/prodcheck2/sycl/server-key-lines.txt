@@ -1,0 +1,63 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.03.033.781 I srv          load: spawning server instance with name=nomic-embed-text-v1 on port 35013
+0.03.033.803 I srv          load: spawning server instance with args:
+0.03.033.805 I srv          load:   --fit
+0.03.033.805 I srv          load:   --fit-target
+0.03.033.805 I srv          load:   --kv-offload
+[35013] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[35013] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[35013] 0.00.127.401 W srv  server_prepa: embeddings enabled with n_batch (2048) > n_ubatch (512)
+[35013] 0.00.127.401 W srv  server_prepa: setting n_batch = n_ubatch = 512 to avoid assertion failure
+[35013] 0.00.412.247 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 2048, kv_unified = 'false'
+0.03.900.893 I srv          load: spawning server instance with name=embeddinggemma-2-Q8_0 on port 55893
+0.03.900.926 I srv          load: spawning server instance with args:
+0.03.900.932 I srv          load:   --flash-attn
+0.03.900.932 I srv          load:   --fit
+0.03.900.933 I srv          load:   --fit-target
+0.03.900.933 I srv          load:   --kv-offload
+0.03.900.934 I srv          load:   --mmproj
+0.03.900.934 I srv          load:   /models/embeddinggemma-2/mmproj-embeddinggemma-2-Q8_0.gguf
+[55893] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[55893] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[55893] 0.00.878.484 W srv    load_model: cap image_max_tokens (original=1120) to 256 (n_ubatch = 512) because the model processes the prompt in one ubatch
+[55893] 0.00.878.485 W srv    load_model: increase n_ubatch (-ub) to increase vision token budget
+[55893] 0.01.482.047 I srv    load_model: loaded multimodal model, '/models/embeddinggemma-2/mmproj-embeddinggemma-2-Q8_0.gguf'
+[55893] 0.01.482.068 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.05.748.914 I srv          load: spawning server instance with name=qwen3-reranker-0.6b-q8_0 on port 37123
+0.05.748.971 I srv          load: spawning server instance with args:
+0.05.748.985 I srv          load:   --flash-attn
+0.05.748.986 I srv          load:   --fit
+0.05.748.986 I srv          load:   --fit-target
+0.05.748.987 I srv          load:   --kv-offload
+[37123] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[37123] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[37123] 0.00.848.759 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.06.870.979 I srv          load: spawning server instance with name=Qwen3.6-35B-A3B-UD-Q4_K_XL on port 43847
+0.06.871.039 I srv          load: spawning server instance with args:
+0.06.871.054 I srv          load:   --flash-attn
+0.06.871.055 I srv          load:   --fit
+0.06.871.055 I srv          load:   --fit-target
+0.06.871.056 I srv          load:   --kv-offload
+0.06.871.057 I srv          load:   --mmproj
+0.06.871.057 I srv          load:   /models/qwen36/mmproj-BF16.gguf
+0.06.871.057 I srv          load:   --mmproj-device
+[43847] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[43847] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[43847] 0.25.849.965 I srv    load_model: loaded multimodal model, '/models/qwen36/mmproj-BF16.gguf'
+[43847] 0.26.081.863 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 16384, kv_unified = 'false'
+0.39.305.774 I srv          load: spawning server instance with name=gemma-4-26B_q4_0-it on port 33701
+0.39.307.625 I srv          load: spawning server instance with args:
+0.39.307.763 I srv          load:   --flash-attn
+0.39.307.764 I srv          load:   --fit
+0.39.307.764 I srv          load:   --fit-target
+0.39.307.765 I srv          load:   --kv-offload
+0.39.307.767 I srv          load:   --mmproj
+0.39.307.768 I srv          load:   /models/gemma4-26b-qat/gemma-4-26B-it-mmproj.gguf
+0.39.307.768 I srv          load:   --mmproj-device
+[33701] warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+[33701] warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+[33701] 0.13.569.806 W srv    load_model: cap image_max_tokens (original=1024) to 256 (n_ubatch = 256) because model needs non-causal attention on image
+[33701] 0.13.569.810 W srv    load_model: increase n_ubatch (-ub) to increase vision token budget
+[33701] 0.14.676.643 I srv    load_model: loaded multimodal model, '/models/gemma4-26b-qat/gemma-4-26B-it-mmproj.gguf'
+[33701] 0.14.795.983 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 16384, kv_unified = 'false'

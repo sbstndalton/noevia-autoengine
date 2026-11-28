@@ -1,0 +1,23 @@
+#!/bin/bash
+# evalq: timeout=3600 est=25 idle=3000 lock=yes containers=eval-srv-ladder-speed5-fn262k-v
+# Flash-Next 262K f16 KV CHAMPION STACK (GGML_SCHED_TIMELINE=0 — zero timeline sync overhead!):
+# Compares clean base-f16 vs r5s-async vs stacked (IQ_SLM=1 + MMV_Y=4 + fattn-dpas-f16=1 + mtp98k) vs +nmax5 vs +MMV_Y=8.
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=0 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active -e GGML_SCHED_TIMELINE=0"
+A="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 4 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+WIN="$C0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=4 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304"
+
+EARLY_ABORT=0 TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-v fn-f16-champ \
+  "base-noTL|$C0 -e GGML_SYCL_ASYNC_EVENT_WAIT=0 -e GGML_SYCL_ASYNC_H2D=0 -e GGML_SYCL_MOE_IQ_SLM=0 -e GGML_SYCL_MOE_MMV_Y=1 -e GGML_SYCL_FA_DPAS_F16=0|$A|llama_moe_cache:" \
+  "async-noTL|$C0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=0 -e GGML_SYCL_MOE_MMV_Y=1 -e GGML_SYCL_FA_DPAS_F16=0|$A|llama_moe_cache:|sycl-async-h2d" \
+  "champ-stack|$WIN|$A|MTP draft head trimmed|sycl-moe-iq-slm" \
+  "champ-nmax5|$WIN|$A --spec-draft-n-max 5|MTP draft head trimmed|sycl-moe-iq-slm" \
+  "champ-mmvy8|$C0 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=8 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=98304|$A --spec-draft-n-max 5|MTP draft head trimmed|sycl-moe-mmvy"
+
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-v
+for a in base-noTL async-noTL champ-stack champ-nmax5 champ-mmvy8; do
+  echo "=== $a ==="
+  grep -hE "statistics        draft-mtp:|prompt eval time|eval time|GPU0 VRAM" "$RES/timing-fn-f16-champ-$a/server.log" 2>/dev/null | tail -n 6 || true
+done

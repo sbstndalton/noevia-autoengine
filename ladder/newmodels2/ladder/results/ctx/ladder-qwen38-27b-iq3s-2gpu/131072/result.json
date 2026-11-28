@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-qwen38-27b-iq3s-2gpu",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-qwen38-27b-ista/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf reasoning=off extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16]",
+ "load_s": 7.0,
+ "started": "2026-11-19T02:36:40Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 116866,
+ "corpus_repeats": 0.24,
+ "prompt_sha256": "8b20ccb06b986d151735aa3cb51a0689ce96414d2e3fcc103754eed432b21e70",
+ "depths": [
+  0.053,
+  0.155,
+  0.27,
+  0.391,
+  0.491,
+  0.571,
+  0.643,
+  0.746,
+  0.835,
+  0.924
+ ],
+ "prompt_tokens": 116878,
+ "completion_tokens": 156,
+ "first_answer_s": 444.36784864304354,
+ "first_reasoning_s": null,
+ "wall_s": 491.9,
+ "prefill_tps": 263.10863685109905,
+ "decode_tps": 3.2630385018754473,
+ "prompt_n": 116878,
+ "prompt_ms": 444219.549,
+ "cache_n": 0,
+ "predicted_n": 156,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.053,
+   true
+  ],
+  [
+   0.155,
+   true
+  ],
+  [
+   0.27,
+   true
+  ],
+  [
+   0.391,
+   true
+  ],
+  [
+   0.491,
+   true
+  ],
+  [
+   0.571,
+   true
+  ],
+  [
+   0.643,
+   true
+  ],
+  [
+   0.746,
+   true
+  ],
+  [
+   0.835,
+   true
+  ],
+  [
+   0.924,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 19741.23828125,
+ "gpu_vram_resident_mib": 19741.23828125,
+ "gpu_system_peak_mib": 368.0,
+ "container_anon_peak_mib": 1485.37890625,
+ "host_memavail_min_gb": 42.6,
+ "spilled": "no",
+ "answer": "{\n  \"GoldenGranary\": \"888598\",\n  \"NorthernWorkshop\": \"123646\",\n  \"RuggedCompass\": \"495185\",\n  \"BrightOrchard\": \"098418\",\n  \"RuggedRiver\": \"936710\",\n  \"BrightKettle\": \"636944\",\n  \"AmberCompass\": \"279267\",\n  \"SilverGranary\": \"991188\",\n  \"HiddenMountain\": \"032075\",\n  \"AmberRiver\": \"681098\"\n}",
+ "error": null,
+ "finished": "2026-11-19T02:44:53Z"
+}

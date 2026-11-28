@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-kvhost-j-h8-241",
+ "ctx": 241664,
+ "native_max": 262144,
+ "kv_location": "mixed",
+ "kv_type": "q8_0",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "q8_0 target and draft KV, depth-two MTP; exact launch in config",
+ "load_s": null,
+ "started": "2026-11-20T23:36:35Z",
+ "server_n_ctx": 241664,
+ "target_tokens": 217497,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 214559,
+ "corpus_repeats": 0.41,
+ "prompt_sha256": "5aa7006c758db4aedb619d3fab02e54fa0ef519028998b834794ccd33f54121e",
+ "depths": [
+  0.05,
+  0.157,
+  0.264,
+  0.337,
+  0.421,
+  0.513,
+  0.654,
+  0.753,
+  0.867,
+  0.96
+ ],
+ "prompt_tokens": 214571,
+ "completion_tokens": 161,
+ "first_answer_s": 9622.374023361015,
+ "first_reasoning_s": null,
+ "wall_s": 9662.3,
+ "prefill_tps": 22.29969103842553,
+ "decode_tps": 4.003416615825361,
+ "prompt_n": 214571,
+ "prompt_ms": 9622151.25,
+ "cache_n": 0,
+ "predicted_n": 161,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.05,
+   true
+  ],
+  [
+   0.157,
+   true
+  ],
+  [
+   0.264,
+   true
+  ],
+  [
+   0.337,
+   true
+  ],
+  [
+   0.421,
+   true
+  ],
+  [
+   0.513,
+   true
+  ],
+  [
+   0.654,
+   true
+  ],
+  [
+   0.753,
+   true
+  ],
+  [
+   0.867,
+   true
+  ],
+  [
+   0.96,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 26085.58984375,
+ "gpu_vram_resident_mib": 26085.58984375,
+ "gpu_system_peak_mib": 966.515625,
+ "container_anon_peak_mib": 5803.39453125,
+ "host_memavail_min_gb": 40.3,
+ "spilled": "KV cache in system RAM",
+ "answer": "```json\n{\n  \"GoldenGranary\": \"888598\",\n  \"NorthernWorkshop\": \"123646\",\n  \"RuggedCompass\": \"495185\",\n  \"BrightOrchard\": \"098418\",\n  \"RuggedRiver\": \"936710\",\n  \"BrightKettle\": \"636944\",\n  \"AmberCompass\": \"279267\",\n  \"SilverGranary\": \"991188\",\n  \"HiddenMountain\": \"032075\",\n  \"AmberRiver\": \"681098\"\n}\n```",
+ "error": null,
+ "finished": "2026-11-21T02:17:38Z"
+}

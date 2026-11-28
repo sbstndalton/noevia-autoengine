@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-bolt-e4b-q8",
+ "ctx": 131072,
+ "native_max": 131072,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "pass",
+ "reason": null,
+ "n_needles": 10,
+ "recalled": 10,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 3.0,
+ "started": "2026-11-17T10:53:54Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 117754,
+ "corpus_repeats": 0.23,
+ "prompt_sha256": "ef297f6db4c7cf5cc12459398c05da05ccefc4d87dabb5c29a9f7be0584a1478",
+ "depths": [
+  0.054,
+  0.152,
+  0.272,
+  0.395,
+  0.501,
+  0.571,
+  0.652,
+  0.751,
+  0.843,
+  0.933
+ ],
+ "prompt_tokens": 117763,
+ "completion_tokens": 137,
+ "first_answer_s": 55.751491428003646,
+ "first_reasoning_s": null,
+ "wall_s": 62.1,
+ "prefill_tps": 2119.809800158834,
+ "decode_tps": 21.465073326900125,
+ "prompt_n": 117763,
+ "prompt_ms": 55553.569,
+ "cache_n": 0,
+ "predicted_n": 137,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.054,
+   true
+  ],
+  [
+   0.152,
+   true
+  ],
+  [
+   0.272,
+   true
+  ],
+  [
+   0.395,
+   true
+  ],
+  [
+   0.501,
+   true
+  ],
+  [
+   0.571,
+   true
+  ],
+  [
+   0.652,
+   true
+  ],
+  [
+   0.751,
+   true
+  ],
+  [
+   0.843,
+   true
+  ],
+  [
+   0.933,
+   true
+  ]
+ ],
+ "gpu_vram_peak_mib": 7875.37109375,
+ "gpu_vram_resident_mib": 7875.37109375,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 537.74609375,
+ "host_memavail_min_gb": 45.1,
+ "spilled": "no",
+ "answer": "{\"Project GoldenGranary\": 888598, \"Project NorthernWorkshop\": 123646, \"Project RuggedCompass\": 495185, \"Project RuggedRiver\": 936710, \"Project AmberCompass\": 279267, \"Project BrightOrchard\": 098418, \"Project BrightKettle\": 636944, \"Project SilverGranary\": 991188, \"Project AmberRiver\": 681098, \"Project HiddenMountain\": 032075}",
+ "error": null,
+ "finished": "2026-11-17T10:54:57Z"
+}

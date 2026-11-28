@@ -1,0 +1,2 @@
+2026-11-18T08:10:19Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-gemma4-26b-qatud/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf dev=1 ctx=131072 kv=gpu/f16 denv=[ --memory=27g --memory-swap=27g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 ]
+2026-11-18T08:10:26Z img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/ladder-gemma4-26b-qatud/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf dev=1 ctx=131072 kv=ram/f16 denv=[ --memory=27g --memory-swap=27g] reasoning=off ngl=[-ngl 99] extra=[-b 2048 -ctk f16 -ctv f16 --no-kv-offload]

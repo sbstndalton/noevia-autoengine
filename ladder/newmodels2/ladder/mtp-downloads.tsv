@@ -1,0 +1,4 @@
+ladder-qwen35-4b-mtp	unsloth/Qwen3.5-4B-MTP-GGUF	Qwen3.5-4B-UD-Q4_K_XL.gguf
+ladder-qwen35-4b-mtp	unsloth/Qwen3.5-4B-MTP-GGUF	Qwen3.5-4B-UD-Q6_K_XL.gguf
+ladder-qwen35-9b-mtp	unsloth/Qwen3.5-9B-MTP-GGUF	Qwen3.5-9B-UD-Q8_K_XL.gguf
+ladder-qwen35-9b-mtp	unsloth/Qwen3.5-9B-MTP-GGUF	Qwen3.5-9B-UD-Q6_K_XL.gguf

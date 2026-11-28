@@ -1,0 +1,24 @@
+#!/bin/bash
+# evalq: timeout=1800 est=10 idle=1500 lock=yes containers=eval-srv-ladder-speed5-fn262k-s,eval-srv-ladder-speed5-27b-g262-s
+# Verification gate for speed-r5-s: SYCL MUL_MAT_ID unit tests (IQ2_XXS dp4a + IQ2/IQ3 SLM) + Flash-Next f16 & 27B f16 h=6 load smokes.
+set -euo pipefail
+RUNARM="$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-run-arm.sh"
+IMG=autoengine-llama:5f60181-speed-r5-s
+
+echo "=== Gate 1: SYCL test-backend-ops MUL_MAT_ID (IQ2_XXS/XS/S, IQ3_XXS/S, Q2_0, IQ4_NL) ==="
+docker run --rm --device=/dev/dri --group-add 993 --group-add 44 \
+  -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=5 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_IQ3_SLM=1 \
+  -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 \
+  --entrypoint /app/test-backend-ops "$IMG" \
+  test -b SYCL0 -o MUL_MAT_ID -p "type_a=(iq2_xxs|iq2_xs|iq2_s|iq3_xxs|iq3_s|q2_0|iq4_nl)"
+
+echo "=== Gate 2: Flash-Next 262K f16 KV + OMP active smoke ==="
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C_FN="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_CPU_MMID_MAYA=1 -e GGML_CPU_MMID_GLU_FUSED=1 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active"
+A_FN="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 4 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+SPEED5_EXTRA_DENV="$C_FN" SPEED5_EXTRA_ARGS="$A_FN" bash "$RUNARM" ladder-speed5-fn262k-s smoke fn262k-s-smoke
+
+echo "=== Gate 3: 27B 262K f16 KV h=6 + GPU prefill smoke ==="
+SPEED5_EXTRA_DENV="-e GGML_SYCL_GDN_COLS=0 -e LLAMA_KV_HOST_LAYERS=6 -e LLAMA_KV_HOST_GPU_PREFILL=1 -e LLAMA_KV_HOST_HUGEPAGE=1 -e GGML_CPU_FA_F16_GROUPED_DECODE=1 -e OMP_WAIT_POLICY=active" \
+SPEED5_EXTRA_ARGS="-ctk f16 -ctv f16 -ctkd f16 -ctvd f16 -t 16 -tb 16" \
+  bash "$RUNARM" ladder-speed5-27b-g262-s smoke 27b-f16-h6-s-smoke

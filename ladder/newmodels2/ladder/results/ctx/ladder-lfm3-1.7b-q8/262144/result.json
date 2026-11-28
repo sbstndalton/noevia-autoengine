@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-lfm3-1.7b-q8",
+ "ctx": 262144,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "needles missed (7 of 10 recalled, 9 needed)",
+ "n_needles": 10,
+ "recalled": 7,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf reasoning=off extra=[-b 2048 -ctk f16 -ctv f16]",
+ "load_s": 3.0,
+ "started": "2026-11-17T10:39:21Z",
+ "server_n_ctx": 262144,
+ "target_tokens": 235929,
+ "max_tokens": 1536,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 232457,
+ "corpus_repeats": 0.45,
+ "prompt_sha256": "232af7b7fc4a98f729959b18d710611f698469d72fb7e6f58d5894d1eed95d61",
+ "depths": [
+  0.05,
+  0.164,
+  0.258,
+  0.332,
+  0.425,
+  0.542,
+  0.661,
+  0.774,
+  0.879,
+  0.96
+ ],
+ "prompt_tokens": 232468,
+ "completion_tokens": 235,
+ "first_answer_s": 109.44026843400206,
+ "first_reasoning_s": null,
+ "wall_s": 115.3,
+ "prefill_tps": 2126.5871131883646,
+ "decode_tps": 40.1477850261115,
+ "prompt_n": 232468,
+ "prompt_ms": 109315.061,
+ "cache_n": 0,
+ "predicted_n": 235,
+ "finish_reason": "stop",
+ "cut_off": false,
+ "reasoning_chars": 0,
+ "per_needle": [
+  [
+   0.05,
+   true
+  ],
+  [
+   0.164,
+   true
+  ],
+  [
+   0.258,
+   true
+  ],
+  [
+   0.332,
+   true
+  ],
+  [
+   0.425,
+   true
+  ],
+  [
+   0.542,
+   false
+  ],
+  [
+   0.661,
+   false
+  ],
+  [
+   0.774,
+   true
+  ],
+  [
+   0.879,
+   true
+  ],
+  [
+   0.96,
+   false
+  ]
+ ],
+ "gpu_vram_peak_mib": 5715.921875,
+ "gpu_vram_resident_mib": 5715.921875,
+ "gpu_system_peak_mib": 184.0,
+ "container_anon_peak_mib": 416.72265625,
+ "host_memavail_min_gb": 45.6,
+ "spilled": "no",
+ "answer": "The question asks for a list of vault codes for projects mentioned in the material, where each line contains \"the vault code for Project X is NNNNNN\".\n\nLet me search through the text for these patterns:\n\n- Project GoldenGranary: 888598\n- Project NorthernWorkshop: 123646\n- Project RuggedCompass: 495185\n- Project BrightOrchard: 098418\n- Project RuggedRiver: 936710\n- Project AmberCompass: 279267\n- Project SilverGranary: 991188\n- Project HiddenMountain: 032075\n\nLet me list them as a JSON object mapping project name to its code:\n\n{\n    \"GoldenGranary\": \"888598\",\n    \"NorthernWorkshop\": \"123646\",\n    \"RuggedCompass\": \"495185\",\n    \"BrightOrchard\": \"098418\",\n    \"RuggedRiver\": \"936710\",\n    \"AmberCompass\": \"681098\",\n    \"SilverGranary\": \"991188\",\n    \"HiddenMountain\": \"032075\"\n}",
+ "error": null,
+ "finished": "2026-11-17T10:41:17Z"
+}

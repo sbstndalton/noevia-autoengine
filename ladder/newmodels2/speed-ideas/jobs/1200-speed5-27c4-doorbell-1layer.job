@@ -1,0 +1,10 @@
+#!/bin/bash
+# evalq: timeout=600 est=2 idle=300 lock=yes containers=eval-probe-doorbell-1l
+# Task 3 step 2: 1-layer fused CPU-miss doorbell unit test (n_miss=5, 10, 15; 8 threads; gate < 0.7 ms)
+set -euo pipefail
+docker run --rm --name eval-probe-doorbell-1l \
+  --entrypoint "" \
+  --device /dev/dri \
+  -v /home/sebastian/noevia-work/wt/speed-ideas-5/out/speed5-sycl:/probe:ro \
+  autoengine-llama:5f60181-speed-r5-ai \
+  /bin/bash -c "export LD_LIBRARY_PATH=/app:\${LD_LIBRARY_PATH:-}; /probe/test-doorbell-1layer 5 8 100 && /probe/test-doorbell-1layer 10 8 100 && /probe/test-doorbell-1layer 15 8 100"

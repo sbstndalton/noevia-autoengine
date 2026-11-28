@@ -1,0 +1,2441 @@
+{
+ "generated": "2026-11-19T22:52:07Z",
+ "confs": {
+  "camp-bolt-74b-24gb": {
+   "conf": "camp-bolt-74b-24gb",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-74b-24gb/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf",
+   "gguf_mib": 20998.3,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 55,45 -ub 2048 -b 2048 -fa on -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 11549.1,
+    "gpu1": 9449.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    55.0,
+    45.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "camp-bolt-e4b-bf16": {
+   "conf": "camp-bolt-e4b-bf16",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-e4b-bf16/NVIDIA-Nemotron-3.5-Bolt-E4B-BF16.gguf",
+   "gguf_mib": 14355.8,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "16384",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 14355.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "camp-bolt-e4b-q8": {
+   "conf": "camp-bolt-e4b-q8",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf",
+   "gguf_mib": 7813.4,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "16384",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 7813.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "camp-flint-q4-gpu1ram": {
+   "conf": "camp-flint-q4-gpu1ram",
+   "gguf": "candidates/hf-downloads/flint/flint-UD-Q4_K_XL.gguf",
+   "gguf_mib": 23894.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "--fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "parsed",
+   "weights_mib": {
+    "host": 10183.0,
+    "gpu0": 13705.8
+   },
+   "kv_mib": {
+    "gpu0": 1018.5
+   },
+   "compute_mib": {
+    "gpu0": 335.5,
+    "host": 99.5
+   },
+   "log": "/home/sebastian/noevia-work/evals/results/runs/flint-gpu1ram-p1/camp-flint-q4-gpu1ram/server-183604.log"
+  },
+  "camp-flint-q8-gpu1ram": {
+   "conf": "camp-flint-q8-gpu1ram",
+   "gguf": "candidates/hf-downloads/flint-q8/flint-Q8_0.gguf",
+   "gguf_mib": 40341.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "--fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "parsed",
+   "weights_mib": {
+    "host": 26697.7,
+    "gpu0": 13638.5
+   },
+   "kv_mib": {
+    "gpu0": 1018.5
+   },
+   "compute_mib": {
+    "gpu0": 455.5,
+    "host": 99.5
+   },
+   "log": "/home/sebastian/noevia-work/evals/results/runs/flint-gpu1ram-p1-q8/camp-flint-q8-gpu1ram/server-205817.log"
+  },
+  "camp-gemma4-e4b-q8": {
+   "conf": "camp-gemma4-e4b-q8",
+   "gguf": "candidates/hf-downloads/gemma4-e4b/gemma-4-E4B-it-UD-Q8_K_XL.gguf",
+   "gguf_mib": 8307.9,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "16384",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8307.9
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "camp-q38-27b-q8-f16-nofit": {
+   "conf": "camp-q38-27b-q8-f16-nofit",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-q8/Qwen3.8-27B-Q8_0.gguf",
+   "gguf_mib": 27701.5,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "$EXTRA --fit off",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 13850.8,
+    "gpu1": 13850.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "camp-q38-27b-v31-q4": {
+   "conf": "camp-q38-27b-v31-q4",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2 --min-p 0 --repeat-penalty 1",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8420.6,
+    "gpu1": 8420.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "camp-q38-27b-v31-q6-64-f16": {
+   "conf": "camp-q38-27b-v31-q6-64-f16",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31-q6/Qwen3.8-27B-UD-Q6_K_XL.gguf",
+   "gguf_mib": 24127.1,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "65536",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2 --min-p 0 --repeat-penalty 1",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 12063.5,
+    "gpu1": 12063.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "gemma4-12b": {
+   "conf": "gemma4-12b",
+   "gguf": "models/gemma-4-12b-it-qat-q4_0/gemma-4-12b-it-qat-q4_0.gguf",
+   "gguf_mib": 6652.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3326.3,
+    "gpu1": 3326.3
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "gemma4-26b-a4b": {
+   "conf": "gemma4-26b-a4b",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "gguf_mib": 13770.5,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6885.2,
+    "gpu1": 6885.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "gemma4-26b-a4b-ud": {
+   "conf": "gemma4-26b-a4b-ud",
+   "gguf": "candidates/hf-downloads/gemma4-26b-a4b-ud/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16222.9,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8111.4,
+    "gpu1": 8111.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "gemma4-31b": {
+   "conf": "gemma4-31b",
+   "gguf": "candidates/hf-downloads/gemma4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16486.8,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6687.4,
+    "gpu1": 9799.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4151,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "gemma4-e2b": {
+   "conf": "gemma4-e2b",
+   "gguf": "candidates/hf-downloads/gemma4-e2b/gemma-4-E2B-it-UD-Q8_K_XL.gguf",
+   "gguf_mib": 5038.1,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 5038.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "gemma4-e4b": {
+   "conf": "gemma4-e4b",
+   "gguf": "candidates/hf-downloads/gemma4-e4b/gemma-4-E4B-it-UD-Q8_K_XL.gguf",
+   "gguf_mib": 8307.9,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8307.9
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "glm47-flash": {
+   "conf": "glm47-flash",
+   "gguf": "candidates/hf-downloads/glm47-flash/GLM-4.7-Flash-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16708.5,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8354.2,
+    "gpu1": 8354.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "glm53-rco-152e": {
+   "conf": "glm53-rco-152e",
+   "gguf": "candidates/hf-downloads/glm53-rco-152e/GLM-5.3-Flash-Coder-RCO-152E-Q3_K_M-00001-of-00002.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 36,9 -ub 512 -b 512 --n-cpu-moe 38 -t 16 --no-warmup",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    36.0,
+    9.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "granite42-30b": {
+   "conf": "granite42-30b",
+   "gguf": "candidates/hf-downloads/granite42-30b/granite-4.2-30b-Q4_K_M.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 52,48",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    52.0,
+    48.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "heretic-9b": {
+   "conf": "heretic-9b",
+   "gguf": "candidates/hf-downloads/heretic-9b/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf",
+   "gguf_mib": null,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "ladder-bolt-e4b-q4": {
+   "conf": "ladder-bolt-e4b-q4",
+   "gguf": "candidates/hf-downloads/ladder-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4826.1,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2413.1,
+    "gpu1": 2413.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-bolt-e4b-q5": {
+   "conf": "ladder-bolt-e4b-q5",
+   "gguf": "candidates/hf-downloads/ladder-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q5_K_XL.gguf",
+   "gguf_mib": 5562.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2781.3,
+    "gpu1": 2781.3
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-bolt-e4b-q6": {
+   "conf": "ladder-bolt-e4b-q6",
+   "gguf": "candidates/hf-downloads/ladder-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q6_K_XL.gguf",
+   "gguf_mib": 6922.6,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3461.3,
+    "gpu1": 3461.3
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-bolt-e4b-q8": {
+   "conf": "ladder-bolt-e4b-q8",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf",
+   "gguf_mib": 7813.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3906.7,
+    "gpu1": 3906.7
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-bolt74b-24gb": {
+   "conf": "ladder-bolt74b-24gb",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-74b-24gb/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf",
+   "gguf_mib": 20998.3,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 10499.1,
+    "gpu1": 10499.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-bolt74b-q4": {
+   "conf": "ladder-bolt74b-q4",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-74b/UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf",
+   "gguf_mib": 7.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3.8,
+    "gpu1": 3.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 3947,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-bolt74b-q4-2gpu": {
+   "conf": "ladder-bolt74b-q4-2gpu",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-74b/UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf",
+   "gguf_mib": 7.5,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3.8,
+    "gpu1": 3.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 3947,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-flashnext-iq3xxs": {
+   "conf": "ladder-flashnext-iq3xxs",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "gguf_mib": 44860.7,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 26,22 -b 1024 --n-cpu-moe 42 -t 16 --no-warmup -ctk f16 -ctv f16 -lm mmap",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 24299.5,
+    "gpu1": 20561.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    26.0,
+    22.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-flint-q4": {
+   "conf": "ladder-flint-q4",
+   "gguf": "candidates/hf-downloads/flint/flint-UD-Q4_K_XL.gguf",
+   "gguf_mib": 23894.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 11947.0,
+    "gpu1": 11947.0
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4228,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-flint-q4-2gpu": {
+   "conf": "ladder-flint-q4-2gpu",
+   "gguf": "candidates/hf-downloads/flint/flint-UD-Q4_K_XL.gguf",
+   "gguf_mib": 23894.0,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 11947.0,
+    "gpu1": 11947.0
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4228,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-flint-q8": {
+   "conf": "ladder-flint-q8",
+   "gguf": "candidates/hf-downloads/flint-q8/flint-Q8_0.gguf",
+   "gguf_mib": 40341.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 20170.8,
+    "gpu1": 20170.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-12b-q4": {
+   "conf": "ladder-gemma4-12b-q4",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-12b/gemma-4-12b-it-UD-Q4_K_XL.gguf",
+   "gguf_mib": 7025.2,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3512.6,
+    "gpu1": 3512.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-12b-q6": {
+   "conf": "ladder-gemma4-12b-q6",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-12b/gemma-4-12b-it-UD-Q6_K_XL.gguf",
+   "gguf_mib": 10190.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 5095.0,
+    "gpu1": 5095.0
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-12b-q8": {
+   "conf": "ladder-gemma4-12b-q8",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-12b/gemma-4-12b-it-UD-Q8_K_XL.gguf",
+   "gguf_mib": 13005.6,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6502.8,
+    "gpu1": 6502.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-12b-qat-q4": {
+   "conf": "ladder-gemma4-12b-qat-q4",
+   "gguf": "models/gemma-4-12b-it-qat-q4_0/gemma-4-12b-it-qat-q4_0.gguf",
+   "gguf_mib": 6652.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3326.3,
+    "gpu1": 3326.3
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-12b-qatud-q4": {
+   "conf": "ladder-gemma4-12b-qatud-q4",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-12b-qatud/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 6405.2,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3202.6,
+    "gpu1": 3202.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-26b-qat-q4": {
+   "conf": "ladder-gemma4-26b-qat-q4",
+   "gguf": "models/gemma4-26b-qat/gemma-4-26B_q4_0-it.gguf",
+   "gguf_mib": 13770.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6885.2,
+    "gpu1": 6885.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-26b-qatud-q4": {
+   "conf": "ladder-gemma4-26b-qatud-q4",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-26b-qatud/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 13589.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6794.5,
+    "gpu1": 6794.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4007,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-26b-qatud-q4-2gpu": {
+   "conf": "ladder-gemma4-26b-qatud-q4-2gpu",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-26b-qatud/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 13589.0,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6794.5,
+    "gpu1": 6794.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4007,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-31b-qatud-q4": {
+   "conf": "ladder-gemma4-31b-qatud-q4",
+   "gguf": "candidates/hf-downloads/gemma4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16486.8,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6687.4,
+    "gpu1": 9799.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4151,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-31b-qatud-q4-2gpu": {
+   "conf": "ladder-gemma4-31b-qatud-q4-2gpu",
+   "gguf": "candidates/hf-downloads/gemma4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16486.8,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6687.4,
+    "gpu1": 9799.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4151,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-31b-qatud-q4-2gpu-tensor": {
+   "conf": "ladder-gemma4-31b-qatud-q4-2gpu-tensor",
+   "gguf": "candidates/hf-downloads/gemma4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16486.8,
+   "devices": "both",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2 --model-draft /m/candidates/hf-downloads/gemma4-31b-mtp/mtp-gemma-4-31B-it.gguf",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6687.4,
+    "gpu1": 9799.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-31b-qatud-q4-2gpu-tensor-kvq8": {
+   "conf": "ladder-gemma4-31b-qatud-q4-2gpu-tensor-kvq8",
+   "gguf": "candidates/hf-downloads/gemma4-31b/gemma-4-31B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16486.8,
+   "devices": "both",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "q8_0/q8_0",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --spec-draft-n-max 2 --model-draft /m/candidates/hf-downloads/gemma4-31b-mtp/mtp-gemma-4-31B-it.gguf",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8243.4,
+    "gpu1": 8243.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e2b-q4": {
+   "conf": "ladder-gemma4-e2b-q4",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-e2b/gemma-4-E2B-it-UD-Q4_K_XL.gguf",
+   "gguf_mib": 3037.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 1518.5,
+    "gpu1": 1518.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e2b-q5": {
+   "conf": "ladder-gemma4-e2b-q5",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-e2b/gemma-4-E2B-it-UD-Q5_K_XL.gguf",
+   "gguf_mib": 4095.2,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2047.6,
+    "gpu1": 2047.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e2b-q6": {
+   "conf": "ladder-gemma4-e2b-q6",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-e2b/gemma-4-E2B-it-UD-Q6_K_XL.gguf",
+   "gguf_mib": 4491.9,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2245.9,
+    "gpu1": 2245.9
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e2b-q8": {
+   "conf": "ladder-gemma4-e2b-q8",
+   "gguf": "candidates/hf-downloads/gemma4-e2b/gemma-4-E2B-it-UD-Q8_K_XL.gguf",
+   "gguf_mib": 5038.1,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2519.1,
+    "gpu1": 2519.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e4b-q4": {
+   "conf": "ladder-gemma4-e4b-q4",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-e4b/gemma-4-E4B-it-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4888.8,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2444.4,
+    "gpu1": 2444.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e4b-q5": {
+   "conf": "ladder-gemma4-e4b-q5",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-e4b/gemma-4-E4B-it-UD-Q5_K_XL.gguf",
+   "gguf_mib": 6347.8,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3173.9,
+    "gpu1": 3173.9
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e4b-q6": {
+   "conf": "ladder-gemma4-e4b-q6",
+   "gguf": "candidates/hf-downloads/ladder-gemma4-e4b/gemma-4-E4B-it-UD-Q6_K_XL.gguf",
+   "gguf_mib": 7112.3,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3556.2,
+    "gpu1": 3556.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e4b-q8": {
+   "conf": "ladder-gemma4-e4b-q8",
+   "gguf": "candidates/hf-downloads/gemma4-e4b/gemma-4-E4B-it-UD-Q8_K_XL.gguf",
+   "gguf_mib": 8307.9,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 4153.9,
+    "gpu1": 4153.9
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-gemma4-e4b-qat-q4": {
+   "conf": "ladder-gemma4-e4b-qat-q4",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-1.7b-q4": {
+   "conf": "ladder-lfm3-1.7b-q4",
+   "gguf": "candidates/hf-downloads/ladder-lfm3-1.7b/LFM3-1.7B-Q4_K_M.gguf",
+   "gguf_mib": 1048.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 524.4,
+    "gpu1": 524.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-1.7b-q5": {
+   "conf": "ladder-lfm3-1.7b-q5",
+   "gguf": "candidates/hf-downloads/ladder-lfm3-1.7b/LFM3-1.7B-Q5_K_M.gguf",
+   "gguf_mib": 1200.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 600.2,
+    "gpu1": 600.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-1.7b-q6": {
+   "conf": "ladder-lfm3-1.7b-q6",
+   "gguf": "candidates/hf-downloads/ladder-lfm3-1.7b/LFM3-1.7B-Q6_K.gguf",
+   "gguf_mib": 1361.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 680.8,
+    "gpu1": 680.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-1.7b-q8": {
+   "conf": "ladder-lfm3-1.7b-q8",
+   "gguf": "candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf",
+   "gguf_mib": 1760.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 880.4,
+    "gpu1": 880.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-1.7b-qad-q4": {
+   "conf": "ladder-lfm3-1.7b-qad-q4",
+   "gguf": "candidates/hf-downloads/ladder-lfm3-1.7b/LFM3-1.7B-QAD-Q4_0.gguf",
+   "gguf_mib": 1001.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 500.5,
+    "gpu1": 500.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-omni-2b-q4": {
+   "conf": "ladder-lfm3-omni-2b-q4",
+   "gguf": "candidates/hf-downloads/ladder-lfm3-omni-2b/LFM3-Omni-2B-Q4_K_M.gguf",
+   "gguf_mib": 1048.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 524.4,
+    "gpu1": 524.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-lfm3-omni-2b-q8": {
+   "conf": "ladder-lfm3-omni-2b-q8",
+   "gguf": "candidates/hf-downloads/lfm3-omni-2b/LFM3-Omni-2B-Q8_0.gguf",
+   "gguf_mib": 1760.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 880.4,
+    "gpu1": 880.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-4b-mtp-q4": {
+   "conf": "ladder-qwen35-4b-mtp-q4",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-4b-mtp/Qwen3.5-4B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 2852.1,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 1426.0,
+    "gpu1": 1426.0
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-4b-mtp-q6": {
+   "conf": "ladder-qwen35-4b-mtp-q6",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-4b-mtp/Qwen3.5-4B-UD-Q6_K_XL.gguf",
+   "gguf_mib": 4064.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2032.2,
+    "gpu1": 2032.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-4b-q4": {
+   "conf": "ladder-qwen35-4b-q4",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-4b/Qwen3.5-4B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 2777.2,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 1388.6,
+    "gpu1": 1388.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-4b-q5": {
+   "conf": "ladder-qwen35-4b-q5",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-4b/Qwen3.5-4B-UD-Q5_K_XL.gguf",
+   "gguf_mib": 3100.3,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 1550.2,
+    "gpu1": 1550.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-4b-q6": {
+   "conf": "ladder-qwen35-4b-q6",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-4b/Qwen3.5-4B-UD-Q6_K_XL.gguf",
+   "gguf_mib": 3953.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 1976.8,
+    "gpu1": 1976.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-4b-q8": {
+   "conf": "ladder-qwen35-4b-q8",
+   "gguf": "models/Qwen3.5-4B-UD-Q8_K_XL/Qwen3.5-4B-UD-Q8_K_XL.gguf",
+   "gguf_mib": 5785.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2892.5,
+    "gpu1": 2892.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-9b-mtp-q6": {
+   "conf": "ladder-qwen35-9b-mtp-q6",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-9b-mtp/Qwen3.5-9B-UD-Q6_K_XL.gguf",
+   "gguf_mib": 8571.1,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 4285.6,
+    "gpu1": 4285.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-9b-mtp-q8": {
+   "conf": "ladder-qwen35-9b-mtp-q8",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-9b-mtp/Qwen3.5-9B-UD-Q8_K_XL.gguf",
+   "gguf_mib": 12631.6,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6315.8,
+    "gpu1": 6315.8
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-9b-q4": {
+   "conf": "ladder-qwen35-9b-q4",
+   "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 5850.8,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2925.4,
+    "gpu1": 2925.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-9b-q6": {
+   "conf": "ladder-qwen35-9b-q6",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-9b/Qwen3.5-9B-UD-Q6_K_XL.gguf",
+   "gguf_mib": 8351.3,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 4175.6,
+    "gpu1": 4175.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen35-9b-q8": {
+   "conf": "ladder-qwen35-9b-q8",
+   "gguf": "candidates/hf-downloads/ladder-qwen35-9b/Qwen3.5-9B-UD-Q8_K_XL.gguf",
+   "gguf_mib": 12373.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6186.5,
+    "gpu1": 6186.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen36-35b-q4": {
+   "conf": "ladder-qwen36-35b-q4",
+   "gguf": "candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 21795.0,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 10897.5,
+    "gpu1": 10897.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4171,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen36-35b-q4-2gpu": {
+   "conf": "ladder-qwen36-35b-q4-2gpu",
+   "gguf": "candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 21795.0,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 10897.5,
+    "gpu1": 10897.5
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4171,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen36-35b-q8": {
+   "conf": "ladder-qwen36-35b-q8",
+   "gguf": "candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-Q8_0.gguf",
+   "gguf_mib": 36049.9,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 18025.0,
+    "gpu1": 18025.0
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4175,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen36-35b-q8-2gpu": {
+   "conf": "ladder-qwen36-35b-q8-2gpu",
+   "gguf": "candidates/hf-downloads/ladder-qwen36-mtp/Qwen3.6-35B-A3B-Q8_0.gguf",
+   "gguf_mib": 36049.9,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 18025.0,
+    "gpu1": 18025.0
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4175,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-iq3s": {
+   "conf": "ladder-qwen38-27b-iq3s",
+   "gguf": "candidates/hf-downloads/ladder-qwen38-27b-ista/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
+   "gguf_mib": 11558.5,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 5779.2,
+    "gpu1": 5779.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4287,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-iq3s-2gpu": {
+   "conf": "ladder-qwen38-27b-iq3s-2gpu",
+   "gguf": "candidates/hf-downloads/ladder-qwen38-27b-ista/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
+   "gguf_mib": 11558.5,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 5779.2,
+    "gpu1": 5779.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 4287,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-iq3s-2gpu-tensor": {
+   "conf": "ladder-qwen38-27b-iq3s-2gpu-tensor",
+   "gguf": "candidates/hf-downloads/ladder-qwen38-27b-ista/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
+   "gguf_mib": 11558.5,
+   "devices": "both",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 5779.2,
+    "gpu1": 5779.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-q4": {
+   "conf": "ladder-qwen38-27b-q4",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --fit-target 1024 --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6831.2,
+    "gpu1": 10010.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 8815,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-q4-2gpu": {
+   "conf": "ladder-qwen38-27b-q4-2gpu",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6831.2,
+    "gpu1": 10010.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 8815,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-q4-2gpu-tensor": {
+   "conf": "ladder-qwen38-27b-q4-2gpu-tensor",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "both",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6831.2,
+    "gpu1": 10010.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 8815,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-q4-2gpu-tensor-kvh": {
+   "conf": "ladder-qwen38-27b-q4-2gpu-tensor-kvh",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "both",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6831.2,
+    "gpu1": 10010.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-qwen38-27b-q4-2gpu-tensor-kvq8": {
+   "conf": "ladder-qwen38-27b-q4-2gpu-tensor-kvq8",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "both",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "q8_0/q8_0",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk q8_0 -ctv q8_0 --spec-type draft-mtp --spec-draft-n-max 2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6831.2,
+    "gpu1": 10010.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 8459,
+   "plan": {
+    "gpu0_budget_mib": 10240,
+    "gpu0_plan_mib": 9728,
+    "args": "-sm tensor -ts 9728,14255 --fit-target 6112,1024"
+   },
+   "requested_ts": [
+    9728.0,
+    14255.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-sensenova-loop-9b-q4": {
+   "conf": "ladder-sensenova-loop-9b-q4",
+   "gguf": "candidates/hf-downloads/ladder-sensenova-loop-9b/SenseNova-Loop-9B-Q4_K_M.gguf",
+   "gguf_mib": 5549.1,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2774.6,
+    "gpu1": 2774.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-sensenova-loop-9b-q4-2gpu": {
+   "conf": "ladder-sensenova-loop-9b-q4-2gpu",
+   "gguf": "candidates/hf-downloads/ladder-sensenova-loop-9b/SenseNova-Loop-9B-Q4_K_M.gguf",
+   "gguf_mib": 5549.1,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2774.6,
+    "gpu1": 2774.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-sensenova-loop-9b-q4-2gpu-mtp": {
+   "conf": "ladder-sensenova-loop-9b-q4-2gpu-mtp",
+   "gguf": "candidates/hf-downloads/ladder-sensenova-loop-9b/SenseNova-Loop-9B-Q4_K_M.gguf",
+   "gguf_mib": 5549.1,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2774.6,
+    "gpu1": 2774.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-sensenova-loop-9b-q8": {
+   "conf": "ladder-sensenova-loop-9b-q8",
+   "gguf": "candidates/hf-downloads/ladder-sensenova-loop-9b/SenseNova-Loop-9B-Q8_0.gguf",
+   "gguf_mib": 9344.7,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 4672.4,
+    "gpu1": 4672.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 1313,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-sensenova-loop-9b-q8-2gpu": {
+   "conf": "ladder-sensenova-loop-9b-q8-2gpu",
+   "gguf": "candidates/hf-downloads/ladder-sensenova-loop-9b/SenseNova-Loop-9B-Q8_0.gguf",
+   "gguf_mib": 9344.7,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 4672.4,
+    "gpu1": 4672.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "measured_gpu0_mib_peak": 1313,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-sensenova-loop-9b-q8-2gpu-mtp": {
+   "conf": "ladder-sensenova-loop-9b-q8-2gpu-mtp",
+   "gguf": "candidates/hf-downloads/ladder-sensenova-loop-9b/SenseNova-Loop-9B-Q8_0.gguf",
+   "gguf_mib": 9344.7,
+   "devices": "both",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 4672.4,
+    "gpu1": 4672.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "plan": {
+    "gpu0_budget_mib": 4500,
+    "gpu0_plan_mib": 3988,
+    "args": "-sm layer --fit-target 11852,1024"
+   },
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-a-old-ub512": {
+   "conf": "ladder-vkprod-a-old-ub512",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 512 -b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-a2-old-ub1024": {
+   "conf": "ladder-vkprod-a2-old-ub1024",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 1024 -b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-b-old-ub2048": {
+   "conf": "ladder-vkprod-b-old-ub2048",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 2048 -b 8192 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-c-new-ub512": {
+   "conf": "ladder-vkprod-c-new-ub512",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 512 -b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-c2-new-ub1024": {
+   "conf": "ladder-vkprod-c2-new-ub1024",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 1024 -b 2048 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-d-new-ub2048": {
+   "conf": "ladder-vkprod-d-new-ub2048",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 2048 -b 8192 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "ladder-vkprod-e-new-ub4096": {
+   "conf": "ladder-vkprod-e-new-ub4096",
+   "gguf": "models/gemma-4-E4B-it-qat-UD-Q4_K_XL/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+   "gguf_mib": 4020.4,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ub 4096 -b 8192 -ctk f16 -ctv f16",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2010.2,
+    "gpu1": 2010.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "lfm3-1.7b": {
+   "conf": "lfm3-1.7b",
+   "gguf": "candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf",
+   "gguf_mib": 1760.7,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 1760.7
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "lfm3-1.7b-kvg1": {
+   "conf": "lfm3-1.7b-kvg1",
+   "gguf": "candidates/hf-downloads/lfm3-1.7b/LFM3-1.7B-Q8_0.gguf",
+   "gguf_mib": 1760.7,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 0,1 -ot .*=SYCL0",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 0.0,
+    "gpu1": 1760.7
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    0.0,
+    1.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "muse-glimmer-30b": {
+   "conf": "muse-glimmer-30b",
+   "gguf": "candidates/hf-downloads/muse-glimmer-30b/Muse-Glimmer-30B-UD-Q6_K_XL.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 52,48",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    52.0,
+    48.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "nanbeige43-33b": {
+   "conf": "nanbeige43-33b",
+   "gguf": "candidates/hf-downloads/nanbeige43-33b/Nanbeige_Nanbeige4.3-33B-Q4_K_M.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 52,48",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    52.0,
+    48.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "nemotron-bolt-74b": {
+   "conf": "nemotron-bolt-74b",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-74b/UD-Q4_K_XL/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q4_K_XL-00001-of-00003.gguf",
+   "gguf_mib": 7.5,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 72,16 -ub 2048 -b 2048 -ctk f16 -ctv f16 --n-cpu-moe 52 -t 16 --no-warmup",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 6.1,
+    "gpu1": 1.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    72.0,
+    16.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "nemotron-bolt-e4b": {
+   "conf": "nemotron-bolt-e4b",
+   "gguf": "candidates/hf-downloads/nemotron-bolt-e4b/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q8_K_XL.gguf",
+   "gguf_mib": 7813.4,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 7813.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "nemotron-dory-4b": {
+   "conf": "nemotron-dory-4b",
+   "gguf": "candidates/hf-downloads/nemotron-dory-4b/NVIDIA-Nemotron-Labs-Dory1.0-4B-Q5_K_M.gguf",
+   "gguf_mib": 3503.1,
+   "devices": "0",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "--override-kv dory.num_loops=int:2",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 3503.1
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "nemotron-lightning-30b": {
+   "conf": "nemotron-lightning-30b",
+   "gguf": "candidates/hf-downloads/nemotron-lightning-30b/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_XL.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 55,45",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    55.0,
+    45.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "ornith-122b": {
+   "conf": "ornith-122b",
+   "gguf": "candidates/hf-downloads/ornith-1.5-122b-q3/UD-Q3_K_XL/Ornith-1.5-122B-UD-Q3_K_XL-00001-of-00003.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 36,13 -ub 2048 -b 2048 -ctk f16 -ctv f16 --n-cpu-moe 29 -t 16 --no-warmup",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    36.0,
+    13.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  },
+  "q35-9b": {
+   "conf": "q35-9b",
+   "gguf": "models/Qwen3.5-9B-UD-Q4_K_XL/Qwen3.5-9B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 5850.8,
+   "devices": "1",
+   "split_mode": "none",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 2925.4,
+    "gpu1": 2925.4
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "q36-35b-a3b": {
+   "conf": "q36-35b-a3b",
+   "gguf": "models/qwen36/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 21324.6,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 10662.3,
+    "gpu1": 10662.3
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "q38-27b": {
+   "conf": "q38-27b",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16745.7,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8372.9,
+    "gpu1": 8372.9
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "q38-27b-v31": {
+   "conf": "q38-27b-v31",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 3 --min-p 0 --repeat-penalty 1",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8420.6,
+    "gpu1": 8420.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "q38-27b-v31-lctx": {
+   "conf": "q38-27b-v31-lctx",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "131072",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 3 --min-p 0 --repeat-penalty 1",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8420.6,
+    "gpu1": 8420.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "q38-27b-v31-prod": {
+   "conf": "q38-27b-v31-prod",
+   "gguf": "candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf",
+   "gguf_mib": 16841.3,
+   "devices": "01",
+   "split_mode": "tensor",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": true,
+   "extra": "-ub 1024 -b 2048 -fa on -ctk f16 -ctv f16 --spec-type draft-mtp --spec-draft-n-max 3 --min-p 0 --repeat-penalty 1",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 8420.6,
+    "gpu1": 8420.6
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "qwen3.8-flash-next-iq3xxs": {
+   "conf": "qwen3.8-flash-next-iq3xxs",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "gguf_mib": 44860.7,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 26,22 -ub 1024 -b 1024 --n-cpu-moe 42 -t 16 --no-warmup --min-p 0 --repeat-penalty 1",
+   "status": "estimated",
+   "weights_mib": {
+    "gpu0": 24299.5,
+    "gpu1": 20561.2
+   },
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    26.0,
+    22.0
+   ],
+   "note": "Estimate: GGUF file size split by the requested split ratio (even split if none). The ladder keeps no 'buffer size' lines for this conf, so real per-device bytes (and any spill to RAM) are unknown."
+  },
+  "qwen3.8-flash-next-q4": {
+   "conf": "qwen3.8-flash-next-q4",
+   "gguf": "candidates/hf-downloads/qwen3.8-flash-next-q4/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf",
+   "gguf_mib": null,
+   "devices": "01",
+   "split_mode": "layer",
+   "ctx": "32768",
+   "kv_type": "f16/f16",
+   "mtp": false,
+   "extra": "-ts 26,22 -ub 1024 -b 1024 --n-cpu-moe 42 -t 16 --no-warmup --min-p 0 --repeat-penalty 1",
+   "status": "no-placement-lines",
+   "weights_mib": {},
+   "kv_mib": {},
+   "compute_mib": {},
+   "log": null,
+   "requested_ts": [
+    26.0,
+    22.0
+   ],
+   "note": "No 'buffer size' lines in the kept server log (ladder logs keep a filtered view), so per-device weights/KV are not known. Shown: file size, split mode, context and measured GPU0 peak where available."
+  }
+ }
+}

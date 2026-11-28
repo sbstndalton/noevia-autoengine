@@ -1,0 +1,14 @@
+#!/bin/bash
+# evalq: timeout=7200 est=55 idle=6600 lock=yes containers=eval-srv-ladder-speed5-fn262k-p
+# r5-p best config: sched timeline at 49152 + depth 194560 (priority #1), 64 decode tokens.
+set -euo pipefail
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e LLAMA_MOE_CACHE_DEV_MIB=9200,5600 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e LLAMA_MOE_CACHE_LOG_EVERY=960 -e GGML_SCHED_TIMELINE=4"
+ARGS="--cpu-moe --moe-cache-mib 14800 --moe-cache-cpu-share 1.0 -ts 50,50 -t 16 -b 2048 -ub 1024"
+TIMING_SIZES="49152 194560" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=3000 SPEED5_CONTINUE_ON_ERR=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-p fn262k-p-tld \
+  "best-tl|$C0|$ARGS|llama_moe_cache|miss_layers"
+L=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-p/timing-fn262k-p-tld-best-tl/server.log
+grep -E "sched_timeline: .*rows=[2-6] " "$L" | tail -n 8 || true
+grep -E "sched_timeline_splits: .*rows=[2-6] " "$L" | tail -n 2 | cut -c1-1500 || true
+grep -E "llama_moe_cache: ubatch <= 8" "$L" | tail -n 4 || true

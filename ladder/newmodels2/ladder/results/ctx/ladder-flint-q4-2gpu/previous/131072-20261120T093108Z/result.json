@@ -1,0 +1,101 @@
+{
+ "conf": "ladder-flint-q4-2gpu",
+ "ctx": 131072,
+ "native_max": 262144,
+ "kv_location": "gpu",
+ "kv_type": "f16",
+ "loaded": true,
+ "status": "fail",
+ "reason": "cut off (the answer hit the 8192-token cap with 0 of 10 needles given; no visible answer began)",
+ "n_needles": 10,
+ "recalled": 0,
+ "mock": false,
+ "retried": "",
+ "note": "img=autoengine-llama:5f60181-master gguf=candidates/hf-downloads/flint/flint-UD-Q4_K_XL.gguf reasoning=on extra=[-b 2048 --fit on --threads 8 --threads-batch 16 -ctk f16 -ctv f16]",
+ "load_s": 22.0,
+ "started": "2026-11-18T15:18:51Z",
+ "server_n_ctx": 131072,
+ "target_tokens": 117964,
+ "max_tokens": 8192,
+ "corpus_sha256": "9007d7f3a76dd9da9de35fe9494198316b6fc75d6477595ccb0a644d17d34ddd",
+ "prompt_tokens_planned": 115775,
+ "corpus_repeats": 0.25,
+ "prompt_sha256": "9a24ec906f929e5215c21401ed29d77a4ec9b47010d97960d93b0acfd0318de6",
+ "depths": [
+  0.052,
+  0.153,
+  0.271,
+  0.392,
+  0.479,
+  0.558,
+  0.628,
+  0.729,
+  0.819,
+  0.932
+ ],
+ "prompt_tokens": 115777,
+ "completion_tokens": 8192,
+ "first_answer_s": null,
+ "first_reasoning_s": 770.9738350170082,
+ "wall_s": 1109.9,
+ "prefill_tps": 150.2200215931112,
+ "decode_tps": 24.166081585995478,
+ "prompt_n": 115777,
+ "prompt_ms": 770716.172,
+ "cache_n": 0,
+ "predicted_n": 8192,
+ "finish_reason": "length",
+ "cut_off": true,
+ "reasoning_chars": 34494,
+ "per_needle": [
+  [
+   0.052,
+   false
+  ],
+  [
+   0.153,
+   false
+  ],
+  [
+   0.271,
+   false
+  ],
+  [
+   0.392,
+   false
+  ],
+  [
+   0.479,
+   false
+  ],
+  [
+   0.558,
+   false
+  ],
+  [
+   0.628,
+   false
+  ],
+  [
+   0.729,
+   false
+  ],
+  [
+   0.819,
+   false
+  ],
+  [
+   0.932,
+   false
+  ]
+ ],
+ "gpu_vram_peak_mib": 19571.828125,
+ "gpu_vram_resident_mib": 19571.828125,
+ "gpu_system_peak_mib": 391.5390625,
+ "container_anon_peak_mib": 808.8671875,
+ "host_memavail_min_gb": 42.9,
+ "spilled": "no",
+ "answer": "",
+ "error": null,
+ "finished": "2026-11-18T15:37:24Z"
+}

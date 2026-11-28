@@ -1,0 +1,29 @@
+#!/bin/bash
+# evalq: timeout=5400 est=45 idle=4800 lock=yes containers=eval-srv-ladder-speed5-fn262k-v
+# Flash-Next 262K f16 KV + OMP active: (1) SYCL gate for fixed IQ2/IQ3 SLM (GGML_SYCL_MOE_IQ_SLM=1);
+# (2) 49,152-token A/B of r5-q base -> r5-r CPU fused -> r5-s async -> r5-v IQ_SLM+MMVY4 -> mtp40k -> nmax3 (EARLY_ABORT=1).
+set -euo pipefail
+IMG=autoengine-llama:5f60181-speed-r5-v
+echo "=== Gate: SYCL test-backend-ops MUL_MAT_ID with FIXED GGML_SYCL_MOE_IQ_SLM=1 + MMV_Y=4 ==="
+docker run --rm --device=/dev/dri --group-add 993 --group-add 44 \
+  -e GGML_SYCL_MMID_MMVQ_MAX_TOKENS=5 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_SYCL_MOE_MMV_Y=4 \
+  -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 \
+  --entrypoint /app/test-backend-ops "$IMG" \
+  test -b SYCL0 -o MUL_MAT_ID -p "type_a=(iq2_xxs|iq2_xs|iq2_s|iq3_xxs|iq3_s|q2_0|iq4_nl)"
+
+SEED=/m/b50-scratch/speed5/flashnext-0300-hot.tsv
+C0="-e GGML_SYCL_INDEXER_DPAS=1 -e GGML_SYCL_INDEXER_TILED=0 -e GGML_SYCL_GDN_COLS=0 -e GGML_SYCL_MOE_IQ3_SLM=1 -e GGML_CPU_MMID_MAYA=1 -e LLAMA_MOE_CACHE_DEV_MIB=7400,3800 -e LLAMA_MOE_CACHE_SEED=$SEED -e LLAMA_MOE_CACHE_PIN_FRAC=0.60 -e LLAMA_MOE_CACHE_NEG_SLOT=1 -e LLAMA_MOE_CACHE_SORT_SEED=1 -e LLAMA_MOE_CACHE_ADAPT_EVERY=8 -e LLAMA_MOE_CACHE_ADAPT_SWAPS=2 -e LLAMA_MOE_CACHE_ADAPT_GAIN=1.25 -e LLAMA_MOE_CACHE_PREFETCH=1 -e OMP_WAIT_POLICY=active"
+A="--cpu-moe --moe-cache-mib 11200 --moe-cache-cpu-share 1.0 -ts 50,50 -b 2048 -ub 1024 -t 4 -tb 16 -ctk f16 -ctv f16 -ctkd f16 -ctvd f16"
+TIMING_SIZES="49152" SPEED5_RUNS=1 CAPTURE_TOKENS=64 REQUIRE_DRAFT=1 SPEED5_REQUEST_TIMEOUT=1800 EARLY_ABORT=1 \
+  bash "$HOME/noevia-work/wt/speed-ideas-5/tools/speed5-screen.sh" ladder-speed5-fn262k-v fn-f16-r5v \
+  "base-r5q|$C0 -e GGML_CPU_MMID_GLU_FUSED=0 -e GGML_SYCL_ASYNC_EVENT_WAIT=0 -e GGML_SYCL_ASYNC_H2D=0 -e GGML_SYCL_MOE_IQ_SLM=0 -e GGML_SYCL_MOE_MMV_Y=1 -e GGML_SYCL_FA_DPAS_F16=0 -e GGML_SCHED_TIMELINE=16|$A|sycl-gdn-blocked||base" \
+  "r5r-cpufused|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=0 -e GGML_SYCL_ASYNC_H2D=0 -e GGML_SYCL_MOE_IQ_SLM=0 -e GGML_SYCL_MOE_MMV_Y=1 -e GGML_SYCL_FA_DPAS_F16=0 -e GGML_SCHED_TIMELINE=16|$A|sycl-gdn-blocked|cpu-mmid-glu-fused|decode" \
+  "r5s-async|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=0 -e GGML_SYCL_MOE_MMV_Y=1 -e GGML_SYCL_FA_DPAS_F16=0 -e GGML_SCHED_TIMELINE=16|$A|sycl-gdn-blocked|sycl-async-h2d|decode" \
+  "r5v-slm-mmvy4|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=4 -e GGML_SYCL_FA_DPAS_F16=1 -e GGML_SCHED_TIMELINE=16|$A|sycl-gdn-blocked|sycl-moe-iq-slm|decode" \
+  "r5v-mtp40k|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=4 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=40960 -e GGML_SCHED_TIMELINE=16|$A|MTP draft head trimmed|sycl-moe-iq-slm|decode" \
+  "r5v-nmax3|$C0 -e GGML_CPU_MMID_GLU_FUSED=1 -e GGML_SYCL_ASYNC_EVENT_WAIT=1 -e GGML_SYCL_ASYNC_H2D=1 -e GGML_SYCL_MOE_IQ_SLM=1 -e GGML_SYCL_MOE_MMV_Y=4 -e GGML_SYCL_FA_DPAS_F16=1 -e LLAMA_MTP_DRAFT_VOCAB=40960 -e GGML_SCHED_TIMELINE=16|$A --spec-draft-n-max 3|MTP draft head trimmed|sycl-moe-iq-slm|decode"
+RES=/srv/noevia-models/b50-scratch/speed5/results/ladder-speed5-fn262k-v
+for a in base-r5q r5r-cpufused r5s-async r5v-slm-mmvy4 r5v-mtp40k r5v-nmax3; do
+  echo "=== TL $a ==="
+  grep -hE "sched_timeline: sched=(2|4) rows=[1-6] |statistics        draft-mtp:|\[sycl-async|\[sycl-moe-|\[fattn-dpas-f16|\[cpu-mmid-glu" "$RES/timing-fn-f16-r5v-$a/server.log" "$RES/timing-fn-f16-r5v-$a/server-early.log" 2>/dev/null | tail -n 8 || true
+done
