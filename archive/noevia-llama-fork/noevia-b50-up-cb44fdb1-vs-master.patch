@@ -1,0 +1,1002 @@
+diff --git a/examples/sycl/build.sh b/examples/sycl/build.sh
+index dc9e44a8e..c3017b6c5 100755
+--- a/examples/sycl/build.sh
++++ b/examples/sycl/build.sh
+@@ -4,55 +4,87 @@
+ #  SPDX-License-Identifier: MIT
+ 
+ print_usage() {
+-    echo "Usage: ./build.sh [fp32|fp16] [ssl|nossl] [--help]"
++    echo "Usage: ./build.sh [fp32|fp16] [ssl|no-ssl] [no-xmx] [--aot aot_flags] [--help]"
+     echo ""
+     echo "Options:"
+     echo "  fp32    Build with FP32 precision (default)"
+     echo "  fp16    Build with FP16 precision (faster for long-prompt inference)"
+     echo "  ssl     Build with OpenSSL (default)"
+-    echo "  nossl   Build without OpenSSL"
++    echo "  no-ssl  Build without OpenSSL"
++    echo "  no-xmx  Disable XMX (DPAS) support"
++    echo "  --aot   Set SYCL AOT device architecture, e.g. arl-h,acm-g10,bmg-g21 or bmg-g21"
+     echo "  --help  Print this help message"
+ }
+ 
+ PRECISION=fp32
+ SSL=ON
++AOT_FLAGS=""
++SYCL_SUPPORT_XMX=ON
+ 
+-for arg in "$@"; do
+-    case "$arg" in
++while [[ $# -gt 0 ]]; do
++    case "$1" in
+         --help)
+             print_usage
+             exit 0
+             ;;
+         fp32|fp16)
+-            PRECISION="$arg"
++            PRECISION="$1"
++            shift
+             ;;
+         ssl)
+             SSL=ON
++            shift
+             ;;
+-        nossl)
++        no-ssl)
+             SSL=OFF
++            shift
++            ;;
++        no-xmx)
++            SYCL_SUPPORT_XMX=OFF
++            shift
++            ;;
++        --aot)
++            if [[ $# -lt 2 || "$2" == --* ]]; then
++                echo "Error: --aot requires aot_flags"
++                print_usage
++                exit 1
++            fi
++            AOT_FLAGS="$2"
++            shift 2
+             ;;
+         *)
+-            echo "Error: unknown option '$arg'"
++            echo "Error: unknown option '$1'"
+             print_usage
+             exit 1
+             ;;
+     esac
+ done
+ 
++AOT_OPTION=()
++if [[ -n "$AOT_FLAGS" ]]; then
++    AOT_OPTION=("-DGGML_SYCL_DEVICE_ARCH=$AOT_FLAGS")
++fi
++
+ mkdir -p build
+ cd build
+ source /opt/intel/oneapi/setvars.sh
+ 
+ if [ "$PRECISION" = "fp16" ]; then
+     #for FP16
+-    echo "cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DGGML_SYCL_F16=ON -DLLAMA_OPENSSL=$SSL # faster for long-prompt inference
+-"
+-    cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DGGML_SYCL_F16=ON -DLLAMA_OPENSSL="$SSL" # faster for long-prompt inference
++    printf 'cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DGGML_SYCL_F16=ON -DGGML_SYCL_SUPPORT_XMX=%s -DLLAMA_OPENSSL=%s' "$SYCL_SUPPORT_XMX" "$SSL"
++    if [[ ${#AOT_OPTION[@]} -gt 0 ]]; then
++        printf ' %s' "${AOT_OPTION[@]}"
++    fi
++    echo " # faster for long-prompt inference"
++    cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DGGML_SYCL_F16=ON -DGGML_SYCL_SUPPORT_XMX="$SYCL_SUPPORT_XMX" -DLLAMA_OPENSSL="$SSL" "${AOT_OPTION[@]}" # faster for long-prompt inference
+ else
+     #for FP32
+-    echo "cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DLLAMA_OPENSSL=$SSL"
+-    cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DLLAMA_OPENSSL="$SSL"
++    printf 'cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DGGML_SYCL_SUPPORT_XMX=%s -DLLAMA_OPENSSL=%s' "$SYCL_SUPPORT_XMX" "$SSL"
++    if [[ ${#AOT_OPTION[@]} -gt 0 ]]; then
++        printf ' %s' "${AOT_OPTION[@]}"
++    fi
++    echo
++    cmake .. -DGGML_SYCL=ON -DCMAKE_C_COMPILER=icx -DCMAKE_CXX_COMPILER=icpx -DGGML_SYCL_SUPPORT_XMX="$SYCL_SUPPORT_XMX" -DLLAMA_OPENSSL="$SSL" "${AOT_OPTION[@]}"
+ fi
+ 
+ #build example/main
+@@ -62,5 +94,6 @@ fi
+ #cmake --build . --config Release --target llama-bench
+ 
+ #build all binary
+-echo "cmake --build . --config Release -j$((($(nproc)+1)/2)) -v"
+-cmake --build . --config Release -j$((($(nproc)+1)/2)) -v
++BUILD_JOBS=$((($(nproc) + 1) / 2))
++echo "cmake --build . --config Release -j$BUILD_JOBS -v"
++cmake --build . --config Release -j"$BUILD_JOBS" -v
+diff --git a/examples/sycl/win-build-sycl.bat b/examples/sycl/win-build-sycl.bat
+index 4b3906a63..eac95ece0 100644
+--- a/examples/sycl/win-build-sycl.bat
++++ b/examples/sycl/win-build-sycl.bat
+@@ -6,6 +6,8 @@
+ SET "PRECISION=fp32"
+ SET "SSL=ON"
+ SET "OPENSSL_OPTION="
++SET "AOT_OPTION="
++SET "XMX_OPTION="
+ 
+ :PARSE_ARGS
+ IF "%~1"=="" GOTO ARGS_DONE
+@@ -13,7 +15,9 @@ IF /I "%~1"=="--help" GOTO HELP
+ IF /I "%~1"=="fp32" GOTO ARG_FP32
+ IF /I "%~1"=="fp16" GOTO ARG_FP16
+ IF /I "%~1"=="ssl" GOTO ARG_SSL
+-IF /I "%~1"=="nossl" GOTO ARG_NOSSL
++IF /I "%~1"=="no-ssl" GOTO ARG_NO_SSL
++IF /I "%~1"=="no-xmx" GOTO ARG_NO_XMX
++IF /I "%~1"=="--aot" GOTO ARG_AOT
+ GOTO INVALID_ARG
+ 
+ :ARG_FP32
+@@ -29,11 +33,23 @@ SET "SSL=ON"
+ SET "OPENSSL_OPTION="
+ GOTO NEXT_ARG
+ 
+-:ARG_NOSSL
++:ARG_NO_SSL
+ SET "SSL=OFF"
+ SET "OPENSSL_OPTION=-DLLAMA_OPENSSL=OFF"
+ GOTO NEXT_ARG
+ 
++:ARG_NO_XMX
++SET "XMX_OPTION=-DGGML_SYCL_SUPPORT_XMX=OFF"
++GOTO NEXT_ARG
++
++:ARG_AOT
++IF "%~2"=="" GOTO MISSING_AOT
++SET "AOT_VALUE=%~2"
++IF "%AOT_VALUE:~0,2%"=="--" GOTO MISSING_AOT
++SET "AOT_OPTION=-DGGML_SYCL_DEVICE_ARCH=%~2"
++SHIFT
++GOTO NEXT_ARG
++
+ :NEXT_ARG
+ SHIFT
+ GOTO PARSE_ARGS
+@@ -45,15 +61,22 @@ GOTO PRINT_USAGE
+ :INVALID_ARG
+ SET "ARG_ERROR=1"
+ echo Error: unknown option '%~1'
++GOTO PRINT_USAGE
++
++:MISSING_AOT
++SET "ARG_ERROR=1"
++echo Error: --aot requires aot_flags
+ 
+ :PRINT_USAGE
+-echo Usage: win-build-sycl.bat [fp32^|fp16] [ssl^|nossl] [--help]
++echo Usage: win-build-sycl.bat [fp32^|fp16] [ssl^|no-ssl] [no-xmx] [--aot aot_flags] [--help]
+ echo.
+ echo Options:
+ echo   fp32      Build with FP32 precision ^(default^)
+ echo   fp16      Build with FP16 precision ^(faster for long-prompt inference^)
+ echo   ssl       Build with BoringSSL ^(default^)
+-echo   nossl     Build without BoringSSL
++echo   no-ssl    Build without BoringSSL
++echo   no-xmx    Disable XMX ^(DPAS^) support
++echo   --aot     Set SYCL AOT device architecture, e.g. arl-h,acm-g10,bmg-g21 or bmg-g21
+ echo   --help    Print this help message
+ IF "%ARG_ERROR%"=="1" exit /B 1
+ exit /B 0
+@@ -70,10 +93,10 @@ if %errorlevel% neq 0 goto ERROR
+ IF /I "%PRECISION%"=="fp16" (
+     ::  for FP16
+     ::  faster for long-prompt inference
+-    cmake -G "MinGW Makefiles" .. -DLLAMA_BUILD_BORINGSSL=%SSL% %OPENSSL_OPTION% -DGGML_SYCL=ON -DCMAKE_CXX_COMPILER=icx -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DGGML_SYCL_F16=ON
++    cmake -G "MinGW Makefiles" .. -DLLAMA_BUILD_BORINGSSL=%SSL% %OPENSSL_OPTION% -DGGML_SYCL=ON %XMX_OPTION% %AOT_OPTION% -DCMAKE_CXX_COMPILER=icx -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DGGML_SYCL_F16=ON
+ ) ELSE (
+     ::  for FP32
+-    cmake -G "Ninja" .. -DLLAMA_BUILD_BORINGSSL=%SSL% %OPENSSL_OPTION% -DGGML_SYCL=ON -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=icx -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release
++    cmake -G "Ninja" .. -DLLAMA_BUILD_BORINGSSL=%SSL% %OPENSSL_OPTION% -DGGML_SYCL=ON %XMX_OPTION% %AOT_OPTION% -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=icx -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release
+ )
+ if %errorlevel% neq 0 goto ERROR
+ 
+diff --git a/ggml/src/ggml-sycl/CMakeLists.txt b/ggml/src/ggml-sycl/CMakeLists.txt
+index 35d36e583..8312a8305 100644
+--- a/ggml/src/ggml-sycl/CMakeLists.txt
++++ b/ggml/src/ggml-sycl/CMakeLists.txt
+@@ -221,7 +221,7 @@ if (GGML_SYCL_TARGET STREQUAL "INTEL")
+     if (NOT GGML_SYCL_DEVICE_ARCH)
+         target_link_options(ggml-sycl PRIVATE -Xs -ze-intel-greater-than-4GB-buffer-required)
+     else()
+-        message(STATUS "Skipping -ze-intel-greater-than-4GB-buffer-required for spir64_gen AOT")
++        message(STATUS "spir64_gen AOT: -ze-intel-greater-than-4GB-buffer-required passed to ocloc")
+     endif()
+ 
+     # Link against Intel oneMKL
+@@ -251,7 +251,7 @@ if (GGML_SYCL_DEVICE_ARCH)
+     target_compile_options(
+         ggml-sycl PRIVATE
+         -fsycl-targets=spir64_gen
+-        "SHELL:-Xsycl-target-backend=spir64_gen \"-device ${GGML_SYCL_DEVICE_ARCH}\""
++        "SHELL:-Xsycl-target-backend=spir64_gen \"-device ${GGML_SYCL_DEVICE_ARCH} -options -ze-intel-greater-than-4GB-buffer-required\""
+     )
+ 
+     # Pass through parallel job (process) count for parallelising the
+@@ -266,7 +266,7 @@ if (GGML_SYCL_DEVICE_ARCH)
+     target_link_options(
+         ggml-sycl PRIVATE
+         -fsycl-targets=spir64_gen
+-        "SHELL:-Xsycl-target-backend=spir64_gen \"-device ${GGML_SYCL_DEVICE_ARCH}\""
++        "SHELL:-Xsycl-target-backend=spir64_gen \"-device ${GGML_SYCL_DEVICE_ARCH} -options -ze-intel-greater-than-4GB-buffer-required\""
+         -fsycl-max-parallel-link-jobs=${GGML_SYCL_MAX_PARALLEL_LINK_JOBS}
+     )
+ 
+diff --git a/ggml/src/ggml-sycl/common.hpp b/ggml/src/ggml-sycl/common.hpp
+index 99da9713e..f46e79784 100644
+--- a/ggml/src/ggml-sycl/common.hpp
++++ b/ggml/src/ggml-sycl/common.hpp
+@@ -237,9 +237,9 @@ typedef sycl::float2 dfloat2;
+ 
+ #define MMVQ_MAX_BATCH_SIZE  8
+ 
+-#if defined(__INTEL_LLVM_COMPILER) && __has_include(<sycl/ext/intel/esimd/xmx/dpas.hpp>)
++#if defined(GGML_SYCL_SUPPORT_XMX) && defined(__INTEL_LLVM_COMPILER) && __has_include(<sycl/ext/intel/esimd/xmx/dpas.hpp>)
+ #    define GGML_SYCL_MMVQ_HAS_XMX
+-#endif // __INTEL_LLVM_COMPILER
++#endif // GGML_SYCL_SUPPORT_XMX && __INTEL_LLVM_COMPILER
+ 
+ // default of the most columns the XMX mul_mat_vec_q handles (GGML_SYCL_XMX_MAX_COLS), wider batches use other kernels
+ #define GGML_SYCL_XMX_MAX_COLS_DEFAULT 80
+diff --git a/ggml/src/ggml-sycl/esimd.hpp b/ggml/src/ggml-sycl/esimd.hpp
+index 85cc93e21..568173e7a 100644
+--- a/ggml/src/ggml-sycl/esimd.hpp
++++ b/ggml/src/ggml-sycl/esimd.hpp
+@@ -2,11 +2,14 @@
+ #define GGML_SYCL_ESIMD_HPP
+ 
+ #include <sycl/ext/intel/esimd.hpp>
+-#include <sycl/ext/intel/esimd/xmx/dpas.hpp>
+ #include <sycl/ext/intel/experimental/grf_size_properties.hpp>
+ 
+ #include "common.hpp"
+ 
++#ifdef GGML_SYCL_MMVQ_HAS_XMX
++#include <sycl/ext/intel/esimd/xmx/dpas.hpp>
++#endif
++
+ namespace ggml_sycl_esimd {
+ 
+ constexpr int GGML_SYCL_DMMV_ESIMD_WG_SIZE = 4;
+@@ -586,6 +589,7 @@ template <> struct esimd_reorder_q_traits<GGML_TYPE_Q6_K> {
+     }
+ };
+ 
++
+ //
+ // Multi-column mul_mat_vec for reordered K-quant weights on the XMX engines (int8 DPAS).
+ // A thread owns 16 weight rows (B operand, one dword is 4 weights of a row), the q8_1 activation
+@@ -1024,6 +1028,7 @@ template <typename T, int NC, bool FUSED> constexpr int xmx_grf() {
+     return FUSED || NC >= T::nc_wide ? 256 : 128;
+ }
+ 
++#ifdef GGML_SYCL_MMVQ_HAS_XMX
+ // One DPAS of a block of RC columns: the int32 products of the weights B and the activations A, as float and scaled
+ // per weight row. Every quant type sums one or two of these per group of 32.
+ template <int RC, int NT>
+@@ -1394,6 +1399,8 @@ static void xmx_mul_mat_ncols(const void *    vx,
+     }
+ }
+ 
++#endif // GGML_SYCL_MMVQ_HAS_XMX
++
+ } // namespace ggml_sycl_esimd
+ 
+ #endif // GGML_SYCL_ESIMD_HPP
+diff --git a/ggml/src/ggml-sycl/fusion.cpp b/ggml/src/ggml-sycl/fusion.cpp
+index 9b553829b..4ae0ecb67 100644
+--- a/ggml/src/ggml-sycl/fusion.cpp
++++ b/ggml/src/ggml-sycl/fusion.cpp
+@@ -137,6 +137,13 @@ bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializ
+         GGML_ASSERT(rms_norm->src[0]->type == GGML_TYPE_F32);
+         GGML_ASSERT(rms_norm->type == GGML_TYPE_F32);
+ 
++        // a 2-input rms_norm carries its weight in src[1]; the fused kernel only models the
++        // 1-input form, so decline anything else (the unfused path handles it).
++        // null-check instead of n_src: this ggml revision has no n_src member
++        if (rms_norm->src[1] != nullptr) {
++            return false;
++        }
++
+         if (mul->src[0]->type != GGML_TYPE_F32 ||
+             mul->src[1]->type != GGML_TYPE_F32 ||
+             mul->type != GGML_TYPE_F32) {
+@@ -179,6 +186,58 @@ bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializ
+         return true;
+     }
+ 
++    // Residual add BEFORE the norm - the tensor-parallel allreduce epilogue shape
++    // {ADD(residual), RMS_NORM, MUL(weight)}. The rms_norm+mul(+add) case above normalizes first and
++    // cannot match this order.
++    if (ops.size() == 3 && ops.begin()[0] == GGML_OP_ADD && ops.begin()[1] == GGML_OP_RMS_NORM &&
++        ops.begin()[2] == GGML_OP_MUL) {
++        const ggml_tensor * add      = cgraph->nodes[node_idx];
++        const ggml_tensor * rms_norm = cgraph->nodes[node_idx + 1];
++        const ggml_tensor * mul      = cgraph->nodes[node_idx + 2];
++
++        GGML_ASSERT(rms_norm->src[0]->type == GGML_TYPE_F32);
++        GGML_ASSERT(rms_norm->type == GGML_TYPE_F32);
++
++        if (add->src[0]->type != GGML_TYPE_F32 || add->src[1]->type != GGML_TYPE_F32 ||
++            add->type != GGML_TYPE_F32) {
++            return false;
++        }
++
++        // the fused kernel indexes both addends as full rows and does not broadcast either
++        if (!ggml_are_same_shape(add->src[0], add) || !ggml_are_same_shape(add->src[1], add)) {
++            return false;
++        }
++
++        if (mul->src[0]->type != GGML_TYPE_F32 || mul->src[1]->type != GGML_TYPE_F32 ||
++            mul->type != GGML_TYPE_F32) {
++            return false;
++        }
++
++        const ggml_tensor * mul_w = (mul->src[0] == rms_norm) ? mul->src[1] : mul->src[0];
++        // the fused kernel indexes the weight as mul[col], so it must span ncols contiguously
++        if (mul_w->ne[0] != rms_norm->ne[0] || mul_w->nb[0] != ggml_type_size(mul_w->type)) {
++            return false;
++        }
++
++        if (!ggml_is_contiguous_rows(add) || !ggml_is_contiguous_rows(add->src[0]) ||
++            !ggml_is_contiguous_rows(add->src[1]) || !ggml_is_contiguous_rows(rms_norm) ||
++            !ggml_is_contiguous_rows(mul_w)) {
++            return false;
++        }
++
++        // the fused kernel materializes the ADD result (dst2) and the MUL result, but NOT the raw
++        // RMS_NORM output buffer - so nothing besides `mul` may consume it. (The ADD itself is safe
++        // with multiple consumers: its sum is written back for them.)
++        for (int j = 0; j < cgraph->n_nodes; ++j) {
++            const ggml_tensor * n = cgraph->nodes[j];
++            if ((n->src[0] == rms_norm || n->src[1] == rms_norm) && n != mul) {
++                return false;
++            }
++        }
++
++        return true;
++    }
++
+     if (ops.size() == 2 && ops.begin()[0] == GGML_OP_ADD && ops.begin()[1] == GGML_OP_ADD) {
+         const ggml_tensor * add0 = cgraph->nodes[node_idx];
+         const ggml_tensor * add1 = cgraph->nodes[node_idx + 1];
+diff --git a/ggml/src/ggml-sycl/ggml-sycl.cpp b/ggml/src/ggml-sycl/ggml-sycl.cpp
+index f634a7f1c..b55acdb0f 100644
+--- a/ggml/src/ggml-sycl/ggml-sycl.cpp
++++ b/ggml/src/ggml-sycl/ggml-sycl.cpp
+@@ -192,6 +192,19 @@ static bool ggml_sycl_dnnl_detect_optimized_gemm(int device) {
+ }
+ #endif
+ 
++// Vector engines per Xe-core, by architecture (nsm counts Xe-cores = CUs / xve):
++//   1st-gen Xe : 16 @ SIMD8
++//   2nd-gen Xe2:  8 @ SIMD16 (2x throughput per clock)
++// BMG-G31 verified on Arc Pro B70; BMG-G21 and Xe2-LPG are also SIMD16/8-engine parts -
++// add them here once tested and verified.
++static int xve_engines_per_core(gpu_arch arch) {
++    return (     (arch == gpu_arch::intel_gpu_bmg_g31)  // Tested and validated
++           || (arch == gpu_arch::intel_gpu_bmg_g21)  // enabled for B50 test
++           // || (arch == gpu_arch::intel_gpu_lnl_m)    // NEEDS testing and validation
++           // || (arch == anything else appropriate)    // NEEDS testing and validation
++           ) ? 8 : 16;
++}
++
+ static ggml_sycl_device_info ggml_sycl_init() {
+     GGML_SYCL_DEBUG("[SYCL] call ggml_sycl_init\n");
+     ggml_sycl_device_info info = {};
+@@ -248,7 +261,6 @@ static ggml_sycl_device_info ggml_sycl_init() {
+ 
+         info.devices[i].cc =
+             100 * prop.get_major_version() + 10 * prop.get_minor_version();
+-        info.devices[i].nsm = prop.get_max_compute_units() / 16; //16: Number of Xe Cores
+         info.devices[i].opt_feature.reorder = device.ext_oneapi_architecture_is(syclex::arch_category::intel_gpu);
+ #if GGML_SYCL_DNNL
+         info.devices[i].opt_feature.onednn_optimized_gemm = ggml_sycl_dnnl_detect_optimized_gemm(i);
+@@ -265,6 +277,10 @@ static ggml_sycl_device_info ggml_sycl_init() {
+         info.max_work_group_sizes[i] = prop.get_max_work_group_size();
+         info.devices[i].max_wg_per_cu = info.max_work_group_sizes[i] / prop.get_max_compute_units();
+         info.devices[i].hw_info = get_device_hw_info(&device);
++        // nsm from the LOCAL struct (not ggml_sycl_info()/is_bmg_g31_arch): we are inside
++        // ggml_sycl_init(), which initializes that global's static local - re-entering it is UB,
++        // and devices[i].hw_info.arch would not be in the global yet anyway.
++        info.devices[i].nsm = prop.get_max_compute_units() / xve_engines_per_core(info.devices[i].hw_info.arch);
+ 
+         // Only check GPU devices; CPU devices use OpenCL and would otherwise
+         // disable Level Zero for the GPUs on systems without ONEAPI_DEVICE_SELECTOR set.
+@@ -6764,6 +6780,15 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
+                 continue;
+             }
+         }
++        // The tensor-parallel allreduce epilogue shape - T_ar = local + peer is followed by
++        // {ADD(residual), RMS_NORM, MUL(weight)}; normalize AFTER the residual add. The existing
++        // rms_norm+mul(+add) fusion below normalizes first and cannot match this order.
++        if (node->op == GGML_OP_ADD &&
++            ggml_sycl_can_fuse(cgraph, i, { GGML_OP_ADD, GGML_OP_RMS_NORM, GGML_OP_MUL }, {})) {
++            ggml_sycl_op_add_rms_norm_mul_fused(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
++            i += 2;
++            continue;
++        }
+         if (node->op == GGML_OP_RMS_NORM &&
+             ggml_sycl_can_fuse(cgraph, i, { GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_ADD }, {})) {
+             ggml_sycl_op_rms_norm_fused_add(*sycl_ctx, node, cgraph->nodes[i + 1], cgraph->nodes[i + 2]);
+@@ -7935,6 +7960,15 @@ static ggml_backend_dev_t ggml_backend_sycl_reg_get_device(ggml_backend_reg_t re
+ // butterfly all-reduce fallback.
+ // ==========================================================================
+ 
++// Result of an async exchange: per-device event signalling that this device's H2D into its dst has
++// completed. The allreduce submits its add kernels with depends_on() on these.
++// The fast path currently host-waits on D2H completion (Step 2) as a workaround for the Intel event-leak
++// bug; the returned events keep the adds ordered and make a future wait-free interlock a one-line change.
++struct ggml_sycl_comm_xchg {
++    sycl::event e[2]; // [0] = q0 side done, [1] = q1 side done
++    int fast = 0;
++};
++
+ struct ggml_backend_sycl_comm_context {
+     std::vector<ggml_backend_t> backends;
+     // ONE persistent per-device byte buffer, 4*nelem bytes.  Both the
+@@ -7944,86 +7978,156 @@ struct ggml_backend_sycl_comm_context {
+     std::unique_ptr<ggml_sycl_pool_alloc<uint8_t>> buf1;
+     int64_t buf_nelem = 0;
+ 
+-    // pinned host staging per device context, reused across calls (queues are in-order)
+-    uint8_t * host_out[2] = { nullptr, nullptr };
+-    uint8_t * host_in[2]  = { nullptr, nullptr };  // only used by the 4-buffer path (separate SYCL contexts)
+-    size_t    host_bytes  = 0;
++    // Pinned host staging. The FAST path (shared SYCL context, Linux) uses a ring of XCHG_SLOTS
++    // slots per direction: allreduce calls are strictly serial on the host thread, but
++    // the host may run up to a full layer ahead of the GPUs, so a slot can be reused (D2H write)
++    // while the peer's H2D read from K-1 calls ago is still in flight. Each slot therefore carries
++    // marker events recorded on the PEER queue after its last read; reuse waits on them device-side
++    // (no host block, ~free when complete). The SLOW path (separate contexts / Windows) uses only
++    // slot 0: its host waits already serialize reuse, and it must keep the original single-pair +
++    // host_in topology (own-context-only DMA invariant — see ggml_sycl_comm_exchange).
++    static constexpr int XCHG_SLOTS = 4;
++    struct xchg_slot {
++        sycl::event read_done_by_q0; // q1's D2H write of host_out[1][s] must wait for this
++        sycl::event read_done_by_q1; // q0's D2H write of host_out[0][s] must wait for this
++        bool armed[2] = { false, false }; // [0]: read_done_by_q0 recorded, [1]: read_done_by_q1
++    };
++    uint8_t * host_out[2][XCHG_SLOTS] = {};
++    xchg_slot slots[XCHG_SLOTS];
++    int       next_slot  = 0;
++
++    // only used by the slow 4-buffer path (separate SYCL contexts / Windows)
++    uint8_t * host_in[2]  = { nullptr, nullptr };
++    size_t    host_bytes  = 0; // per-slot size; all allocated slots are equal
+ 
+     // SYCL_ENABLE_DEFAULT_CONTEXTS=1 sets comm_exchange_fast on Linux - PR #30956
+-    using exchange_fn_t = void (*)(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
+-                                   void * dst0, const void * src1, void * dst1, const void * src0,
+-                                   size_t nbytes);
++    using exchange_fn_t = ggml_sycl_comm_xchg (*)(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
++                                       void * dst0, const void * src1, void * dst1, const void * src0,
++                                       size_t nbytes);
+     exchange_fn_t comm_exchange = nullptr; // Moves same context check out of hot path; tests only once
+ 
+     void free_host() {
+         for (int i = 0; i < 2; ++i) {
+             const sycl::context sctx = ((ggml_backend_sycl_context *) backends[i]->context)->stream()->get_context();
+-            if (host_out[i]) { sycl::free(host_out[i], sctx); host_out[i] = nullptr; }
+-            if (host_in[i])  { sycl::free(host_in[i],  sctx); host_in[i]  = nullptr; }
++            for (int s = 0; s < XCHG_SLOTS; ++s) {
++                if (host_out[i][s]) { sycl::free(host_out[i][s], sctx); host_out[i][s] = nullptr;
++                }
++            }
++            if (host_in[i]) { sycl::free(host_in[i], sctx); host_in[i] = nullptr; }
+         }
++        for (auto & sl : slots) { sl.armed[0] = false; sl.armed[1] = false; }
++        next_slot  = 0;
+         host_bytes = 0;
+     }
+ };
+ 
+-// dst0 <- src1 and dst1 <- src0 through pinned host memory.
+-static void ggml_sycl_comm_exchange_fast(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
+-                                         void * dst0, const void * src1, void * dst1, const void * src0,
+-                                         size_t nbytes) {
+-
+-    // Increases Linux tensor split prompt eval speeds on par with layer split speeds
+-    // Reallocate host buffers if they are too small
++// dst0 <- src1 and dst1 <- src0 through pinned host memory. Async: returns the per-device H2D
++// completion events instead of waiting on them. The caller submits dependent work with
++// depends_on(); in-order queues already order same-queue work, so that is a no-op today but keeps
++// the code correct if the exchange moves to a dedicated comm queue later.
++// NOTE: only selected by comm_init when both backends share one SYCL context — cross-buffer DMA
++// (q0 reading host_out[1][s]) relies on that. Do not use this function for separate contexts.
++static ggml_sycl_comm_xchg ggml_sycl_comm_exchange_fast(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
++                                             void * dst0, const void * src1, void * dst1, const void * src0,
++                                             size_t nbytes) {
++    // Reallocate host buffers if they are too small. Drain both queues first: in-flight work may
++    // still reference slots from up to XCHG_SLOTS-1 calls ago.
+     if (comm->host_bytes < nbytes) {
+         q0->wait();
+         q1->wait();
+         comm->free_host();
+-        comm->host_out[0] = sycl::malloc_host<uint8_t>(nbytes, q0->get_context());
+-        comm->host_out[1] = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
+-
+-        GGML_ASSERT(comm->host_out[0] && comm->host_out[1]);
++        for (int s = 0; s < ggml_backend_sycl_comm_context::XCHG_SLOTS; ++s) {
++            comm->host_out[0][s] = sycl::malloc_host<uint8_t>(nbytes, q0->get_context());
++            comm->host_out[1][s] = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
++        }
++        GGML_ASSERT(comm->host_out[0][0] && comm->host_out[0][ggml_backend_sycl_comm_context::XCHG_SLOTS - 1]);
++        GGML_ASSERT(comm->host_out[1][0] && comm->host_out[1][ggml_backend_sycl_comm_context::XCHG_SLOTS - 1]);
+         comm->host_bytes = nbytes;
+     }
+ 
+-    // Step 1: Concurrently copy from GPUs into host buffers (Asynchronous)
+-    sycl::event e_d2h_0 = q0->memcpy(comm->host_out[0], src0, nbytes);
+-    sycl::event e_d2h_1 = q1->memcpy(comm->host_out[1], src1, nbytes);
++    const int s = comm->next_slot;
++    comm->next_slot = (comm->next_slot + 1) % ggml_backend_sycl_comm_context::XCHG_SLOTS;
++
++    // Reuse guard: wait device-side for the peer's last read of this slot's buffers. ~Free when the
++    // marker is already complete; otherwise just a dependency edge. No host blocking.
++    if (comm->slots[s].armed[1]) {
++        q0->ext_oneapi_submit_barrier({ comm->slots[s].read_done_by_q1 }); // before q0 D2H-writes host_out[0][s]
++    }
++    if (comm->slots[s].armed[0]) {
++        q1->ext_oneapi_submit_barrier({ comm->slots[s].read_done_by_q0 }); // before q1 D2H-writes host_out[1][s]
++    }
+ 
++    // Step 1: Concurrently copy from GPUs into host buffers (Asynchronous)
++    sycl::event e_d2h_0 = q0->memcpy(comm->host_out[0][s], src0, nbytes);
++    sycl::event e_d2h_1 = q1->memcpy(comm->host_out[1][s], src1, nbytes);
++
++#if 1 // Remove hot-path checks
++    // Step 2: Interlock - host-wait on both D2H completions before the cross-upload. The
++    // device-side form (ext_oneapi_submit_barrier on the peer's memcpy events) leaks L0 events
++    // on current Intel runtimes (zeEventCreate/Destroy imbalance, reported to Intel); no-arg
++    // marker barriers are clean and are used for the slot reuse guards below.
++    e_d2h_0.wait();
++    e_d2h_1.wait();
++#else
+     // Step 2: Asynchronous Barrier Interlocking (NO HOST BLOCKING), wait() causes MTP conflicts
++    // Pending Intel oneAPI bug report resolution:
++    // ext_oneapi_submit_barrier() has slow memory leak - verified out of tree with 100,000 iteration loop
++    //      zeEventCreate = 400007 \--->    zeEventDestroy = 200007 ---> LEAK = 200000
++    // https://github.com/oneapi-src/level-zero/issues/556
+     q0->ext_oneapi_submit_barrier({e_d2h_1}); // q0 waits for q1's device-to-host copy
+     q1->ext_oneapi_submit_barrier({e_d2h_0}); // q1 waits for q0's device-to-host copy
++#endif
+ 
+     // Step 3: Cross-upload directly from the opposing host buffer.
+-    sycl::event e_h2d_0 = q0->memcpy(dst0, comm->host_out[1], nbytes); // q0 pulls from host_out[1]
+-    sycl::event e_h2d_1 = q1->memcpy(dst1, comm->host_out[0], nbytes); // q1 pulls from host_out[0]
+-
+-    // Step 4: Finalize the exchange before returning to host code
+-    e_h2d_0.wait();
+-    e_h2d_1.wait();
+-}
+-
+-// dst0 <- src1 and dst1 <- src0 through pinned host memory, with a single host wait
+-static void ggml_sycl_comm_exchange(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
+-                                    void * dst0, const void * src1, void * dst1, const void * src0,
+-                                    size_t nbytes) {
++    sycl::event e_h2d_0 = q0->memcpy(dst0, comm->host_out[1][s], nbytes); // q0 pulls from host_out[1]
++    sycl::event e_h2d_1 = q1->memcpy(dst1, comm->host_out[0][s], nbytes); // q1 pulls from host_out[0]
++
++    // Step 4: Record peer-consumed markers for the next reuse of this slot. Zero-cost queue
++    // markers; in-order placement puts them after the H2D reads above.
++    comm->slots[s].read_done_by_q0 = q0->ext_oneapi_submit_barrier();
++    comm->slots[s].armed[0]        = true;
++    comm->slots[s].read_done_by_q1 = q1->ext_oneapi_submit_barrier();
++    comm->slots[s].armed[1]        = true;
++
++    return { e_h2d_0, e_h2d_1, 1 };
++}
++
++// dst0 <- src1 and dst1 <- src0 through pinned host memory. Separate-SYCL-contexts / Windows
++// fallback. Invariant — do not "simplify": each queue only ever DMAs to/from buffers allocated in
++// ITS OWN SYCL context; cross-context data movement happens exclusively via host std::memcpy. On
++// Windows (and some separate-context systems) a queue touching another context's USM-host buffer
++// crashes, which is why this 4-buffer path exists at all (see comm_init). The D2H side therefore
++// still blocks the host (no device-side cross-queue wait across contexts); only the H2D events are
++// returned. Pinned footprint is unchanged from the original: 1 pair + host_in, slot 0.
++static ggml_sycl_comm_xchg ggml_sycl_comm_exchange(ggml_backend_sycl_comm_context * comm, queue_ptr q0, queue_ptr q1,
++                                        void * dst0, const void * src1, void * dst1, const void * src0,
++                                        size_t nbytes) {
+     if (comm->host_bytes < nbytes) {
+         q0->wait();
+         q1->wait();
+         comm->free_host();
+-        comm->host_out[0] = sycl::malloc_host<uint8_t>(nbytes, q0->get_context());
+-        comm->host_in[0]  = sycl::malloc_host<uint8_t>(nbytes, q0->get_context());
+-        comm->host_out[1] = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
+-        comm->host_in[1]  = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
+-        GGML_ASSERT(comm->host_out[0] && comm->host_in[0] && comm->host_out[1] && comm->host_in[1]);
++        // single pair only: this path's host waits below already serialize reuse, so the fast-path
++        // ring is not needed here (and would waste 4x pinned memory on Windows)
++        comm->host_out[0][0] = sycl::malloc_host<uint8_t>(nbytes, q0->get_context());
++        comm->host_out[1][0] = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
++        comm->host_in[0]     = sycl::malloc_host<uint8_t>(nbytes, q0->get_context());
++        comm->host_in[1]     = sycl::malloc_host<uint8_t>(nbytes, q1->get_context());
++        GGML_ASSERT(comm->host_out[0][0] && comm->host_in[0] && comm->host_out[1][0] && comm->host_in[1]);
+         comm->host_bytes = nbytes;
+     }
+ 
+-    sycl::event e0 = q0->memcpy(comm->host_out[0], src0, nbytes);
+-    sycl::event e1 = q1->memcpy(comm->host_out[1], src1, nbytes);
++    sycl::event e0 = q0->memcpy(comm->host_out[0][0], src0, nbytes); // q0 ctx -> q0-ctx buffer
++    sycl::event e1 = q1->memcpy(comm->host_out[1][0], src1, nbytes); // q1 ctx -> q1-ctx buffer
++    // host wait also drains each queue's previous H2D read of its host_in[], so the std::memcpy
++    // below cannot race a stale consumer (in-order queues)
+     e0.wait();
+     e1.wait();
+-    std::memcpy(comm->host_in[0], comm->host_out[1], nbytes);
+-    std::memcpy(comm->host_in[1], comm->host_out[0], nbytes);
+-    q0->memcpy(dst0, comm->host_in[0], nbytes);
+-    q1->memcpy(dst1, comm->host_in[1], nbytes);
++    std::memcpy(comm->host_in[0], comm->host_out[1][0], nbytes); // host: q1-ctx buf -> q0-ctx buf
++    std::memcpy(comm->host_in[1], comm->host_out[0][0], nbytes); // host: q0-ctx buf -> q1-ctx buf
++    sycl::event e_h2d_0 = q0->memcpy(dst0, comm->host_in[0], nbytes); // q0 ctx <- q0-ctx buffer
++    sycl::event e_h2d_1 = q1->memcpy(dst1, comm->host_in[1], nbytes); // q1 ctx <- q1-ctx buffer
++
++    return { e_h2d_0, e_h2d_1, 0 };
+ }
+ 
+ void * ggml_backend_sycl_comm_init(ggml_backend_t * backends, size_t n_backends) try {
+@@ -8120,7 +8224,10 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
+     queue_ptr q1 = ctx1->stream();
+ 
+     // Grow per-device byte buffers if needed (4 * nelem bytes each).
++    // Rare (size growth); drain first so an in-flight H2D cannot still reference the old allocation.
+     if (comm_ctx->buf_nelem < nelem) {
++        q0->wait();
++        q1->wait();
+         comm_ctx->buf0->realloc(nelem * 4);
+         comm_ctx->buf1->realloc(nelem * 4);
+         comm_ctx->buf_nelem = nelem;
+@@ -8128,6 +8235,13 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
+     uint8_t * buf0 = comm_ctx->buf0->get();
+     uint8_t * buf1 = comm_ctx->buf1->get();
+ 
++    // The exchange returns per-device H2D completion events. The add kernels below depend
++    // on them; in-order queues already order same-queue work, so this only matters if the exchange
++    // later moves to a dedicated comm queue.
++    // The fast path currently host-waits on D2H completion (Step 2) as a workaround for the Intel event-leak
++    // bug; the returned events keep the adds ordered and make a future wait-free interlock a one-line change.
++    // https://github.com/oneapi-src/level-zero/issues/556
++
+     // F16 native path: direct 2-byte cross-device copy + add, skipping the
+     // F32 round-trip the meta-backend fallback would force. The devices are in separate SYCL
+     // contexts (a raw peer-USM q->memcpy would be a silent no-op), so copies go through host memory.
+@@ -8137,14 +8251,16 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
+         sycl::half * f16_tmp0 = (sycl::half *) buf0;
+         sycl::half * f16_tmp1 = (sycl::half *) buf1;
+ 
+-        comm_ctx->comm_exchange(comm_ctx, q0, q1, f16_tmp0, tensors[1]->data, f16_tmp1, tensors[0]->data, nbytes);
++        ggml_sycl_comm_xchg x = comm_ctx->comm_exchange(comm_ctx, q0, q1, f16_tmp0, tensors[1]->data, f16_tmp1, tensors[0]->data, nbytes);
+ 
+         q0->submit([&](sycl::handler & h) {
++            if (x.fast) { h.depends_on(x.e[0]); }
+             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
+                 f16_out0[i] = (sycl::half) ((float) f16_out0[i] + (float) f16_tmp0[i]);
+             });
+         });
+         q1->submit([&](sycl::handler & h) {
++            if (x.fast) { h.depends_on(x.e[1]); }
+             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
+                 f16_out1[i] = (sycl::half) ((float) f16_out1[i] + (float) f16_tmp1[i]);
+             });
+@@ -8162,19 +8278,20 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
+     static constexpr int64_t BF16_THRESHOLD = 32768;
+ 
+     if (nelem < BF16_THRESHOLD) {
+-        // FP32 small path: 4 SYCL submissions per allreduce.
++        // FP32 small path: exchange + one add kernel per device.
+         float * tmp0 = (float *) buf0;
+         float * tmp1 = (float *) buf1;
+ 
+-        // separate SYCL contexts: a raw peer-USM q->memcpy is a silent no-op, so stage through host memory
+-        comm_ctx->comm_exchange(comm_ctx, q0, q1, tmp0, tensors[1]->data, tmp1, tensors[0]->data, nbytes);
++        ggml_sycl_comm_xchg x = comm_ctx->comm_exchange(comm_ctx, q0, q1, tmp0, tensors[1]->data, tmp1, tensors[0]->data, nbytes);
+ 
+         q0->submit([&](sycl::handler & h) {
++            if (x.fast) { h.depends_on(x.e[0]); }
+             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
+                 out0[i] += tmp0[i];
+             });
+         });
+         q1->submit([&](sycl::handler & h) {
++            if (x.fast) { h.depends_on(x.e[1]); }
+             h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
+                 out1[i] += tmp1[i];
+             });
+@@ -8201,16 +8318,18 @@ bool ggml_backend_sycl_comm_allreduce_tensor(void * comm_ctx_v, struct ggml_tens
+ 
+     // Phase B: exchange the compressed bytes (in-order queues keep this after the compress kernels).
+     const size_t bf16_bytes = nelem * sizeof(uint16_t);
+-    comm_ctx->comm_exchange(comm_ctx, q0, q1, inbox0, outbox1, inbox1, outbox0, bf16_bytes);
++    ggml_sycl_comm_xchg x = comm_ctx->comm_exchange(comm_ctx, q0, q1, inbox0, outbox1, inbox1, outbox0, bf16_bytes);
+ 
+     // Phase C: decompress + add into local FP32 partial.
+     q0->submit([&](sycl::handler & h) {
++        if (x.fast) { h.depends_on(x.e[0]); }
+         h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
+             out0[i] += sycl::bit_cast<float>(((uint32_t) inbox0[i]) << 16);
+         });
+     });
+ 
+     q1->submit([&](sycl::handler & h) {
++        if (x.fast) { h.depends_on(x.e[1]); }
+         h.parallel_for(sycl::range<1>(nelem), [=](sycl::id<1> i) {
+             out1[i] += sycl::bit_cast<float>(((uint32_t) inbox1[i]) << 16);
+         });
+diff --git a/ggml/src/ggml-sycl/norm.cpp b/ggml/src/ggml-sycl/norm.cpp
+index 36576e9c2..d12e0cf5b 100644
+--- a/ggml/src/ggml-sycl/norm.cpp
++++ b/ggml/src/ggml-sycl/norm.cpp
+@@ -144,7 +144,15 @@ static void group_norm_f32(const float* x, float* dst, const int group_size, con
+     }
+ }
+ 
+-template <bool do_multiply = false, bool do_add = false>
++// Pre_add: the add operand is folded into x BEFORE normalization -
++// dst = rsqrt(mean((x+add)^2)+eps) * (x+add) * mul. The existing do_add computes scale*x*mul + add
++// (normalize first). Both keep the exact f32 evaluation order of their unfused kernel chains, so
++// results are bit-identical to running them separately.
++
++// store_pre_add: also write the raw per-row sum (x + add) into dst2 - the ADD
++// node's own output buffer. In pre-norm blocks that tensor is the residual stream consumed by
++// later nodes, so collapsing {ADD,RMS_NORM,MUL} into one launch must still materialize it.
++template <bool do_multiply = false, bool do_add = false, bool pre_add = false, bool store_pre_add = false>
+ static void rms_norm_f32(const float* x, float* dst, const int ncols,
+     const int64_t src_stride_col, const int64_t src_stride_row, const int64_t src_stride_channel, const int64_t src_stride_sample,
+     const int64_t dst_stride_col, const int64_t dst_stride_row, const int64_t dst_stride_channel, const int64_t dst_stride_sample,
+@@ -153,9 +161,13 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
+     const int64_t mul_stride_sample = 0, const int mul_nrows = 0, const int mul_nchannels = 0, const int mul_nsamples = 0,
+     const float* add = nullptr, const int64_t add_stride_row = 0, const int64_t add_stride_channel = 0,
+     const int64_t add_stride_sample = 0, const int add_nrows = 0, const int add_nchannels = 0, const int add_nsamples = 0,
+-    const float scale_mul = 1.0f) {
++    const float scale_mul = 1.0f,
++    float* dst2 = nullptr, const int64_t dst2_stride_col = 0, const int64_t dst2_stride_row = 0,
++    const int64_t dst2_stride_channel = 0, const int64_t dst2_stride_sample = 0) {
+ 
+     static_assert(!do_add || do_multiply, "fusing add is not supported without multiplying");
++    static_assert(!pre_add || (do_multiply && !do_add), "pre_add fuses with multiply only");
++    static_assert(!store_pre_add || pre_add, "store_pre_add requires pre_add");
+ 
+     const int sample  = item_ct1.get_group(0);
+     const int channel = item_ct1.get_group(1);
+@@ -171,6 +183,11 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
+ 
+     x   += src_offset;
+     dst += dst_offset;
++    if constexpr (store_pre_add) {
++        const auto dst2_offset = calculate_offset<3>({dst2_stride_sample, dst2_stride_channel, dst2_stride_row},
++                                                     {sample, channel, row});
++        dst2 += dst2_offset;
++    }
+ 
+     if constexpr (do_multiply) {
+         const int mul_row     = row     % mul_nrows;
+@@ -179,7 +196,10 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
+         mul += mul_sample * mul_stride_sample + mul_channel * mul_stride_channel + mul_row * mul_stride_row;
+     }
+ 
+-    if constexpr (do_add) {
++    // Pre_add must advance `add` per row as well. Gating this on do_add only left
++    // the pointer at residual ROW 0 for every row, so all tokens past the first added token 0's
++    // residual (PPL blew up ~6e5 for batch > 1; b1 was accidentally correct).
++    if constexpr (do_add || pre_add) {
+         const int add_row     = row     % add_nrows;
+         const int add_channel = channel % add_nchannels;
+         const int add_sample  = sample  % add_nsamples;
+@@ -190,7 +210,14 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
+ 
+     for (int col = tid; col < ncols; col += block_size) {
+         const float xi = x[col * src_stride_col];
+-        tmp += xi * xi;
++        if constexpr (pre_add) {
++            // same f32 add as the unfused GGML_OP_ADD kernel, squared before the reduction -
++            // bit-identical to normalizing the ADD output buffer
++            const float s = xi + add[col];
++            tmp += s * s;
++        } else {
++            tmp += xi * xi;
++        }
+     }
+ 
+     // sum up partial sums
+@@ -217,7 +244,16 @@ static void rms_norm_f32(const float* x, float* dst, const int ncols,
+     const float scale = sycl::rsqrt(mean + eps);
+ 
+     for (int col = tid; col < ncols; col += block_size) {
+-        if constexpr (do_multiply && do_add) {
++        if constexpr (do_multiply && pre_add) {
++            // left-to-right (scale*s)*mul matches the unfused rms_norm -> MUL chain exactly
++            const float s = x[col * src_stride_col] + add[col];
++            if constexpr (store_pre_add) {
++                // same f32 sum the standalone GGML_OP_ADD kernel would write - bit-identical for
++                // every other consumer of the ADD result (the pre-norm residual stream).
++                dst2[col * dst2_stride_col] = s;
++            }
++            dst[col * dst_stride_col] = (scale * s) * mul[col];
++        } else if constexpr (do_multiply && do_add) {
+             dst[col * dst_stride_col] = scale * x[col * src_stride_col] * mul[col] + add[col];
+         } else if constexpr (do_multiply) {
+             dst[col * dst_stride_col] = scale * x[col * src_stride_col] * mul[col];
+@@ -535,6 +571,59 @@ static void rms_norm_mul_add_f32_sycl(const float* x, const float* mul, const fl
+     }
+ }
+ 
++// Pre-norm residual add fused with rms_norm and the weight multiply -
++// dst = rsqrt(mean((x+pre_add)^2)+eps) * (x+pre_add) * mul.
++static void add_rms_norm_mul_f32_sycl(const float* x, const float* pre_add, const float* mul, float* dst,
++        float* dst2,
++        const int ncols, const int nrows, const int nchannels, const int nsamples,
++        const int64_t src_stride_col, const int64_t src_stride_row, const int64_t src_stride_channel, const int64_t src_stride_sample,
++        const int64_t dst_stride_col, const int64_t dst_stride_row, const int64_t dst_stride_channel, const int64_t dst_stride_sample,
++        const int64_t dst2_stride_col, const int64_t dst2_stride_row, const int64_t dst2_stride_channel, const int64_t dst2_stride_sample,
++        const int64_t mul_stride_row, const int64_t mul_stride_channel, const int64_t mul_stride_sample,
++        const int mul_nrows, const int mul_nchannels, const int mul_nsamples,
++        const int64_t add_stride_row, const int64_t add_stride_channel, const int64_t add_stride_sample,
++        const int add_nrows, const int add_nchannels, const int add_nsamples,
++        const float eps, queue_ptr stream, int device) {
++    const sycl::range<3> global_dims(nsamples, nchannels, nrows);
++    if (ncols < 1024) {
++        const sycl::range<3> block_dims(1, 1, WARP_SIZE);
++        stream->submit([&](sycl::handler& cgh) {
++            cgh.parallel_for(
++                sycl::nd_range<3>(global_dims * block_dims, block_dims),
++                [=](sycl::nd_item<3> item_ct1)
++                [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
++                        rms_norm_f32<true, false, true, true>(x, dst, ncols,
++                        src_stride_col, src_stride_row, src_stride_channel, src_stride_sample,
++                        dst_stride_col, dst_stride_row, dst_stride_channel, dst_stride_sample,
++                        eps, item_ct1, nullptr, WARP_SIZE,
++                        mul, mul_stride_row, mul_stride_channel, mul_stride_sample, mul_nrows, mul_nchannels, mul_nsamples,
++                        pre_add, add_stride_row, add_stride_channel, add_stride_sample, add_nrows, add_nchannels, add_nsamples,
++                        1.0f, dst2, dst2_stride_col, dst2_stride_row, dst2_stride_channel, dst2_stride_sample);
++                });
++            });
++    }
++    else {
++        const int work_group_size = ggml_sycl_info().max_work_group_sizes[device];
++        assert(work_group_size % (WARP_SIZE * WARP_SIZE) == 0);
++        const sycl::range<3> block_dims(1, 1, work_group_size);
++        stream->submit([&](sycl::handler& cgh) {
++            sycl::local_accessor<float, 1> s_sum_acc_ct1(sycl::range<1>(work_group_size / WARP_SIZE), cgh);
++            cgh.parallel_for(
++                sycl::nd_range<3>(global_dims * block_dims, block_dims),
++                [=](sycl::nd_item<3> item_ct1)
++                [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
++                        rms_norm_f32<true, false, true, true>(x, dst, ncols,
++                        src_stride_col, src_stride_row, src_stride_channel, src_stride_sample,
++                        dst_stride_col, dst_stride_row, dst_stride_channel, dst_stride_sample,
++                        eps, item_ct1, get_pointer(s_sum_acc_ct1), work_group_size,
++                        mul, mul_stride_row, mul_stride_channel, mul_stride_sample, mul_nrows, mul_nchannels, mul_nsamples,
++                        pre_add, add_stride_row, add_stride_channel, add_stride_sample, add_nrows, add_nchannels, add_nsamples,
++                        1.0f, dst2, dst2_stride_col, dst2_stride_row, dst2_stride_channel, dst2_stride_sample);
++                });
++            });
++    }
++}
++
+ template<int warp_size>
+ static void l2_norm_f32_sycl(const float *   x,
+                              float *         dst,
+@@ -918,6 +1007,100 @@ void ggml_sycl_op_rms_norm_fused_add(ggml_backend_sycl_context & ctx, ggml_tenso
+         add_s01, add_s02, add_s03, add_nrows, add_nchannels, add_nsamples, eps, main_stream, ctx.device);
+ }
+ 
++// Fused {ADD(residual), RMS_NORM, MUL(weight)} - the tensor-parallel allreduce epilogue
++// shape. The add is folded into x before normalization.
++void ggml_sycl_op_add_rms_norm_mul_fused(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
++                                         ggml_tensor * rmsnorm, ggml_tensor * mul_tensor) {
++    const ggml_tensor * add_src0 = dst->src[0]; // x: first ADD operand (e.g. the allreduce output)
++    const ggml_tensor * add_src1 = dst->src[1]; // pre-add: second ADD operand (residual)
++
++    float eps = 0.0f;
++    memcpy(&eps, rmsnorm->op_params, sizeof(float));
++
++    const float * x_dd       = static_cast<const float *>(add_src0->data);
++    const float * pre_add_dd = static_cast<const float *>(add_src1->data);
++
++    const float *       mul_dd  = nullptr;
++    const ggml_tensor * mul_src = nullptr;
++    if (mul_tensor->src[0] == rmsnorm) {
++        mul_dd  = static_cast<const float *>(mul_tensor->src[1]->data);
++        mul_src = mul_tensor->src[1];
++    } else if (mul_tensor->src[1] == rmsnorm) {
++        mul_dd  = static_cast<const float *>(mul_tensor->src[0]->data);
++        mul_src = mul_tensor->src[0];
++    } else {
++        GGML_ASSERT(false);
++    }
++
++    float * dst_dd = static_cast<float *>(mul_tensor->data);
++
++    dpct::queue_ptr main_stream = ctx.stream();
++    SYCL_CHECK(ggml_sycl_set_device(ctx.device));
++
++    GGML_ASSERT(add_src0->type == GGML_TYPE_F32);
++    GGML_ASSERT(add_src1->type == GGML_TYPE_F32);
++    GGML_ASSERT(dst->type == GGML_TYPE_F32);
++    GGML_ASSERT(rmsnorm->type == GGML_TYPE_F32);
++    GGML_ASSERT(mul_tensor->type == GGML_TYPE_F32);
++    GGML_ASSERT(eps >= 0.0f);
++
++    const int64_t ne00 = dst->ne[0];
++    const int64_t ne01 = dst->ne[1];
++    const int64_t ne02 = dst->ne[2];
++    const int64_t ne03 = dst->ne[3];
++
++    // x strides (ADD src0)
++    const size_t ts_x = ggml_type_size(add_src0->type);
++    GGML_ASSERT(add_src0->nb[0] == ts_x);
++    const int64_t s00 = add_src0->nb[0] / ts_x;
++    const int64_t s01 = add_src0->nb[1] / ts_x;
++    const int64_t s02 = add_src0->nb[2] / ts_x;
++    const int64_t s03 = add_src0->nb[3] / ts_x;
++
++    // dst strides (MUL output)
++    const size_t tdst = ggml_type_size(mul_tensor->type);
++    GGML_ASSERT(mul_tensor->nb[0] == tdst);
++    const int64_t d00 = mul_tensor->nb[0] / tdst;
++    const int64_t d01 = mul_tensor->nb[1] / tdst;
++    const int64_t d02 = mul_tensor->nb[2] / tdst;
++    const int64_t d03 = mul_tensor->nb[3] / tdst;
++
++    // ADD node's own output strides - the fused kernel materializes the raw residual sum here for
++    // any consumer of the ADD result other than the norm (pre-norm residual stream).
++    const size_t tadd = ggml_type_size(dst->type);
++    GGML_ASSERT(dst->nb[0] == tadd);
++    const int64_t a00 = dst->nb[0] / tadd;
++    const int64_t a01 = dst->nb[1] / tadd;
++    const int64_t a02 = dst->nb[2] / tadd;
++    const int64_t a03 = dst->nb[3] / tadd;
++
++    // weight broadcast dims (mirrors ggml_sycl_op_rms_norm_fused)
++    const size_t ts_mul = ggml_type_size(mul_src->type);
++    GGML_ASSERT(mul_src->nb[0] == ts_mul);
++    const int64_t mul_s01 = mul_src->nb[1] / ts_mul;
++    const int64_t mul_s02 = mul_src->nb[2] / ts_mul;
++    const int64_t mul_s03 = mul_src->nb[3] / ts_mul;
++    const int mul_nrows     = mul_src->ne[1];
++    const int mul_nchannels = mul_src->ne[2];
++    const int mul_nsamples  = mul_src->ne[3];
++
++    // pre-add strides (ADD src1)
++    const size_t ts_add = ggml_type_size(add_src1->type);
++    GGML_ASSERT(add_src1->nb[0] == ts_add);
++    const int64_t add_s01 = add_src1->nb[1] / ts_add;
++    const int64_t add_s02 = add_src1->nb[2] / ts_add;
++    const int64_t add_s03 = add_src1->nb[3] / ts_add;
++    const int add_nrows     = add_src1->ne[1];
++    const int add_nchannels = add_src1->ne[2];
++    const int add_nsamples  = add_src1->ne[3];
++
++    add_rms_norm_mul_f32_sycl(x_dd, pre_add_dd, mul_dd, dst_dd, static_cast<float *>(dst->data),
++        ne00, ne01, ne02, ne03,
++        s00, s01, s02, s03, d00, d01, d02, d03, a00, a01, a02, a03,
++        mul_s01, mul_s02, mul_s03, mul_nrows, mul_nchannels, mul_nsamples,
++        add_s01, add_s02, add_s03, add_nrows, add_nchannels, add_nsamples, eps, main_stream, ctx.device);
++}
++
+ void ggml_sycl_op_rms_norm_back(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+     scope_op_debug_print scope_dbg_print(__func__, dst, /*num_src=*/2);
+ 
+diff --git a/ggml/src/ggml-sycl/norm.hpp b/ggml/src/ggml-sycl/norm.hpp
+index fb667ac6b..8018dbf47 100644
+--- a/ggml/src/ggml-sycl/norm.hpp
++++ b/ggml/src/ggml-sycl/norm.hpp
+@@ -25,6 +25,8 @@ void ggml_sycl_op_rms_norm_scale_fused(ggml_backend_sycl_context& ctx, ggml_tens
+ 
+ void ggml_sycl_op_rms_norm_fused_add(ggml_backend_sycl_context& ctx, ggml_tensor* dst, ggml_tensor* mul_tensor, ggml_tensor* add_tensor);
+ 
++void ggml_sycl_op_add_rms_norm_mul_fused(ggml_backend_sycl_context& ctx, ggml_tensor* dst, ggml_tensor* rmsnorm, ggml_tensor* mul);
++
+ void ggml_sycl_op_rms_norm_back(ggml_backend_sycl_context& ctx, ggml_tensor* dst);
+ 
+ void ggml_sycl_op_group_norm(ggml_backend_sycl_context& ctx, ggml_tensor* dst);

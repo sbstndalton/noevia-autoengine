@@ -1,0 +1,191 @@
+#!/bin/bash
+# evalq: one-at-a-time FIFO job queue for GPU/CPU-heavy work on ms02.
+#
+#   evalq run                 run the queue loop (foreground; systemd unit evalq.service runs this)
+#   evalq add NAME [opts] -- CMD...   enqueue a shell command job   (opts: --timeout S --est MIN --idle S --containers a,b --nolock)
+#   evalq model MODEL SELECT [opts]   enqueue bin/run-model.sh MODEL SELECT (opts as above, plus --smoke)
+#   evalq status | ls          show running / queued / recent done+failed
+#   evalq pause | resume       stop / allow picking new jobs (a running job continues)
+#   evalq kill                 kill the running job (it goes to failed/)
+#   evalq cleanup              remove our leftover containers (eval-*, inspect sandboxes labelled eval.owner=evalq)
+#
+# A job is a file queue/<seq>-<name>.job: a bash script whose header lines carry directives:
+#   # evalq: timeout=SECONDS est=MINUTES idle=SECONDS lock=yes|no containers=name1,name2
+# Rules enforced per job: holds flock on ~/noevia-work/b50.lock for the whole run (lock=yes, default);
+# never starts a job whose [start, start+est] overlaps the backup window; kills any running job at
+# BW_KILL (07:58Z) and re-queues it; per-job timeout (SIGTERM then SIGKILL); idle watchdog (no log
+# output for idle= seconds); MemAvailable watchdog (< 8 GiB for 1 min); containers are removed and the
+# removal is verified before the lock is released.
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
+LOCK=${EVALQ_LOCK:-$HOME/noevia-work/b50.lock}
+Q=queue; RUN=running; DONE=done; FAIL=failed; LOGS=logs
+BW_START=${BW_START:-0800}; BW_END=${BW_END:-0830}; BW_KILL=${BW_KILL:-0758}
+LOCK_WAIT=${LOCK_WAIT:-900}; MINMEM_G=${MINMEM_G:-8}
+mkdir -p $Q $RUN $DONE $FAIL $LOGS
+
+log(){ echo "$(date -u +%FT%TZ) [evalq] $*" | tee -a $LOGS/evalq.log >&2; }
+directive(){ sed -n 's/^# evalq:.*\b'"$2"'=\([^ ]*\).*/\1/p' "$1" | head -1; }
+min_of_day(){ local t; t=$(date -u -d "@$1" +%H%M); echo $(( 10#${t:0:2} * 60 + 10#${t:2:2} )); }
+hm2min(){ echo $(( 10#${1:0:2} * 60 + 10#${1:2:2} )); }
+
+# 0 if [now, now+est_min] (plus 5 min slack) overlaps the backup window today or tomorrow
+overlaps_window(){
+  local est=$1 now s e ws we
+  now=$(date +%s); ws=$(hm2min $BW_KILL); we=$(hm2min $BW_END)   # no start from the kill time on
+  s=$(min_of_day "$now"); e=$(( s + est + ${BW_SLACK:-5} ))
+  # window occurrences at ws (today) and ws+1440 (tomorrow)
+  for off in 0 1440; do
+    [ $s -lt $(( we + off )) ] && [ $e -gt $(( ws + off )) ] && return 0
+  done
+  return 1
+}
+in_kill_window(){ local m; m=$(min_of_day "$(date +%s)"); [ $m -ge $(hm2min $BW_KILL) ] && [ $m -lt $(hm2min $BW_END) ]; }
+D(){ timeout -k 10 "${DOCKER_TMO:-60}" docker "$@"; }
+memavail_g(){ awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo; }
+
+cleanup_containers(){
+  local extra=${1:-} names
+  # every docker call is bounded: an unbounded `docker rm -f` on a wedged GPU container would keep evalq,
+  # and with it the b50 lock, stuck forever
+  names=$(D ps -a --format '{{.Names}}' --filter name=^eval-; D ps -a --format '{{.Names}}' --filter label=eval.owner=evalq)
+  for c in ${extra//,/ }; do names="$names"$'\n'"$c"; done
+  for c in $(echo "$names" | sort -u); do
+    [ -z "$c" ] && continue
+    case $c in noevia-*|*inference*) log "refusing to touch $c"; continue;; esac
+    for i in 1 2 3 4 5 6; do
+      D ps -a -q --filter "name=^${c}\$" | grep -q . || break
+      D rm -f "$c" >/dev/null 2>&1; sleep 2
+    done
+    if D ps -a -q --filter "name=^${c}\$" | grep -q .; then log "ERROR: container $c could not be removed"; return 1; fi
+  done
+  # inspect compose networks/projects of our sandboxes
+  D network ls --format '{{.Name}}' | grep -E '^inspect-.*_default$' | while read -r n; do
+    [ -z "$(D network inspect -f '{{len .Containers}}' "$n" 2>/dev/null | grep -v '^0$')" ] && D network rm "$n" >/dev/null 2>&1
+  done
+  return 0
+}
+
+next_seq(){ local n; n=$(ls $Q $RUN $DONE $FAIL 2>/dev/null | grep -oE '^[0-9]{4}' | LC_ALL=C sort -n | tail -1); printf '%04d' $(( 10#${n:-0} + 1 )); }
+
+enqueue(){ # name directives cmd...
+  local name=$1 dirs=$2; shift 2
+  local f=$Q/$(next_seq)-$name.job
+  { echo '#!/bin/bash'; echo "# evalq: $dirs"; echo "# enqueued $(date -u +%FT%TZ)"; echo "cd $ROOT"; printf '%s\n' "$*"; } > "$f.tmp" && mv "$f.tmp" "$f"
+  echo "queued $f"
+}
+
+parse_opts(){ # sets TIMEOUT EST IDLE CONT LOCKF SMOKE REST
+  TIMEOUT=7200; EST=""; IDLE=2400; CONT=""; LOCKF=yes; SMOKE=0; REST=()
+  while [ $# -gt 0 ]; do case $1 in
+    --timeout) TIMEOUT=$2; shift 2;; --est) EST=$2; shift 2;; --idle) IDLE=$2; shift 2;;
+    --containers) CONT=$2; shift 2;; --nolock) LOCKF=no; shift;; --smoke) SMOKE=1; shift;;
+    --) shift; REST=("$@"); break;; *) REST+=("$1"); shift;; esac; done
+  [ -z "$EST" ] && EST=$(( TIMEOUT / 60 ))
+}
+
+run_job(){
+  local job=$1 base name timeout est idle lockf cont rc reason pid start
+  base=$(basename "$job" .job)
+  timeout=$(directive "$job" timeout); timeout=${timeout:-7200}
+  est=$(directive "$job" est); est=${est:-$(( timeout / 60 ))}
+  idle=$(directive "$job" idle); idle=${idle:-2400}
+  lockf=$(directive "$job" lock); lockf=${lockf:-yes}
+  cont=$(directive "$job" containers)
+  if overlaps_window "$est"; then return 10; fi
+  if [ "$(memavail_g)" -lt $(( MINMEM_G + 4 )) ]; then log "MemAvailable $(memavail_g)G too low to start $base"; return 11; fi
+  if [ "$lockf" = yes ]; then
+    exec 9>>"$LOCK"
+    # flock in the background + wait, so SIGTERM (systemctl stop) is handled at once, not after LOCK_WAIT
+    flock -w "$LOCK_WAIT" 9 & local fp=$!
+    if ! wait $fp; then log "lock busy for ${LOCK_WAIT}s, $base stays queued"; exec 9>&-; return 12; fi
+    if overlaps_window "$est"; then exec 9>&-; return 10; fi
+  fi
+  mv "$job" $RUN/ ; job=$RUN/$base.job
+  local jl=$LOGS/$base.log
+  log "START $base timeout=${timeout}s est=${est}m idle=${idle}s lock=$lockf"
+  start=$(date +%s)
+  echo "=== $(date -u +%FT%TZ) start $base" >> "$jl"
+  # fd 9 (the lock) is inherited by the job on purpose: an orphaned job keeps the GPU exclusive. A nested
+  # `flock b50.lock` inside the job would block on that same lock, so jobs are told via EVALQ_LOCK_HELD.
+  EVALQ_LOCK_HELD=$([ "$lockf" = yes ] && echo 1 || echo 0) setsid timeout -k 60 "$timeout" bash "$job" >> "$jl" 2>&1 < /dev/null &
+  pid=$!; echo "$pid" > $RUN/$base.pid
+  reason=""; local lowmem=0
+  while kill -0 $pid 2>/dev/null; do
+    sleep 15 & wait $!
+    if in_kill_window; then reason=backup_window; break; fi
+    if [ -e $RUN/KILL ]; then rm -f $RUN/KILL; reason=killed; break; fi
+    # activity = newest write to the job log or to any result/log file under results/runs (inspect logs)
+    # (speed jobs write to b50-expansion/sweeps, so that counts too; EVALQ_ACTIVITY adds/overrides dirs)
+    local last; last=$( { stat -c %Y "$jl"; find results/runs ${EVALQ_ACTIVITY:-$HOME/noevia-work/b50-expansion/sweeps} -type f -newer "$jl" -printf '%T@\n' 2>/dev/null | cut -d. -f1; } | sort -n | tail -1)
+    if [ -n "$last" ] && [ $(( $(date +%s) - last )) -gt "$idle" ]; then reason=idle_${idle}s; break; fi
+    if [ "$(memavail_g)" -lt "$MINMEM_G" ]; then lowmem=$((lowmem+1)); [ $lowmem -ge 4 ] && { reason=low_mem; break; }; else lowmem=0; fi
+  done
+  if [ -n "$reason" ]; then
+    log "WATCHDOG $base: $reason -> killing process group $pid"
+    kill -TERM -- -$pid 2>/dev/null; sleep 20; kill -KILL -- -$pid 2>/dev/null
+  fi
+  wait $pid; rc=$?
+  # timeout(1) signals only its direct child: grandchildren that ignore SIGTERM (or survive the child) keep
+  # running with fd 9, i.e. keep the b50 lock and the GPU after the job "ended". Reap the whole group.
+  kill -KILL -- -$pid 2>/dev/null
+  [ -z "$reason" ] && { [ $rc = 124 ] || [ $rc = 137 ]; } && [ $(( $(date +%s) - start )) -ge "$timeout" ] && reason=timeout_${timeout}s
+  cleanup_containers "$cont" || { log "container cleanup failed; pausing queue"; touch $Q/PAUSE; reason=${reason:-container_cleanup_failed}; }
+  [ "$lockf" = yes ] && exec 9>&-
+  local dur=$(( $(date +%s) - start ))
+  echo "=== $(date -u +%FT%TZ) end rc=$rc reason=${reason:-none} dur=${dur}s" >> "$jl"
+  rm -f $RUN/$base.pid
+  if [ "$reason" = backup_window ]; then
+    mv "$job" "$Q/$base.job"; log "REQUEUED $base (backup window) after ${dur}s"
+  elif [ $rc = 0 ] && [ -z "$reason" ]; then
+    mv "$job" $DONE/; log "DONE $base rc=0 ${dur}s"
+  else
+    mv "$job" $FAIL/; log "FAILED $base rc=$rc reason=${reason:-exit} ${dur}s"
+  fi
+  printf '{"job":"%s","rc":%s,"reason":"%s","dur_s":%s,"start":%s}\n' "$base" "$rc" "${reason:-}" "$dur" "$start" >> $LOGS/jobs.jsonl
+  return 0
+}
+
+loop(){
+  log "evalq loop starting (pid $$)"
+  for j in $RUN/*.job; do [ -e "$j" ] || continue; log "recovering $(basename "$j") from running/ (runner restarted) -> queue"; mv "$j" $Q/; done
+  rm -f $RUN/*.pid
+  trap 'log "evalq loop stopping"; for p in $RUN/*.pid; do [ -e "$p" ] && kill -TERM -- -$(cat "$p") 2>/dev/null; done; sleep 5; cleanup_containers; exit 0' TERM INT
+  local last_wait=""
+  zz(){ sleep "$1" & wait $!; }   # interruptible sleep
+  while true; do
+    if [ -e $Q/PAUSE ]; then zz 30; continue; fi
+    local job; job=$(ls $Q/*.job 2>/dev/null | LC_ALL=C sort | head -1)
+    if [ -z "$job" ]; then zz 30; continue; fi
+    run_job "$job"; local r=$?
+    case $r in
+      10) [ "$last_wait" != "bw$job" ] && log "backup-window guard: $(basename "$job") waits"; last_wait="bw$job"; zz 60;;
+      11|12) zz 60;;
+      *) last_wait="";;
+    esac
+  done
+}
+
+status(){
+  echo "== running"; for p in $RUN/*.job; do [ -e "$p" ] && { echo "  $(basename "$p")"; tail -2 "$LOGS/$(basename "$p" .job).log" | sed 's/^/     /'; }; done
+  [ -e $Q/PAUSE ] && echo "== PAUSED (rm $ROOT/$Q/PAUSE or evalq resume)"
+  echo "== queued"; ls $Q/*.job 2>/dev/null | xargs -rn1 basename | sed 's/^/  /'
+  echo "== recent"; tail -8 $LOGS/jobs.jsonl 2>/dev/null | sed 's/^/  /'
+  echo "== lock holders"; ps -eo pid,etime,args | grep "[f]lock .*b50.lock" | cut -c1-160 | sed 's/^/  /'
+  lslocks -o PID,COMMAND,PATH 2>/dev/null | grep -F "$LOCK" | sed 's/^/  /'
+}
+
+cmd=${1:-status}; shift || true
+case $cmd in
+  run) loop;;
+  add) name=$1; shift; parse_opts "$@"; enqueue "$name" "timeout=$TIMEOUT est=$EST idle=$IDLE lock=$LOCKF containers=$CONT" "${REST[*]}";;
+  model) m=$1; sel=$2; shift 2; parse_opts "$@"
+         env=""; [ $SMOKE = 1 ] && env="SIZE=smoke "
+         enqueue "$m-${sel//,/+}$([ $SMOKE = 1 ] && echo -smoke)" "timeout=$TIMEOUT est=$EST idle=$IDLE lock=yes containers=eval-srv-$m" "${env}bin/run-model.sh $m $sel ${REST[*]}";;
+  status|ls) status;;
+  pause) touch $Q/PAUSE; echo paused;;
+  resume) rm -f $Q/PAUSE; echo resumed;;
+  kill) touch $RUN/KILL; echo "kill requested";;
+  cleanup) cleanup_containers;;
+  *) sed -n '2,20p' "$0"; exit 2;;
+esac
