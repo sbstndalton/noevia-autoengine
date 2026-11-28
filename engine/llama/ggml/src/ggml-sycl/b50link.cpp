@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstring>
 #include <dlfcn.h>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -269,49 +270,74 @@ void ggml_sycl_b50link_devring_free(ggml_sycl_b50link_devring * r) {
 namespace {
 struct prof_api {
     bool on = false;
+    int max_rows = 0;
     void (*add)(const char *, uint64_t, uint64_t) = nullptr;
+    void (*dump)() = nullptr;
 };
 const prof_api & prof() {
     static const prof_api p = [] {
         prof_api a;
         const char * e = std::getenv("GGML_SYCL_OP_PROFILE");
         if (!e || std::strcmp(e, "1") != 0) return a;
+        if (const char * mr = std::getenv("GGML_SYCL_OP_PROFILE_MAX_ROWS")) {
+            a.max_rows = std::atoi(mr);
+        }
         const char * env = std::getenv("B50LINK_LIB");
         void * h = dlopen((env && *env) ? env : "/app/libb50link.so", RTLD_NOW | RTLD_LOCAL);
         if (!h) h = dlopen("libb50link.so", RTLD_NOW | RTLD_LOCAL);
-        a.add = h ? (void (*)(const char *, uint64_t, uint64_t)) dlsym(h, "b50l_prof_add") : nullptr;
+        a.add  = h ? (void (*)(const char *, uint64_t, uint64_t)) dlsym(h, "b50l_prof_add") : nullptr;
+        a.dump = h ? (void (*)()) dlsym(h, "b50l_prof_dump") : nullptr;
         a.on = a.add != nullptr;
-        std::fprintf(stderr, "b50link op profile: %s\n", a.on ? "ON (queue synced after every op: timings only)" : "requested but libb50link.so/b50l_prof_add missing");
+        std::fprintf(stderr, "b50link op profile: %s (max_rows=%d)\n",
+                     a.on ? "ON (queue synced after every op: timings only)" : "requested but libb50link.so/b50l_prof_add missing",
+                     a.max_rows);
         return a;
     }();
     return p;
+}
+static inline long long prof_node_rows(const ggml_tensor * node) {
+    if (!node) return 0;
+    if (node->op == GGML_OP_MUL_MAT_ID && node->src[1]) return node->src[1]->ne[2];
+    if (node->op == GGML_OP_MUL_MAT && node->src[1]) return node->src[1]->ne[1];
+    if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[0]) return node->src[0]->ne[1];
+    return node->ne[1];
 }
 }  // namespace
 
 bool ggml_sycl_b50link_prof_on() { return prof().on; }
 
+bool ggml_sycl_b50link_prof_node_on(const ggml_tensor * node) {
+    const auto & p = prof();
+    if (!p.on) return false;
+    if (p.max_rows > 0 && node && prof_node_rows(node) > p.max_rows) return false;
+    return true;
+}
+
 void ggml_sycl_b50link_prof_record(const char * op, const ggml_tensor * node, int fused, int dev, uint64_t ns, uint64_t over_ns) {
-    if (!prof().on) return;
+    const auto & p = prof();
+    if (!p.on) return;
     char key[256];
     if (op) {   // caller-labelled span (the allreduce)
         std::snprintf(key, sizeof key, "%s|dev%d|rows%lld|%lldB", op, dev, node ? (long long) node->ne[1] : 0LL,
                       node ? (long long) ggml_nbytes(node) : 0LL);
     } else {
-        long long rows = node->ne[1];
+        long long rows = prof_node_rows(node);
         char detail[96] = "";
         if ((node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && node->src[0] && node->src[1]) {
-            rows = node->src[1]->ne[1];
             std::snprintf(detail, sizeof detail, "%s %lldx%lld", ggml_type_name(node->src[0]->type),
                           (long long) node->src[0]->ne[0], (long long) node->src[0]->ne[1]);
         } else if (node->op == GGML_OP_FLASH_ATTN_EXT && node->src[0]) {
-            rows = node->src[0]->ne[1];
             std::snprintf(detail, sizeof detail, "kv%lld", node->src[1] ? (long long) node->src[1]->ne[1] : 0LL);
         }
         char fz[16] = "";
         if (fused) std::snprintf(fz, sizeof fz, "+fused%d", fused);
         std::snprintf(key, sizeof key, "%s%s|dev%d|rows%lld|%s", ggml_op_name(node->op), fz, dev, rows, detail);
     }
-    prof().add(key, ns, over_ns);
+    p.add(key, ns, over_ns);
+    static std::atomic<uint64_t> rec_cnt{0};
+    if (p.dump && (rec_cnt.fetch_add(1, std::memory_order_relaxed) & 255u) == 255u) {
+        p.dump();
+    }
 }
 
 // ---- S2.1 event-ordered exchange glue ------------------------------------------------------------------------------
@@ -340,6 +366,9 @@ struct ggml_sycl_b50link_xchg {
     void * x = nullptr;
     uint32_t slots = 0;
     sycl::context ctx[2];
+    std::unique_ptr<sycl::queue> upload[2];
+    sycl::event last_consume[2];
+    bool has_consumer = false;
     std::vector<sycl::event> d2h[2], h2d[2];   // per slot: keeps the D2H native events alive; H2D = reuse guard
     std::vector<bool> used[2];
     uint64_t guard_waits = 0;
@@ -425,13 +454,24 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
         xchg_disable(x, "the D2H copies have no native Level Zero events");
         return false;
     }
+    x->d2h[0][s] = e0;
+    x->d2h[1][s] = e1;
     x->api.post(x->x, s, nbytes, n0, n1);
     using s1::ext::oneapi::level_zero::ownership;
     sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
     sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
-    sycl::event h0 = q0->submit([&](sycl::handler & h) { h.depends_on(g0); h.memcpy(dst0, sl.inp[0], nbytes); });
-    sycl::event h1 = q1->submit([&](sycl::handler & h) { h.depends_on(g1); h.memcpy(dst1, sl.inp[1], nbytes); });
-    x->d2h[0][s] = e0; x->d2h[1][s] = e1;
+    // The peer upload waits for the last consumer of the shared scratch buffer, while
+    // the current producer can still run. The caller depends on the new upload event.
+    auto enqueue_upload = [&](int card, sycl::queue * compute, const sycl::event & signal, void * dst) {
+        sycl::queue * queue = x->upload[card] ? x->upload[card].get() : compute;
+        return queue->submit([&](sycl::handler & h) {
+            h.depends_on(signal);
+            if (x->has_consumer) h.depends_on(x->last_consume[card]);
+            h.memcpy(dst, sl.inp[card], nbytes);
+        });
+    };
+    sycl::event h0 = enqueue_upload(0, q0, g0, dst0);
+    sycl::event h1 = enqueue_upload(1, q1, g1, dst1);
     x->h2d[0][s] = h0; x->h2d[1][s] = h1;
     x->used[0][s] = x->used[1][s] = true;
     out[0] = h0;
@@ -439,9 +479,233 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
     return true;
 }
 
+bool ggml_sycl_b50link_xchg_allreduce_f32(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          float * out0, float * out1, int64_t nelem, bool use_bf16) {
+    if (!x || x->disabled || nelem <= 0) return false;
+    if (const uint32_t e = x->api.err(x->x); e != 0) {
+        const std::string why = "relay error " + std::to_string(e);
+        xchg_disable(x, why.c_str());
+        return false;
+    }
+    if (x->busy.exchange(true, std::memory_order_acquire)) {
+        xchg_disable(x, "concurrent exchange calls (one compute thread per context is required)");
+        return false;
+    }
+    struct busy_release {
+        std::atomic<bool> & b;
+        ~busy_release() { b.store(false, std::memory_order_release); }
+    } release{ x->busy };
+    const std::thread::id self = std::this_thread::get_id();
+    if (x->owner == std::thread::id()) {
+        x->owner = self;
+    } else if (x->owner != self) {
+        xchg_disable(x, "exchange from a second compute thread (one compute thread per context is required)");
+        return false;
+    }
+    const size_t wire_bytes = (size_t) nelem * (use_bf16 ? sizeof(uint16_t) : sizeof(float));
+    const uint32_t s = x->api.next_slot(x->x);
+    for (int d = 0; d < 2; ++d) {
+        if (x->used[d][s] && x->h2d[d][s].get_info<sycl::info::event::command_execution_status>() !=
+                                 sycl::info::event_command_status::complete) {
+            ++x->guard_waits;
+            x->h2d[d][s].wait();
+        }
+    }
+    xchg_slot_c sl;
+    if (x->api.arm(x->x, wire_bytes, &sl) == 0) return false;
+
+    sycl::event e0, e1;
+    if (!use_bf16) {
+        e0 = q0->memcpy(sl.out[0], out0, wire_bytes);
+        e1 = q1->memcpy(sl.out[1], out1, wire_bytes);
+    } else {
+        auto submit_pack_bf16 = [&](sycl::queue * q, const float * src, void * host_out) {
+            const bool vec4 = (((uintptr_t) src & 15u) == 0u) && (((uintptr_t) host_out & 7u) == 0u) && ((nelem & 3) == 0);
+            return q->submit([&](sycl::handler & h) {
+                if (vec4) {
+                    const size_t n4 = (size_t) (nelem >> 2);
+                    const sycl::float4 * src4 = reinterpret_cast<const sycl::float4 *>(src);
+                    sycl::ushort4 *      dst4 = reinterpret_cast<sycl::ushort4 *>(host_out);
+                    h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                        const sycl::float4 v = src4[i];
+                        dst4[i] = sycl::ushort4(
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.x()) >> 16),
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.y()) >> 16),
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.z()) >> 16),
+                            (uint16_t)(sycl::bit_cast<uint32_t>(v.w()) >> 16));
+                    });
+                } else {
+                    uint16_t * dst = reinterpret_cast<uint16_t *>(host_out);
+                    h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                        dst[i] = (uint16_t)(sycl::bit_cast<uint32_t>(src[i]) >> 16);
+                    });
+                }
+            });
+        };
+        e0 = submit_pack_bf16(q0, out0, sl.out[0]);
+        e1 = submit_pack_bf16(q1, out1, sl.out[1]);
+    }
+
+    void * n0 = native_event(e0);
+    void * n1 = native_event(e1);
+    if (!n0 || !n1) {
+        x->api.cancel(x->x, s);
+        xchg_disable(x, "the D2H copies have no native Level Zero events");
+        return false;
+    }
+    x->d2h[0][s] = e0;
+    x->d2h[1][s] = e1;
+    x->api.post(x->x, s, wire_bytes, n0, n1);
+
+    namespace s1 = sycl;
+    using s1::ext::oneapi::level_zero::ownership;
+    sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
+    sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
+
+    sycl::event c0, c1;
+    if (!use_bf16) {
+        auto submit_add_f32 = [&](sycl::queue * q, const sycl::event & go, float * dst, const void * host_inp) {
+            const bool vec4 = (((uintptr_t) dst & 15u) == 0u) && (((uintptr_t) host_inp & 15u) == 0u) && ((nelem & 3) == 0);
+            return q->submit([&](sycl::handler & h) {
+                h.depends_on(go);
+                if (vec4) {
+                    const size_t n4 = (size_t) (nelem >> 2);
+                    sycl::float4 *       dst4 = reinterpret_cast<sycl::float4 *>(dst);
+                    const sycl::float4 * src4 = reinterpret_cast<const sycl::float4 *>(host_inp);
+                    h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                        dst4[i] += src4[i];
+                    });
+                } else {
+                    const float * src = reinterpret_cast<const float *>(host_inp);
+                    h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                        dst[i] += src[i];
+                    });
+                }
+            });
+        };
+        c0 = submit_add_f32(q0, g0, out0, sl.inp[0]);
+        c1 = submit_add_f32(q1, g1, out1, sl.inp[1]);
+    } else {
+        auto submit_add_bf16 = [&](sycl::queue * q, const sycl::event & go, float * dst, const void * host_inp) {
+            const bool vec4 = (((uintptr_t) dst & 15u) == 0u) && (((uintptr_t) host_inp & 7u) == 0u) && ((nelem & 3) == 0);
+            return q->submit([&](sycl::handler & h) {
+                h.depends_on(go);
+                if (vec4) {
+                    const size_t n4 = (size_t) (nelem >> 2);
+                    sycl::float4 *        dst4 = reinterpret_cast<sycl::float4 *>(dst);
+                    const sycl::ushort4 * src4 = reinterpret_cast<const sycl::ushort4 *>(host_inp);
+                    h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                        const sycl::ushort4 p = src4[i];
+                        const sycl::float4  v(
+                            sycl::bit_cast<float>((uint32_t) p.x() << 16),
+                            sycl::bit_cast<float>((uint32_t) p.y() << 16),
+                            sycl::bit_cast<float>((uint32_t) p.z() << 16),
+                            sycl::bit_cast<float>((uint32_t) p.w() << 16));
+                        dst4[i] += v;
+                    });
+                } else {
+                    const uint16_t * src = reinterpret_cast<const uint16_t *>(host_inp);
+                    h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                        dst[i] += sycl::bit_cast<float>((uint32_t) src[i] << 16);
+                    });
+                }
+            });
+        };
+        c0 = submit_add_bf16(q0, g0, out0, sl.inp[0]);
+        c1 = submit_add_bf16(q1, g1, out1, sl.inp[1]);
+    }
+    x->h2d[0][s] = c0;
+    x->h2d[1][s] = c1;
+    x->used[0][s] = x->used[1][s] = true;
+    return true;
+}
+
+bool ggml_sycl_b50link_xchg_allreduce_f16(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          sycl::half * out0, sycl::half * out1, int64_t nelem) {
+    if (!x || x->disabled || nelem <= 0) return false;
+    if (const uint32_t e = x->api.err(x->x); e != 0) {
+        const std::string why = "relay error " + std::to_string(e);
+        xchg_disable(x, why.c_str());
+        return false;
+    }
+    if (x->busy.exchange(true, std::memory_order_acquire)) {
+        xchg_disable(x, "concurrent exchange calls (one compute thread per context is required)");
+        return false;
+    }
+    struct busy_release {
+        std::atomic<bool> & b;
+        ~busy_release() { b.store(false, std::memory_order_release); }
+    } release{ x->busy };
+    const std::thread::id self = std::this_thread::get_id();
+    if (x->owner == std::thread::id()) {
+        x->owner = self;
+    } else if (x->owner != self) {
+        xchg_disable(x, "exchange from a second compute thread (one compute thread per context is required)");
+        return false;
+    }
+    const size_t wire_bytes = (size_t) nelem * sizeof(sycl::half);
+    const uint32_t s = x->api.next_slot(x->x);
+    for (int d = 0; d < 2; ++d) {
+        if (x->used[d][s] && x->h2d[d][s].get_info<sycl::info::event::command_execution_status>() !=
+                                 sycl::info::event_command_status::complete) {
+            ++x->guard_waits;
+            x->h2d[d][s].wait();
+        }
+    }
+    xchg_slot_c sl;
+    if (x->api.arm(x->x, wire_bytes, &sl) == 0) return false;
+
+    sycl::event e0 = q0->memcpy(sl.out[0], out0, wire_bytes);
+    sycl::event e1 = q1->memcpy(sl.out[1], out1, wire_bytes);
+    void * n0 = native_event(e0);
+    void * n1 = native_event(e1);
+    if (!n0 || !n1) {
+        x->api.cancel(x->x, s);
+        xchg_disable(x, "the D2H copies have no native Level Zero events");
+        return false;
+    }
+    x->d2h[0][s] = e0;
+    x->d2h[1][s] = e1;
+    x->api.post(x->x, s, wire_bytes, n0, n1);
+
+    namespace s1 = sycl;
+    using s1::ext::oneapi::level_zero::ownership;
+    sycl::event g0 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[0], ownership::keep }, x->ctx[0]);
+    sycl::event g1 = s1::make_event<s1::backend::ext_oneapi_level_zero>({ (ze_event_handle_t) sl.go[1], ownership::keep }, x->ctx[1]);
+
+    auto submit_add_f16 = [&](sycl::queue * q, const sycl::event & go, sycl::half * dst, const void * host_inp) {
+        const bool vec4 = (((uintptr_t) dst & 7u) == 0u) && (((uintptr_t) host_inp & 7u) == 0u) && ((nelem & 3) == 0);
+        return q->submit([&](sycl::handler & h) {
+            h.depends_on(go);
+            if (vec4) {
+                const size_t n4 = (size_t) (nelem >> 2);
+                sycl::half4 *       dst4 = reinterpret_cast<sycl::half4 *>(dst);
+                const sycl::half4 * src4 = reinterpret_cast<const sycl::half4 *>(host_inp);
+                h.parallel_for(sycl::range<1>(n4), [=](sycl::id<1> i) {
+                    const sycl::float4 a = dst4[i].convert<float, sycl::rounding_mode::automatic>();
+                    const sycl::float4 b = src4[i].convert<float, sycl::rounding_mode::automatic>();
+                    dst4[i] = (a + b).convert<sycl::half, sycl::rounding_mode::automatic>();
+                });
+            } else {
+                const sycl::half * src = reinterpret_cast<const sycl::half *>(host_inp);
+                h.parallel_for(sycl::range<1>((size_t) nelem), [=](sycl::id<1> i) {
+                    dst[i] = (sycl::half)((float) dst[i] + (float) src[i]);
+                });
+            }
+        });
+    };
+    sycl::event c0 = submit_add_f16(q0, g0, out0, sl.inp[0]);
+    sycl::event c1 = submit_add_f16(q1, g1, out1, sl.inp[1]);
+    x->h2d[0][s] = c0;
+    x->h2d[1][s] = c1;
+    x->used[0][s] = x->used[1][s] = true;
+    return true;
+}
+
 ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::queue * q1) {
     const char * on = std::getenv("GGML_SYCL_B50LINK");
-    if (!on || std::strcmp(on, "2") != 0) return nullptr;
+    const bool overlap = on && std::strcmp(on, "3") == 0;
+    if (!overlap && (!on || std::strcmp(on, "2") != 0)) return nullptr;
     std::string why;
     auto * x = new ggml_sycl_b50link_xchg(q0->get_context(), q1->get_context());
     do {
@@ -462,6 +726,19 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
         x->api.take_failure = (decltype(x->api.take_failure)) sym("b50l_xchg_take_failure");
         x->api.free_     = (decltype(x->api.free_)) sym("b50l_xchg_free");
         if (miss) break;
+        if (overlap) {
+            try {
+                sycl::queue * queues[] = { q0, q1 };
+                for (int card = 0; card < 2; ++card) {
+                    x->upload[card] = std::make_unique<sycl::queue>(
+                        queues[card]->get_context(), queues[card]->get_device(),
+                        sycl::property_list{ sycl::property::queue::in_order() });
+                }
+            } catch (const sycl::exception & e) {
+                why = std::string("overlap upload queue: ") + e.what();
+                break;
+            }
+        }
         x->slots = env_u32("GGML_SYCL_B50LINK_SLOTS", 192);
         const size_t bytes = env_u32("GGML_SYCL_B50LINK_SLOT_BYTES", 128 * 1024);
         namespace s1 = sycl;
@@ -497,11 +774,15 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
             why = "self-test did not complete (relay error " + std::to_string(x->api.err(x->x)) + ")";
         }
         q0->wait(); q1->wait();
+        for (const auto & upload : x->upload) {
+            if (upload) upload->wait();
+        }
         sycl::free(s0, *q0); sycl::free(s1d, *q1); sycl::free(d0, *q0); sycl::free(d1, *q1);
         if (!ok) break;
         if (x->api.timeouts(x->x) != 0 || x->api.err(x->x) != 0) { why = "relay error during the self-test"; break; }
         x->owner = std::thread::id();   // the compute thread claims the exchange at its first call
-        std::fprintf(stderr, "b50link xchg: active (event-ordered exchange, %u slots x %zu bytes, self-test passed)\n", x->slots, bytes);
+        std::fprintf(stderr, "b50link xchg: active (%s, %u slots x %zu bytes, self-test passed)\n",
+                     overlap ? "overlapped upload queues" : "event-ordered exchange", x->slots, bytes);
         return x;
     } while (false);
     std::fprintf(stderr, "b50link xchg: OFF, legacy exchange (%s)\n", why.c_str());
@@ -510,9 +791,33 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
     return nullptr;
 }
 
+void ggml_sycl_b50link_xchg_note_consumer(ggml_sycl_b50link_xchg * x, const sycl::event & consume0,
+                                          const sycl::event & consume1) {
+    if (x && x->upload[0]) {
+        x->last_consume[0] = consume0;
+        x->last_consume[1] = consume1;
+        x->has_consumer = true;
+    }
+}
+
+void ggml_sycl_b50link_xchg_abort_overlap(ggml_sycl_b50link_xchg * x) {
+    if (!x || !x->upload[0]) return;
+    xchg_disable(x, "overlap submission failed");
+    for (const auto & upload : x->upload) {
+        try {
+            upload->wait();
+        } catch (const sycl::exception &) {
+            // The compute path reports the submission failure.
+        }
+    }
+}
+
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x) {
     if (!x) return;
     std::fprintf(stderr, "b50link xchg: guard_waits=%llu\n", (unsigned long long) x->guard_waits);
+    for (const auto & upload : x->upload) {
+        if (upload) upload->wait();
+    }
     if (x->x) x->api.free_(x->x);
     delete x;
 }

@@ -294,6 +294,132 @@ static void test_two_pass() {
 // ---------------------------------------------------------------------------------------------------------------------
 // ranking, plan, device map
 
+// Static expert split uses GET_ROWS maps on all three backends.
+static bool run_case_static_split(ggml_backend_t backend, ggml_type tg, ggml_type td, int64_t T, int64_t n0, int64_t n1, std::mt19937 & rng) {
+    const int64_t n_embd = 256, n_ff = 128, n_expert = 32, n_used = 6;
+    const int64_t slots0 = n0 + 2, slots1 = n1 + 2; // spare slots stay unmapped (and hold garbage)
+    std::uniform_real_distribution<float> uni(-1.0f, 1.0f);
+    auto rand_vec = [&](size_t n) { std::vector<float> v(n); for (auto & x : v) { x = uni(rng); } return v; };
+    const auto up_q   = quantize(tg, rand_vec(n_embd*n_ff*n_expert), n_ff*n_expert, n_embd);
+    const auto gate_q = quantize(tg, rand_vec(n_embd*n_ff*n_expert), n_ff*n_expert, n_embd);
+    const auto down_q = quantize(td, rand_vec(n_ff*n_embd*n_expert), n_embd*n_expert, n_ff);
+    const auto x      = rand_vec(n_embd*T);
+    std::vector<int32_t> sel(n_used*T);
+    for (int64_t t = 0; t < T; ++t) {
+        std::vector<int32_t> perm(n_expert);
+        for (int64_t e = 0; e < n_expert; ++e) { perm[e] = (int32_t) e; }
+        std::shuffle(perm.begin(), perm.end(), rng);
+        for (int64_t k = 0; k < n_used; ++k) { sel[t*n_used + k] = perm[k]; }
+    }
+    std::vector<float> w(n_used*T);
+    for (auto & v : w) { v = 0.5f + 0.5f*uni(rng); }
+
+    // tier 0 holds n0 experts, tier 1 n1 others, each at shuffled slots; the rest on the host
+    std::vector<int32_t> perm(n_expert);
+    for (int64_t e = 0; e < n_expert; ++e) { perm[e] = (int32_t) e; }
+    std::shuffle(perm.begin(), perm.end(), rng);
+    std::vector<int32_t> map0(n_expert, -1), map1(n_expert, -1), cold(n_expert);
+    for (int64_t e = 0; e < n_expert; ++e) { cold[e] = (int32_t) e; }
+    std::vector<int32_t> s0(slots0), s1(slots1);
+    for (int64_t s = 0; s < slots0; ++s) { s0[s] = (int32_t) s; }
+    for (int64_t s = 0; s < slots1; ++s) { s1[s] = (int32_t) s; }
+    std::shuffle(s0.begin(), s0.end(), rng);
+    std::shuffle(s1.begin(), s1.end(), rng);
+    for (int64_t i = 0; i < n0; ++i) { map0[perm[i]] = s0[i]; cold[perm[i]] = -1; }
+    for (int64_t i = 0; i < n1; ++i) { map1[perm[n0 + i]] = s1[i]; cold[perm[n0 + i]] = -1; }
+
+    ggml_init_params params = { 64*ggml_tensor_overhead() + ggml_graph_overhead(), nullptr, true };
+    ggml_context * ctx = ggml_init(params);
+    ggml_tensor * W_up   = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, n_expert);
+    ggml_tensor * W_gate = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, n_expert);
+    ggml_tensor * W_down = ggml_new_tensor_3d(ctx, td, n_ff, n_embd, n_expert);
+    ggml_tensor * A_up   = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots0);
+    ggml_tensor * A_gate = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots0);
+    ggml_tensor * A_down = ggml_new_tensor_3d(ctx, td, n_ff, n_embd, slots0);
+    ggml_tensor * B_up   = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots1);
+    ggml_tensor * B_gate = ggml_new_tensor_3d(ctx, tg, n_embd, n_ff, slots1);
+    ggml_tensor * B_down = ggml_new_tensor_3d(ctx, td, n_ff, n_embd, slots1);
+    ggml_tensor * M0     = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * M1     = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * MC     = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 1, n_expert);
+    ggml_tensor * X      = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, 1, T);
+    ggml_tensor * SEL    = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, T);
+    ggml_tensor * WGT    = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 1, n_used, T);
+    auto ffn = [&](ggml_tensor * u, ggml_tensor * g, ggml_tensor * d, ggml_tensor * ids) {
+        ggml_tensor * up   = ggml_mul_mat_id(ctx, u, X, ids);
+        ggml_tensor * gate = ggml_mul_mat_id(ctx, g, X, ids);
+        return ggml_mul_mat_id(ctx, d, ggml_swiglu_split(ctx, gate, up), ids);
+    };
+    ggml_tensor * ref_out = ggml_mul(ctx, ffn(W_up, W_gate, W_down, SEL), WGT);
+    ggml_tensor * flat = ggml_reshape_1d(ctx, SEL, n_used*T);
+    ggml_tensor * i0 = ggml_reshape_2d(ctx, ggml_get_rows(ctx, M0, flat), n_used, T);
+    ggml_tensor * i1 = ggml_reshape_2d(ctx, ggml_get_rows(ctx, M1, flat), n_used, T);
+    ggml_tensor * ic = ggml_reshape_2d(ctx, ggml_get_rows(ctx, MC, flat), n_used, T);
+    ggml_tensor * sum = ggml_add(ctx, ggml_add(ctx, ffn(A_up, A_gate, A_down, i0), ffn(B_up, B_gate, B_down, i1)), ffn(W_up, W_gate, W_down, ic));
+    ggml_tensor * out = ggml_mul(ctx, sum, WGT);
+    ggml_cgraph * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, ref_out);
+    ggml_build_forward_expand(gf, out);
+    ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(ctx, backend);
+    GGML_ASSERT(buf != nullptr);
+    ggml_backend_buffer_clear(buf, 0x7f); // garbage in the spare slots
+    ggml_backend_tensor_set(W_up, up_q.data(), 0, up_q.size());
+    ggml_backend_tensor_set(W_gate, gate_q.data(), 0, gate_q.size());
+    ggml_backend_tensor_set(W_down, down_q.data(), 0, down_q.size());
+    auto place = [&](ggml_tensor * H, const std::vector<uint8_t> & all, const ggml_tensor * W, const std::vector<int32_t> & map) {
+        for (int64_t e = 0; e < n_expert; ++e) {
+            if (map[e] >= 0) {
+                ggml_backend_tensor_set(H, all.data() + e*W->nb[2], (size_t) map[e]*H->nb[2], W->nb[2]);
+            }
+        }
+    };
+    place(A_up, up_q, W_up, map0); place(A_gate, gate_q, W_gate, map0); place(A_down, down_q, W_down, map0);
+    place(B_up, up_q, W_up, map1); place(B_gate, gate_q, W_gate, map1); place(B_down, down_q, W_down, map1);
+    ggml_backend_tensor_set(M0, map0.data(), 0, ggml_nbytes(M0));
+    ggml_backend_tensor_set(M1, map1.data(), 0, ggml_nbytes(M1));
+    ggml_backend_tensor_set(MC, cold.data(), 0, ggml_nbytes(MC));
+    ggml_backend_tensor_set(X, x.data(), 0, ggml_nbytes(X));
+    ggml_backend_tensor_set(SEL, sel.data(), 0, ggml_nbytes(SEL));
+    ggml_backend_tensor_set(WGT, w.data(), 0, ggml_nbytes(WGT));
+    GGML_ASSERT(ggml_backend_graph_compute(backend, gf) == GGML_STATUS_SUCCESS);
+    std::vector<float> a(ggml_nelements(ref_out)), b(ggml_nelements(out));
+    ggml_backend_tensor_get(ref_out, a.data(), 0, ggml_nbytes(ref_out));
+    ggml_backend_tensor_get(out, b.data(), 0, ggml_nbytes(out));
+    double max_err = 0.0, max_ref = 0.0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        max_err = std::max(max_err, (double) std::fabs(a[i] - b[i]));
+        max_ref = std::max(max_ref, (double) std::fabs(a[i]));
+    }
+    const bool pass = std::all_of(b.begin(), b.end(), [](float v) { return std::isfinite(v); }) &&
+        memcmp(a.data(), b.data(), a.size()*sizeof(float)) == 0;
+    printf("  %-7s/%-7s T=%3lld tier0=%2lld tier1=%2lld host=%2lld max|ref|=%9.4f max err=%.3g %s\n",
+        ggml_type_name(tg), ggml_type_name(td), (long long) T, (long long) n0, (long long) n1,
+        (long long) (n_expert - n0 - n1), max_ref, max_err, pass ? "ok" : "FAIL");
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+    return pass;
+}
+
+static void test_three_pass() {
+    ggml_backend_t backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr);
+    GGML_ASSERT(backend != nullptr);
+    std::mt19937 rng(4321);
+    printf("three-pass tier0/tier1/host MUL_MAT_ID vs single pass (CPU backend):\n");
+    const std::vector<std::pair<ggml_type, ggml_type>> types = {
+        { GGML_TYPE_F32, GGML_TYPE_F32 }, { GGML_TYPE_Q8_0, GGML_TYPE_Q8_0 }, { GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ4_NL },
+    };
+    for (const auto & [tg, td] : types) {
+        for (int64_t T : { 1, 3, 37 }) {
+            for (auto [n0, n1] : { std::make_pair(4, 9), std::make_pair(1, 30), std::make_pair(31, 1), std::make_pair(16, 16) }) {
+                if (!run_case_static_split(backend, tg, td, T, n0, n1, rng)) {
+                    n_failed++;
+                }
+            }
+        }
+    }
+    ggml_backend_free(backend);
+}
+
 static void test_parse() {
     const auto r = llama_hot_experts_parse(
         "# hot-experts ranking\n"
@@ -391,6 +517,7 @@ int main() {
     test_plan();
     test_device_map();
     test_two_pass();
+    test_three_pass();
     if (n_failed > 0) {
         fprintf(stderr, "test-hot-experts: %d failure(s)\n", n_failed);
         return 1;

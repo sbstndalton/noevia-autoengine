@@ -364,6 +364,9 @@ if (GGML_METAL AND NOT GGML_BACKEND_DL)
 endif()
 
 llama_build(test-backend-ops.cpp LINK ggml Threads::Threads)
+llama_build(test-moe-cpu-bench.cpp LINK ggml Threads::Threads)
+llama_build_and_test(test-moe-cpu-mr.cpp LABEL "main backend" LINK ggml)
+llama_build_and_test(test-moe-cpu-glu-fused.cpp LABEL "main backend" LINK ggml)
 
 llama_build_and_test(test-backend-tensor.cpp LINK ggml)
 llama_build_and_test(test-sched-timeline.cpp LABEL "main behavior backend" LINK ggml)

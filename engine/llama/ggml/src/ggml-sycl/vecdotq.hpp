@@ -396,6 +396,14 @@ template <> struct reorder_vec_dot_shared_weights<GGML_TYPE_IQ4_XS> {
     static constexpr bool value = true;
 };
 
+template <> struct reorder_vec_dot_shared_weights<GGML_TYPE_Q6_K> {
+    static constexpr bool value = true;
+};
+
+template <> struct reorder_vec_dot_shared_weights<GGML_TYPE_IQ3_S> {
+    static constexpr bool value = true;
+};
+
 template <ggml_type T> struct reorder_vec_dot_shared_activations {
     static constexpr bool value = false;
 };
@@ -405,6 +413,22 @@ template <> struct reorder_vec_dot_shared_activations<GGML_TYPE_Q4_K> {
 };
 
 template <> struct reorder_vec_dot_shared_activations<GGML_TYPE_Q5_K> {
+    static constexpr bool value = true;
+};
+
+template <> struct reorder_vec_dot_shared_activations<GGML_TYPE_Q6_K> {
+    static constexpr bool value = true;
+};
+
+template <> struct reorder_vec_dot_shared_activations<GGML_TYPE_IQ3_S> {
+    static constexpr bool value = true;
+};
+
+template <> struct reorder_vec_dot_shared_activations<GGML_TYPE_IQ4_NL> {
+    static constexpr bool value = true;
+};
+
+template <> struct reorder_vec_dot_shared_activations<GGML_TYPE_IQ4_XS> {
     static constexpr bool value = true;
 };
 
@@ -790,6 +814,73 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_Q6_K> {
     using q6_k_block  = ggml_sycl_reordered::block_q_t<GGML_TYPE_Q6_K>;
     using q6_k_traits = typename q6_k_block::traits;
 
+    struct weights {
+        int    vi0;
+        int    vi1;
+        int8_t sc0;
+        int8_t sc4;
+        float  d;
+    };
+
+    struct activations {
+        int   u0;
+        int   u1;
+        float d80;
+        float d81;
+    };
+
+    __dpct_inline__ static weights load(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
+                                        const std::pair<int, int> d_offset, const int iqs) {
+        const uint8_t *   base   = static_cast<const uint8_t *>(vbq);
+        const uint8_t *   ql     = base + ibx_offset.first;
+        const uint8_t *   qh     = base + ibx_offset.second;
+        const int8_t *    scales = reinterpret_cast<const int8_t *>(base + d_offset.first);
+        const ggml_half * d      = (const ggml_half *) (base + d_offset.second);
+
+        const int scale_offset = (QI6_K / 4) * (iqs / (QI6_K / 2)) + (iqs % (QI6_K / 2)) / (QI6_K / 8);
+        const int vh_shift     = 2 * ((iqs % (QI6_K / 2)) / (QI6_K / 4));
+
+        const int vl = get_int_from_uint8(ql, iqs);
+        const int vh = get_int_from_uint8(qh, (QI6_K / 4) * (iqs / (QI6_K / 2)) + iqs % (QI6_K / 4)) >> vh_shift;
+
+        const int vil0 = (vl >> 0) & 0x0F0F0F0F;
+        const int vih0 = ((vh >> 0) << 4) & 0x30303030;
+        const int vil1 = (vl >> 4) & 0x0F0F0F0F;
+        const int vih1 = ((vh >> 4) << 4) & 0x30303030;
+
+        const int8_t * scs = scales + scale_offset;
+        weights w;
+        w.vi0 = byte_sub_4(vil0 | vih0, 0x20202020);
+        w.vi1 = byte_sub_4(vil1 | vih1, 0x20202020);
+        w.sc0 = scs[0];
+        w.sc4 = scs[4];
+        w.d   = (float) *d;
+        return w;
+    }
+
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr,
+                                                        const sycl::half2 * q8_1_ds, const int iqs) {
+        const int bq8_offset = 2 * QR6_K * (iqs / (QI6_K / 2)) + (iqs % (QI6_K / 2)) / (QI6_K / 4);
+        activations a;
+        a.u0  = get_int_from_int8_aligned(q8_1_quant_ptr + bq8_offset * QK8_1, iqs % QI8_1);
+        a.u1  = get_int_from_int8_aligned(q8_1_quant_ptr + (bq8_offset + 2) * QK8_1, iqs % QI8_1);
+        a.d80 = (*(q8_1_ds + bq8_offset + 0))[0];
+        a.d81 = (*(q8_1_ds + bq8_offset + 2))[0];
+        return a;
+    }
+
+    __dpct_inline__ static float apply(const weights & w, const activations & a) {
+        const float sumf =
+            a.d80 * (dpct::dp4a(w.vi0, a.u0, 0) * w.sc0) +
+            a.d81 * (dpct::dp4a(w.vi1, a.u1, 0) * w.sc4);
+        return sumf * w.d;
+    }
+
+    __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr,
+                                     const sycl::half2 * q8_1_ds, const int iqs) {
+        return apply(w, load_activations(q8_1_quant_ptr, q8_1_ds, iqs));
+    }
+
     __dpct_inline__ float vec_dot_q6_K_q8_1_impl_mmvq(const int vl, const int vh, const int * __restrict__ u,
                                                       const int8_t * __restrict__ scales, const float d,
                                                       const float * __restrict__ d8) {
@@ -800,30 +891,7 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_Q6_K> {
     __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
                      const std::pair<int, int> d_offset, const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
                      const int iqs) {
-        const uint8_t *   base   = static_cast<const uint8_t *>(vbq);
-        const uint8_t *   ql     = base + ibx_offset.first;
-        const uint8_t *   qh     = base + ibx_offset.second;
-        const int8_t *    scales = reinterpret_cast<const int8_t *>(base + d_offset.first);
-        const ggml_half * d      = (const ggml_half *) (base + d_offset.second);
-
-        const int bq8_offset   = 2 * QR6_K * (iqs / (QI6_K / 2)) + (iqs % (QI6_K / 2)) / (QI6_K / 4);
-        const int scale_offset = (QI6_K / 4) * (iqs / (QI6_K / 2)) + (iqs % (QI6_K / 2)) / (QI6_K / 8);
-        const int vh_shift     = 2 * ((iqs % (QI6_K / 2)) / (QI6_K / 4));
-
-        const int vl = get_int_from_uint8(ql, iqs);
-        const int vh = get_int_from_uint8(qh, (QI6_K / 4) * (iqs / (QI6_K / 2)) + iqs % (QI6_K / 4)) >> vh_shift;
-
-        const int8_t * scs = scales + scale_offset;
-
-        const int u0 = get_int_from_int8_aligned(
-            q8_1_quant_ptr + bq8_offset * QK8_1, iqs % QI8_1);
-        const int u1 = get_int_from_int8_aligned(
-            q8_1_quant_ptr + (bq8_offset + 2) * QK8_1, iqs % QI8_1);
-        const float d80 = (*(q8_1_ds + bq8_offset + 0))[0];
-        const float d81 = (*(q8_1_ds + bq8_offset + 2))[0];
-
-        return vec_dot_q6_K_q8_1_impl_mmvq_scalar(
-            vl, vh, u0, u1, scs[0], scs[4], *d, d80, d81);
+        return dot(load(vbq, ibx_offset, d_offset, iqs), q8_1_quant_ptr, q8_1_ds, iqs);
     }
 };
 
@@ -1212,8 +1280,8 @@ static __dpct_inline__ float vec_dot_nvfp4_q8_1(const void * __restrict__ vbq,
         const int32_t iqs0 = iqs + 2*i;
         const int32_t iqs1 = iqs0 + 1;
         const int32_t is = iqs0 >> 1;
-        const sycl::int2   v0   = get_int_from_table_16(get_int_b4(bq4->qs, iqs0), kvalues_mxfp4);
-        const sycl::int2   v1   = get_int_from_table_16(get_int_b4(bq4->qs, iqs1), kvalues_mxfp4);
+        const sycl::int2   v0   = get_int_from_mxfp4(get_int_b4(bq4->qs, iqs0));
+        const sycl::int2   v1   = get_int_from_mxfp4(get_int_b4(bq4->qs, iqs1));
         const block_q8_1 * bq8 = bq8_1 + (is >> 1);
         const int32_t i8 = ((is & 1) << 2);
 
@@ -1542,6 +1610,8 @@ vec_dot_iq2_xxs_q8_1(const void *__restrict__ vbq,
                      const block_q8_1 *__restrict__ bq8_1, const int &iqs,
                      const uint64_t *iq2xxs_grid, const uint8_t *ksigns_iq2xs,
                      const uint8_t *kmask_iq2xs) {
+    (void) ksigns_iq2xs;
+    (void) kmask_iq2xs;
 #if QK_K == 256
     const block_iq2_xxs * bq2 = (const block_iq2_xxs *) vbq;
 
@@ -1551,12 +1621,16 @@ vec_dot_iq2_xxs_q8_1(const void *__restrict__ vbq,
     const int8_t   * q8 = bq8_1[ib32].qs;
     uint32_t aux32 = q2[2] | (q2[3] << 16);
     int sumi = 0;
+#pragma unroll
     for (int l = 0; l < 4; ++l) {
-        const uint8_t * grid = (const uint8_t *)(iq2xxs_grid + aux8[l]);
-        const uint8_t  signs = ksigns_iq2xs[aux32 & 127];
-        for (int j = 0; j < 8; ++j) {
-            sumi += q8[j] * grid[j] * (signs & kmask_iq2xs[j] ? -1 : 1);
-        }
+        const uint64_t grid = iq2xxs_grid[aux8[l]];
+        const uint32_t sign_bits = iq_sign_bits(aux32);
+        const uint32_t signs0 = iq_sign_mask(sign_bits);
+        const uint32_t signs1 = iq_sign_mask(sign_bits >> 4);
+        const int grid_l = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)grid ^ signs0) - sycl::bit_cast<sycl::uchar4>(signs0));
+        const int grid_h = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)(grid >> 32) ^ signs1) - sycl::bit_cast<sycl::uchar4>(signs1));
+        sumi = dpct::dp4a(grid_l, *((const int *)q8 + 0), sumi);
+        sumi = dpct::dp4a(grid_h, *((const int *)q8 + 1), sumi);
         q8 += 8;
         aux32 >>= 7;
     }
@@ -1625,8 +1699,9 @@ vec_dot_iq2_xs_q8_1(const void *__restrict__ vbq,
 #define VDR_IQ2_S_Q8_1_MMVQ 1
 
 static __dpct_inline__ float
-vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
-                   const block_q8_1 *__restrict__ bq8_1, const int &iqs) {
+vec_dot_iq2_s_q8_1_grid(const void *__restrict__ vbq,
+                        const block_q8_1 *__restrict__ bq8_1, const int &iqs,
+                        const uint64_t *grid_lut) {
 #if QK_K == 256
     const block_iq2_s * bq2 = (const block_iq2_s *) vbq;
 
@@ -1636,35 +1711,25 @@ vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
     const uint8_t ls1 = bq2->scales[ib32] & 0xf;
     const uint8_t ls2 = bq2->scales[ib32] >>  4;
     int sumi1 = 0;
+#pragma unroll
     for (int l = 0; l < 2; ++l) {
-        const uint32_t * grid = (const uint32_t *)(iq2s_grid + (bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)));
-        const uint32_t signs0 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] & 0xf) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const uint32_t signs1 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] >> 4) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const int grid_l = dpct::vectorized_binary<sycl::uchar4>(
-            grid[0] ^ signs0, signs0, std::minus<>());
-        const int grid_h = dpct::vectorized_binary<sycl::uchar4>(
-            grid[1] ^ signs1, signs1, std::minus<>());
+        const uint64_t grid = grid_lut[bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)];
+        const uint32_t signs0 = iq_sign_mask(signs[l]);
+        const uint32_t signs1 = iq_sign_mask(signs[l] >> 4);
+        const int grid_l = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)grid ^ signs0) - sycl::bit_cast<sycl::uchar4>(signs0));
+        const int grid_h = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)(grid >> 32) ^ signs1) - sycl::bit_cast<sycl::uchar4>(signs1));
         sumi1 = dpct::dp4a(grid_l, *((const int *)q8 + 0), sumi1);
         sumi1 = dpct::dp4a(grid_h, *((const int *)q8 + 1), sumi1);
         q8 += 8;
     }
     int sumi2 = 0;
+#pragma unroll
     for (int l = 2; l < 4; ++l) {
-        const uint32_t * grid = (const uint32_t *)(iq2s_grid + (bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)));
-        const uint32_t signs0 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] & 0xf) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const uint32_t signs1 = dpct::vectorized_binary<sycl::uchar4>(
-            ((signs[l] >> 4) * 0x01010101) & 0x08040201, 0x08040201,
-            std::equal_to<>());
-        const int grid_l = dpct::vectorized_binary<sycl::uchar4>(
-            grid[0] ^ signs0, signs0, std::minus<>());
-        const int grid_h = dpct::vectorized_binary<sycl::uchar4>(
-            grid[1] ^ signs1, signs1, std::minus<>());
+        const uint64_t grid = grid_lut[bq2->qs[4*ib32+l] | ((bq2->qh[ib32] << (8-2*l)) & 0x300)];
+        const uint32_t signs0 = iq_sign_mask(signs[l]);
+        const uint32_t signs1 = iq_sign_mask(signs[l] >> 4);
+        const int grid_l = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)grid ^ signs0) - sycl::bit_cast<sycl::uchar4>(signs0));
+        const int grid_h = sycl::bit_cast<int>(sycl::bit_cast<sycl::uchar4>((uint32_t)(grid >> 32) ^ signs1) - sycl::bit_cast<sycl::uchar4>(signs1));
         sumi2 = dpct::dp4a(grid_l, *((const int *)q8 + 0), sumi2);
         sumi2 = dpct::dp4a(grid_h, *((const int *)q8 + 1), sumi2);
         q8 += 8;
@@ -1674,6 +1739,12 @@ vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
 #else
     assert(false);
 #endif
+}
+
+static __dpct_inline__ float
+vec_dot_iq2_s_q8_1(const void *__restrict__ vbq,
+                   const block_q8_1 *__restrict__ bq8_1, const int &iqs) {
+    return vec_dot_iq2_s_q8_1_grid(vbq, bq8_1, iqs, iq2s_grid);
 }
 
 #define VDR_IQ3_XXS_Q8_1_MMVQ 1
@@ -1801,9 +1872,19 @@ vec_dot_iq3_s_q8_1(const void *__restrict__ vbq,
 template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ3_S> {
     static constexpr ggml_type gtype = GGML_TYPE_IQ3_S;
 
-    __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
-                                     const std::pair<int, int> d_offset, const int8_t * q8_1_quant_ptr,
-                                     const sycl::half2 * q8_1_ds, const int & iqs) {
+    struct weights {
+        int   grid_l[4];
+        int   grid_h[4];
+        float d_scale;
+    };
+
+    struct activations {
+        int   u[8];
+        float d8;
+    };
+
+    __dpct_inline__ static weights load(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
+                                        const std::pair<int, int> d_offset, const int & iqs) {
 #if QK_K == 256
         const uint8_t * base     = static_cast<const uint8_t *>(vbq);
         const uint8_t * qs       = base + ibx_offset.first + 8 * iqs;
@@ -1812,33 +1893,57 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ3_S> {
         const uint8_t * metadata = base + d_offset.second;
         const ggml_half d        = *reinterpret_cast<const ggml_half *>(metadata);
         const uint8_t * scales   = metadata + sizeof(ggml_half);
-        const int8_t * q8        = q8_1_quant_ptr + iqs * QK8_1;
 
+        weights w;
+#pragma unroll
+        for (int l = 0; l < 4; ++l) {
+            const uint32_t grid1  = iq3s_grid[qs[2*l+0] | ((qh[iqs] << (8 - 2*l)) & 256)];
+            const uint32_t grid2  = iq3s_grid[qs[2*l+1] | ((qh[iqs] << (7 - 2*l)) & 256)];
+            const uint32_t signs0 = iq_sign_mask(signs[l]);
+            const uint32_t signs1 = iq_sign_mask(signs[l] >> 4);
+            w.grid_l[l] = (grid1 ^ signs0) + (signs0 & 0x01010101);
+            w.grid_h[l] = (grid2 ^ signs1) + (signs1 & 0x01010101);
+        }
+        const float scale = 1 + 2 * ((scales[iqs / 2] >> (4 * (iqs % 2))) & 0xf);
+        w.d_scale = (float) d * scale;
+        return w;
+#else
+        GGML_UNUSED(vbq); GGML_UNUSED(ibx_offset); GGML_UNUSED(d_offset); GGML_UNUSED(iqs);
+        GGML_ABORT("IQ3_S reorder vec dot not supported for QK_K != 256");
+#endif
+    }
+
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr,
+                                                        const sycl::half2 * q8_1_ds, const int & iqs) {
+        const int * q8 = reinterpret_cast<const int *>(q8_1_quant_ptr + iqs * QK8_1);
+        activations a;
+#pragma unroll
+        for (int i = 0; i < 8; ++i) {
+            a.u[i] = q8[i];
+        }
+        a.d8 = q8_1_ds[iqs][0];
+        return a;
+    }
+
+    __dpct_inline__ static float apply(const weights & w, const activations & a) {
         int sumi = 0;
 #pragma unroll
         for (int l = 0; l < 4; ++l) {
-            const uint32_t grid1 = iq3s_grid[qs[2*l+0] | ((qh[iqs] << (8 - 2*l)) & 256)];
-            const uint32_t grid2 = iq3s_grid[qs[2*l+1] | ((qh[iqs] << (7 - 2*l)) & 256)];
-            const uint32_t signs0 = iq_sign_mask(signs[l]);
-            const uint32_t signs1 = iq_sign_mask(signs[l] >> 4);
-            const int grid_l = (grid1 ^ signs0) + (signs0 & 0x01010101);
-            const int grid_h = (grid2 ^ signs1) + (signs1 & 0x01010101);
-            sumi = dpct::dp4a(grid_l, *((const int *) q8 + 0), sumi);
-            sumi = dpct::dp4a(grid_h, *((const int *) q8 + 1), sumi);
-            q8 += 8;
+            sumi = dpct::dp4a(w.grid_l[l], a.u[2*l + 0], sumi);
+            sumi = dpct::dp4a(w.grid_h[l], a.u[2*l + 1], sumi);
         }
+        return w.d_scale * a.d8 * sumi;
+    }
 
-        const float scale = 1 + 2 * ((scales[iqs / 2] >> (4 * (iqs % 2))) & 0xf);
-        return (float) d * scale * q8_1_ds[iqs][0] * sumi;
-#else
-        GGML_UNUSED(vbq);
-        GGML_UNUSED(ibx_offset);
-        GGML_UNUSED(d_offset);
-        GGML_UNUSED(q8_1_quant_ptr);
-        GGML_UNUSED(q8_1_ds);
-        GGML_UNUSED(iqs);
-        GGML_ABORT("IQ3_S reorder vec dot not supported for QK_K != 256");
-#endif
+    __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr,
+                                     const sycl::half2 * q8_1_ds, const int & iqs) {
+        return apply(w, load_activations(q8_1_quant_ptr, q8_1_ds, iqs));
+    }
+
+    __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
+                                     const std::pair<int, int> d_offset, const int8_t * q8_1_quant_ptr,
+                                     const sycl::half2 * q8_1_ds, const int & iqs) {
+        return dot(load(vbq, ibx_offset, d_offset, iqs), q8_1_quant_ptr, q8_1_ds, iqs);
     }
 };
 
@@ -1985,16 +2090,35 @@ struct reorder_vec_dot_iq4_32 {
         return w;
     }
 
-    static __dpct_inline__ float dot32(const weights & w, const int8_t * q8, const sycl::half2 ds8) {
-        const int * u     = (const int *) q8;
-        int         sumi1 = 0;
-        int         sumi2 = 0;
+    struct activations {
+        int   u[8];
+        float d8;
+    };
+
+    static __dpct_inline__ activations load_act32(const int8_t * q8, const sycl::half2 ds8) {
+        activations a;
+        const int * u = (const int *) q8;
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            a.u[j] = u[j];
+        }
+        a.d8 = (float) ds8[0];
+        return a;
+    }
+
+    static __dpct_inline__ float apply(const weights & w, const activations & a) {
+        int sumi1 = 0;
+        int sumi2 = 0;
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
-            sumi1 = dpct::dp4a(w.v[j + 0], u[j + 0], sumi1);
-            sumi2 = dpct::dp4a(w.v[j + 4], u[j + 4], sumi2);
+            sumi1 = dpct::dp4a(w.v[j + 0], a.u[j + 0], sumi1);
+            sumi2 = dpct::dp4a(w.v[j + 4], a.u[j + 4], sumi2);
         }
-        return w.d * (float) ds8[0] * (sumi1 + sumi2);
+        return w.d * a.d8 * (sumi1 + sumi2);
+    }
+
+    static __dpct_inline__ float dot32(const weights & w, const int8_t * q8, const sycl::half2 ds8) {
+        return apply(w, load_act32(q8, ds8));
     }
 };
 
@@ -2008,9 +2132,14 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_NL> : reorder_vec_dot_iq
         return decode(base + ibx_offset.first, *reinterpret_cast<const ggml_half *>(base + d_offset.first));
     }
 
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
+                                                        const int & /* iqs */) {
+        return load_act32(q8_1_quant_ptr, *q8_1_ds);
+    }
+
     __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
                                      const int & /* iqs */) {
-        return dot32(w, q8_1_quant_ptr, *q8_1_ds);
+        return apply(w, load_activations(q8_1_quant_ptr, q8_1_ds, 0));
     }
 
     __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,
@@ -2036,9 +2165,15 @@ template <> struct reorder_vec_dot_q_sycl<GGML_TYPE_IQ4_XS> : reorder_vec_dot_iq
         return decode(base + ibx_offset.first + sizeof(int) * iqs, d * (ls - 32));
     }
 
+    __dpct_inline__ static activations load_activations(const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
+                                                        const int & iqs) {
+        const int ib32 = iqs / 4;
+        return load_act32(q8_1_quant_ptr + ib32 * QK8_1, q8_1_ds[ib32]);
+    }
+
     __dpct_inline__ static float dot(const weights & w, const int8_t * q8_1_quant_ptr, const sycl::half2 * q8_1_ds,
                                      const int & iqs) {
-        return dot32(w, q8_1_quant_ptr + (iqs / 4) * QK8_1, q8_1_ds[iqs / 4]);
+        return apply(w, load_activations(q8_1_quant_ptr, q8_1_ds, iqs));
     }
 
     __dpct_inline__ float operator()(const void * __restrict__ vbq, const std::pair<int, int> ibx_offset,

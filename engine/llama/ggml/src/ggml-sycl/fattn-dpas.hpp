@@ -5,6 +5,6 @@
 
 // q4_0 / q8_0 K/V flash attention for decode and small batches on Xe2 XMX (s8 x s4 / s8 x s8 DPAS)
 bool ggml_sycl_flash_attn_ext_dpas_supported(int device, const ggml_tensor * dst);
-void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst);
+void ggml_sycl_flash_attn_ext_dpas(ggml_backend_sycl_context & ctx, ggml_tensor * dst, const int32_t * d_kv_limit = nullptr);
 
 #endif // GGML_SYCL_FATTN_DPAS_HPP

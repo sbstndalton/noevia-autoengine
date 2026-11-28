@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <deque>
 #include <unordered_map>
 
 #include "base.hpp"
@@ -73,6 +74,7 @@ extern int g_ggml_sycl_enable_esimd;
 extern int g_ggml_sycl_mmvq_wide;
 extern int g_ggml_sycl_enable_xmx_esimd;
 extern int g_ggml_sycl_xmx_max_cols;
+extern bool g_ggml_sycl_xmx_fixed_decode_tile;
 extern int g_ggml_sycl_xmx_glu_max_cols;
 extern int g_ggml_sycl_prioritize_dmmv;
 
@@ -94,17 +96,55 @@ enum ggml_sycl_xmx_gather_type {
     GGML_SYCL_XMX_GATHER_Q6_K     = 1 << 12,
     GGML_SYCL_XMX_GATHER_Q2_K     = 1 << 13,
     GGML_SYCL_XMX_GATHER_Q3_K     = 1 << 14,
+    GGML_SYCL_XMX_GATHER_Q2_0     = 1 << 15, // also needs GGML_SYCL_MMID_Q2_0=1
 };
 static constexpr int GGML_SYCL_XMX_GATHER_TYPES_DEFAULT = ~0;
 extern int g_ggml_sycl_xmx_gather_types;
 // 1 (default): IQ4_NL mat-vec with 2..8 columns reads each weight block once for all columns; 0: one pass per column
 extern int g_ggml_sycl_iq4nl_ncols;
+// 0 (default): BF16 mat-vec only for 1 column (DMMV); 1: BF16 x 2..8 columns in one pass (MTP verify rows); 2: also 1 column
+extern int g_ggml_sycl_bf16_ncols;
+extern int g_ggml_sycl_indexer_tiled;
+extern int g_ggml_sycl_indexer_dpas;
+extern int g_ggml_sycl_gdn_cols;
+extern int g_ggml_sycl_async_event_wait;
+extern int g_ggml_sycl_async_h2d;
+// the BF16 multi-column mat-vec takes this call (row length a multiple of 8 bf16 = 16-byte loads)
+static inline bool ggml_sycl_bf16_ncols_ok(const ggml_tensor * src0, int64_t ncols_dst) {
+    return g_ggml_sycl_bf16_ncols > 0 && src0->ne[0] % 8 == 0 && ncols_dst <= 8 &&
+           ((uintptr_t) src0->data % 16) == 0 && src0->nb[1] % 16 == 0 &&
+           (ncols_dst > 1 || g_ggml_sycl_bf16_ncols >= 2);
+}
 
 enum ggml_sycl_mmid_sched_bit {
     GGML_SYCL_MMID_SCHED_DEVICE    = 1 << 0,
     GGML_SYCL_MMID_SCHED_UNBOUNDED = 1 << 1,
 };
 extern int g_ggml_sycl_mmid_sched;
+// GGML_SYCL_MMID_Q2_0 (default 0): Q2_0 experts take the grouped MoE GEMM (plain layout); 0 keeps the per-expert loop
+extern int g_ggml_sycl_mmid_q2_0;
+// GGML_SYCL_Q2_0_FAST (default 0): dense Q2_0 fast SYCL path (SoA reorder + zero-SLM MMVQ + fused SwiGLU/GeGLU)
+extern int g_ggml_sycl_q2_0_fast;
+extern int g_ggml_sycl_q2_0_reorder;
+extern int g_ggml_sycl_q2_0_glu;
+// GGML_SYCL_B50LINK_DIRECT_ADD (default 0): fuse b50link xchg H2D + add into direct host-USM read kernel on compute queue
+extern int g_ggml_sycl_b50link_direct_add;
+// GGML_SYCL_ALLREDUCE_BF16_MIN (default 32768): element threshold for BF16 wire compression in N=2 SYCL allreduce
+extern int g_ggml_sycl_allreduce_bf16_min;
+// GGML_SYCL_F32_MMV_FAST (default 0): dedicated subgroup-16 float4 F32 MMV kernel for thin matrices (ne01<=1024, ne11<=8)
+extern int g_ggml_sycl_f32_mmv_fast;
+inline bool ggml_sycl_q2_0_reorder_enabled() {
+    return g_ggml_sycl_q2_0_fast > 0 && g_ggml_sycl_q2_0_reorder != 0;
+}
+inline bool ggml_sycl_q2_0_glu_enabled() {
+    return g_ggml_sycl_q2_0_fast > 0 && g_ggml_sycl_q2_0_glu != 0;
+}
+// GGML_SYCL_MMID_STATS (default 0, log only): one line per graph compute with the MUL_MAT_ID calls per path
+extern int g_ggml_sycl_mmid_stats;
+// GGML_SYCL_MMID_GLU_FUSED (default 0): fuse MUL_MAT_ID(gate)+MUL_MAT_ID(up)+GLU(SWIGLU/GEGLU) into one MoE kernel
+extern int g_ggml_sycl_mmid_glu_fused;
+// GGML_SYCL_MMID_GROUPED (default 0): zero-host-sync multi-token expert weight deduplication in MoE MMVQ kernels
+extern int g_ggml_sycl_mmid_grouped;
 // Which joint_matrix combinations the XMX dequant-GEMM paths may use, one bit each (see fused-gemm.cpp).
 // GGML_SYCL_DYNAMIC_PRECISION picks the operand type, this mask the combinations of that type.
 static constexpr int GGML_SYCL_XMX_GATHER_SHAPES_DEFAULT = 0xff;
@@ -144,6 +184,7 @@ extern int g_ggml_sycl_enable_flash_attention;
 extern int g_ggml_sycl_dev2dev_memcpy;
 extern int g_ggml_sycl_fa_onednn;
 extern int g_ggml_sycl_fa_onednn_max_kv;
+extern int g_ggml_sycl_fa_onednn_nosync;
 extern int g_ggml_sycl_enable_mkl_fa;
 extern int g_ggml_sycl_fa_dpas;
 extern int g_ggml_sycl_memtrace;
@@ -271,7 +312,8 @@ static inline bool ggml_sycl_xmx_supports_arch(gpu_arch arch) {
 
 // fewest columns for which the XMX kernel is faster than the other kernels
 static inline int ggml_sycl_xmx_min_cols(ggml_type type) {
-    return type == GGML_TYPE_Q2_K || type == GGML_TYPE_Q3_K || type == GGML_TYPE_Q4_K ? 1 : 2;
+    return g_ggml_sycl_xmx_fixed_decode_tile || type == GGML_TYPE_Q2_K ||
+        type == GGML_TYPE_Q3_K || type == GGML_TYPE_Q4_K ? 1 : 2;
 }
 
 static int g_all_sycl_device_count = -1;
@@ -624,6 +666,166 @@ struct ggml_backend_sycl_context {
     }
 
     ggml_sycl_pool & host_pool() { return host_pool(device); }
+
+    struct q8_1_cache_entry {
+        void *        buf         = nullptr;
+        size_t        buf_bytes   = 0;
+        const void *  src1_ptr    = nullptr;
+        size_t        src1_bytes  = 0;
+        int64_t       ne10        = 0;
+        int64_t       nrows1      = 0;
+        int64_t       padded_cols = 0;
+        int           quant_kind  = 0; // 1 = plain Q8_1, 2 = SoA reordered Q8_1
+        queue_ptr     stream      = nullptr;
+        bool          valid       = false;
+        uint64_t      hits        = 0;
+        uint64_t      misses      = 0;
+        bool          logged      = false;
+    };
+    q8_1_cache_entry q8_1_cache[GGML_SYCL_MAX_DEVICES];
+
+    void q8_1_cache_reset() {
+        for (int i = 0; i < GGML_SYCL_MAX_DEVICES; ++i) {
+            q8_1_cache[i].valid = false;
+        }
+    }
+
+    void q8_1_cache_invalidate_write(const ggml_tensor * t) {
+        if (t == nullptr || t->data == nullptr) {
+            return;
+        }
+        auto & c = q8_1_cache[device];
+        if (!c.valid) {
+            return;
+        }
+        const uintptr_t t0 = (uintptr_t) t->data;
+        const uintptr_t t1 = t0 + ggml_nbytes(t);
+        const uintptr_t s0 = (uintptr_t) c.src1_ptr;
+        const uintptr_t s1 = s0 + c.src1_bytes;
+        if (t0 < s1 && s0 < t1) {
+            c.valid = false;
+        }
+    }
+
+    char * q8_1_cache_ensure(int dev_id, queue_ptr q, size_t need) {
+        auto & c = q8_1_cache[dev_id];
+        if (c.buf == nullptr || c.buf_bytes < need || c.stream != q) {
+            if (c.buf != nullptr && c.stream != nullptr) {
+                sycl::free(c.buf, *c.stream);
+                c.buf = nullptr;
+                c.buf_bytes = 0;
+            }
+            const size_t alloc_sz = std::max<size_t>(need, 65536);
+            c.buf = sycl::malloc_device(alloc_sz, *q);
+            c.buf_bytes = alloc_sz;
+            c.stream = q;
+            c.valid = false;
+        }
+        return (char *) c.buf;
+    }
+
+    // Per-device pinned USM staging ring for non-blocking CPU/host -> SYCL H2D copies (GGML_SYCL_ASYNC_H2D).
+    struct h2d_staging_ring {
+        void *    base     = nullptr;
+        size_t    capacity = 0;
+        size_t    pos      = 0;
+        queue_ptr stream   = nullptr;
+        struct entry {
+            size_t      offset;
+            size_t      size;
+            sycl::event ev;
+        };
+        std::deque<entry> inflight;
+
+        char * acquire(queue_ptr q, size_t nbytes) {
+            static constexpr size_t kCap   = 32u << 20;
+            static constexpr size_t kAlign = 256;
+            const size_t need = (nbytes + kAlign - 1) & ~(kAlign - 1);
+            if (need == 0 || need > kCap / 2) {
+                return nullptr;
+            }
+            if (base == nullptr) {
+                base = sycl::malloc_host(kCap, *q);
+                if (base == nullptr) {
+                    return nullptr;
+                }
+                capacity = kCap;
+                pos      = 0;
+                stream   = q;
+            }
+            if (stream != q) {
+                for (auto & e : inflight) {
+                    e.ev.wait();
+                }
+                inflight.clear();
+                stream = q;
+            }
+            if (pos + need > capacity) {
+                pos = 0;
+            }
+            const size_t start = pos;
+            const size_t end   = start + need;
+            while (!inflight.empty()) {
+                if (inflight.front().ev.get_info<sycl::info::event::command_execution_status>() ==
+                    sycl::info::event_command_status::complete) {
+                    inflight.pop_front();
+                } else {
+                    break;
+                }
+            }
+            while (!inflight.empty()) {
+                bool overlap = false;
+                for (const auto & e : inflight) {
+                    if (e.offset < end && start < e.offset + e.size) {
+                        overlap = true;
+                        break;
+                    }
+                }
+                if (!overlap) {
+                    break;
+                }
+                inflight.front().ev.wait();
+                inflight.pop_front();
+            }
+            return (char *) base + start;
+        }
+
+        void commit(size_t offset, size_t nbytes, sycl::event ev) {
+            static constexpr size_t kAlign = 256;
+            const size_t need = (nbytes + kAlign - 1) & ~(kAlign - 1);
+            inflight.push_back({ offset, need, ev });
+            pos = offset + need;
+            if (pos >= capacity) {
+                pos = 0;
+            }
+        }
+
+        void destroy() {
+            if (base != nullptr && stream != nullptr) {
+                for (auto & e : inflight) {
+                    e.ev.wait();
+                }
+                inflight.clear();
+                sycl::free(base, *stream);
+                base     = nullptr;
+                capacity = 0;
+                pos      = 0;
+                stream   = nullptr;
+            }
+        }
+    };
+    h2d_staging_ring h2d_ring;
+
+    ~ggml_backend_sycl_context() {
+        h2d_ring.destroy();
+        for (int i = 0; i < GGML_SYCL_MAX_DEVICES; ++i) {
+            if (q8_1_cache[i].buf != nullptr && q8_1_cache[i].stream != nullptr) {
+                sycl::free(q8_1_cache[i].buf, *q8_1_cache[i].stream);
+                q8_1_cache[i].buf = nullptr;
+                q8_1_cache[i].buf_bytes = 0;
+            }
+        }
+    }
 };
 
 // common device functions
@@ -1176,19 +1378,16 @@ static T block_reduce(T val, T * shared_vals, int block_size_template) {
 
 static __dpct_inline__ float ggml_sycl_ue4m3_to_fp32(uint8_t x) {
     // UE4M3 is unsigned: 4 exp bits (bias 7), 3 mantissa bits, no sign, no NaN.
-    // exp == 0xF is a valid exponent (256-448 range), not NaN.
+    // Bit-exact IEEE-754 conversion for raw * 0.5f across all 256 byte values (no sycl::pow).
     if (x == 0 || x == 0x7F) {
         return 0.0f;
     }
-    const int exp = (x >> 3) & 0xF;
-    const int man = x & 0x7;
-    float raw;
+    const uint32_t exp = (x >> 3) & 0xFu;
+    const uint32_t man = x & 0x7u;
     if (exp == 0) {
-        raw = man * (1.0f / 8.0f) * sycl::pow(2.0f, -6.0f);
-    } else {
-        raw = (1.0f + man / 8.0f) * sycl::pow(2.0f, (float) exp - 7.0f);
+        return (float) man * (1.0f / 1024.0f);
     }
-    return raw * 0.5f;
+    return sycl::bit_cast<float>(((exp + 119u) << 23) | (man << 20));
 }
 
 #endif // GGML_SYCL_COMMON_HPP

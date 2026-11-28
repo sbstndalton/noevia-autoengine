@@ -1,5 +1,28 @@
 #include "models.h"
+#include "llama-kv-cache.h"
 #include "llama-memory-recurrent.h"
+
+#include <cstdlib>
+#include <cstring>
+
+static ggml_tensor * qwen35_host_attn_gate(
+        ggml_context * ctx, ggml_backend_sched_t sched, ggml_backend_dev_t device,
+        ggml_tensor * gate, ggml_tensor * sigmoid, ggml_tensor * attn) {
+    auto * gated = ggml_mul(ctx, sigmoid, attn);
+    gated->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+
+    // Keep the gate sharded when the preceding attention runs on the CPU.
+    for (int i = 0; i < ggml_backend_sched_get_n_backends(sched); ++i) {
+        auto * backend = ggml_backend_sched_get_backend(sched, i);
+        if (ggml_backend_get_device(backend) == device) {
+            ggml_backend_sched_set_tensor_backend(sched, gate, backend);
+            ggml_backend_sched_set_tensor_backend(sched, sigmoid, backend);
+            ggml_backend_sched_set_tensor_backend(sched, gated, backend);
+            break;
+        }
+    }
+    return gated;
+}
 
 void llama_model_qwen35::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS,       hparams.f_norm_rms_eps);
@@ -152,6 +175,15 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
     ggml_tensor * inp_pos     = build_inp_pos();
     ggml_tensor * inp_out_ids = build_inp_out_ids();
 
+    static const bool align_prefill_ffn = [] {
+        const char * env = std::getenv("LLAMA_QWEN35_ALIGN_PREFILL_FFN");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    // Unmasked MTP needs the hidden state for every row. Let plain prefill use
+    // the same FFN width, then gather the requested rows for the LM head.
+    const bool keep_prefill_ffn = align_prefill_ffn && !cparams.embeddings_nextn &&
+        n_outputs > 0 && uint32_t(n_outputs) < ubatch.n_tokens;
+
     // MTP/NextN layers are loaded as extra decoder blocks but not executed in the main pass.
     for (int il = 0; il < n_layer; ++il) {
         res->t_layer_inp[il] = inpL;
@@ -172,7 +204,7 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
             cur = build_layer_attn(inp->get_attn(), cur, inp_pos, il);
         }
 
-        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+        if (il == n_layer - 1 && !keep_prefill_ffn && crop_before_nextn(inp_out_ids)) {
             cur   = ggml_get_rows(ctx0, cur,   inp_out_ids);
             inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
         }
@@ -209,7 +241,7 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
     cb(cur, "h_nextn", -1);
     res->t_h_nextn = cur;
 
-    if (crop_after_nextn(inp_out_ids)) {
+    if (keep_prefill_ffn || crop_after_nextn(inp_out_ids)) {
         cur = ggml_get_rows(ctx0, cur, inp_out_ids);
     }
 
@@ -322,7 +354,12 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn(
     ggml_tensor * gate_sigmoid = ggml_sigmoid(ctx0, gate);
     cb(gate_sigmoid, "gate_sigmoid", il);
 
-    cur = ggml_mul(ctx0, cur, gate_sigmoid);
+    if (!cparams.training && cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR &&
+            (inp->mctx->is_host_layer(il) || (inp->mctx->is_split_layer(il) && inp->mctx->get_n_kv() > inp->mctx->get_split_hot_cells()))) {
+        cur = qwen35_host_attn_gate(ctx0, sched, model.dev_layer(il), gate, gate_sigmoid, cur);
+    } else {
+        cur = ggml_mul(ctx0, cur, gate_sigmoid);
+    }
     cb(cur, "attn_gated", il);
 
     cur = build_lora_mm(model.layers[il].wo, cur, model.layers[il].wo_s);
@@ -484,6 +521,15 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     GGML_ASSERT(hparams.n_layer_nextn > 0 && "QWEN35 MTP requires n_layer_nextn > 0");
     GGML_ASSERT(hparams.n_layer_nextn == 1 && "QWEN35 MTP currently only supports a single MTP block");
 
+    static const bool cache_only_catchup = [] {
+        const char * env = std::getenv("LLAMA_QWEN35_MTP_KV_ONLY");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    // Catch-up batches consume target embeddings to populate this single draft layer's KV.
+    // Only batches that request an output need the query, attention, FFN, or output head.
+    const bool kv_only = cache_only_catchup && n_outputs == 0 &&
+        !cparams.embeddings && !cparams.training;
+
     const int64_t n_embd_head = hparams.n_embd_head_v();
     GGML_ASSERT(n_embd_head == hparams.n_embd_head_k());
 
@@ -537,7 +583,7 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
     res->add_input(std::move(inp));
 
     ggml_tensor * inp_pos     = build_inp_pos();
-    ggml_tensor * inp_out_ids = build_inp_out_ids();
+    ggml_tensor * inp_out_ids = kv_only ? nullptr : build_inp_out_ids();
 
     auto * inp_attn = build_attn_inp_kv();
 
@@ -596,10 +642,19 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
 
     cur = build_attn(inp_attn,
             nullptr, nullptr, nullptr,
-            Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
+            Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il, kv_only);
+    if (kv_only) {
+        LLAMA_LOG_DEBUG("%s: MTP KV-only catch-up graph, %u tokens\n", __func__, ubatch.n_tokens);
+        return;
+    }
     cb(cur, "mtp_attn_pregate", il);
 
-    cur = ggml_mul(ctx0, cur, ggml_sigmoid(ctx0, gate));
+    ggml_tensor * gate_sigmoid = ggml_sigmoid(ctx0, gate);
+    if (cparams.offload_kqv && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && (inp_attn->mctx->is_host_layer(il) || (inp_attn->mctx->is_split_layer(il) && inp_attn->mctx->get_n_kv() > inp_attn->mctx->get_split_hot_cells()))) {
+        cur = qwen35_host_attn_gate(ctx0, sched, model.dev_layer(il), gate, gate_sigmoid, cur);
+    } else {
+        cur = ggml_mul(ctx0, cur, gate_sigmoid);
+    }
     cur = build_lora_mm(layer.wo, cur, layer.wo_s);
     cb(cur, "mtp_attn_out", il);
 

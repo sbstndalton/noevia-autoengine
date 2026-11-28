@@ -170,6 +170,26 @@ void ggml_sycl_op_pool1d(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
     const int64_t OW = dst->ne[0];
     const int64_t NC = dst->ne[3] * dst->ne[2] * dst->ne[1];
 
+    if (op == GGML_OP_POOL_MAX && OW == 1 && k0 == IW && s0 == IW && p0 == 0 && IW >= 64) {
+        constexpr int WG_SIZE = 256;
+        main_stream->parallel_for(
+            sycl::nd_range<1>(sycl::range<1>((size_t) NC * WG_SIZE), sycl::range<1>(WG_SIZE)),
+            [=](sycl::nd_item<1> item) {
+                const int64_t row = (int64_t) item.get_group(0);
+                const int     lid = (int) item.get_local_id(0);
+                const float * i_ptr = src0_dd + row * IW;
+                float vmax = -FLT_MAX;
+                for (int64_t j = lid; j < IW; j += WG_SIZE) {
+                    vmax = sycl::max(vmax, i_ptr[j]);
+                }
+                const float rmax = sycl::reduce_over_group(item.get_group(), vmax, sycl::maximum<float>());
+                if (lid == 0) {
+                    dst_dd[row] = rmax;
+                }
+            });
+        return;
+    }
+
     const int parallel_elements = NC * OW;
     const int num_blocks = (parallel_elements + SYCL_POOL1D_BLOCK_SIZE - 1) / SYCL_POOL1D_BLOCK_SIZE;
     sycl::range<3> block_nums(1, 1, num_blocks);

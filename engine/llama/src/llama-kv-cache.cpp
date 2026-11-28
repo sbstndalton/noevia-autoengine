@@ -6,6 +6,10 @@
 #include "llama-context.h"
 
 #include <algorithm>
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <cerrno>
+#endif
 #include <cassert>
 #include <cmath>
 #include <cstring>
@@ -80,7 +84,8 @@ llama_kv_cache::llama_kv_cache(
     const  layer_reuse_cb & reuse,
     const  layer_share_cb & share,
                const char * name_tag,
-                     bool   is_indexer) :
+                     bool   is_indexer,
+                 uint32_t   split_hot_cells_override) :
     model(model), hparams(hparams), v_trans(v_trans),
     n_seq_max(n_seq_max), n_stream(unified ? 1 : n_seq_max), n_swa(n_swa), is_indexer(is_indexer),
     attn_rot_bufs(no_alloc), swa_type(swa_type), ctxs_bufs(no_alloc),
@@ -162,6 +167,94 @@ llama_kv_cache::llama_kv_cache(
 
     const bool is_mla = hparams.is_mla();
 
+    // KV hot/cold tier, step (a) (autoengine research/KV-HOTCOLD.md): LLAMA_KV_HOST_LAYERS=N keeps the K/V of the
+    // first N KV layers of this cache in host RAM (the rest stay on the layer's device), so a long context can spill
+    // part of its KV without -nkvo moving all of it. The graph runs those layers' attention on the CPU, exactly like
+    // -nkvo does for every layer. LLAMA_KV_HOST_LAYERS_FROM=last counts N from the last layer instead. Default off.
+    int32_t kv_host_left = 0;
+    bool    kv_host_from_last = false;
+    bool    kv_host_gpu1_heavy = false;
+    if (offload && !is_indexer) {
+        if (const char * e = getenv("LLAMA_KV_HOST_LAYERS")) {
+            kv_host_left = atoi(e);
+        }
+        if (const char * e = getenv("LLAMA_KV_HOST_LAYERS_FROM")) {
+            kv_host_from_last = strcmp(e, "last") == 0;
+        }
+        if (const char * e = getenv("LLAMA_KV_HOST_LAYERS_GPU1_HEAVY")) {
+            kv_host_gpu1_heavy = e[0] == '1' && e[1] == '\0';
+        }
+        if (kv_host_left > 0) {
+            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_LAYERS=%d (from %s%s): those KV layers stay in host RAM\n", __func__,
+                    kv_host_left, kv_host_from_last ? "last" : "first",
+                    kv_host_gpu1_heavy ? ", gpu1-heavy even first" : "");
+        }
+    }
+    // Keep the built-in Qwen3.8 27B MTP head on the tensor backend. The host layer budget is for the trunk.
+    const bool keep_draft_on_device = model.arch == LLM_ARCH_QWEN35 && hparams.n_layer() == 64 &&
+        model.split_mode() == LLAMA_SPLIT_MODE_TENSOR;
+    std::vector<bool> kv_host_layer(n_layer, false);
+    if (kv_host_left > 0) {
+        std::vector<uint32_t> eligible_layers;
+        for (uint32_t i = 0; i < n_layer; i++) {
+            const uint32_t il = kv_host_from_last ? n_layer - 1 - i : i;
+            if (!hparams.has_kv(il) || (filter && !filter(il)) ||
+                    (keep_draft_on_device && il >= hparams.n_layer())) {
+                continue;
+            }
+            if (share && other && share(il) >= 0) {
+                continue;
+            }
+            eligible_layers.push_back(il);
+        }
+        if (kv_host_gpu1_heavy) {
+            // Even KV-layer indices (rotation == 0 under 2-device tensor split) put 3/4 KV heads on GPU1.
+            // Pick those first to maximize GPU1 headroom, then odd indices if more host layers are requested.
+            for (int parity = 0; parity < 2 && kv_host_left > 0; ++parity) {
+                for (size_t idx = 0; idx < eligible_layers.size() && kv_host_left > 0; ++idx) {
+                    const uint32_t il = eligible_layers[idx];
+                    // Count non-recurrent, non-SWA layers before il to match llama-model.cpp get_il_eff(il) % 2.
+                    size_t il_eff = 0;
+                    const bool il_is_recr = hparams.is_recr(il);
+                    const bool il_is_swa  = hparams.is_swa(il);
+                    for (uint32_t prev = 0; prev < il; ++prev) {
+                        il_eff += (hparams.is_recr(prev) == il_is_recr && hparams.is_swa(prev) == il_is_swa);
+                    }
+                    if ((int)(il_eff % 2) == parity) {
+                        kv_host_layer[il] = true;
+                        kv_host_left--;
+                    }
+                }
+            }
+        } else {
+            for (uint32_t il : eligible_layers) {
+                if (kv_host_left <= 0) break;
+                kv_host_layer[il] = true;
+                kv_host_left--;
+            }
+        }
+    }
+
+    // Owner Split-KV (2026-11-24): LLAMA_KV_SPLIT_HOT_CELLS=N keeps cells [0..N-1] in GPU VRAM
+    // and cells [N..kv_size-1] in host RAM for every eligible non-host full-attention layer.
+    if (offload && !v_trans && !is_mla && n_stream == 1 && swa_type == LLAMA_SWA_TYPE_NONE && !is_indexer) {
+        int64_t v = (int64_t) split_hot_cells_override;
+        if (v <= 0) {
+            if (const char * e = getenv("LLAMA_KV_SPLIT_HOT_CELLS")) {
+                v = atoll(e);
+            }
+        }
+        if (v > 0 && (uint64_t) v < kv_size) {
+            split_hot_cells = (uint32_t) ((v / 256) * 256);
+            if (split_hot_cells > 0 && split_hot_cells < kv_size) {
+                LLAMA_LOG_INFO("%s: [kv-split-hotcold] LLAMA_KV_SPLIT_HOT_CELLS=%u of %u cells (hot VRAM=%u, cold RAM=%u)\n",
+                        __func__, split_hot_cells, kv_size, split_hot_cells, kv_size - split_hot_cells);
+            } else {
+                split_hot_cells = 0;
+            }
+        }
+    }
+
     for (uint32_t il = 0; il < n_layer; il++) {
         if (!hparams.has_kv(il)) {
             LLAMA_LOG_DEBUG("%s: layer %3d: does not have KV cache\n", __func__, il);
@@ -213,11 +306,32 @@ llama_kv_cache::llama_kv_cache(
 
         ggml_backend_buffer_type_t buft = ggml_backend_cpu_buffer_type();
 
-        if (offload) {
+        if (offload && !kv_host_layer[il]) {
             auto * dev = model.dev_layer(il);
             buft = ggml_backend_dev_buffer_type(dev);
 
             dev_name = ggml_backend_dev_name(dev);
+        } else if (offload && kv_host_layer[il]) {
+            static const bool use_sycl_pinned = [] {
+                const char * e = getenv("LLAMA_KV_HOST_SYCL_PINNED");
+                return e && e[0] == '1' && e[1] == '\0';
+            }();
+            if (use_sycl_pinned) {
+                ggml_backend_reg_t sycl_reg = ggml_backend_reg_by_name("SYCL");
+                if (sycl_reg && ggml_backend_reg_dev_count(sycl_reg) > 0) {
+                    ggml_backend_dev_t sycl0 = ggml_backend_reg_dev_get(sycl_reg, 0);
+                    ggml_backend_buffer_type_t hbuft = sycl0 ? ggml_backend_dev_host_buffer_type(sycl0) : nullptr;
+                    if (hbuft != nullptr) {
+                        buft = hbuft;
+                        dev_name = ggml_backend_buft_name(buft);
+                        static bool logged_pinned = false;
+                        if (!logged_pinned) {
+                            logged_pinned = true;
+                            LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_SYCL_PINNED=1: allocating host KV in %s\n", __func__, dev_name);
+                        }
+                    }
+                }
+            }
         }
 
         LLAMA_LOG_DEBUG("%s: layer %3d: dev = %s\n", __func__, il, dev_name);
@@ -230,23 +344,54 @@ llama_kv_cache::llama_kv_cache(
         const bool has_k = true;
         const bool has_v = !is_mla;
 
-        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, type_k, n_embd_k_gqa, kv_size, n_stream) : nullptr;
-        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
+        const bool use_split_layer = (split_hot_cells > 0) && offload && !kv_host_layer[il] && has_k && has_v;
+        const uint32_t hot_rows = use_split_layer ? (split_hot_cells + 1) : kv_size;
+
+        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, type_k, n_embd_k_gqa, hot_rows, n_stream) : nullptr;
+        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, hot_rows, n_stream) : nullptr;
 
         has_k && ggml_format_name(k, "cache_%sk_l%d", name_tag, il);
         has_v && ggml_format_name(v, "cache_%sv_l%d", name_tag, il);
+
+        ggml_tensor * k_cold = nullptr;
+        ggml_tensor * v_cold = nullptr;
+        if (use_split_layer) {
+            ggml_backend_buffer_type_t host_buft = ggml_backend_cpu_buffer_type();
+            static const bool use_sycl_pinned_cold = [] {
+                const char * e = getenv("LLAMA_KV_HOST_SYCL_PINNED");
+                return e && e[0] == '1' && e[1] == '\0';
+            }();
+            if (use_sycl_pinned_cold) {
+                ggml_backend_reg_t sycl_reg = ggml_backend_reg_by_name("SYCL");
+                if (sycl_reg && ggml_backend_reg_dev_count(sycl_reg) > 0) {
+                    ggml_backend_dev_t sycl0 = ggml_backend_reg_dev_get(sycl_reg, 0);
+                    if (auto * hbuft = sycl0 ? ggml_backend_dev_host_buffer_type(sycl0) : nullptr) {
+                        host_buft = hbuft;
+                    }
+                }
+            }
+            ggml_context * ctx_cold = ctx_for_buft(host_buft);
+            if (!ctx_cold) {
+                throw std::runtime_error("failed to create ggml context for cold kv cache");
+            }
+            const uint32_t cold_rows = (kv_size - split_hot_cells) + 1;
+            k_cold = ggml_new_tensor_3d(ctx_cold, type_k, n_embd_k_gqa, cold_rows, 1);
+            v_cold = ggml_new_tensor_3d(ctx_cold, type_v, n_embd_v_gqa, cold_rows, 1);
+            ggml_format_name(k_cold, "cache_%sk_cold_l%d", name_tag, il);
+            ggml_format_name(v_cold, "cache_%sv_cold_l%d", name_tag, il);
+        }
 
         std::vector<ggml_tensor *> k_stream;
         std::vector<ggml_tensor *> v_stream;
 
         for (uint32_t s = 0; s < n_stream; ++s) {
-            k_stream.push_back(has_k ? ggml_view_2d(ctx, k, n_embd_k_gqa, kv_size, k->nb[1], s*k->nb[2]) : nullptr);
-            v_stream.push_back(has_v ? ggml_view_2d(ctx, v, n_embd_v_gqa, kv_size, v->nb[1], s*v->nb[2]) : nullptr);
+            k_stream.push_back(has_k ? ggml_view_2d(ctx, k, n_embd_k_gqa, hot_rows, k->nb[1], s*k->nb[2]) : nullptr);
+            v_stream.push_back(has_v ? ggml_view_2d(ctx, v, n_embd_v_gqa, hot_rows, v->nb[1], s*v->nb[2]) : nullptr);
         }
 
         map_layer_ids[il] = layers.size();
 
-        layers.push_back({ il, k, v, model.layers[il].k_cache_s, model.layers[il].v_cache_s, k_stream, v_stream, });
+        layers.push_back({ il, k, v, model.layers[il].k_cache_s, model.layers[il].v_cache_s, k_stream, v_stream, nullptr, nullptr, k_cold, v_cold });
     }
 
     if (reuse) {
@@ -278,6 +423,29 @@ llama_kv_cache::llama_kv_cache(
         ggml_backend_buffer_t buf = ctxs_bufs.emplace(std::move(ctx), buft, "kv cache");
 
         LLAMA_LOG_INFO("%s: %10s KV buffer size = %8.2f MiB\n", __func__, ggml_backend_buffer_name(buf), ggml_backend_buffer_get_size(buf)/1024.0/1024.0);
+#if defined(__linux__)
+        if (ggml_backend_buffer_is_host(buf)) {
+            void * base = ggml_backend_buffer_get_base(buf);
+            const size_t bytes = ggml_backend_buffer_get_size(buf);
+            if (base != nullptr && bytes > 0) {
+                const char * hp = getenv("LLAMA_KV_HOST_HUGEPAGE");
+                if (hp && hp[0] == '1' && hp[1] == '\0') {
+                    const uintptr_t p0 = reinterpret_cast<uintptr_t>(base) & ~uintptr_t(4095);
+                    const uintptr_t p1 = (reinterpret_cast<uintptr_t>(base) + bytes + 4095) & ~uintptr_t(4095);
+                    const int rc = madvise(reinterpret_cast<void *>(p0), p1 - p0, MADV_HUGEPAGE);
+                    LLAMA_LOG_INFO("%s: host KV MADV_HUGEPAGE (%zu MiB): %s\n", __func__,
+                            bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));
+                }
+                const char * pin = getenv("LLAMA_KV_HOST_PINNED");
+                const bool is_sycl_host = std::strstr(ggml_backend_buffer_name(buf), "SYCL") != nullptr;
+                if (pin && pin[0] == '1' && pin[1] == '\0' && !is_sycl_host) {
+                    const int rc = mlock(base, bytes);
+                    LLAMA_LOG_INFO("%s: host KV mlock (%zu MiB): %s\n", __func__,
+                            bytes / (1024 * 1024), rc == 0 ? "ok" : strerror(errno));
+                }
+            }
+        }
+#endif
     }
 
     {
@@ -1423,7 +1591,8 @@ ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_k
 
     auto * k = layers[ikv].k;
 
-    const uint64_t kv_size      = get_size();
+    const uint64_t kv_size      = layers[ikv].k_cold ? (uint64_t) k->ne[1] : (uint64_t) get_size();
+    const uint32_t n_kv_eff     = layers[ikv].k_cold ? std::min<uint32_t>(n_kv, split_hot_cells) : n_kv;
     const uint64_t n_embd_k_gqa = k->ne[0];
 
     assert(n_embd_k_gqa == hparams.n_embd_k_gqa(il));
@@ -1431,7 +1600,7 @@ ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_k
     const uint32_t ns = sinfo.s1 - sinfo.s0 + 1;
 
     return ggml_view_4d(ctx, k,
-            hparams.n_embd_head_k(il), hparams.n_head_kv(il), n_kv, ns,
+            hparams.n_embd_head_k(il), hparams.n_head_kv(il), n_kv_eff, ns,
             ggml_row_size(k->type, hparams.n_embd_head_k(il)),
             ggml_row_size(k->type, n_embd_k_gqa),
             ggml_row_size(k->type, n_embd_k_gqa*kv_size),
@@ -1452,13 +1621,15 @@ ggml_tensor * llama_kv_cache::get_v(ggml_context * ctx, int32_t il, uint32_t n_k
     const uint32_t ns = sinfo.s1 - sinfo.s0 + 1;
 
     if (!v_trans) {
+        const uint64_t kv_stride_rows = layers[ikv].v_cold ? (uint64_t) v->ne[1] : kv_size;
+        const uint32_t n_kv_eff       = layers[ikv].v_cold ? std::min<uint32_t>(n_kv, split_hot_cells) : n_kv;
         // note: v->nb[1] <= v->nb[2]
         return ggml_view_4d(ctx, v,
-                hparams.n_embd_head_v(il), hparams.n_head_kv(il), n_kv, ns,
+                hparams.n_embd_head_v(il), hparams.n_head_kv(il), n_kv_eff, ns,
                 ggml_row_size(v->type, hparams.n_embd_head_v(il)),          // v->nb[1]
                 ggml_row_size(v->type, n_embd_v_gqa),                   // v->nb[2]
-                ggml_row_size(v->type, n_embd_v_gqa*kv_size),           // v->nb[3]
-                ggml_row_size(v->type, n_embd_v_gqa*kv_size)*sinfo.s0);
+                ggml_row_size(v->type, n_embd_v_gqa*kv_stride_rows),    // v->nb[3]
+                ggml_row_size(v->type, n_embd_v_gqa*kv_stride_rows)*sinfo.s0);
     }
 
     // note: v->nb[1] > v->nb[2]
@@ -1492,6 +1663,69 @@ ggml_tensor * llama_kv_cache::get_v_scale(int32_t il) const {
     const int32_t ikv = map_layer_ids.at(il);
 
     return layers[ikv].v_scale;
+}
+
+bool llama_kv_cache::is_host_layer(int32_t il) const {
+    const auto * k = layers[map_layer_ids.at(il)].k;
+    return k->buffer && ggml_backend_buffer_is_host(k->buffer);
+}
+
+bool llama_kv_cache::is_split_layer(int32_t il) const {
+    auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) return false;
+    return layers[it->second].k_cold != nullptr && layers[it->second].v_cold != nullptr;
+}
+
+ggml_tensor * llama_kv_cache::get_k_cold(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
+    GGML_UNUSED(sinfo);
+    auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) return nullptr;
+    auto * kc = layers[it->second].k_cold;
+    if (!kc || n_kv <= split_hot_cells) return nullptr;
+    const uint32_t n_cold = n_kv - split_hot_cells;
+    const uint64_t n_embd_k_gqa = kc->ne[0];
+    return ggml_view_4d(ctx, kc,
+            hparams.n_embd_head_k(il), hparams.n_head_kv(il), n_cold, 1,
+            ggml_row_size(kc->type, hparams.n_embd_head_k(il)),
+            ggml_row_size(kc->type, n_embd_k_gqa),
+            ggml_row_size(kc->type, n_embd_k_gqa * (uint64_t) kc->ne[1]),
+            0);
+}
+
+ggml_tensor * llama_kv_cache::get_v_cold(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
+    GGML_UNUSED(sinfo);
+    auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) return nullptr;
+    auto * vc = layers[it->second].v_cold;
+    if (!vc || n_kv <= split_hot_cells) return nullptr;
+    const uint32_t n_cold = n_kv - split_hot_cells;
+    const uint64_t n_embd_v_gqa = vc->ne[0];
+    return ggml_view_4d(ctx, vc,
+            hparams.n_embd_head_v(il), hparams.n_head_kv(il), n_cold, 1,
+            ggml_row_size(vc->type, hparams.n_embd_head_v(il)),
+            ggml_row_size(vc->type, n_embd_v_gqa),
+            ggml_row_size(vc->type, n_embd_v_gqa * (uint64_t) vc->ne[1]),
+            0);
+}
+
+ggml_tensor * llama_kv_cache::cpy_k_cold(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs_cold, int32_t il, const slot_info & sinfo) const {
+    GGML_UNUSED(sinfo);
+    auto * kc = layers[map_layer_ids.at(il)].k_cold;
+    GGML_ASSERT(kc != nullptr);
+    const int64_t n_embd_gqa = k_cur->ne[0] * k_cur->ne[1];
+    const int64_t n_tokens   = k_cur->ne[2];
+    k_cur = ggml_view_2d(ctx, k_cur, n_embd_gqa, n_tokens, k_cur->nb[2], 0);
+    return ggml_set_rows(ctx, kc, k_cur, k_idxs_cold);
+}
+
+ggml_tensor * llama_kv_cache::cpy_v_cold(ggml_context * ctx, ggml_tensor * v_cur, ggml_tensor * v_idxs_cold, int32_t il, const slot_info & sinfo) const {
+    GGML_UNUSED(sinfo);
+    auto * vc = layers[map_layer_ids.at(il)].v_cold;
+    GGML_ASSERT(vc != nullptr);
+    const int64_t n_embd_gqa = v_cur->ne[0] * v_cur->ne[1];
+    const int64_t n_tokens   = v_cur->ne[2];
+    v_cur = ggml_view_2d(ctx, v_cur, n_embd_gqa, n_tokens, v_cur->nb[2], 0);
+    return ggml_set_rows(ctx, vc, v_cur, v_idxs_cold);
 }
 
 ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il, const slot_info & sinfo) const {
@@ -1640,9 +1874,29 @@ void llama_kv_cache::set_input_k_idxs(ggml_tensor * dst, const llama_ubatch * ub
         const int64_t offs = sinfo.strm[s]*get_size();
 
         for (uint32_t i = 0; i < sinfo.size(); ++i) {
-            data[s*sinfo.size() + i] = offs + sinfo.idxs[s][i];
+            int64_t idx = offs + sinfo.idxs[s][i];
+            if (split_hot_cells > 0 && idx >= (int64_t) split_hot_cells) {
+                idx = (int64_t) split_hot_cells; // dummy sink row in hot buffer
+            }
+            data[s*sinfo.size() + i] = idx;
         }
     }
+}
+
+void llama_kv_cache::set_input_k_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch, const slot_info & sinfo) const {
+    const uint32_t n_tokens = ubatch->n_tokens;
+    GGML_ASSERT(n_tokens == (int64_t) sinfo.size()*sinfo.n_stream());
+    GGML_ASSERT(ggml_backend_buffer_is_host(dst->buffer));
+    int64_t * data = (int64_t *) dst->data;
+    const int64_t cold_cap = (int64_t) (get_size() - split_hot_cells);
+    for (uint32_t i = 0; i < sinfo.size(); ++i) {
+        const int64_t idx = sinfo.idxs[0][i];
+        data[i] = (idx >= (int64_t) split_hot_cells) ? (idx - (int64_t) split_hot_cells) : cold_cap;
+    }
+}
+
+void llama_kv_cache::set_input_v_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch, const slot_info & sinfo) const {
+    set_input_k_idxs_cold(dst, ubatch, sinfo);
 }
 
 void llama_kv_cache::set_input_v_idxs(ggml_tensor * dst, const llama_ubatch * ubatch, const slot_info & sinfo) const {
@@ -1657,7 +1911,11 @@ void llama_kv_cache::set_input_v_idxs(ggml_tensor * dst, const llama_ubatch * ub
             const int64_t offs = sinfo.strm[s]*get_size();
 
             for (uint32_t i = 0; i < sinfo.size(); ++i) {
-                data[s*sinfo.size() + i] = offs + sinfo.idxs[s][i];
+                int64_t idx = offs + sinfo.idxs[s][i];
+                if (split_hot_cells > 0 && idx >= (int64_t) split_hot_cells) {
+                    idx = (int64_t) split_hot_cells; // dummy sink row in hot buffer
+                }
+                data[s*sinfo.size() + i] = idx;
             }
         }
     } else {
@@ -2020,6 +2278,20 @@ void llama_kv_cache::set_input_pos_bucket(ggml_tensor * dst, const llama_ubatch 
 bool llama_kv_cache::has_cell_ext() const {
     // M-RoPE needs the 2D position, the PLE / Engram n-gram hashes need the token id
     return hparams.n_pos_per_embd() > 1 || hparams.ple_n_heads > 0;
+}
+
+void llama_kv_cache::set_input_relative_pos(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t extent) const {
+    GGML_ASSERT(dst->type == GGML_TYPE_I32);
+    const int64_t n_kv = dst->ne[0];
+    std::vector<int32_t> data(n_kv * ubatch->n_tokens);
+    for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
+        const auto & cells = v_cells.at(seq_to_stream.at(ubatch->seq_id[i][0]));
+        for (int64_t j = 0; j < n_kv; ++j) {
+            const int64_t distance = cells.is_empty(j) ? -1 : int64_t(ubatch->pos[i]) - cells.pos_get(j);
+            data[i*n_kv + j] = distance >= 0 && distance < extent ? distance : extent;
+        }
+    }
+    ggml_backend_tensor_set(dst, data.data(), 0, ggml_nbytes(dst));
 }
 
 void llama_kv_cache::get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const {
@@ -3081,6 +3353,90 @@ ggml_tensor * llama_kv_cache_context::get_v_scale(int32_t il) const {
     return kv->get_v_scale(il);
 }
 
+bool llama_kv_cache_context::is_host_layer(int32_t il) const {
+    return kv->is_host_layer(il);
+}
+
+bool llama_kv_cache_context::is_split_layer(int32_t il) const {
+    return kv->is_split_layer(il);
+}
+
+uint32_t llama_kv_cache_context::get_split_hot_cells() const {
+    return kv->get_split_hot_cells();
+}
+
+ggml_tensor * llama_kv_cache_context::get_k_cold(ggml_context * ctx, int32_t il) const {
+    return kv->get_k_cold(ctx, il, n_kv, sinfos[i_cur]);
+}
+
+ggml_tensor * llama_kv_cache_context::get_v_cold(ggml_context * ctx, int32_t il) const {
+    return kv->get_v_cold(ctx, il, n_kv, sinfos[i_cur]);
+}
+
+ggml_tensor * llama_kv_cache_context::cpy_k_cold(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs_cold, int32_t il) const {
+    return kv->cpy_k_cold(ctx, k_cur, k_idxs_cold, il, sinfos[i_cur]);
+}
+
+ggml_tensor * llama_kv_cache_context::cpy_v_cold(ggml_context * ctx, ggml_tensor * v_cur, ggml_tensor * v_idxs_cold, int32_t il) const {
+    return kv->cpy_v_cold(ctx, v_cur, v_idxs_cold, il, sinfos[i_cur]);
+}
+
+void llama_kv_cache_context::set_input_k_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch) const {
+    kv->set_input_k_idxs_cold(dst, ubatch, sinfos[i_cur]);
+}
+
+void llama_kv_cache_context::set_input_v_idxs_cold(ggml_tensor * dst, const llama_ubatch * ubatch) const {
+    kv->set_input_v_idxs_cold(dst, ubatch, sinfos[i_cur]);
+}
+
+int llama_kv_cache_context::kv_tile_mask_state(uint32_t t0, uint32_t t1, const llama_ubatch & ubatch) const {
+    if (kv == nullptr || kv->get_n_stream() != 1 || kv->is_swa() || ubatch.n_tokens == 0) {
+        return 1;
+    }
+    if (ubatch.pos == nullptr || ubatch.n_seq_id == nullptr || ubatch.seq_id == nullptr || kv->get_cells(0).get_used() == 0) {
+        return t1 >= n_kv ? 1 : 0;
+    }
+    if (ubatch.n_seq_id[0] != 1) {
+        return 1;
+    }
+    const llama_seq_id seq0 = ubatch.seq_id[0][0];
+    llama_pos min_pos = ubatch.pos[0];
+    llama_pos max_pos = ubatch.pos[0];
+    for (uint32_t i = 0; i < ubatch.n_tokens; ++i) {
+        if (ubatch.n_seq_id[i] != 1 || ubatch.seq_id[i][0] != seq0) {
+            return 1;
+        }
+        if (ubatch.pos[i] < min_pos) min_pos = ubatch.pos[i];
+        if (ubatch.pos[i] > max_pos) max_pos = ubatch.pos[i];
+    }
+    const auto & cells = kv->get_cells(0);
+    const uint32_t end = std::min<uint32_t>(t1, kv->get_size());
+    bool has_unmasked = false;
+    bool has_masked   = false;
+    for (uint32_t i = t0; i < end; ++i) {
+        if (cells.is_empty(i) || !cells.seq_has(i, seq0)) {
+            has_masked = true;
+            continue;
+        }
+        const llama_pos p = cells.pos_get(i);
+        if (p > max_pos) {
+            has_masked = true;
+        } else if (p >= min_pos) {
+            has_unmasked = true;
+            has_masked   = true;
+        } else {
+            has_unmasked = true;
+        }
+        if (has_unmasked && has_masked) {
+            return 1;
+        }
+    }
+    if (!has_unmasked) {
+        return -1;
+    }
+    return has_masked ? 1 : 0;
+}
+
 ggml_tensor * llama_kv_cache_context::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggml_tensor * k_idxs, int32_t il) const {
     return kv->cpy_k(ctx, k_cur, k_idxs, il, sinfos[i_cur]);
 }
@@ -3123,6 +3479,10 @@ void llama_kv_cache_context::set_input_attn_mask(const llm_attn_mask & attn_mask
 
 void llama_kv_cache_context::set_input_pos_bucket(ggml_tensor * dst, const llama_ubatch * ubatch) const {
     kv->set_input_pos_bucket(dst, ubatch);
+}
+
+void llama_kv_cache_context::set_input_relative_pos(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t extent) const {
+    kv->set_input_relative_pos(dst, ubatch, extent);
 }
 
 void llama_kv_cache_context::get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const {

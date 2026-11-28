@@ -549,11 +549,18 @@ static json cached_sidecars(const std::string & hf_repo) {
     return common_download_plan_sidecars(common_download_get_hf_plan(model, opts));
 }
 
-// replace any inherited value of `key` in a child environment
-static void set_child_env(std::vector<std::string> & env, const std::string & key, const std::string & value) {
+// remove any inherited value of `key` in a child environment
+static bool unset_child_env(std::vector<std::string> & env, const std::string & key) {
+    const size_t before = env.size();
     env.erase(std::remove_if(env.begin(), env.end(), [&](const std::string & e) {
         return e.rfind(key + "=", 0) == 0;
     }), env.end());
+    return env.size() != before;
+}
+
+// replace any inherited value of `key` in a child environment
+static void set_child_env(std::vector<std::string> & env, const std::string & key, const std::string & value) {
+    unset_child_env(env, key);
     env.push_back(key + "=" + value);
 }
 
@@ -1234,6 +1241,35 @@ void server_models::load(const std::string & name, const load_options & opts) {
         std::vector<std::string> child_args = inst.meta.args; // copy
         std::vector<std::string> child_env  = base_env; // copy
         child_env.push_back(std::string(SERVER_ENV_ROUTER_PORT) + "=" + std::to_string(base_params.port));
+
+        // Isolate per-model env flags from router base_env so global container env cannot contaminate other presets.
+        // Presets opt in explicitly via CLI keys (moe-cache-dev-mib, moe-cache-seed, kv-split-hot-cells, mtp-draft-vocab)
+        // or per-section "env.<VAR> = <VAL>" entries in models.ini.
+        if (opts.role == SERVER_ROLE_INSTANCE) {
+            static const char * const model_scoped_envs[] = {
+                "LLAMA_MOE_CACHE_DEV_MIB",
+                "LLAMA_MOE_CACHE_SEED",
+                "LLAMA_KV_SPLIT_HOT_CELLS",
+                "LLAMA_MTP_DRAFT_VOCAB",
+            };
+            for (const char * k : model_scoped_envs) {
+                if (unset_child_env(child_env, k)) {
+                    SRV_WRN("stripped model-scoped env '%s' inherited from router base_env for preset '%s' (use per-preset CLI key or env.%s in models.ini)\n",
+                            k, inst.meta.name.c_str(), k);
+                }
+            }
+            for (const auto & [k, v] : inst.meta.preset.env_vars) {
+                if (v.empty()) {
+                    unset_child_env(child_env, k);
+                } else {
+                    set_child_env(child_env, k, v);
+                }
+            }
+            if (!inst.meta.preset.env_vars.empty()) {
+                SRV_INF("applied %zu per-preset env override(s) for model '%s'\n",
+                        inst.meta.preset.env_vars.size(), inst.meta.name.c_str());
+            }
+        }
 
         if (opts.role == SERVER_ROLE_DOWNLOAD) {
             inst.meta.status = SERVER_MODEL_STATUS_DOWNLOADING;

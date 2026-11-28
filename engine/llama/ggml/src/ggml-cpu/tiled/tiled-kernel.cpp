@@ -211,6 +211,16 @@ static void tiled_run_microtile_vnni(const tiled_tile_src0 & src0, const tiled_t
 // AVX2 kernel.
 // We're effectively applying the existing vec_dot algorithms to an 8x16 block here.
 // Different paths based on subblock size as it affects when/where we multiply in scales and apply mins
+#if defined(__AVX2__)
+static inline __m256i tiled_madd_add_i16_avx2(const __m256i acc, const __m256i a, const __m256i b) {
+#if defined(__AVXVNNI__)
+    return _mm256_dpwssd_avx_epi32(acc, a, b);
+#else
+    return _mm256_add_epi32(acc, _mm256_madd_epi16(a, b));
+#endif
+}
+#endif
+
 // SUBBLK=32: one 256-bit maddubs per (s, column), a 256-bit set1 scale,
 // one 8-lane i32 accumulator per column.
 // SUBBLK=16: two subblocks per 32B load. The 256-bit maddubs product
@@ -280,8 +290,7 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                             #pragma GCC unroll 8
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1b_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][s * SUBBLK]);
-                                acc[t] = _mm256_add_epi32(acc[t],
-                                    _mm256_madd_epi16(scales16, _mm256_maddubs_epi16(q1b_32, w)));
+                                acc[t] = tiled_madd_add_i16_avx2(acc[t], scales16, _mm256_maddubs_epi16(q1b_32, w));
                             }
                         } else {
                             // iq4_xs (Wmax > 64 overflows act-bias): sign trick, both operands <= 127
@@ -289,16 +298,14 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                             #pragma GCC unroll 8
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][s * SUBBLK]);
-                                acc[t] = _mm256_add_epi32(acc[t],
-                                    _mm256_madd_epi16(scales16, _mm256_maddubs_epi16(ax, _mm256_sign_epi8(q1_32, w))));
+                                acc[t] = tiled_madd_add_i16_avx2(acc[t], scales16, _mm256_maddubs_epi16(ax, _mm256_sign_epi8(q1_32, w)));
                             }
                         }
                     } else {
                         #pragma GCC unroll 8
                         for (int t = 0; t < GROUP; t++) {
                             const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][s * SUBBLK]);
-                            acc[t] = _mm256_add_epi32(acc[t],
-                                _mm256_madd_epi16(scales16, _mm256_maddubs_epi16(q0_32, q1_32)));
+                            acc[t] = tiled_madd_add_i16_avx2(acc[t], scales16, _mm256_maddubs_epi16(q0_32, q1_32));
                         }
                     }
 
@@ -320,8 +327,7 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                             #pragma GCC unroll 8
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1b_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][sp * SUBBLK]);
-                                acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(
-                                    scalesv, _mm256_maddubs_epi16(q1b_32, w)));
+                                acc[t] = tiled_madd_add_i16_avx2(acc[t], scalesv, _mm256_maddubs_epi16(q1b_32, w));
                             }
                         } else {
                             // iq4_xs (Wmax > 64 overflows act-bias): sign trick, both operands <= 127
@@ -329,16 +335,14 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                             #pragma GCC unroll 8
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][sp * SUBBLK]);
-                                acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(
-                                    scalesv, _mm256_maddubs_epi16(ax, _mm256_sign_epi8(q1_32, w))));
+                                acc[t] = tiled_madd_add_i16_avx2(acc[t], scalesv, _mm256_maddubs_epi16(ax, _mm256_sign_epi8(q1_32, w)));
                             }
                         }
                     } else {
                         #pragma GCC unroll 8
                         for (int t = 0; t < GROUP; t++) {
                             const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][sp * SUBBLK]);
-                            acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(
-                                scalesv, _mm256_maddubs_epi16(q0_32, q1_32)));
+                            acc[t] = tiled_madd_add_i16_avx2(acc[t], scalesv, _mm256_maddubs_epi16(q0_32, q1_32));
                         }
                     }
 
@@ -663,8 +667,12 @@ void tiled_repack_src1(tiled_tile_src1 * src1, int row0, int num_k, bool bias) {
 #if defined(__AVX2__)
 // sum 32 unsigned bytes to int32 (via maddubs -> int16 pairs -> hsum)
 static int32_t tiled_byte_sum_32(const uint8_t * p) {
+#if defined(__AVXVNNI__)
+    const __m256i sum = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), _mm256_loadu_si256((const __m256i *) p), _mm256_set1_epi8(1));
+#else
     const __m256i dot = _mm256_maddubs_epi16(_mm256_loadu_si256((const __m256i *) p), _mm256_set1_epi8(1));
     const __m256i sum = _mm256_madd_epi16(_mm256_set1_epi16(1), dot); // 8 int32
+#endif
     // reduce 8 lanes: lo+hi -> 4 lanes, hadd -> 2, hadd -> 1 (a single hadd pair only folds 4 lanes)
     const __m128i t = _mm_add_epi32(_mm256_castsi256_si128(sum), _mm256_extracti128_si256(sum, 1));
     const __m128i h = _mm_hadd_epi32(t, t);

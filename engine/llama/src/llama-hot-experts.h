@@ -34,6 +34,7 @@ public:
     struct layer {
         int32_t n_hot = 0;
         ggml_tensor * hot_map  = nullptr; // I32 [1, n_expert] on the device: the slot of a hot expert, -1 for a cold one
+        ggml_tensor * peer_map = nullptr; // second GPU map for fixed expert splits
         ggml_tensor * cold_map = nullptr; // I32 [1, n_expert] in host memory: e for a cold expert e, -1 for a hot one
     };
 
@@ -41,7 +42,7 @@ public:
     const layer * get_layer(int32_t il) const;
 
     // the device copy of the hot experts of host expert tensor w, nullptr if w has none
-    ggml_tensor * get_experts(const ggml_tensor * w) const;
+    ggml_tensor * get_experts(const ggml_tensor * w, bool peer = false) const;
 
     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const;
 
@@ -52,6 +53,7 @@ public:
     int32_t n_layers_hot = 0;
     std::vector<layer> layers;
     std::unordered_map<const ggml_tensor *, ggml_tensor *> experts;
+    std::unordered_map<const ggml_tensor *, ggml_tensor *> peer_experts;
 
     llama_hot_experts();
     ~llama_hot_experts();

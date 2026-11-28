@@ -658,7 +658,7 @@ static void ggml_gallocr_allocate_node(ggml_gallocr_t galloc, struct ggml_tensor
         assert(hn->addr.offset == 0);
 
         // try to reuse a parent's buffer (inplace)
-        if (ggml_op_can_inplace(node->op)) {
+        if (!(node->flags & GGML_TENSOR_FLAG_NO_INPLACE) && ggml_op_can_inplace(node->op)) {
             for (int i = 0; i < GGML_MAX_SRC; i++) {
                 struct ggml_tensor * parent = node->src[i];
                 if (parent == NULL) {
@@ -997,6 +997,22 @@ bool ggml_gallocr_reserve(ggml_gallocr_t galloc, struct ggml_cgraph *graph) {
     return ggml_gallocr_reserve_n(galloc, graph, NULL, NULL);
 }
 
+static void ggml_gallocr_init_view_chain(struct ggml_tensor * tensor) {
+    if (tensor == NULL || tensor->buffer != NULL || tensor->view_src == NULL) {
+        return;
+    }
+    if (tensor->view_src->buffer == NULL) {
+        return;
+    }
+    for (int j = 0; j < GGML_MAX_SRC; j++) {
+        struct ggml_tensor * s = tensor->src[j];
+        if (s != NULL && s != tensor && s->view_src != NULL && s->buffer == NULL) {
+            ggml_gallocr_init_view_chain(s);
+        }
+    }
+    ggml_backend_view_init(tensor);
+}
+
 static void ggml_gallocr_init_tensor(ggml_gallocr_t galloc, struct ggml_tensor * tensor, struct tensor_alloc * tensor_alloc) {
     int buffer_id = tensor_alloc->buffer_id;
     assert(tensor->data || tensor->view_src || ggml_backend_buft_get_alloc_size(galloc->bufts[buffer_id], tensor) <= tensor_alloc->size_max);
@@ -1008,7 +1024,7 @@ static void ggml_gallocr_init_tensor(ggml_gallocr_t galloc, struct ggml_tensor *
                 // this tensor was allocated without ggml-backend
                 return;
             }
-            ggml_backend_view_init(tensor);
+            ggml_gallocr_init_view_chain(tensor);
         }
     } else {
         if (tensor->data == NULL) {

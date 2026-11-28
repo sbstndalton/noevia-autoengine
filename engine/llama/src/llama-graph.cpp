@@ -648,6 +648,12 @@ void llm_graph_input_attn_kv::set_input(const llama_ubatch * ubatch) {
     if (self_v_idxs && self_v_idxs->buffer) {
         mctx->set_input_v_idxs(self_v_idxs, ubatch);
     }
+    if (self_k_idxs_cold && self_k_idxs_cold->buffer) {
+        mctx->set_input_k_idxs_cold(self_k_idxs_cold, ubatch);
+    }
+    if (self_v_idxs_cold && self_v_idxs_cold->buffer) {
+        mctx->set_input_v_idxs_cold(self_v_idxs_cold, ubatch);
+    }
 
     // the mask is left unallocated when the graph only stores K/V without attending
     // (e.g. DFlash's KV-injection pass)
@@ -667,6 +673,8 @@ bool llm_graph_input_attn_kv::can_reuse(const llm_graph_params & params) {
   //res &= self_v_idxs->ne[0] == params.ubatch.n_tokens; // TODO: need to move this to the unified cache and check there
 
     res &= can_reuse_attn_mask(self_attn_mask, mctx, params.ubatch, params.cparams);
+    const bool want_split = mctx->get_split_hot_cells() > 0 && mctx->get_n_kv() > mctx->get_split_hot_cells();
+    res &= (split_kv_active == want_split);
 
     return res;
 }
@@ -1209,6 +1217,12 @@ void llm_graph_input_attn_cross::set_input(const llama_ubatch * ubatch) {
 void llm_graph_input_mem_hybrid::set_input(const llama_ubatch * ubatch) {
     mctx->get_attn()->set_input_k_idxs(inp_attn->self_k_idxs, ubatch);
     mctx->get_attn()->set_input_v_idxs(inp_attn->self_v_idxs, ubatch);
+    if (inp_attn->self_k_idxs_cold && inp_attn->self_k_idxs_cold->buffer) {
+        mctx->get_attn()->set_input_k_idxs_cold(inp_attn->self_k_idxs_cold, ubatch);
+    }
+    if (inp_attn->self_v_idxs_cold && inp_attn->self_v_idxs_cold->buffer) {
+        mctx->get_attn()->set_input_v_idxs_cold(inp_attn->self_v_idxs_cold, ubatch);
+    }
 
     // kv_rows and the mask stay unallocated if all attention layers have their own (e.g. qwen4exp QSA)
     mctx->get_attn()->set_input_attn_mask(inp_attn->self_attn_mask, ubatch, cparams.causal_attn);
@@ -1237,6 +1251,11 @@ bool llm_graph_input_mem_hybrid::can_reuse(const llm_graph_params & params) {
   //res &= inp_attn->self_v_idxs->ne[0] == params.ubatch.n_tokens; // TODO: need to move this to the unified cache and check there
 
     res &= can_reuse_attn_mask(inp_attn->self_attn_mask, mctx->get_attn(), params.ubatch, params.cparams);
+    {
+        const auto * actx = mctx->get_attn();
+        const bool want_split = actx->get_split_hot_cells() > 0 && actx->get_n_kv() > actx->get_split_hot_cells();
+        res &= (inp_attn->split_kv_active == want_split);
+    }
 
     res &= inp_rs->s_copy->ne[0] == mctx->get_recr()->get_n_rs();
 
@@ -1361,6 +1380,68 @@ bool llm_graph_input_mem_hybrid_iswa::can_reuse(const llm_graph_params & params)
     res &= inp_rs->head == mctx->get_recr()->get_head();
     res &= inp_rs->rs_z == mctx->get_recr()->get_rs_z();
 
+    return res;
+}
+
+void llm_graph_input_mem_hybrid_iswa_rel::set_input(const llama_ubatch * ubatch) {
+    const auto * attn_ctx = mctx->get_attn();
+
+    if (inp_attn->self_k_idxs && inp_attn->self_k_idxs->buffer) {
+        attn_ctx->get_base()->set_input_k_idxs(inp_attn->self_k_idxs, ubatch);
+        attn_ctx->get_base()->set_input_v_idxs(inp_attn->self_v_idxs, ubatch);
+    }
+    if (inp_attn->self_attn_mask.raw && inp_attn->self_attn_mask.raw->buffer) {
+        attn_ctx->get_base()->set_input_attn_mask(inp_attn->self_attn_mask, ubatch, cparams.causal_attn);
+    }
+    if (self_rel_pos->buffer) {
+        attn_ctx->get_base()->set_input_relative_pos(self_rel_pos, ubatch, extent);
+    }
+
+    if (inp_attn->self_k_idxs_swa && inp_attn->self_k_idxs_swa->buffer) {
+        attn_ctx->get_swa()->set_input_k_idxs(inp_attn->self_k_idxs_swa, ubatch);
+        attn_ctx->get_swa()->set_input_v_idxs(inp_attn->self_v_idxs_swa, ubatch);
+    }
+    if (inp_attn->self_attn_mask_swa.raw && inp_attn->self_attn_mask_swa.raw->buffer) {
+        attn_ctx->get_swa()->set_input_attn_mask(inp_attn->self_attn_mask_swa, ubatch, cparams.causal_attn);
+    }
+    if (self_rel_pos_swa->buffer) {
+        attn_ctx->get_swa()->set_input_relative_pos(self_rel_pos_swa, ubatch, extent_swa);
+    }
+
+    const int64_t n_rs = mctx->get_recr()->get_n_rs();
+    if (inp_rs->s_copy) {
+        GGML_ASSERT(ggml_backend_buffer_is_host(inp_rs->s_copy->buffer));
+        int32_t * data = (int32_t *) inp_rs->s_copy->data;
+        for (uint32_t i = 0; i < n_rs; ++i) {
+            data[i] = mctx->get_recr()->s_copy(i);
+        }
+    }
+}
+
+bool llm_graph_input_mem_hybrid_iswa_rel::can_reuse(const llm_graph_params & params) {
+    const auto * mctx = static_cast<const llama_memory_hybrid_iswa_context *>(params.mctx);
+    this->mctx = mctx;
+    bool res = true;
+    const auto * attn_ctx = mctx->get_attn();
+
+    if (inp_attn->self_k_idxs && inp_attn->self_k_idxs->buffer) {
+        res &= inp_attn->self_k_idxs->ne[0] == params.ubatch.n_tokens;
+    }
+    res &= can_reuse_attn_mask(inp_attn->self_attn_mask, attn_ctx->get_base(), params.ubatch, params.cparams);
+    res &= self_rel_pos->ne[0] == attn_ctx->get_base()->get_n_kv();
+    res &= self_rel_pos->ne[1] == params.ubatch.n_tokens;
+
+    if (inp_attn->self_k_idxs_swa && inp_attn->self_k_idxs_swa->buffer) {
+        res &= inp_attn->self_k_idxs_swa->ne[0] == params.ubatch.n_tokens;
+    }
+    res &= can_reuse_attn_mask(inp_attn->self_attn_mask_swa, attn_ctx->get_swa(), params.ubatch, params.cparams);
+    res &= self_rel_pos_swa->ne[0] == attn_ctx->get_swa()->get_n_kv();
+    res &= self_rel_pos_swa->ne[1] == params.ubatch.n_tokens;
+
+    res &= inp_rs->s_copy->ne[0] == mctx->get_recr()->get_n_rs();
+    res &= inp_rs->s_copy_main->ne[0] == params.ubatch.n_seqs;
+    res &= inp_rs->head == mctx->get_recr()->get_head();
+    res &= inp_rs->rs_z == mctx->get_recr()->get_rs_z();
     return res;
 }
 
@@ -1588,6 +1669,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     rope_type        (hparams.rope_type),
     sched            (params.sched),
     backend_cpu      (params.backend_cpu),
+    backend_kv_gpu   (params.backend_kv_gpu),
     cvec             (params.cvec),
     loras            (params.loras),
     mctx             (params.mctx),
@@ -1641,6 +1723,9 @@ ggml_tensor * llm_graph_context::build_hadamard_input(
         x = ggml_is_contiguous(x) ? x : ggml_cont(ctx0, x);
         const int64_t ne1 = x->ne[1], ne2 = x->ne[2], ne3 = x->ne[3];
         x = ggml_reshape_4d(ctx0, x, t.perm_hd, t.perm_nk, t.perm_rep, ne1*ne2*ne3);
+        // Under tensor-parallel (-sm tensor), each device holds tiled [hd, nk_j, rep]:
+        // mark perm_rep so ggml-backend-meta splits dim 1 (nk) rather than dim 2 (rep).
+        x->op_params[0] = (int32_t) t.perm_rep;
         x = ggml_cont(ctx0, ggml_permute(ctx0, x, 0, 2, 1, 3));
         x = ggml_reshape_4d(ctx0, x, t.perm_hd*t.perm_nk*t.perm_rep, ne1, ne2, ne3);
     }
@@ -1699,6 +1784,9 @@ ggml_tensor * llm_graph_context::build_lora_mm(
         ggml_prec_set_acc(res, GGML_PREC_BF16);
     }
 
+    if (!w_s) {
+        w_s = model.get_weight_scale(w);
+    }
     if (w_s) {
         res = ggml_mul(ctx0, res, w_s);
     }
@@ -1783,6 +1871,9 @@ ggml_tensor * llm_graph_context::build_lora_mm_id(
         ggml_prec_set_acc(res, GGML_PREC_BF16);
     }
 
+    if (!w_s) {
+        w_s = model.get_weight_scale(w);
+    }
     if (w_s) {
         const int64_t n_expert = w_s->ne[0];
         const int64_t n_tokens = cur->ne[2];
@@ -2323,7 +2414,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
 
     if (probs_in == nullptr) {
         logits = build_lora_mm(gate_inp, cur); // [n_expert, n_tokens]
-        if (gating_op == LLAMA_EXPERT_GATING_FUNC_TYPE_SQRT_SOFTPLUS) {
+        if (gating_op == LLAMA_EXPERT_GATING_FUNC_TYPE_SQRT_SOFTPLUS || hparams.expert_router_f32) {
             // the reference computes the router in F32: https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/blob/60d8d70770c6776ff598c94bb586a859a38244f1/inference/model.py#L565
             ggml_prec_set_acc(logits, GGML_PREC_F32);
         }
@@ -2441,6 +2532,8 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         if (arch == LLM_ARCH_DEEPSEEK41) {
             // model.py Gate.forward: weights / (sum + 1e-20); the sum can fall below the F16 clamp below
             weights_sum = ggml_scale_bias(ctx0, weights_sum, 1.0f, 1e-20f);
+        } else if (hparams.expert_weights_norm_eps > 0.0f) {
+            weights_sum = ggml_scale_bias(ctx0, weights_sum, 1.0f, hparams.expert_weights_norm_eps);
         } else {
             // Avoid division by zero, clamp to smallest number representable by F16
             weights_sum = ggml_clamp(ctx0, weights_sum, 6.103515625e-5, INFINITY);
@@ -2573,7 +2666,9 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         for (ggml_tensor * w : exps) {
             // the device copy has no Hadamard transform or precision policy entry of its own: such layers stay single-pass
             if (hot != nullptr && w != nullptr &&
-                    (model.hot_experts->get_experts(w) == nullptr || (hdmd != nullptr && hdmd->rot.count(w) > 0) ||
+                    (model.hot_experts->get_experts(w) == nullptr ||
+                     (hot->peer_map != nullptr && model.hot_experts->get_experts(w, true) == nullptr) ||
+                     (hdmd != nullptr && hdmd->rot.count(w) > 0) ||
                      (prec_policy != nullptr && prec_policy->prec_src1.count(w) > 0))) {
                 hot = nullptr;
             }
@@ -2582,11 +2677,11 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
 
     // the experts selected by mm_ids, up to the down projection, from the MoE cache if cached
     // ids are the selected experts, for the biases and scales
-    // hot_pass: read the device copies of the hot experts (mm_ids are their slots)
-    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached, bool hot_pass = false) {
+    // device_copy is zero for the original weights, one for the first copy, and two for its peer.
+    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached, int device_copy = 0) {
         auto build_lora_mm_id = [&](ggml_tensor * w, ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * w_s, ggml_tensor * mm_ids, bool cached) {
-            if (hot_pass) {
-                return this->build_lora_mm_id(model.hot_experts->get_experts(w), cur, ids, w_s, mm_ids, false);
+            if (device_copy != 0) {
+                return this->build_lora_mm_id(model.hot_experts->get_experts(w, device_copy == 2), cur, ids, w_s, mm_ids, false);
             }
             return this->build_lora_mm_id(w, cur, ids, w_s, mm_ids, cached);
         };
@@ -2761,15 +2856,23 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
         ggml_tensor * hot_ids = ggml_get_rows(ctx0, hot->hot_map, ids); // [1, n_expert_used*n_tokens]
         hot_ids = ggml_reshape_2d(ctx0, hot_ids, selected_experts->ne[0], selected_experts->ne[1]);
         cb(hot_ids, "ffn_moe_hot_ids", il);
-        ggml_tensor * cold_ids = ggml_get_rows(ctx0, hot->cold_map, ids);
-        cold_ids = ggml_reshape_2d(ctx0, cold_ids, selected_experts->ne[0], selected_experts->ne[1]);
-        cb(cold_ids, "ffn_moe_cold_ids", il);
+        ggml_tensor * other_ids = ggml_get_rows(ctx0, hot->peer_map ? hot->peer_map : hot->cold_map, ids);
+        other_ids = ggml_reshape_2d(ctx0, other_ids, selected_experts->ne[0], selected_experts->ne[1]);
+        cb(other_ids, hot->peer_map ? "ffn_moe_peer_ids" : "ffn_moe_cold_ids", il);
 
-        // the hot pass first, so that the device computes it while the host computes the cold one
-        experts = build_experts(cur, selected_experts, hot_ids, false, true);
+        // Preserve the original route indices so the weighted expert outputs sum in the original order.
+        experts = build_experts(cur, selected_experts, hot_ids, false, 1);
         cb(experts, "ffn_moe_down_hot", il);
         ggml_build_forward_expand(gf, experts);
-        experts = ggml_add(ctx0, experts, build_experts(cur, selected_experts, cold_ids, false));
+        auto * other = build_experts(cur, selected_experts, other_ids, false, hot->peer_map ? 2 : 0);
+        experts = ggml_add(ctx0, experts, other);
+        if (hot->peer_map != nullptr && hot->cold_map != nullptr) {
+            ggml_build_forward_expand(gf, other);
+            auto * cold_ids = ggml_get_rows(ctx0, hot->cold_map, ids);
+            cold_ids = ggml_reshape_2d(ctx0, cold_ids, selected_experts->ne[0], selected_experts->ne[1]);
+            cb(cold_ids, "ffn_moe_cold_ids", il);
+            experts = ggml_add(ctx0, experts, build_experts(cur, selected_experts, cold_ids, false));
+        }
         cb(experts, "ffn_moe_down_merged", il);
     } else {
         experts = build_experts(cur, selected_experts, cache.slots, true);
@@ -3241,11 +3344,445 @@ ggml_tensor * llm_graph_context::build_attn_mha(
          ggml_tensor * v_mla,
              int64_t   n_kv_max,
                float   kq_scale,
-                 int   il) const {
+                 int   il,
+         ggml_tensor * k_cold,
+         ggml_tensor * v_cold,
+         ggml_tensor * bias_table,
+         ggml_tensor * bias_indices) const {
     const bool v_trans = v->nb[1] > v->nb[2];
+
+    // LLAMA_KV_HOST_LAYERS (llama-kv-cache.cpp): this layer's KV cache tensor lives in a host buffer
+    const ggml_tensor * k_base = k->view_src ? k->view_src : k;
+    const bool kv_in_host = cparams.offload_kqv && k_base->buffer != nullptr && ggml_backend_buffer_is_host(k_base->buffer);
+    // decode-sized batches (< LLAMA_KV_HOST_CPU_MAX_TOKENS, default 32) read that KV on the CPU where it lives; larger
+    // batches (prefill) are left to the scheduler like -nkvo (which may copy the KV to the GPU once per ubatch)
+    static const int64_t kv_host_cpu_max = [] {
+        const char * e = getenv("LLAMA_KV_HOST_CPU_MAX_TOKENS");
+        return e ? (int64_t) atoll(e) : (int64_t) 32;
+    }();
+    const bool kv_host_tensor = kv_in_host && model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && model.arch == LLM_ARCH_QWEN35;
+    const bool kv_host_cpu = kv_in_host && (kv_host_tensor || n_tokens < kv_host_cpu_max);
+
+    if (kv_host_tensor) {
+        // Gather complete query heads before permuting. Meta downloads require a contiguous source.
+        if (!ggml_is_contiguous(q)) {
+            q = ggml_cont(ctx0, q);
+        }
+        q = ggml_cont(ctx0, q);
+        ggml_backend_sched_set_tensor_backend(sched, q, backend_cpu);
+    }
 
     // split the batch into streams if needed
     const auto n_stream = kv_rows ? kv_rows->ne[1] : k->ne[3];
+
+    static const int64_t kv_host_gpu_min = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL_MIN");
+        return e ? (int64_t) atoll(e) : (int64_t) 32;
+    }();
+    static const int64_t kv_host_gpu_tile = [] {
+        const char * e = getenv("LLAMA_KV_HOST_GPU_TILE");
+        int64_t v = e ? (int64_t) atoll(e) : (int64_t) 4096;
+        return v >= 256 ? v : (int64_t) 4096;
+    }();
+    const bool kv_host_gpu_prefill =
+        kv_host_tensor && backend_kv_gpu != nullptr &&
+        n_tokens >= kv_host_gpu_min &&
+        cparams.flash_attn && kq_b == nullptr && kv_rows == nullptr &&
+        sinks == nullptr && v_mla == nullptr && !v_trans &&
+        !hparams.attn_soft_cap && hparams.f_max_alibi_bias == 0.0f &&
+        n_stream == 1 && k->ne[2] > 0 && k->ne[1] > 0 && (q->ne[1] % k->ne[1] == 0) &&
+        (k->type == GGML_TYPE_Q8_0 || k->type == GGML_TYPE_F16) &&
+        (v->type == GGML_TYPE_Q8_0 || v->type == GGML_TYPE_F16);
+
+    // Owner Split-KV Stage 2 (2026-11-24): per-layer hot VRAM [0..n_hot-1] + cold host RAM [0..n_cold-1].
+    if (k_cold != nullptr && v_cold != nullptr && kq_mask != nullptr && kv_rows == nullptr &&
+            sinks == nullptr && kq_b == nullptr && v_mla == nullptr && !v_trans && n_stream == 1) {
+        const int64_t D      = k->ne[0];
+        const int64_t HKV    = k->ne[1];
+        const int64_t n_hot  = k->ne[2];
+        const int64_t n_cold = k_cold->ne[2];
+        const int64_t H      = q->ne[1];
+        const int64_t rk2    = H / HKV;
+        // Meta downloads require a contiguous source (qwen35 Qcur is a strided slice of fused Q+gate).
+        // Making q contiguous BEFORE q_h ensures Meta owns the contiguous tensor for both hot_lse and cold download.
+        if (!ggml_is_contiguous(q)) {
+            q = ggml_cont(ctx0, q);
+            ggml_backend_sched_set_tensor_backend(sched, q, ggml_backend_sched_get_backend(sched, 0));
+        }
+        if (n_tokens >= kv_host_gpu_min && backend_kv_gpu != nullptr &&
+                (k->type == GGML_TYPE_F16 || k->type == GGML_TYPE_Q8_0) &&
+                (k_cold->type == GGML_TYPE_F16 || k_cold->type == GGML_TYPE_Q8_0)) {
+            // Zero-Copy Meta Hot-Tier + Cold-Only Tiled GPU Prefill (speed-r5-y):
+            // Hot VRAM KV [0..n_hot) runs in place on Meta (both GPUs in parallel via fattn-dpas-f16, 0 bytes hot KV copied);
+            // ONLY cold RAM KV [0..n_cold) streams in tiles to backend_kv_gpu; exact NaN-free online-softmax merge on CPU.
+            static bool logged_split_pp = false;
+            if (!logged_split_pp) {
+                logged_split_pp = true;
+                LLAMA_LOG_INFO("%s: [kv-split-hotcold] zero-copy Meta hot-FA + %s cold-tiled prefill active (layer=%d, n_tokens=%" PRId64 ", n_hot=%" PRId64 ", n_cold=%" PRId64 ", tile=%" PRId64 ")\n",
+                        __func__, ggml_backend_name(backend_kv_gpu), il, (int64_t) n_tokens, n_hot, n_cold, kv_host_gpu_tile);
+            }
+            auto on_gpu = [&](ggml_tensor * t) {
+                ggml_backend_sched_set_tensor_backend(sched, t, backend_kv_gpu);
+                return t;
+            };
+            auto on_cpu = [&](ggml_tensor * t) {
+                ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
+                return t;
+            };
+
+            // 1) Hot tier in place on Meta via flash_attn_ext_lse (ZERO hot KV copy!)
+            const int hot_mstate = mctx ? mctx->kv_tile_mask_state(0, (uint32_t) n_hot, ubatch) : 1;
+            ggml_tensor * q_h = ggml_permute(ctx0, q, 0, 2, 1, 3);
+            ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
+            ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
+            ggml_tensor * mask_hot = (hot_mstate > 0) ? kq_mask : nullptr;
+            ggml_tensor * hot_lse = ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f);
+            ggml_backend_sched_set_tensor_backend(sched, hot_lse, ggml_backend_sched_get_backend(sched, 0));
+            ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
+            ggml_build_forward_expand(gf, hot_lse);
+
+            // 2) Cold tier ONLY streamed in tiles to backend_kv_gpu
+            ggml_tensor * q_grouped   = nullptr;
+            ggml_tensor * kq_mask_cpu = nullptr;
+            ggml_tensor * m_acc = nullptr;
+            ggml_tensor * l_acc = nullptr;
+            ggml_tensor * O_acc = nullptr;
+
+            for (int64_t t0 = 0; t0 < n_cold; t0 += kv_host_gpu_tile) {
+                const int64_t t_len = std::min(kv_host_gpu_tile, n_cold - t0);
+                const int64_t g0 = n_hot + t0;
+                const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) g0, (uint32_t) (g0 + t_len), ubatch) : 1;
+                if (mstate < 0) continue;
+
+                if (q_grouped == nullptr) {
+                    ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
+                    ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
+                    ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
+                    q_grouped = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
+                }
+
+                ggml_tensor * kt_base = k_cold->view_src ? k_cold->view_src : k_cold;
+                const size_t  kt_offs = (k_cold->view_src ? k_cold->view_offs : 0) + (size_t) t0 * k_cold->nb[2];
+                ggml_tensor * k_raw   = ggml_view_3d(ctx0, kt_base, D, HKV, t_len, k_cold->nb[1], k_cold->nb[2], kt_offs);
+                ggml_tensor * k_f16 = (k_cold->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, k_raw)) : on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F16));
+                ggml_tensor * k_t   = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
+                ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_grouped));
+
+                if (mstate > 0) {
+                    if (kq_mask_cpu == nullptr) {
+                        kq_mask_cpu = on_cpu(ggml_dup(ctx0, kq_mask));
+                    }
+                    ggml_tensor * mask_v = ggml_view_2d(ctx0, kq_mask_cpu, t_len, n_tokens,
+                            kq_mask_cpu->nb[1], (size_t) g0 * ggml_type_size(kq_mask_cpu->type));
+                    ggml_tensor * mask_c = on_cpu(ggml_cont(ctx0, mask_v));
+                    ggml_tensor * mask_f32 = on_gpu(ggml_cast(ctx0, mask_c, GGML_TYPE_F32));
+                    ggml_tensor * mask_b   = on_gpu(ggml_reshape_4d(ctx0, mask_f32, t_len, n_tokens, 1, 1));
+                    ggml_tensor * S_4d     = on_gpu(ggml_reshape_4d(ctx0, S, t_len, n_tokens, rk2, HKV));
+                    S = on_gpu(ggml_reshape_3d(ctx0, on_gpu(ggml_add(ctx0, S_4d, mask_b)), t_len, n_tokens * rk2, HKV));
+                }
+
+                // Clamp m_tile >= -1e30f so fully-masked cold rows (e.g. ubatches straddling n_hot) yield P=0, l=0, O=0 (no -inf - (-inf) NaN)
+                ggml_tensor * m_raw  = on_gpu(ggml_pool_1d(ctx0, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
+                ggml_tensor * m_tile = on_gpu(ggml_clamp(ctx0, m_raw, -1.0e30f, 1.0e30f));
+                ggml_tensor * P      = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, S, m_tile))));
+                ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
+
+                ggml_tensor * vt_base = v_cold->view_src ? v_cold->view_src : v_cold;
+                const size_t  vt_offs = (v_cold->view_src ? v_cold->view_offs : 0) + (size_t) t0 * v_cold->nb[2];
+                ggml_tensor * v_raw   = ggml_view_3d(ctx0, vt_base, D, HKV, t_len, v_cold->nb[1], v_cold->nb[2], vt_offs);
+                ggml_tensor * v_f16  = (v_cold->type == GGML_TYPE_F16) ? on_gpu(ggml_dup(ctx0, v_raw)) : on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F16));
+                ggml_tensor * v_T    = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
+                ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
+
+                if (m_acc == nullptr) {
+                    m_acc = m_tile; l_acc = l_tile; O_acc = O_tile;
+                } else {
+                    ggml_tensor * diff  = on_gpu(ggml_sub(ctx0, m_tile, m_acc));
+                    ggml_tensor * m_new = on_gpu(ggml_add(ctx0, m_acc, on_gpu(ggml_relu(ctx0, diff))));
+                    ggml_tensor * alpha = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_acc, m_new))));
+                    ggml_tensor * beta  = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_tile, m_new))));
+                    l_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, l_acc, alpha)), on_gpu(ggml_mul(ctx0, l_tile, beta))));
+                    O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
+                    m_acc = m_new;
+                }
+                ggml_build_forward_expand(gf, l_acc);
+                ggml_build_forward_expand(gf, O_acc);
+                ggml_build_forward_expand(gf, m_acc);
+            }
+
+            // 3) Exact NaN-free online-softmax LSE merge of (O_h, lse_h) [12.7 MiB] + (O_c, m_c, l_c) [12.7 MiB] on CPU
+            ggml_tensor * hot_lse_cpu = on_cpu(ggml_cont(ctx0, hot_lse));
+            ggml_tensor * O_h = on_cpu(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse_cpu, D, H, n_tokens,
+                    hot_lse_cpu->nb[1], hot_lse_cpu->nb[2], 0)));
+            if (O_acc == nullptr) {
+                return ggml_reshape_2d(ctx0, O_h, D * H, n_tokens);
+            }
+            ggml_tensor * lse_h = on_cpu(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse_cpu, 1, H, n_tokens,
+                    hot_lse_cpu->nb[1], hot_lse_cpu->nb[2], (size_t) D * sizeof(float))));
+            ggml_tensor * O_c_cpu = on_cpu(ggml_cont(ctx0, on_gpu(ggml_cont(ctx0,
+                    ggml_permute(ctx0, on_gpu(ggml_reshape_3d(ctx0, O_acc, D, n_tokens, H)), 0, 2, 1, 3)))));
+            ggml_tensor * m_c_cpu = on_cpu(ggml_cont(ctx0, on_gpu(ggml_cont(ctx0,
+                    ggml_permute(ctx0, on_gpu(ggml_reshape_3d(ctx0, m_acc, 1, n_tokens, H)), 0, 2, 1, 3)))));
+            ggml_tensor * l_c_cpu = on_cpu(ggml_cont(ctx0, on_gpu(ggml_cont(ctx0,
+                    ggml_permute(ctx0, on_gpu(ggml_reshape_3d(ctx0, l_acc, 1, n_tokens, H)), 0, 2, 1, 3)))));
+            ggml_tensor * diff  = on_cpu(ggml_sub(ctx0, m_c_cpu, lse_h));
+            ggml_tensor * m_new = on_cpu(ggml_add(ctx0, lse_h, on_cpu(ggml_relu(ctx0, diff))));
+            ggml_tensor * alpha = on_cpu(ggml_exp(ctx0, on_cpu(ggml_sub(ctx0, lse_h, m_new))));
+            ggml_tensor * beta  = on_cpu(ggml_exp(ctx0, on_cpu(ggml_sub(ctx0, m_c_cpu, m_new))));
+            ggml_tensor * l_tot = on_cpu(ggml_add(ctx0, alpha, on_cpu(ggml_mul(ctx0, l_c_cpu, beta))));
+            ggml_tensor * O_tot = on_cpu(ggml_add(ctx0,
+                    on_cpu(ggml_mul(ctx0, O_h, alpha)),
+                    on_cpu(ggml_mul(ctx0, O_c_cpu, beta))));
+            ggml_tensor * O_m   = on_cpu(ggml_div(ctx0, O_tot, l_tot));
+            return ggml_reshape_2d(ctx0, O_m, D * H, n_tokens);
+        } else {
+            static const bool kv_split_async_overlap = [] {
+                const char * e = getenv("GGML_KV_SPLIT_ASYNC_OVERLAP");
+                return e != nullptr && atoi(e) != 0;
+            }();
+            if (kv_split_async_overlap && kq_mask != nullptr) {
+                // True zero-bubble async overlap path (GGML_KV_SPLIT_ASYNC_OVERLAP=1, default 0):
+                // 1. Slice mask_hot (Meta) and mask_cold (CPU, directly from host kq_mask input!) ONCE per graph.
+                // 2. Expand GPU hot_lse FIRST (no CPU split before hot_lse -> zero GPU drain bubble;
+                //    scheduler prefetches q async D2H + records prefetch_event right before hot_lse!).
+                // 3. Expand CPU cold_lse SECOND (waits only on prefetch_event(q), overlaps 100% with GPU hot_lse!).
+                // 4. Merge LSE on GPU (cold_lse async H2D via pinned USM ring -> zero hot_lse D2H / zero O_m H2D!).
+                static bool logged_split_async = false;
+                if (!logged_split_async) {
+                    logged_split_async = true;
+                    LLAMA_LOG_INFO("%s: [kv-split-async] zero-bubble GPU hot-KV + async-prefetch CPU cold-KV + GPU LSE merge active (layer=%d, n_tokens=%" PRId64 ", n_hot=%" PRId64 ", n_cold=%" PRId64 ")\n",
+                            __func__, il, (int64_t) n_tokens, n_hot, n_cold);
+                }
+                auto on_cpu = [&](ggml_tensor * t) {
+                    ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
+                    return t;
+                };
+                auto on_meta = [&](ggml_tensor * t) {
+                    ggml_backend_sched_set_tensor_backend(sched, t, ggml_backend_sched_get_backend(sched, 0));
+                    return t;
+                };
+
+                if (split_kv_mask_src_cache != kq_mask) {
+                    split_kv_mask_src_cache  = kq_mask;
+                    split_kv_mask_cold_cache = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_cold, n_tokens,
+                            kq_mask->nb[1], (size_t) n_hot * ggml_type_size(kq_mask->type))));
+                    split_kv_mask_hot_cache  = on_meta(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens,
+                            kq_mask->nb[1], 0)));
+                    ggml_build_forward_expand(gf, split_kv_mask_cold_cache);
+                    ggml_build_forward_expand(gf, split_kv_mask_hot_cache);
+                }
+                ggml_tensor * mask_cold = split_kv_mask_cold_cache;
+                ggml_tensor * mask_hot  = split_kv_mask_hot_cache;
+
+                ggml_tensor * q_cont = ggml_is_contiguous(q) ? q : on_meta(ggml_cont(ctx0, q));
+                ggml_tensor * q_h = ggml_permute(ctx0, q_cont, 0, 2, 1, 3);
+                ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
+                ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
+                ggml_tensor * hot_lse = on_meta(ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f));
+                ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
+                ggml_build_forward_expand(gf, hot_lse);
+
+                ggml_tensor * q_cpu_async = on_cpu(ggml_cont(ctx0, q_cont));
+                ggml_tensor * q_c = ggml_permute(ctx0, ggml_view_4d(ctx0, q_cpu_async, q_cpu_async->ne[0], q_cpu_async->ne[1], q_cpu_async->ne[2], 1,
+                        q_cpu_async->nb[1], q_cpu_async->nb[2], q_cpu_async->nb[2]*q_cpu_async->ne[2], 0), 0, 2, 1, 3);
+                ggml_tensor * k_c = ggml_permute(ctx0, k_cold, 0, 2, 1, 3);
+                ggml_tensor * v_c = ggml_permute(ctx0, v_cold, 0, 2, 1, 3);
+                ggml_tensor * cold_lse = on_cpu(ggml_flash_attn_ext_lse(ctx0, q_c, k_c, v_c, mask_cold, kq_scale, 0.0f, 0.0f));
+                ggml_prec_set_acc(cold_lse, GGML_PREC_F32);
+                ggml_build_forward_expand(gf, cold_lse);
+
+                // GPU LSE merge: hot_lse (SPLIT_AXIS_1) + cold_lse (MIRRORED via async pinned-USM H2D)
+                ggml_tensor * O_h   = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse, D, H, n_tokens,
+                        hot_lse->nb[1], hot_lse->nb[2], 0)));
+                ggml_tensor * lse_h = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, hot_lse, 1, H, n_tokens,
+                        hot_lse->nb[1], hot_lse->nb[2], (size_t) D * sizeof(float))));
+                ggml_tensor * O_c   = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, cold_lse, D, H, n_tokens,
+                        cold_lse->nb[1], cold_lse->nb[2], 0)));
+                ggml_tensor * lse_c = on_meta(ggml_cont(ctx0, ggml_view_3d(ctx0, cold_lse, 1, H, n_tokens,
+                        cold_lse->nb[1], cold_lse->nb[2], (size_t) D * sizeof(float))));
+
+                ggml_tensor * d_lse = on_meta(ggml_sub(ctx0, lse_h, lse_c));
+                d_lse->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+                ggml_tensor * w_h   = on_meta(ggml_sigmoid(ctx0, d_lse));
+                ggml_tensor * w_c   = on_meta(ggml_sigmoid(ctx0, on_meta(ggml_scale(ctx0, d_lse, -1.0f))));
+                ggml_tensor * O_h_w = on_meta(ggml_mul(ctx0, O_h, w_h));
+                ggml_tensor * O_c_w = on_meta(ggml_mul(ctx0, O_c, w_c));
+                O_c_w->flags |= GGML_TENSOR_FLAG_NO_INPLACE;
+                ggml_tensor * O_m   = on_meta(ggml_add(ctx0, O_h_w, O_c_w));
+                return ggml_reshape_2d(ctx0, O_m, D * H, n_tokens);
+            }
+
+            // Decode: GPU computes hot VRAM partial (O_h, lse_h) via fattn-dpas-f16 IN PARALLEL with
+            // CPU computing cold RAM partial (O_c, lse_c) via GGML_CPU_FA_F16_GROUPED_DECODE; exact LSE merge on CPU.
+            static bool logged_split_dec = false;
+            if (!logged_split_dec) {
+                logged_split_dec = true;
+                LLAMA_LOG_INFO("%s: [kv-split-hotcold] parallel GPU hot-KV + CPU cold-KV LSE decode active (layer=%d, n_tokens=%" PRId64 ", n_hot=%" PRId64 ", n_cold=%" PRId64 ")\n",
+                        __func__, il, (int64_t) n_tokens, n_hot, n_cold);
+            }
+            auto on_cpu = [&](ggml_tensor * t) {
+                ggml_backend_sched_set_tensor_backend(sched, t, backend_cpu);
+                return t;
+            };
+            auto on_meta = [&](ggml_tensor * t) {
+                ggml_backend_sched_set_tensor_backend(sched, t, ggml_backend_sched_get_backend(sched, 0));
+                return t;
+            };
+            ggml_tensor * q_cpu = on_cpu(ggml_cont(ctx0, q));
+            ggml_tensor * kq_mask_cpu = on_cpu(ggml_dup(ctx0, kq_mask));
+            ggml_tensor * mask_cold = on_cpu(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask_cpu, n_cold, n_tokens,
+                    kq_mask_cpu->nb[1], (size_t) n_hot * ggml_type_size(kq_mask_cpu->type))));
+            ggml_build_forward_expand(gf, q_cpu);
+            ggml_build_forward_expand(gf, mask_cold);
+
+            ggml_tensor * q_h = ggml_permute(ctx0, q, 0, 2, 1, 3);
+            ggml_tensor * k_h = ggml_permute(ctx0, k, 0, 2, 1, 3);
+            ggml_tensor * v_h = ggml_permute(ctx0, v, 0, 2, 1, 3);
+            ggml_tensor * mask_hot = on_meta(ggml_cont(ctx0, ggml_view_2d(ctx0, kq_mask, n_hot, n_tokens, kq_mask->nb[1], 0)));
+            ggml_tensor * hot_lse = on_meta(ggml_flash_attn_ext_lse(ctx0, q_h, k_h, v_h, mask_hot, kq_scale, 0.0f, 0.0f));
+            ggml_prec_set_acc(hot_lse, GGML_PREC_F32);
+            ggml_build_forward_expand(gf, hot_lse);
+
+            ggml_tensor * q_c = ggml_permute(ctx0, ggml_view_4d(ctx0, q_cpu, q_cpu->ne[0], q_cpu->ne[1], q_cpu->ne[2], 1, q_cpu->nb[1], q_cpu->nb[2], q_cpu->nb[2]*q_cpu->ne[2], 0), 0, 2, 1, 3);
+            ggml_tensor * k_c = ggml_permute(ctx0, k_cold, 0, 2, 1, 3);
+            ggml_tensor * v_c = ggml_permute(ctx0, v_cold, 0, 2, 1, 3);
+            ggml_tensor * cold_lse = on_cpu(ggml_flash_attn_ext_lse(ctx0, q_c, k_c, v_c, mask_cold, kq_scale, 0.0f, 0.0f));
+            ggml_prec_set_acc(cold_lse, GGML_PREC_F32);
+            ggml_build_forward_expand(gf, cold_lse);
+
+            ggml_tensor * hot_lse_cpu = on_cpu(ggml_cont(ctx0, hot_lse));
+            ggml_tensor * O_h   = ggml_view_3d(ctx0, hot_lse_cpu, D, H, n_tokens, hot_lse_cpu->nb[1], hot_lse_cpu->nb[2], 0);
+            ggml_tensor * lse_h = ggml_view_3d(ctx0, hot_lse_cpu, 1, H, n_tokens, hot_lse_cpu->nb[1], hot_lse_cpu->nb[2], (size_t) D * sizeof(float));
+            ggml_tensor * O_c   = ggml_view_3d(ctx0, cold_lse,    D, H, n_tokens, cold_lse->nb[1],    cold_lse->nb[2],    0);
+            ggml_tensor * lse_c = ggml_view_3d(ctx0, cold_lse,    1, H, n_tokens, cold_lse->nb[1],    cold_lse->nb[2],    (size_t) D * sizeof(float));
+            ggml_tensor * w_h   = on_cpu(ggml_sigmoid(ctx0, on_cpu(ggml_sub(ctx0, on_cpu(ggml_cont(ctx0, lse_h)), on_cpu(ggml_cont(ctx0, lse_c))))));
+            ggml_tensor * w_c   = on_cpu(ggml_sigmoid(ctx0, on_cpu(ggml_sub(ctx0, on_cpu(ggml_cont(ctx0, lse_c)), on_cpu(ggml_cont(ctx0, lse_h))))));
+            ggml_tensor * O_m   = on_cpu(ggml_add(ctx0,
+                    on_cpu(ggml_mul(ctx0, on_cpu(ggml_cont(ctx0, O_h)), w_h)),
+                    on_cpu(ggml_mul(ctx0, on_cpu(ggml_cont(ctx0, O_c)), w_c))));
+            return ggml_reshape_2d(ctx0, O_m, D * H, n_tokens);
+        }
+    }
+
+    if (kv_host_gpu_prefill) {
+        const int64_t D    = k->ne[0];
+        const int64_t HKV  = k->ne[1];
+        const int64_t n_kv = k->ne[2];
+        const int64_t H    = q->ne[1];
+        const int64_t rk2  = H / HKV;
+        static bool logged_once = false;
+        if (!logged_once) {
+            logged_once = true;
+            LLAMA_LOG_INFO("%s: host-KV GPU tiled prefill active on %s (layer=%d, n_tokens=%" PRId64 ", n_kv=%" PRId64 ", tile=%" PRId64 ", gqa_group=%" PRId64 "x%" PRId64 ")\n",
+                    __func__, ggml_backend_name(backend_kv_gpu), il, (int64_t) n_tokens, k->ne[2], kv_host_gpu_tile, HKV, rk2);
+        }
+        auto on_gpu = [&](ggml_tensor * t) {
+            ggml_backend_sched_set_tensor_backend(sched, t, backend_kv_gpu);
+            return t;
+        };
+
+        // Group GQA query heads [D, n_tokens, H] -> [D, n_tokens*rk2, HKV] (zero-copy) and pre-cast Q to F16 once
+        // so both K@Q and V_T@P execute as a single batcha==batchb==HKV oneDNN XMX GEMM per tile (6x larger N,
+        // single K/V read per tile, zero per-tile Q FP16 conversion).
+        ggml_tensor * q_gpu_raw    = on_gpu(ggml_dup(ctx0, q));
+        ggml_tensor * q_scaled_raw = on_gpu(ggml_scale_inplace(ctx0, q_gpu_raw, kq_scale));
+        ggml_tensor * q_scaled_f16 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, q_scaled_raw, 0, 2, 1, 3), GGML_TYPE_F16));
+        ggml_tensor * q_grouped    = on_gpu(ggml_reshape_3d(ctx0, q_scaled_f16, D, n_tokens * rk2, HKV));
+
+        ggml_tensor * kq_mask_cpu = nullptr;
+        ggml_tensor * m_acc = nullptr;
+        ggml_tensor * l_acc = nullptr;
+        ggml_tensor * O_acc = nullptr;
+
+        for (int64_t t0 = 0; t0 < n_kv; t0 += kv_host_gpu_tile) {
+            const int64_t t_len = std::min(kv_host_gpu_tile, n_kv - t0);
+            const int mstate = mctx ? mctx->kv_tile_mask_state((uint32_t) t0, (uint32_t) (t0 + t_len), ubatch) : 1;
+            if (mstate < 0) {
+                continue;
+            }
+
+            static const bool kv_host_direct_f16 = [] {
+                const char * e = getenv("LLAMA_KV_HOST_GPU_DIRECT_F16");
+                return !(e && e[0] == '0' && e[1] == '\0');
+            }();
+            ggml_tensor * k_raw = ggml_view_3d(ctx0, k, D, HKV, t_len, k->nb[1], k->nb[2], (size_t) t0 * k->nb[2]);
+            ggml_tensor * k_t   = nullptr;
+            if (k->type == GGML_TYPE_F16) {
+                ggml_tensor * k_f16 = on_gpu(ggml_dup(ctx0, k_raw));
+                k_t                 = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
+            } else if (kv_host_direct_f16) {
+                ggml_tensor * k_f16 = on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F16));
+                k_t                 = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, k_f16, 0, 2, 1, 3)));
+            } else {
+                ggml_tensor * k_f32 = on_gpu(ggml_cast(ctx0, k_raw, GGML_TYPE_F32));
+                k_t                 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, k_f32, 0, 2, 1, 3), GGML_TYPE_F16));
+            }
+            ggml_tensor * S     = on_gpu(ggml_mul_mat(ctx0, k_t, q_grouped));
+
+            if (mstate > 0 && kq_mask != nullptr) {
+                if (kq_mask_cpu == nullptr) {
+                    kq_mask_cpu = ggml_dup(ctx0, kq_mask);
+                    ggml_backend_sched_set_tensor_backend(sched, kq_mask_cpu, backend_cpu);
+                }
+                ggml_tensor * mask_v = ggml_view_2d(ctx0, kq_mask_cpu, t_len, n_tokens,
+                        kq_mask_cpu->nb[1], (size_t) t0 * ggml_type_size(kq_mask_cpu->type));
+                ggml_tensor * mask_c = ggml_cont(ctx0, mask_v);
+                ggml_backend_sched_set_tensor_backend(sched, mask_c, backend_cpu);
+                ggml_tensor * mask_g = (mask_c->type == GGML_TYPE_F32)
+                    ? on_gpu(ggml_dup(ctx0, mask_c))
+                    : on_gpu(ggml_cast(ctx0, mask_c, GGML_TYPE_F32));
+                ggml_tensor * S_4d = on_gpu(ggml_reshape_4d(ctx0, S, t_len, n_tokens, rk2, HKV));
+                S_4d               = on_gpu(ggml_add_inplace(ctx0, S_4d, mask_g));
+                S                  = on_gpu(ggml_reshape_3d(ctx0, S_4d, t_len, n_tokens * rk2, HKV));
+            }
+
+            ggml_tensor * m_tile = on_gpu(ggml_pool_1d(ctx0, S, GGML_OP_POOL_MAX, (int) t_len, (int) t_len, 0));
+            S                    = on_gpu(ggml_sub_inplace(ctx0, S, m_tile));
+            ggml_tensor * P      = on_gpu(ggml_exp_inplace(ctx0, S));
+            ggml_tensor * l_tile = on_gpu(ggml_sum_rows(ctx0, P));
+
+            ggml_tensor * v_raw  = ggml_view_3d(ctx0, v, D, HKV, t_len, v->nb[1], v->nb[2], (size_t) t0 * v->nb[2]);
+            ggml_tensor * v_T    = nullptr;
+            if (v->type == GGML_TYPE_F16) {
+                ggml_tensor * v_f16 = on_gpu(ggml_dup(ctx0, v_raw));
+                v_T                 = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
+            } else if (kv_host_direct_f16) {
+                ggml_tensor * v_f16 = on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F16));
+                v_T                 = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, v_f16, 1, 2, 0, 3)));
+            } else {
+                ggml_tensor * v_f32 = on_gpu(ggml_cast(ctx0, v_raw, GGML_TYPE_F32));
+                v_T                 = on_gpu(ggml_cast(ctx0, ggml_permute(ctx0, v_f32, 1, 2, 0, 3), GGML_TYPE_F16));
+            }
+            ggml_tensor * O_tile = on_gpu(ggml_mul_mat(ctx0, v_T, P));
+
+            if (m_acc == nullptr) {
+                m_acc = m_tile;
+                l_acc = l_tile;
+                O_acc = O_tile;
+            } else {
+                ggml_tensor * diff  = on_gpu(ggml_sub(ctx0, m_tile, m_acc));
+                ggml_tensor * m_new = on_gpu(ggml_add(ctx0, m_acc, on_gpu(ggml_relu(ctx0, diff))));
+                ggml_tensor * alpha = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_acc, m_new))));
+                ggml_tensor * beta  = on_gpu(ggml_exp(ctx0, on_gpu(ggml_sub(ctx0, m_tile, m_new))));
+                l_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, l_acc, alpha)), on_gpu(ggml_mul(ctx0, l_tile, beta))));
+                O_acc = on_gpu(ggml_add(ctx0, on_gpu(ggml_mul(ctx0, O_acc, alpha)), on_gpu(ggml_mul(ctx0, O_tile, beta))));
+                m_acc = m_new;
+            }
+            // Emit this tile into gf immediately so P/S/K/V/O_tile refcounts drop to 0 and VRAM is reused by the next tile.
+            ggml_build_forward_expand(gf, l_acc);
+            ggml_build_forward_expand(gf, O_acc);
+            ggml_build_forward_expand(gf, m_acc);
+        }
+
+        if (O_acc != nullptr) {
+            ggml_tensor * O        = on_gpu(ggml_div(ctx0, O_acc, l_acc));
+            ggml_tensor * O_3d     = on_gpu(ggml_reshape_3d(ctx0, O, D, n_tokens, H));
+            ggml_tensor * cur_gpu  = on_gpu(ggml_cont(ctx0, ggml_permute(ctx0, O_3d, 0, 2, 1, 3)));
+            ggml_tensor * cur_cpu  = ggml_cont(ctx0, cur_gpu);
+            ggml_backend_sched_set_tensor_backend(sched, cur_cpu, backend_cpu);
+            return ggml_reshape_2d(ctx0, cur_cpu, D * H, n_tokens);
+        }
+    }
 
     // the stream dim steps over one stream's worth of dim-2 (tokens): (ne[2]/n_stream) rows of stride nb[2].
     // q->nb[3]/n_stream only equals that for a contiguous q; nope-only MLA (glm5-next) passes a permuted
@@ -3286,9 +3823,17 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         res->add_fused_node({kv_rows ? LLM_FUSED_OP_FLASH_ATTN_KV_ROWS : LLM_FUSED_OP_FLASH_ATTN, cur, il});
 
         ggml_flash_attn_ext_add_sinks(cur, sinks);
+        if (bias_table) {
+            ggml_flash_attn_ext_add_indexed_bias(cur, bias_table, bias_indices);
+        }
         GGML_ASSERT(n_kv_max >= 0 && n_kv_max <= INT32_MAX);
         ggml_flash_attn_ext_set_n_kv_max(cur, static_cast<int32_t>(n_kv_max));
         ggml_prec_set_acc(cur, GGML_PREC_F32);
+
+        if (kv_host_cpu) {
+            // read the host-RAM KV where it lives: run this layer's attention on the CPU, never copy the KV to the GPU
+            ggml_backend_sched_set_tensor_backend(sched, cur, backend_cpu);
+        }
 
         if (v_mla) {
 #if 0
@@ -3311,6 +3856,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
     } else {
         ggml_tensor * kq = ggml_mul_mat(ctx0, k, q);
         cb(kq, "kq", il);
+        if (kv_host_cpu) {
+            ggml_backend_sched_set_tensor_backend(sched, kq, backend_cpu);
+        }
 
         ggml_prec_set_acc(kq, GGML_PREC_BF16);
 
@@ -3336,6 +3884,16 @@ ggml_tensor * llm_graph_context::build_attn_mha(
             cb(kq, "kq_scaled_2", il);
         }
 
+        if (bias_table && !kq_b) {
+            const int64_t n_head_q = q->ne[2];
+            const int64_t n_kv_len = bias_indices->ne[0];
+            ggml_tensor * tbl = ggml_cont(ctx0, ggml_permute(ctx0, bias_table, 1, 0, 2, 3));
+            ggml_tensor * gb  = ggml_get_rows(ctx0, tbl, bias_indices);
+            gb = ggml_reshape_4d(ctx0, gb, n_head_q, n_kv_len, n_tokens / n_stream, n_stream);
+            gb = ggml_cont(ctx0, ggml_permute(ctx0, gb, 2, 0, 1, 3));
+            kq = ggml_add(ctx0, kq, ggml_scale(ctx0, gb, 1.0f / kq_scale));
+            cb(kq, "kq_plus_indexed_bias", il);
+        }
         if (kq_b) {
             kq = ggml_add(ctx0, kq, kq_b);
             cb(kq, "kq_plus_kq_b", il);
@@ -3365,8 +3923,9 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         // recombine streams
         cur = ggml_cont_2d(ctx0, cur, cur->ne[0]*cur->ne[1], cur->ne[2]*cur->ne[3]);
 
-        if (!cparams.offload_kqv) {
+        if (!cparams.offload_kqv || kv_host_cpu) {
             // all nodes between the KV store and the attention output are run on the CPU
+            // (kv_host_cpu: decode on a layer whose KV LLAMA_KV_HOST_LAYERS kept in host RAM)
             ggml_backend_sched_set_tensor_backend(sched, cur, backend_cpu);
         }
     }
@@ -3476,6 +4035,15 @@ static std::unique_ptr<llm_graph_input_attn_kv> build_attn_inp_kv_impl(
 
         inp->self_k_idxs = mctx_cur->build_input_k_idxs(ctx0, ubatch);
         inp->self_v_idxs = mctx_cur->build_input_v_idxs(ctx0, ubatch);
+        if (mctx_cur->get_split_hot_cells() > 0) {
+            inp->split_kv_active = mctx_cur->get_n_kv() > mctx_cur->get_split_hot_cells();
+            if (inp->split_kv_active) {
+                inp->self_k_idxs_cold = mctx_cur->build_input_k_idxs(ctx0, ubatch);
+                ggml_set_name(inp->self_k_idxs_cold, "attn_inp_k_idxs_cold");
+                inp->self_v_idxs_cold = mctx_cur->build_input_v_idxs(ctx0, ubatch);
+                ggml_set_name(inp->self_v_idxs_cold, "attn_inp_v_idxs_cold");
+            }
+        }
 
         inp->self_attn_mask = build_attn_inp_attn_mask(ctx0, mctx_cur, ubatch, cparams);
     }
@@ -3543,10 +4111,12 @@ ggml_tensor * llm_graph_context::build_attn(
         ggml_tensor * sinks,
         ggml_tensor * v_mla, // TODO: remove
             float     kq_scale,
-            int       il) const {
+            int       il,
+            bool      kv_only) const {
     const llm_arch arch = model.arch;
 
     GGML_ASSERT(v_mla == nullptr);
+    GGML_ASSERT(!kv_only || !cparams.training);
 
     if (inp->self_k_rot[il]) {
         q_cur = llama_mul_mat_hadamard(ctx0, q_cur, inp->self_k_rot[il]);
@@ -3564,7 +4134,9 @@ ggml_tensor * llm_graph_context::build_attn(
     // these nodes are added to the graph together so that they are not reordered
     // by doing so, the number of splits in the graph is reduced
     // expand k later to enable rope fusion which directly writes into k-v cache
-    ggml_build_forward_expand(gf, q_cur);
+    if (!kv_only) {
+        ggml_build_forward_expand(gf, q_cur);
+    }
     ggml_build_forward_expand(gf, v_cur);
     ggml_build_forward_expand(gf, k_cur);
 
@@ -3584,21 +4156,39 @@ ggml_tensor * llm_graph_context::build_attn(
 
             ggml_build_forward_expand(gf, mctx_cur->cpy_k(ctx0, k_cur, k_idxs, il));
             ggml_build_forward_expand(gf, mctx_cur->cpy_v(ctx0, v_cur, v_idxs, il));
+            if (inp->split_kv_active && mctx_cur->is_split_layer(il) && inp->self_k_idxs_cold != nullptr) {
+                ggml_build_forward_expand(gf, mctx_cur->cpy_k_cold(ctx0, k_cur, inp->self_k_idxs_cold, il));
+                ggml_build_forward_expand(gf, mctx_cur->cpy_v_cold(ctx0, v_cur, inp->self_v_idxs_cold, il));
+            }
+        }
+
+        if (kv_only) {
+            return nullptr;
         }
 
         k = mctx_cur->get_k(ctx0, il);
         v = mctx_cur->get_v(ctx0, il);
     }
 
+    ggml_tensor * k_cold = (!cparams.training && inp->split_kv_active && mctx_cur->is_split_layer(il))
+            ? mctx_cur->get_k_cold(ctx0, il) : nullptr;
+    ggml_tensor * v_cold = (!cparams.training && inp->split_kv_active && mctx_cur->is_split_layer(il))
+            ? mctx_cur->get_v_cold(ctx0, il) : nullptr;
+
     const auto & kq_mask = inp->self_attn_mask.raw;
     const auto & kv_rows = inp->self_attn_mask.rows;
 
-    ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask, kv_rows, sinks, v_mla, 0, kq_scale, il);
+    ggml_tensor * cur = build_attn_mha(q, k, v, kq_b, kq_mask, kv_rows, sinks, v_mla, 0, kq_scale, il, k_cold, v_cold);
     cur = build_attn_scale_kv_output(ctx0, mctx_cur, cur, il);
     cb(cur, "kqv_out", il);
 
     if (inp->self_v_rot[il]) {
         cur = llama_mul_mat_hadamard(ctx0, cur, inp->self_v_rot[il]);
+        if (model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && arch == LLM_ARCH_QWEN35 &&
+                k->view_src && ggml_backend_buffer_is_host(k->view_src->buffer)) {
+            // Keep the inverse V rotation with the host attention result.
+            ggml_backend_sched_set_tensor_backend(sched, cur->src[0], backend_cpu);
+        }
     }
 
     if (wo) {
@@ -4428,6 +5018,112 @@ llm_graph_input_mem_hybrid_k * llm_graph_context::build_inp_mem_hybrid_k() const
     auto inp = std::make_unique<llm_graph_input_mem_hybrid_k>(cparams, std::move(inp_attn), std::move(inp_rs), mctx_cur);
 
     return (llm_graph_input_mem_hybrid_k *) res->add_input(std::move(inp));
+}
+
+llm_graph_input_mem_hybrid_iswa_rel * llm_graph_context::build_inp_mem_hybrid_iswa_rel(
+        uint32_t extent,
+        uint32_t extent_swa) const {
+    const auto * mctx_cur = static_cast<const llama_memory_hybrid_iswa_context *>(mctx);
+
+    auto inp_rs = build_rs_inp_impl(ctx0, ubatch, mctx_cur->get_recr());
+
+    const auto * attn_ctx = mctx_cur->get_attn();
+
+    auto inp_attn = std::make_unique<llm_graph_input_attn_kv_iswa>(hparams, cparams, attn_ctx);
+
+    {
+        inp_attn->self_k_idxs = attn_ctx->get_base()->build_input_k_idxs(ctx0, ubatch);
+        inp_attn->self_v_idxs = attn_ctx->get_base()->build_input_v_idxs(ctx0, ubatch);
+
+        inp_attn->self_attn_mask.raw = build_attn_inp_kq_mask(ctx0, attn_ctx->get_base(), ubatch, cparams);
+    }
+
+    {
+        inp_attn->self_k_idxs_swa = attn_ctx->get_swa()->build_input_k_idxs(ctx0, ubatch);
+        inp_attn->self_v_idxs_swa = attn_ctx->get_swa()->build_input_v_idxs(ctx0, ubatch);
+
+        inp_attn->self_attn_mask_swa.raw = build_attn_inp_kq_mask(ctx0, attn_ctx->get_swa(), ubatch, cparams);
+    }
+
+    inp_attn->self_k_rot = attn_ctx->get_base()->get_k_rot();
+    inp_attn->self_v_rot = attn_ctx->get_base()->get_v_rot();
+
+    inp_attn->self_k_rot_swa = attn_ctx->get_swa()->get_k_rot();
+    inp_attn->self_v_rot_swa = attn_ctx->get_swa()->get_v_rot();
+
+    auto inp = std::make_unique<llm_graph_input_mem_hybrid_iswa_rel>(cparams, std::move(inp_attn), std::move(inp_rs), mctx_cur, extent, extent_swa);
+
+    inp->self_rel_pos = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, attn_ctx->get_base()->get_n_kv(), ubatch.n_tokens);
+    ggml_set_input(inp->self_rel_pos);
+    ggml_set_name(inp->self_rel_pos, "attn_inp_rel_pos");
+
+    inp->self_rel_pos_swa = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, attn_ctx->get_swa()->get_n_kv(), ubatch.n_tokens);
+    ggml_set_input(inp->self_rel_pos_swa);
+    ggml_set_name(inp->self_rel_pos_swa, "attn_inp_rel_pos_swa");
+
+    return (llm_graph_input_mem_hybrid_iswa_rel *) res->add_input(std::move(inp));
+}
+
+ggml_tensor * llm_graph_context::build_attn(
+        llm_graph_input_mem_hybrid_iswa_rel * inp,
+        ggml_tensor * wo,
+        ggml_tensor * wo_b,
+        ggml_tensor * wo_s,
+        ggml_tensor * q_cur,
+        ggml_tensor * k_cur,
+        ggml_tensor * v_cur,
+        ggml_tensor * bias_table,
+        ggml_tensor * sinks,
+            float     kq_scale,
+            int       il) const {
+    const bool is_swa = hparams.is_swa(il);
+
+    auto * inp_attn = inp->get_attn();
+    const auto & attn_mask = is_swa ? inp_attn->self_attn_mask_swa : inp_attn->self_attn_mask;
+    GGML_ASSERT(attn_mask.rows == nullptr);
+    ggml_tensor * indices = is_swa ? inp->self_rel_pos_swa : inp->self_rel_pos;
+
+    auto * k_rot = is_swa ? inp_attn->self_k_rot_swa[il] : inp_attn->self_k_rot[il];
+    auto * v_rot = is_swa ? inp_attn->self_v_rot_swa[il] : inp_attn->self_v_rot[il];
+    if (k_rot) {
+        q_cur = llama_mul_mat_hadamard(ctx0, q_cur, k_rot);
+        if (k_cur) { k_cur = llama_mul_mat_hadamard(ctx0, k_cur, k_rot); }
+    }
+    if (v_rot && v_cur) {
+        v_cur = llama_mul_mat_hadamard(ctx0, v_cur, v_rot);
+    }
+
+    const auto * mctx_cur = is_swa ? inp_attn->mctx->get_swa() : inp_attn->mctx->get_base();
+    build_attn_scale_kv_inputs(ctx0, mctx_cur, q_cur, k_cur, v_cur, il);
+
+    ggml_build_forward_expand(gf, q_cur);
+    if (k_cur) { ggml_build_forward_expand(gf, k_cur); }
+    if (v_cur) { ggml_build_forward_expand(gf, v_cur); }
+
+    const auto & k_idxs = is_swa ? inp_attn->get_k_idxs_swa() : inp_attn->get_k_idxs();
+    const auto & v_idxs = is_swa ? inp_attn->get_v_idxs_swa() : inp_attn->get_v_idxs();
+    if (k_cur) {
+        ggml_build_forward_expand(gf, mctx_cur->cpy_k(ctx0, k_cur, k_idxs, il));
+    }
+    if (v_cur) {
+        ggml_build_forward_expand(gf, mctx_cur->cpy_v(ctx0, v_cur, v_idxs, il));
+    }
+
+    ggml_tensor * q = q_cur;
+    ggml_tensor * k = mctx_cur->get_k(ctx0, il);
+    ggml_tensor * v = mctx_cur->get_v(ctx0, il);
+    ggml_tensor * cur = build_attn_mha(q, k, v, nullptr, attn_mask.raw, nullptr, sinks, nullptr,
+            0, kq_scale, il, nullptr, nullptr, bias_table, indices);
+    cur = build_attn_scale_kv_output(ctx0, mctx_cur, cur, il);
+    cb(cur, "kqv_out", il);
+
+    if (wo) {
+        cur = build_lora_mm(wo, cur, wo_s);
+        if (wo_b) {
+            cur = ggml_add(ctx0, cur, wo_b);
+        }
+    }
+    return cur;
 }
 
 llm_graph_input_mem_hybrid_iswa * llm_graph_context::build_inp_mem_hybrid_iswa() const {

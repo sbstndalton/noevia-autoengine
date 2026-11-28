@@ -2796,6 +2796,40 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_MOE_CACHE_MIB"));
     add_opt(common_arg(
+        {"--moe-cache-dev-mib"}, "M0,M1,...",
+        "per-GPU MoE expert cache size override in MiB, comma-separated (default: empty, disabled)",
+        [](common_params & params, const std::string & value) {
+            params.moe_cache_dev_mib = value;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_DEV_MIB"));
+    add_opt(common_arg(
+        {"--moe-cache-seed"}, "FNAME",
+        "path to hot-expert TSV seed file for the MoE expert cache (default: empty, disabled)",
+        [](common_params & params, const std::string & value) {
+            params.moe_cache_seed = value;
+        }
+    ).set_env("LLAMA_ARG_MOE_CACHE_SEED"));
+    add_opt(common_arg(
+        {"--kv-split-hot-cells"}, "N",
+        "number of hot VRAM KV cells for Split-KV cold-RAM offload (default: 0, disabled)",
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.kv_split_hot_cells = (uint32_t) value;
+        }
+    ).set_env("LLAMA_ARG_KV_SPLIT_HOT_CELLS"));
+    add_opt(common_arg(
+        {"--mtp-draft-vocab"}, "N",
+        "trim MTP draft output head to the first N vocabulary rows (default: 0, disabled)",
+        [](common_params & params, int value) {
+            if (value < 0) {
+                throw std::invalid_argument("invalid value");
+            }
+            params.mtp_draft_vocab = value;
+        }
+    ).set_env("LLAMA_ARG_MTP_DRAFT_VOCAB"));
+    add_opt(common_arg(
         {"--moe-cache-cpu-share"}, "F",
         string_format("share of the MoE cache misses that the CPU computes from the host experts instead of uploading them to the GPU once the cache is full, from 0 to 1 (default: %.2f)", (double) params.moe_cache_cpu_share),
         [](common_params & params, const std::string & value) {

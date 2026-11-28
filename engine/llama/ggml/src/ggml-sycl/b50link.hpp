@@ -24,6 +24,7 @@ void ggml_sycl_b50link_devring_free(ggml_sycl_b50link_devring * r);
 // measure the sync overhead the report subtracts.
 struct ggml_tensor;
 bool ggml_sycl_b50link_prof_on();
+bool ggml_sycl_b50link_prof_node_on(const ggml_tensor * node);
 void ggml_sycl_b50link_prof_record(const char * op, const ggml_tensor * node, int fused, int dev, uint64_t ns, uint64_t over_ns);
 
 struct ggml_sycl_op_prof_scope {
@@ -35,7 +36,7 @@ struct ggml_sycl_op_prof_scope {
     const int             dev;
     std::chrono::steady_clock::time_point t0;
     ggml_sycl_op_prof_scope(sycl::queue * q_, const ggml_tensor * node_, const int & i_, int dev_)
-        : on(ggml_sycl_b50link_prof_on()), q(q_), node(node_), start(i_), i(i_), dev(dev_) {
+        : on(ggml_sycl_b50link_prof_node_on(node_)), q(q_), node(node_), start(i_), i(i_), dev(dev_) {
         if (on) t0 = std::chrono::steady_clock::now();
     }
     ~ggml_sycl_op_prof_scope() {
@@ -86,6 +87,11 @@ ggml_sycl_b50link_xchg * ggml_sycl_b50link_xchg_init(sycl::queue * q0, sycl::que
 // true: both H2D copies enqueued, completion events in out[0], out[1]; false: use the legacy exchange
 bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1, void * dst0,
                                      const void * src1, void * dst1, const void * src0, size_t nbytes, sycl::event out[2]);
+// Zero-copy direct-host-read allreduce (GGML_SYCL_B50LINK_DIRECT_ADD=1): skips upload queue + H2D memcpy + VRAM scratch.
+bool ggml_sycl_b50link_xchg_allreduce_f32(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          float * out0, float * out1, int64_t nelem, bool use_bf16);
+bool ggml_sycl_b50link_xchg_allreduce_f16(ggml_sycl_b50link_xchg * x, sycl::queue * q0, sycl::queue * q1,
+                                          sycl::half * out0, sycl::half * out1, int64_t nelem);
 // true once per new relay failure (an exchange whose uploads carried zeros instead of data; the relay waits out
 // stalls and fails only at its hang limit, 30 s by default): the caller fails, so the request fails rather than
 // continuing on invalid numbers; x is legacy-only afterwards. Two callers: the backend's async status right after a
@@ -93,6 +99,10 @@ bool ggml_sycl_b50link_xchg_exchange(ggml_sycl_b50link_xchg * x, sycl::queue * q
 // before its output is read) and the start of the next graph compute (a backstop).
 bool ggml_sycl_b50link_xchg_take_failure(ggml_sycl_b50link_xchg * x);
 // caller has drained both queues
+// In overlap mode every user of the shared scratch buffer publishes its final read.
+void ggml_sycl_b50link_xchg_note_consumer(ggml_sycl_b50link_xchg * x, const sycl::event & consume0,
+                                          const sycl::event & consume1);
+void ggml_sycl_b50link_xchg_abort_overlap(ggml_sycl_b50link_xchg * x);
 void ggml_sycl_b50link_xchg_free(ggml_sycl_b50link_xchg * x);
 
 // ---- council r1 item 5: chunked large-message exchange (GGML_SYCL_XCHG_CHUNKS=N, default off; rust/b50-link xpipe.rs) --

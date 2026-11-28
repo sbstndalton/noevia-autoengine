@@ -9,10 +9,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cinttypes>
 #include <cstdint>
 #include <cstring>
 #include <future>
+#include <map>
 #include <regex>
 #include <unordered_set>
 #ifdef __linux__
@@ -21,6 +23,11 @@
 
 // AE switches (INTEGRATION-PLAN.md S0.3 / S0.4, rust/cachectl): off unless set to something other than "" or "0"
 static bool ae_env_on(const char * k) { const char * v = getenv(k); return v && *v && strcmp(v, "0") != 0; }
+
+// AE_LOAD_TIMING=1 (council r2 item 4, log only): where the load's seconds go
+static double ae_secs_since(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
 
 static const size_t kiB = 1024;
 static const size_t MiB = 1024*kiB;
@@ -1529,6 +1536,8 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
 
 void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps) {
     // note: read_lazy also requires mmap; this condition make sure it's usable even when --load-mode is not set to mmap
+    const bool ae_timing = ae_env_on("AE_LOAD_TIMING");
+    const auto ae_t0 = std::chrono::steady_clock::now();
     if (use_mmap || lazy.any()) {
         mappings.reserve(files.size());
         mmaps_used.reserve(files.size());
@@ -1558,6 +1567,10 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
                 mlock_mmaps->emplace_back(std::move(mlock_mmap));
             }
             mappings.emplace_back(std::move(mapping));
+        }
+        if (ae_timing) {
+            LLAMA_LOG_INFO("%s: AE_LOAD_TIMING mmap setup %.3f s (%zu files, populate %s)\n", __func__,
+                ae_secs_since(ae_t0), files.size(), prefetch && use_mmap && !ae_env_on("AE_LOAD_HYGIENE") ? "on" : "off");
         }
     }
 
@@ -1683,6 +1696,14 @@ bool llama_model_loader::load_all_data(
         return true;
     }
     GGML_ASSERT(size_data != 0 && "call init_mappings() first");
+
+    const bool ae_timing = ae_env_on("AE_LOAD_TIMING");
+    const auto ae_t0 = std::chrono::steady_clock::now();
+    double ae_t_set = 0.0, ae_t_wait = 0.0, ae_t_read = 0.0;
+    size_t ae_in_place = 0;
+    // seconds (the whole per-tensor step: faults, reads, copy, repack) and bytes per destination buffer type
+    std::map<std::string, std::pair<double, size_t>> ae_per;
+    auto ae_tick = [&]() { return ae_timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{}; };
 
     std::vector<std::future<std::pair<ggml_tensor *, bool>>> validation_result;
 
@@ -1817,6 +1838,7 @@ bool llama_model_loader::load_all_data(
         }
 
         size_t n_size = ggml_nbytes(cur);
+        const auto ae_tt = ae_tick();
 
         const bool from_mapping = use_mmap || lazy.has(cur);
 
@@ -1843,6 +1865,7 @@ bool llama_model_loader::load_all_data(
             GGML_ASSERT(buf_mmap || cur->data); // either we have a buffer to allocate the tensor in, or it is already allocated
             if (buf_mmap && cur->data == nullptr) {
                 ggml_backend_tensor_alloc(buf_mmap, cur, data);
+                ae_in_place += n_size;
 
                 // locking a lazy tensor would fault all of it in, which is what lazy avoids
                 if (lmlocks && !lazy.has(cur)) {
@@ -1859,7 +1882,11 @@ bool llama_model_loader::load_all_data(
                     ae_ram_experts.push_back({(uint32_t) il, (uint32_t) cur->ne[2], data, (uint64_t) cur->nb[2]});
                 }
             } else {
+                const auto ae_ts = ae_tick();
                 ggml_backend_tensor_set(cur, data, 0, n_size);
+                if (ae_timing) {
+                    ae_t_set += ae_secs_since(ae_ts);
+                }
                 if (ae_env_on("AE_LOAD_HYGIENE") && cur->buffer && !ggml_backend_buffer_is_host(cur->buffer)) {
                     mapping->dontneed_fragment(weight->offs, weight->offs + n_size); // on a GPU now: drop its file pages
                 }
@@ -1868,8 +1895,12 @@ bool llama_model_loader::load_all_data(
             const auto & file = files.at(weight->idx);
 
             if (ggml_backend_buffer_is_host(cur->buffer)) {
+                const auto ae_tr = ae_tick();
                 file->seek(weight->offs, SEEK_SET);
                 file->read_raw(cur->data, n_size);
+                if (ae_timing) {
+                    ae_t_read += ae_secs_since(ae_tr);
+                }
                 if (check_tensors) {
                     validation_result.emplace_back(std::async(std::launch::async, [cur, n_size] {
                         return std::make_pair(cur, ggml_validate_row_data(cur->type, cur->data, n_size));
@@ -1898,10 +1929,18 @@ bool llama_model_loader::load_all_data(
                         uintptr_t ptr_dest_aligned = (reinterpret_cast<uintptr_t>(host_ptrs[buffer_idx]) + alignment - 1) & ~(alignment - 1);
 
                         // Wait for previous upload to complete before reusing buffer
+                        auto ae_tw = ae_tick();
                         ggml_backend_event_synchronize(events[buffer_idx]);
+                        if (ae_timing) {
+                            ae_t_wait += ae_secs_since(ae_tw);
+                            ae_tw = ae_tick();
+                        }
 
                         // Read aligned chunk from file
                         file->read_raw_unsafe(reinterpret_cast<void *>(ptr_dest_aligned), read_size);
+                        if (ae_timing) {
+                            ae_t_read += ae_secs_since(ae_tw);
+                        }
 
                         // Calculate actual data portion (excluding alignment padding)
                         uintptr_t ptr_data = ptr_dest_aligned;
@@ -1944,11 +1983,19 @@ bool llama_model_loader::load_all_data(
                         read_buf.resize(buf_size);
                     }
                     uint8_t * read_dst = (uint8_t *) GGML_PAD((uintptr_t) read_buf.data(), align);
+                    auto ae_tr = ae_tick();
                     file->seek(aligned_offset, SEEK_SET);
                     file->read_raw_unsafe(read_dst, read_size);
+                    if (ae_timing) {
+                        ae_t_read += ae_secs_since(ae_tr);
+                        ae_tr = ae_tick();
+                    }
 
                     const uint8_t * data = read_dst + pad;
                     ggml_backend_tensor_set(cur, data, 0, n_size);
+                    if (ae_timing) {
+                        ae_t_set += ae_secs_since(ae_tr);
+                        }
                     if (check_tensors && !ggml_validate_row_data(cur->type, data, n_size)) {
                         throw std::runtime_error(format("tensor '%s' has invalid data", ggml_get_name(cur)));
                     }
@@ -1956,13 +2003,30 @@ bool llama_model_loader::load_all_data(
             }
         }
 
+        if (ae_timing) {
+            auto & e = ae_per[cur->buffer ? ggml_backend_buft_name(ggml_backend_buffer_get_type(cur->buffer)) : "?"];
+            e.first  += ae_secs_since(ae_tt);
+            e.second += n_size;
+        }
         size_done += n_size;
     }
 
     // free temporary resources used for async uploads
+    const auto ae_tf = ae_tick();
     for (auto * event : events) {
         ggml_backend_event_synchronize(event);
         ggml_backend_event_free(event);
+    }
+    if (ae_timing) {
+        ae_t_wait += ae_secs_since(ae_tf);
+        std::string per;
+        for (const auto & [name, e] : ae_per) {
+            per += format("%s%s %.3f s %.2f GiB", per.empty() ? "" : ", ", name.c_str(), e.first, e.second / 1073741824.0);
+        }
+        LLAMA_LOG_INFO("%s: AE_LOAD_TIMING upload loop %.3f s (tensor_set %.3f s, staging waits %.3f s, file reads %.3f s), "
+            "%zu tensors of a %.2f GiB model (%zu files), in place %.2f GiB, per buffer: %s\n", __func__,
+            ae_secs_since(ae_t0), ae_t_set, ae_t_wait, ae_t_read, tensors.size(), size_data / 1073741824.0, files.size(),
+            ae_in_place / 1073741824.0, per.empty() ? "none" : per.c_str());
     }
     for (auto * buf : host_buffers) {
         ggml_backend_buffer_free(buf);

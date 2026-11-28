@@ -1,5 +1,7 @@
 #include "fattn.hpp"
 #include "fattn-sparse.hpp"
+#include "fattn-dpas.hpp"
+#include <cstdlib>
 
 #include <cstdint>
 #include <cstdio>
@@ -30,6 +32,77 @@ static int sparse_fa_margin(void) {
 // N > 0 = up to N query rows (MTP verify), with the ordered compaction: a cell finite in any row, in index order.
 static int sparse_fa_max_rows(void) {
     return g_ggml_sycl_sparse_fa_max_rows;
+}
+
+// GGML_SYCL_SPARSE_FA_FAST=1: fused uint4 K+V gather skipping padding + dynamic d_kv_limit in fattn-dpas
+static int sparse_fa_fast(void) {
+    static const int v = []() {
+        const char * e = std::getenv("GGML_SYCL_SPARSE_FA_FAST");
+        return e ? std::atoi(e) : 0;
+    }();
+    return v;
+}
+
+static void sparse_fa_gather_kv_vec4(sycl::queue * stream,
+                                     const uint8_t * __restrict__ src_k,
+                                     const uint8_t * __restrict__ src_v,
+                                     uint8_t * __restrict__ dst_k,
+                                     uint8_t * __restrict__ dst_v,
+                                     const int32_t * __restrict__ indices,
+                                     const int32_t * __restrict__ count,
+                                     const size_t row_size,
+                                     const size_t k_nb1, const size_t k_nb2,
+                                     const size_t v_nb1, const size_t v_nb2,
+                                     const int64_t n_kv_g,
+                                     const int64_t n_head) {
+    const size_t vecs = row_size / sizeof(sycl::uint4);
+    const size_t wg_v = vecs <= 64 ? vecs : 64;
+    const size_t wg_s = 256 / wg_v;
+    const size_t n_s_pad = (size_t) GGML_PAD(n_kv_g, (int64_t) wg_s);
+    const size_t n_v_pad = (size_t) GGML_PAD((int64_t) vecs, (int64_t) wg_v);
+
+    stream->parallel_for(
+        sycl::nd_range<3>(sycl::range<3>((size_t) n_head, n_s_pad, n_v_pad),
+                          sycl::range<3>(1, wg_s, wg_v)),
+        [=](sycl::nd_item<3> it) {
+            const int64_t h    = (int64_t) it.get_global_id(0);
+            const int64_t slot = (int64_t) it.get_global_id(1);
+            const size_t  w    = it.get_global_id(2);
+            if (slot >= n_kv_g || w >= vecs) {
+                return;
+            }
+            if (slot >= (int64_t) *count) {
+                return;
+            }
+            const int32_t idx = indices[slot];
+            const size_t dst_off = ((size_t) (h * n_kv_g + slot)) * row_size;
+            const sycl::uint4 * sk = (const sycl::uint4 *) (src_k + (size_t) idx * k_nb1 + (size_t) h * k_nb2);
+            const sycl::uint4 * sv = (const sycl::uint4 *) (src_v + (size_t) idx * v_nb1 + (size_t) h * v_nb2);
+            ((sycl::uint4 *) (dst_k + dst_off))[w] = sk[w];
+            ((sycl::uint4 *) (dst_v + dst_off))[w] = sv[w];
+        });
+}
+
+static void sparse_fa_gather_mask_active(sycl::queue * stream,
+                                         const sycl::half * __restrict__ mask,
+                                         sycl::half * __restrict__ mask_g,
+                                         const int32_t * __restrict__ indices,
+                                         const int32_t * __restrict__ count,
+                                         const int64_t n_kv_g,
+                                         const int64_t n_rows,
+                                         const size_t mask_s1) {
+    constexpr size_t WG = 256;
+    const size_t n_s_pad = (size_t) GGML_PAD(n_kv_g, (int64_t) WG);
+    stream->parallel_for(
+        sycl::nd_range<2>(sycl::range<2>((size_t) n_rows, n_s_pad), sycl::range<2>(1, WG)),
+        [=](sycl::nd_item<2> it) {
+            const int64_t r    = (int64_t) it.get_global_id(0);
+            const int64_t slot = (int64_t) it.get_global_id(1);
+            if (slot >= n_kv_g || slot >= (int64_t) *count) {
+                return;
+            }
+            mask_g[(size_t) r * n_kv_g + slot] = mask[(size_t) r * mask_s1 + (size_t) indices[slot]];
+        });
 }
 
 // Unordered output is fine: softmax over the selected set is permutation invariant.
@@ -225,7 +298,7 @@ static bool sparse_fa_applicable(const ggml_tensor * dst, int64_t & n_kv_g_out) 
     if (n_q < 1 || n_q > row_cap || mask->ne[1] < n_q) {
         return false;
     }
-    if (K->ne[3] != 1 || V->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1) {
+    if (K->ne[3] != 1 || V->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1 || ggml_flash_attn_ext_has_indexed_bias(dst)) {
         return false;
     }
     if (mask->type != GGML_TYPE_F16 || mask->ne[0] < K->ne[1]) {
@@ -303,27 +376,7 @@ bool ggml_sycl_flash_attn_ext_sparse(ggml_backend_sycl_context & ctx, ggml_tenso
                                d_idx, d_cnt, n_kv, n_kv_g);
     }
 
-    sparse_fa_gather_rows(stream, (const uint8_t *) K->data, d_K, d_idx, d_cnt,
-                          k_row, K->nb[1], K->nb[2], n_kv_g, n_head_k);
-
-    sparse_fa_gather_rows(stream, (const uint8_t *) V->data, d_V, d_idx, d_cnt,
-                          v_row, V->nb[1], V->nb[2], n_kv_g, n_head_k);
-
-    sparse_fa_gather_mask(stream, (const sycl::half *) mask->data, d_mask,
-                          d_idx, d_cnt, n_kv_g, n_rows_m,
-                          mask_s1);
-
-    if (sparse_fa_debug() && stream->ext_oneapi_get_state() != sycl::ext::oneapi::experimental::queue_state::recording) {
-        int32_t h_cnt = 0;
-        SYCL_CHECK(CHECK_TRY_ERROR(stream->memcpy(&h_cnt, d_cnt, sizeof(int32_t))));
-        SYCL_CHECK(CHECK_TRY_ERROR(stream->wait()));
-        fprintf(stderr, "[FA-SPARSE] n_q=%lld n_kv=%lld n_kv_max=%d n_kv_g=%lld finite=%d%s\n",
-                (long long) n_q, (long long) n_kv, ggml_get_op_params_i32(dst, 4),
-                (long long) n_kv_g, (int) h_cnt,
-                h_cnt > (int32_t) n_kv_g ? "  OVERFLOW" : "");
-    }
-
-    // shallow copies retargeted at the gathered buffers; kernels are unchanged
+    // shallow copies retargeted at the gathered buffers
     ggml_tensor K_g = *K;
     K_g.data      = d_K;
     K_g.ne[1]     = n_kv_g;
@@ -357,7 +410,44 @@ bool ggml_sycl_flash_attn_ext_sparse(ggml_backend_sycl_context & ctx, ggml_tenso
     dst_g.src[3] = &M_g;
     dst_g.op_params[4] = 0;   // avoid re-entering this path
 
-    ggml_sycl_flash_attn_ext(ctx, &dst_g);
+    const bool use_fast_dpas = sparse_fa_fast() > 0 &&
+                               ggml_sycl_flash_attn_ext_dpas_supported(ctx.device, &dst_g);
+    const bool vec4_kv_ok = use_fast_dpas && k_row == v_row && (k_row % 16 == 0) &&
+                            ((uintptr_t) K->data % 16 == 0) && ((uintptr_t) V->data % 16 == 0) &&
+                            ((uintptr_t) d_K % 16 == 0) && ((uintptr_t) d_V % 16 == 0) &&
+                            (K->nb[1] % 16 == 0) && (K->nb[2] % 16 == 0) &&
+                            (V->nb[1] % 16 == 0) && (V->nb[2] % 16 == 0);
+
+    if (vec4_kv_ok) {
+        sparse_fa_gather_kv_vec4(stream, (const uint8_t *) K->data, (const uint8_t *) V->data,
+                                 d_K, d_V, d_idx, d_cnt, k_row,
+                                 K->nb[1], K->nb[2], V->nb[1], V->nb[2], n_kv_g, n_head_k);
+        sparse_fa_gather_mask_active(stream, (const sycl::half *) mask->data, d_mask,
+                                     d_idx, d_cnt, n_kv_g, n_rows_m, mask_s1);
+    } else {
+        sparse_fa_gather_rows(stream, (const uint8_t *) K->data, d_K, d_idx, d_cnt,
+                              k_row, K->nb[1], K->nb[2], n_kv_g, n_head_k);
+        sparse_fa_gather_rows(stream, (const uint8_t *) V->data, d_V, d_idx, d_cnt,
+                              v_row, V->nb[1], V->nb[2], n_kv_g, n_head_k);
+        sparse_fa_gather_mask(stream, (const sycl::half *) mask->data, d_mask,
+                              d_idx, d_cnt, n_kv_g, n_rows_m, mask_s1);
+    }
+
+    if (sparse_fa_debug() && stream->ext_oneapi_get_state() != sycl::ext::oneapi::experimental::queue_state::recording) {
+        int32_t h_cnt = 0;
+        SYCL_CHECK(CHECK_TRY_ERROR(stream->memcpy(&h_cnt, d_cnt, sizeof(int32_t))));
+        SYCL_CHECK(CHECK_TRY_ERROR(stream->wait()));
+        fprintf(stderr, "[FA-SPARSE] n_q=%lld n_kv=%lld n_kv_max=%d n_kv_g=%lld finite=%d fast=%d%s\n",
+                (long long) n_q, (long long) n_kv, ggml_get_op_params_i32(dst, 4),
+                (long long) n_kv_g, (int) h_cnt, (int) use_fast_dpas,
+                h_cnt > (int32_t) n_kv_g ? "  OVERFLOW" : "");
+    }
+
+    if (use_fast_dpas) {
+        ggml_sycl_flash_attn_ext_dpas(ctx, &dst_g, d_cnt);
+    } else {
+        ggml_sycl_flash_attn_ext(ctx, &dst_g);
+    }
 
     return true;
 }

@@ -22,6 +22,10 @@ struct common_preset {
     // options are stored as common_arg to string mapping, representing CLI arg and its value
     std::map<common_arg, std::string> options;
 
+    // per-preset child environment overrides parsed from local INI keys "env.<VAR> = <VALUE>"
+    // empty value explicitly unsets <VAR> in the spawned child process
+    std::map<std::string, std::string> env_vars;
+
     // convert preset to CLI argument list
     std::vector<std::string> to_args(const std::string & bin_path = "") const;
 

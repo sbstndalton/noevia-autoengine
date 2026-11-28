@@ -39,7 +39,8 @@ public:
                      bool   unified,
                             /* layer filters */
     const layer_filter_cb & filter_attn = nullptr,
-    const layer_filter_cb & filter_recr = nullptr);
+    const layer_filter_cb & filter_recr = nullptr,
+                 uint32_t   split_hot_cells_override = 0);
 
     ~llama_memory_hybrid() = default;
 
@@ -125,6 +126,9 @@ public:
     //
 
     const llama_kv_cache_context * get_attn() const;
+    int kv_tile_mask_state(uint32_t t0, uint32_t t1, const llama_ubatch & ubatch) const override {
+        return get_attn() ? get_attn()->kv_tile_mask_state(t0, t1, ubatch) : 1;
+    }
     const llama_memory_recurrent_context * get_recr() const;
 
 private:

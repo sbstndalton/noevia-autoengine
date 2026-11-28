@@ -405,6 +405,7 @@ template <> struct fg_block_traits<block_q3_K>    { static constexpr int qk = QK
 template <> struct fg_block_traits<block_q4_K>    { static constexpr int qk = QK_K; };
 template <> struct fg_block_traits<block_q5_K>    { static constexpr int qk = QK_K; };
 template <> struct fg_block_traits<block_q6_K>    { static constexpr int qk = QK_K; };
+template <> struct fg_block_traits<block_q2_0>    { static constexpr int qk = QK2_0; };
 
 // The A stages below are the dequantize_block_iq* kernels rewritten for one k step. There a
 // work-item handled one quarter (il) of one 32-wide sub-block (ib); here one lane produces the
@@ -726,10 +727,42 @@ static __dpct_inline__ void fg_stage_a(const block_q6_K * __restrict__ xrow, con
     fg_decode_q6_K<E>(blk->ql, blk->qh, blk->scales, (float) blk->d, ib, a);
 }
 
+// q2_0: k step kb is half kb % 2 of block kb / 2. Value j of a block is bits 2*(j % 4) of qs[j / 4],
+// worth (q - 1) * d, as in dequantize_row_q2_0; byte i of the half holds the pairs a[2i] and a[2i + 1].
+template <typename E>
+static __dpct_inline__ void fg_stage_a(const block_q2_0 * __restrict__ xrow, const int kb, typename E::pair * a) {
+    const block_q2_0 * blk = xrow + kb / 2;
+    const uint8_t *    qs  = blk->qs + (QK2_0 / 8) * (kb % 2);
+    const float        d   = (float) blk->d;
+#pragma unroll
+    for (int i = 0; i < QK2_0 / 8; ++i) {
+        const int q = qs[i];
+        a[2 * i]     = E::make(d * (float) ((q & 3) - 1), d * (float) (((q >> 2) & 3) - 1));
+        a[2 * i + 1] = E::make(d * (float) (((q >> 4) & 3) - 1), d * (float) ((q >> 6) - 1));
+    }
+}
+
 // Reorder (SoA) layout: each block field is one stream over the nblocks of the matrix (of the expert
 // slice for MUL_MAT_ID), in the order reorder_qw() writes them. Block ib holds k step kb.
 template <typename block_q_t> struct fg_soa {
     static constexpr bool supported = false;
+};
+
+template <> struct fg_soa<block_q2_0> {
+    static constexpr bool supported = true;
+    // [qs][d]
+    template <typename E>
+    static __dpct_inline__ void stage(const uint8_t * x, const size_t nblocks, const size_t ib, const int kb,
+                                      typename E::pair * a) {
+        const uint8_t * qs = x + ib * (QK2_0 / 4) + (QK2_0 / 8) * (kb % 2);
+        const float     d  = (float) ((const sycl::half *) (x + nblocks * (QK2_0 / 4)))[ib];
+#pragma unroll
+        for (int i = 0; i < QK2_0 / 8; ++i) {
+            const int q = qs[i];
+            a[2 * i]     = E::make(d * (float) ((q & 3) - 1), d * (float) (((q >> 2) & 3) - 1));
+            a[2 * i + 1] = E::make(d * (float) (((q >> 4) & 3) - 1), d * (float) ((q >> 6) - 1));
+        }
+    }
 };
 
 template <> struct fg_soa<block_q8_0> {
@@ -1061,12 +1094,12 @@ static void grouped_gemm_pack_b(const float * y, typename S::tsb * packed, const
     });
 }
 
-// q8_0 and the k-quants take only the grouped path. The plain kernel decodes A again for every BN columns
+// q8_0, q2_0 and the k-quants take only the grouped path. The plain kernel decodes A again for every BN columns
 // of a dense batch, and for these formats that costs more than the one dequantization of the library GEMM.
 template <typename T> static constexpr bool fg_plain_ok() {
     return !std::is_same_v<T, block_q8_0> && !std::is_same_v<T, block_q2_K> && !std::is_same_v<T, block_q3_K> &&
            !std::is_same_v<T, block_q4_K> && !std::is_same_v<T, block_q5_K> &&
-           !std::is_same_v<T, block_q6_K>;
+           !std::is_same_v<T, block_q6_K> && !std::is_same_v<T, block_q2_0>;
 }
 
 template <typename T, bool R> struct fg_tag {
@@ -1104,6 +1137,7 @@ template <typename F> static bool fg_visit_type(ggml_type type, bool reordered, 
         case GGML_TYPE_Q4_K:    return fg_visit_layout<block_q4_K>(reordered, f);
         case GGML_TYPE_Q5_K:    return fg_visit_layout<block_q5_K>(reordered, f);
         case GGML_TYPE_Q6_K:    return fg_visit_layout<block_q6_K>(reordered, f);
+        case GGML_TYPE_Q2_0:    return fg_visit_layout<block_q2_0>(reordered, f);
         default:                return false;
     }
 }

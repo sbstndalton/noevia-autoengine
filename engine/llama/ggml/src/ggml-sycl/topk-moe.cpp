@@ -18,12 +18,14 @@ struct ggml_sycl_topk_moe_args {
     bool delayed_softmax{};
     bool prob_bias{};
     bool norm{};
+    bool norm_use_eps{};
     bool scale{};
 };
 
 struct topk_moe_config {
     bool use_sigmoid;
     bool with_norm;
+    bool norm_use_eps;
     bool delayed_softmax;
 };
 
@@ -88,6 +90,7 @@ static inline void sigmoid_warp_inplace(float (&vals)[experts_per_thread], const
 */
 template <int n_experts>
 static void topk_moe_kernel(const float * __restrict__ logits,
+                            const float * __restrict__ prob_bias,
                             float * __restrict__       weights,
                             int32_t * __restrict__     ids,
                             const int                  n_rows,
@@ -127,18 +130,24 @@ static void topk_moe_kernel(const float * __restrict__ logits,
         }
     }
 
-    // Sanitize NaN to -FLT_MAX so the iterative argmax produces unique expert IDs. NaN comparisons
-    // always return false, which would cause the same expert to be selected repeatedly.
+    // Selection scores: biased if prob_bias is provided, while wt[] keeps unbiased weights.
+    // Sanitize NaN to -FLT_MAX so the iterative argmax produces unique expert IDs.
+    float sel[experts_per_thread];
 #pragma unroll
     for (int i = 0; i < experts_per_thread; i++) {
+        const int expert = lane + i * WARP_SIZE;
+        float v = wt[i];
+        if (prob_bias != nullptr && (n_experts % WARP_SIZE == 0 || expert < n_experts)) {
+            v += prob_bias[expert];
+        }
+        if (sycl::isnan(v)) {
+            v = -FLT_MAX;
+        }
+        sel[i] = v;
         if (sycl::isnan(wt[i])) {
             wt[i] = -FLT_MAX;
         }
     }
-
-    // each thread now holds either a portion of the softmax distribution or the raw logits. Do the
-    // argmax reduce over n_expert_used, each time marking the selected expert as -inf to exclude it
-    // from the next iteration.
 
     float wt_sum = 0.f;
     float output_weights[experts_per_thread];
@@ -150,43 +159,47 @@ static void topk_moe_kernel(const float * __restrict__ logits,
     const sycl::sub_group sg = item_ct1.get_sub_group();
 
     for (int k = 0; k < n_expert_used; k++) {
-        float max_val    = wt[0];
+        float max_val    = sel[0];
+        float max_wt     = wt[0];
         int   max_expert = lane;
 #pragma unroll
         for (int i = 1; i < experts_per_thread; i++) {
             const int expert = lane + i * WARP_SIZE;
-            if ((n_experts % WARP_SIZE == 0 || expert < n_experts) && wt[i] > max_val) {
-                max_val    = wt[i];
+            if ((n_experts % WARP_SIZE == 0 || expert < n_experts) && sel[i] > max_val) {
+                max_val    = sel[i];
+                max_wt     = wt[i];
                 max_expert = expert;
             }
         }
 #pragma unroll
         for (int mask = WARP_SIZE / 2; mask > 0; mask >>= 1) {
             const float val    = dpct::permute_sub_group_by_xor(sg, max_val, mask);
+            const float wtv    = dpct::permute_sub_group_by_xor(sg, max_wt, mask);
             const int   expert = dpct::permute_sub_group_by_xor(sg, max_expert, mask);
             if (val > max_val || (val == max_val && expert < max_expert)) {
                 max_val    = val;
+                max_wt     = wtv;
                 max_expert = expert;
             }
         }
 
         if ((max_expert & (WARP_SIZE - 1)) == lane) {
-            wt[max_expert / WARP_SIZE] = -INFINITY;
+            sel[max_expert / WARP_SIZE] = -INFINITY;
         }
         if ((k & (WARP_SIZE - 1)) == lane) {
-            output_weights[k / WARP_SIZE] = max_val;
+            output_weights[k / WARP_SIZE] = max_wt;
         }
         if ((max_expert & (WARP_SIZE - 1)) == lane) {
             ids[k] = max_expert;
             if (config.with_norm) {
-                wt_sum += max_val;
+                wt_sum += max_wt;
             }
         }
     }
 
     if (config.with_norm) {
         wt_sum          = warp_reduce_sum<WARP_SIZE>(wt_sum);
-        wt_sum          = sycl::fmax(wt_sum, clamp_val);
+        wt_sum          = config.norm_use_eps ? (wt_sum + clamp_val) : sycl::fmax(wt_sum, clamp_val);
         const float inv = 1.0f / wt_sum;
 #pragma unroll
         for (int i = 0; i < experts_per_thread; i++) {
@@ -208,13 +221,13 @@ static void topk_moe_kernel(const float * __restrict__ logits,
 }
 
 template <int n_experts>
-static void launch_topk_moe(queue_ptr stream, const float * logits, float * weights, int32_t * ids, int n_rows,
+static void launch_topk_moe(queue_ptr stream, const float * logits, const float * prob_bias, float * weights, int32_t * ids, int n_rows,
                             int n_expert_used, float clamp_val, float scale_val, const topk_moe_config & config) {
     const sycl::range<1> block_dims(WARP_SIZE);
     const sycl::range<1> block_nums(n_rows);
     stream->parallel_for(sycl::nd_range<1>(block_nums * block_dims, block_dims),
                          [=](sycl::nd_item<1> item_ct1) [[sycl::reqd_sub_group_size(WARP_SIZE)]] {
-                             topk_moe_kernel<n_experts>(logits, weights, ids, n_rows, n_expert_used, clamp_val,
+                             topk_moe_kernel<n_experts>(logits, prob_bias, weights, ids, n_rows, n_expert_used, clamp_val,
                                                         scale_val, config);
                              GGML_UNUSED(item_ct1);
                          });
@@ -222,6 +235,7 @@ static void launch_topk_moe(queue_ptr stream, const float * logits, float * weig
 
 static void ggml_sycl_op_topk_moe(ggml_backend_sycl_context &     ctx,
                                   const ggml_tensor *             logits,
+                                  const ggml_tensor *             prob_bias,
                                   ggml_tensor *                   weights,
                                   ggml_tensor *                   ids,
                                   const ggml_tensor *             clamp,
@@ -230,6 +244,7 @@ static void ggml_sycl_op_topk_moe(ggml_backend_sycl_context &     ctx,
     GGML_ASSERT(logits->type  == GGML_TYPE_F32);
     GGML_ASSERT(weights->type == GGML_TYPE_F32);
     GGML_ASSERT(ids->type     == GGML_TYPE_I32);
+    GGML_ASSERT(!prob_bias || prob_bias->type == GGML_TYPE_F32);
 
     const int n_experts     = logits->ne[0];
     const int n_rows        = logits->ne[1];
@@ -237,17 +252,19 @@ static void ggml_sycl_op_topk_moe(ggml_backend_sycl_context &     ctx,
 
     GGML_ASSERT(ids->nb[1] / ggml_type_size(ids->type) == (size_t) n_experts);
 
-    const float * logits_d  = (const float *) logits->data;
-    float *       weights_d = (float *) weights->data;
-    int32_t *     ids_d     = (int32_t *) ids->data;
+    const float * logits_d    = (const float *) logits->data;
+    const float * prob_bias_d = prob_bias ? (const float *) prob_bias->data : nullptr;
+    float *       weights_d   = (float *) weights->data;
+    int32_t *     ids_d       = (int32_t *) ids->data;
 
     const bool  with_norm = clamp != nullptr;
-    const float clamp_val = clamp ? ggml_get_op_params_f32(clamp, 0) : -INFINITY;
+    const float clamp_val = clamp ? ggml_get_op_params_f32(clamp, args.norm_use_eps ? 1 : 0) : -INFINITY;
     const float scale_val = scale ? ggml_get_op_params_f32(scale, 0) : 1.0f;
 
     topk_moe_config config;
     config.use_sigmoid     = args.sigmoid;
     config.with_norm       = with_norm;
+    config.norm_use_eps    = args.norm_use_eps;
     config.delayed_softmax = args.delayed_softmax;
 
     queue_ptr stream = ctx.stream();
@@ -255,43 +272,43 @@ static void ggml_sycl_op_topk_moe(ggml_backend_sycl_context &     ctx,
 
     switch (n_experts) {
         case 1:
-            launch_topk_moe<1>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<1>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                config);
             break;
         case 2:
-            launch_topk_moe<2>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<2>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                config);
             break;
         case 4:
-            launch_topk_moe<4>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<4>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                config);
             break;
         case 8:
-            launch_topk_moe<8>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<8>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                config);
             break;
         case 16:
-            launch_topk_moe<16>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<16>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                 config);
             break;
         case 32:
-            launch_topk_moe<32>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<32>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                 config);
             break;
         case 64:
-            launch_topk_moe<64>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<64>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                 config);
             break;
         case 128:
-            launch_topk_moe<128>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<128>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                  config);
             break;
         case 256:
-            launch_topk_moe<256>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<256>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                  config);
             break;
         case 512:
-            launch_topk_moe<512>(stream, logits_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
+            launch_topk_moe<512>(stream, logits_d, prob_bias_d, weights_d, ids_d, n_rows, n_expert_used, clamp_val, scale_val,
                                  config);
             break;
         default:
@@ -442,36 +459,28 @@ static bool ggml_sycl_topk_moe_fusion(const ggml_cgraph * cgraph, int node_idx, 
         return true;
     }
 
-    if (nodes[node_idx]->op == GGML_OP_RESHAPE) {
-        // check RESHAPE -> SUM_ROWS -> CLAMP -> DIV -> RESHAPE
-        static const std::vector<ggml_op> norm_ops = { GGML_OP_RESHAPE, GGML_OP_SUM_ROWS, GGML_OP_CLAMP };
-
-        args.norm = true;
-        for (const ggml_op op : norm_ops) {
-            if (nodes[node_idx]->op == op && nodes[node_idx]->src[0] == nodes[node_idx - 1]) {
-                node_idx++;
-            } else {
-                args.norm = false;
-                return true;
+    if (node_idx + 4 < n_nodes && nodes[node_idx]->op == GGML_OP_RESHAPE &&
+        nodes[node_idx]->src[0] == nodes[node_idx - 1]) {
+        // check RESHAPE -> SUM_ROWS -> (CLAMP | SCALE_BIAS(1, eps)) -> DIV -> RESHAPE
+        const int r0 = node_idx;
+        if (nodes[r0 + 1]->op == GGML_OP_SUM_ROWS && nodes[r0 + 1]->src[0] == nodes[r0]) {
+            const ggml_tensor * guard = nodes[r0 + 2];
+            const bool is_clamp = (guard->op == GGML_OP_CLAMP && guard->src[0] == nodes[r0 + 1]);
+            const bool is_eps   = (guard->op == GGML_OP_SCALE && guard->src[0] == nodes[r0 + 1] &&
+                                   ggml_get_op_params_f32(guard, 0) == 1.0f);
+            if ((is_clamp || is_eps) &&
+                nodes[r0 + 3]->op == GGML_OP_DIV &&
+                nodes[r0 + 3]->src[1] == guard && nodes[r0 + 3]->src[0] == nodes[r0] &&
+                nodes[r0 + 4]->op == GGML_OP_RESHAPE && nodes[r0 + 4]->src[0] == nodes[r0 + 3]) {
+                args.norm         = true;
+                args.norm_use_eps = is_eps;
+                node_idx          = r0 + 5;
             }
         }
-
-        // DIV <- CLAMP, RESHAPE
-        if (nodes[node_idx]->op != GGML_OP_DIV || nodes[node_idx]->src[1] != nodes[node_idx - 1] ||
-            nodes[node_idx]->src[0] != nodes[node_idx - 3]) {
-            args.norm = false;
-            return true;
-        }
-        node_idx++;
-
-        if (nodes[node_idx]->op != GGML_OP_RESHAPE || nodes[node_idx]->src[0] != nodes[node_idx - 1]) {
-            args.norm = false;
-            return true;
-        }
-        node_idx++;
     }
 
-    if (nodes[node_idx]->op == GGML_OP_SCALE && nodes[node_idx]->src[0] == nodes[node_idx - 1]) {
+    if (node_idx < n_nodes && nodes[node_idx]->op == GGML_OP_SCALE && nodes[node_idx]->src[0] == nodes[node_idx - 1] &&
+        ggml_get_op_params_f32(nodes[node_idx], 1) == 0.0f) {
         args.scale = true;
     }
 
@@ -558,28 +567,43 @@ int ggml_sycl_fuse_topk_moe(ggml_backend_sycl_context & ctx, ggml_cgraph * cgrap
         return 0;
     }
 
-    // this kernel implements the no-bias path only; decline anything with a routing bias
-    if (args.prob_bias) {
+    static const bool enable_bias = ggml_sycl_get_env("GGML_SYCL_TOPK_MOE_BIAS", 0) != 0;
+    if (args.prob_bias && !enable_bias) {
         return 0;
     }
 
-    const ggml_tensor * logits  = node->src[0];
-    ggml_tensor *       weights = nullptr;
-    ggml_tensor *       ids     = nullptr;
-    const ggml_tensor * clamp   = nullptr;
-    const ggml_tensor * scale   = nullptr;
+    const ggml_tensor * logits    = node->src[0];
+    const ggml_tensor * prob_bias = nullptr;
+    ggml_tensor *       weights   = nullptr;
+    ggml_tensor *       ids       = nullptr;
+    const ggml_tensor * clamp     = nullptr;
+    const ggml_tensor * scale     = nullptr;
 
     std::vector<ggml_op> ops;
     int                  out_nodes[2];
 
     if (!args.delayed_softmax) {
         const ggml_op gating_op = args.sigmoid ? GGML_OP_UNARY : GGML_OP_SOFT_MAX;
-        ops.insert(ops.end(), { gating_op, GGML_OP_RESHAPE, GGML_OP_ARGSORT, GGML_OP_VIEW, GGML_OP_GET_ROWS });
-        out_nodes[0] = i + 3;
-        ids          = cgraph->nodes[i + 3];
+        if (args.prob_bias) {
+            const ggml_tensor * add_node = cgraph->nodes[i + 2];
+            prob_bias = add_node->src[1];
+            if (!prob_bias || prob_bias->type != GGML_TYPE_F32 || !ggml_is_contiguous(prob_bias) ||
+                prob_bias->ne[0] != logits->ne[0] || prob_bias->ne[1] != 1 ||
+                prob_bias->ne[2] != 1 || prob_bias->ne[3] != 1) {
+                return 0;
+            }
+            ops.insert(ops.end(), { gating_op, GGML_OP_RESHAPE, GGML_OP_ADD, GGML_OP_ARGSORT, GGML_OP_VIEW, GGML_OP_GET_ROWS });
+            out_nodes[0] = i + 4;
+            ids          = cgraph->nodes[i + 4];
+        } else {
+            ops.insert(ops.end(), { gating_op, GGML_OP_RESHAPE, GGML_OP_ARGSORT, GGML_OP_VIEW, GGML_OP_GET_ROWS });
+            out_nodes[0] = i + 3;
+            ids          = cgraph->nodes[i + 3];
+        }
 
         if (args.norm) {
-            ops.insert(ops.end(), { GGML_OP_RESHAPE, GGML_OP_SUM_ROWS, GGML_OP_CLAMP, GGML_OP_DIV, GGML_OP_RESHAPE });
+            const ggml_op guard_op = args.norm_use_eps ? GGML_OP_SCALE : GGML_OP_CLAMP;
+            ops.insert(ops.end(), { GGML_OP_RESHAPE, GGML_OP_SUM_ROWS, guard_op, GGML_OP_DIV, GGML_OP_RESHAPE });
             clamp = cgraph->nodes[i + (int) ops.size() - 3];
         }
         if (args.scale) {
@@ -593,7 +617,15 @@ int ggml_sycl_fuse_topk_moe(ggml_backend_sycl_context & ctx, ggml_cgraph * cgrap
         if (ggml_can_fuse_subgraph(cgraph, i, ops.size(), ops.data(), out_nodes, 2) &&
             ggml_sycl_should_use_topk_moe(node, weights, logits, ids) &&
             ggml_sycl_check_fusion_memory_ranges(cgraph, i, (int) ops.size(), out_nodes, 2, /*is_topk_moe=*/true)) {
-            ggml_sycl_op_topk_moe(ctx, logits, weights, ids, clamp, scale, args);
+            if (args.prob_bias) {
+                static bool logged_bias = false;
+                if (!logged_bias) {
+                    logged_bias = true;
+                    GGML_LOG_INFO("[sycl-topk-moe-bias] fused biased MoE router active (n_experts=%lld, n_used=%lld, norm=%d, scale=%d)\n",
+                                  (long long) logits->ne[0], (long long) weights->ne[1], args.norm ? 1 : 0, args.scale ? 1 : 0);
+                }
+            }
+            ggml_sycl_op_topk_moe(ctx, logits, prob_bias, weights, ids, clamp, scale, args);
             return (int) ops.size() - 1;
         }
     } else if (!args.norm && !args.prob_bias) {
@@ -610,7 +642,7 @@ int ggml_sycl_fuse_topk_moe(ggml_backend_sycl_context & ctx, ggml_cgraph * cgrap
         if (ggml_can_fuse_subgraph(cgraph, i, ops.size(), ops.data(), out_nodes, 2) &&
             ggml_sycl_should_use_topk_moe(softmax, weights, logits, ids) &&
             ggml_sycl_check_fusion_memory_ranges(cgraph, i, (int) ops.size(), out_nodes, 2, /*is_topk_moe=*/true)) {
-            ggml_sycl_op_topk_moe(ctx, logits, weights, ids, clamp, scale, args);
+            ggml_sycl_op_topk_moe(ctx, logits, nullptr, weights, ids, clamp, scale, args);
             return (int) ops.size() - 1;
         }
     }

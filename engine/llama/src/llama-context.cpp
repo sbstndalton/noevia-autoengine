@@ -419,6 +419,13 @@ llama_context::llama_context(
     cparams.kv_unified     = params.kv_unified;
     cparams.moe_cache_size      = params.moe_cache_size;
     cparams.moe_cache_cpu_share = params.moe_cache_cpu_share;
+    cparams.kv_split_hot_cells  = params.kv_split_hot_cells;
+    if (params.moe_cache_dev_mib && *params.moe_cache_dev_mib) {
+        cparams.moe_cache_dev_mib = params.moe_cache_dev_mib;
+    }
+    if (params.moe_cache_seed && *params.moe_cache_seed) {
+        cparams.moe_cache_seed = params.moe_cache_seed;
+    }
 
     // InferSSD port (SSD-PORT.md): the SSD CPU sink takes every routed expert of this context
     cpu_sink_enabled = ssd_runtime && !ssd_runtime->settings.sources()->empty();
@@ -679,6 +686,31 @@ llama_context::llama_context(
             backend_buf_exp_size.push_back(0);
         }
 
+        static const bool kv_host_gpu_prefill = [] {
+            const char * e = getenv("LLAMA_KV_HOST_GPU_PREFILL");
+            return e && e[0] == '1' && e[1] == '\0';
+        }();
+        if (kv_host_gpu_prefill && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT &&
+                model.split_mode() == LLAMA_SPLIT_MODE_TENSOR && cparams.offload_kqv) {
+            for (auto & backend : backends) {
+                if (ggml_backend_is_meta(backend.get()) && ggml_backend_meta_n_backends(backend.get()) > 0) {
+                    ggml_backend_t simple0 = ggml_backend_meta_simple_backend(backend.get(), 0);
+                    if (simple0 != nullptr) {
+                        backend_kv_gpu = simple0;
+                        // Insert right before CPU (CPU must stay last in sched); ggml-backend treats simple0 as explicit-only.
+                        auto it_cpu = std::find(backend_ptrs.begin(), backend_ptrs.end(), backend_cpu);
+                        size_t pos = (it_cpu != backend_ptrs.end()) ? (size_t)(it_cpu - backend_ptrs.begin()) : backend_ptrs.size();
+                        backend_ptrs.insert(backend_ptrs.begin() + pos, simple0);
+                        backend_buft.insert(backend_buft.begin() + pos, ggml_backend_get_default_buffer_type(simple0));
+                        backend_buf_exp_size.insert(backend_buf_exp_size.begin() + pos, 0);
+                        LLAMA_LOG_INFO("%s: LLAMA_KV_HOST_GPU_PREFILL=1: added %s to scheduler for tiled host-KV prefill\n",
+                                __func__, ggml_backend_name(simple0));
+                    }
+                    break;
+                }
+            }
+        }
+
         LLAMA_LOG_DEBUG("%s: backend_ptrs.size() = %zu\n", __func__, backend_ptrs.size());
 
         // TODO: move these checks to ggml_backend_sched
@@ -718,7 +750,7 @@ llama_context::llama_context(
         }
 
         if (cparams.moe_cache_size > 0) {
-            moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft, cparams.moe_cache_size, cparams.moe_cache_cpu_share);
+            moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft, cparams.moe_cache_size, cparams.moe_cache_cpu_share, cparams.moe_cache_dev_mib, cparams.moe_cache_seed);
         }
 
         sched_reserve();
@@ -1013,7 +1045,16 @@ void llama_context::sched_reserve() {
     int n_inputs_tg        = -1;
     int n_input_tensors_tg = -1;
 
-    const uint32_t n_outputs_pp = std::min(n_tokens, cparams.n_outputs_max);
+    static const bool mtp_kv_only = [] {
+        const char * e = std::getenv("LLAMA_QWEN35_MTP_KV_ONLY");
+        return e && std::strcmp(e, "1") == 0;
+    }();
+    const bool mtp_pp_kv_only = mtp_kv_only &&
+        cparams.ctx_type == LLAMA_CONTEXT_TYPE_MTP &&
+        model.arch == LLM_ARCH_QWEN35 &&
+        !cparams.embeddings && !cparams.training &&
+        n_tokens > n_seqs;
+    const uint32_t n_outputs_pp = mtp_pp_kv_only ? 0u : std::min(n_tokens, cparams.n_outputs_max);
 
     // reserve pp (prompt processing) graph first so that buffers are only allocated once
     {
@@ -1058,6 +1099,8 @@ void llama_context::sched_reserve() {
         n_nodes_tg         = ggml_graph_n_nodes(gf);
         n_inputs_tg        = get_gf_res_reserve()->inputs.size();
         n_input_tensors_tg = this->n_input_tensors;
+
+        graph_has_logits = graph_has_logits || (get_gf_res_reserve()->get_logits() != nullptr);
     }
 
     // reserve again with pp graph to avoid ggml-alloc reallocations during inference
@@ -1617,6 +1660,20 @@ float * llama_context::get_logits_ith(int32_t i) {
 
         const int64_t j = output_resolve_row(i);
         float * result = logits.data + j*model.vocab.n_tokens();
+        static const bool trace_logits = [] {
+            const char * env = std::getenv("LLAMA_TRACE_TARGET_LOGITS");
+            return env && std::strcmp(env, "1") == 0;
+        }();
+        if (trace_logits && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
+            const auto * bytes = reinterpret_cast<const uint8_t *>(result);
+            const size_t count = (size_t) model.vocab.n_tokens() * sizeof(float);
+            uint64_t hash = UINT64_C(14695981039346656037);
+            for (size_t k = 0; k < count; ++k) {
+                hash = (hash ^ bytes[k]) * UINT64_C(1099511628211);
+            }
+            LLAMA_LOG_INFO("[target-logits] index=%d row=%" PRId64 " outputs=%u hash=%016" PRIx64 "\n",
+                    i, j, n_outputs, hash);
+        }
         // InferSSD port (SSD-PORT.md): SSD context telemetry of the sampled logits
         if (ssd_runtime) {
             const auto published = ssd_runtime->diagnostics.logits(result, model.vocab.n_tokens(), i);
@@ -2431,6 +2488,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
 #endif
     }
 
+    static const bool trace_tp = [] {
+        const char * env = std::getenv("GGML_META_TRACE");
+        return env && std::strcmp(env, "1") == 0;
+    }();
+    if (trace_tp) {
+        LLAMA_LOG_INFO("[tp-ubatch] kind=%d pos=%d rows=%u\n", int(gtype), int(ubatch.pos[0]), ubatch.n_tokens);
+    }
     ggml_backend_sched_set_timeline_rows(sched.get(), ubatch.n_tokens);
     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
     if (status != GGML_STATUS_SUCCESS) {
@@ -3515,7 +3579,9 @@ void llama_context::output_reorder() {
 
 uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
     uint32_t res;
-    if (model.arch == LLM_ARCH_KIMI_K3 || model.arch == LLM_ARCH_KIMI_K31 || model.arch == LLM_ARCH_GLM5_NEXT) {
+    if (model.arch == LLM_ARCH_INKLING2 || model.arch == LLM_ARCH_INKLING2_LOOP) {
+        res = std::max<uint32_t>(n_tokens * 80, 64u * model.n_tensors());
+    } else if (model.arch == LLM_ARCH_KIMI_K3 || model.arch == LLM_ARCH_KIMI_K31 || model.arch == LLM_ARCH_GLM5_NEXT) {
         // the n_tokens*40 budget below is exhausted at ubatch 3840
         res = std::max<uint32_t>(n_tokens * 160, 64u * model.n_tensors());
     } else if (model.arch == LLM_ARCH_HRM_TEXT) {
@@ -3539,6 +3605,15 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
         model.arch == LLM_ARCH_MINIMAX_M3 ||
         model.arch == LLM_ARCH_HY_V4) {
         res = std::max<uint32_t>(n_tokens * 40, 32u * model.n_tensors());
+        if (backend_kv_gpu != nullptr) {
+            static const uint32_t kv_tile = [] {
+                const char * e = getenv("LLAMA_KV_HOST_GPU_TILE");
+                int v = e ? atoi(e) : 4096;
+                return (uint32_t)(v >= 256 ? v : 4096);
+            }();
+            const uint32_t n_tiles = (cparams.n_ctx + kv_tile - 1) / kv_tile;
+            res = std::max<uint32_t>(res, 16384u + 16u * n_tiles * 36u);
+        }
     } else if (model.arch == LLM_ARCH_DFLASH && model.hparams.dflash_selector_rank > 0) {
         // DFlash2's convolutions and selector are shape work rather than matmuls,
         // so they cost ~8.6 nodes per tensor against ~5.9 for a plain DFlash draft
@@ -3557,7 +3632,7 @@ uint32_t llama_context::graph_max_nodes(uint32_t n_tokens) const {
 
     // autoengine (HOTX.md): the hot pass and the merge of each pinned layer
     if (model.hot_experts) {
-        res += 64u*model.hot_experts->n_layers();
+        res += (model.hot_experts->peer_experts.empty() ? 64u : 128u)*model.hot_experts->n_layers();
     }
 
     if (cparams.training) {
@@ -3639,7 +3714,7 @@ static void ubatch_prepare_reserve(
 ggml_cgraph * llama_context::graph_reserve(
         uint32_t n_tokens, uint32_t n_seqs, uint32_t n_outputs, const llama_memory_context_i * mctx, bool split_only, size_t * sizes) {
     LLAMA_LOG_DEBUG("%s: reserving a graph for ubatch with n_tokens = %4u, n_seqs = %2u, n_outputs = %4u\n", __func__, n_tokens, n_seqs, n_outputs);
-    GGML_ASSERT(n_outputs >= 1);
+    GGML_ASSERT(n_outputs >= 1 || cparams.ctx_type == LLAMA_CONTEXT_TYPE_MTP);
 
     if (n_tokens % n_seqs != 0) {
         n_tokens = ((n_tokens + (n_seqs - 1)) / n_seqs) * n_seqs; // round to next multiple of n_seqs
@@ -3716,7 +3791,8 @@ llm_graph_params llama_context::graph_params(
         /*.ubatch      =*/ ubatch,
         /*.gtype       =*/ gtype,
         /*.sched       =*/ sched.get(),
-        /*.backend_cpu =*/ backend_cpu,
+        /*.backend_cpu    =*/ backend_cpu,
+        /*.backend_kv_gpu =*/ backend_kv_gpu,
         /*.cvec        =*/ cvec.get(),
         /*.loras       =*/ loras.get(),
         /*.mctx        =*/ mctx,
@@ -3841,6 +3917,11 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
         return false;
     }
 
+    // Later loop passes can select different experts from the same device copy (#32807).
+    if (lctx->model.arch == LLM_ARCH_INKLING2_LOOP) {
+        return false;
+    }
+
     const ggml_tensor * ids = node->src[2];
     if (ggml_nelements(ids) == 0) {
         return true;
@@ -3868,6 +3949,9 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
         }
 
         st.ids = ids;
+        if (lctx->moe_cache) {
+            lctx->moe_cache->record_prompt_routes(src, st.ids_data.data(), ids);
+        }
     }
 
     // group consecutive experts and copy them together
@@ -5123,6 +5207,9 @@ llama_context_params llama_context_default_params() {
         /*.type_v                      =*/ GGML_TYPE_F16,
         /*.moe_cache_size              =*/ 0,
         /*.moe_cache_cpu_share         =*/ 0.0f,
+        /*.kv_split_hot_cells          =*/ 0,
+        /*.moe_cache_dev_mib           =*/ nullptr,
+        /*.moe_cache_seed              =*/ nullptr,
         /*.abort_callback              =*/ nullptr,
         /*.abort_callback_data         =*/ nullptr,
         /*.embeddings                  =*/ false,

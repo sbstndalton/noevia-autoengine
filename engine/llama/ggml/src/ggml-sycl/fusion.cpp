@@ -33,8 +33,10 @@ static bool ggml_sycl_should_fuse_mul_mat_glu(const ggml_tensor * gate, const gg
     }
 
     // fused K-quant GEMVs walk whole QK_K super-blocks: the reorder kernel covers same-type
-    // q4_K, the plain-layout kernel covers q5_K / iq4_xs pairs incl. mixed gate/up types
-    const bool reorder_pair = wu->type == GGML_TYPE_Q4_K && wg->type == GGML_TYPE_Q4_K;
+    // q4_K (and opt-in reordered Q2_0), the plain-layout kernel covers q5_K / iq4_xs pairs incl. mixed gate/up types
+    const bool q2_0_pair = ggml_sycl_q2_0_glu_enabled() && ggml_sycl_q2_0_reorder_enabled() &&
+                           wu->type == GGML_TYPE_Q2_0 && wg->type == GGML_TYPE_Q2_0;
+    const bool reorder_pair = (wu->type == GGML_TYPE_Q4_K && wg->type == GGML_TYPE_Q4_K) || q2_0_pair;
     const bool plain_pair   = (wu->type == GGML_TYPE_Q5_K || wu->type == GGML_TYPE_IQ4_XS) &&
                             (wg->type == GGML_TYPE_Q5_K || wg->type == GGML_TYPE_IQ4_XS);
 #ifdef GGML_SYCL_MMVQ_HAS_XMX
@@ -53,7 +55,7 @@ static bool ggml_sycl_should_fuse_mul_mat_glu(const ggml_tensor * gate, const gg
     const bool esimd_pair   = false;
 #endif
     // q8_0 rows are walked in 32-wide blocks, so they only need to be a multiple of QK8_0
-    const int64_t row_align = esimd_pair && wu->type == GGML_TYPE_Q8_0 ? QK8_0 : QK_K;
+    const int64_t row_align = (esimd_pair && wu->type == GGML_TYPE_Q8_0) ? QK8_0 : (q2_0_pair ? QK2_0 : QK_K);
     if ((!reorder_pair && !plain_pair && !xmx_pair && !esimd_pair) || wu->ne[0] % row_align != 0) {
         return false;
     }

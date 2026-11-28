@@ -129,6 +129,12 @@ static best_fattn_kernel ggml_sycl_get_best_fattn_kernel(const int device, const
     float logit_softcap = 0.0f;
     memcpy(&logit_softcap, (const float *) KQV->op_params + 2, sizeof(float));
 
+    if (ggml_flash_attn_ext_get_return_lse(dst)) {
+        return ggml_sycl_flash_attn_ext_dpas_supported(device, dst)
+            ? BEST_FATTN_KERNEL_DPAS
+            : BEST_FATTN_KERNEL_NONE;
+    }
+
     bool gqa_opt_applies = gqa_ratio >= 2 && mask && max_bias == 0.0f && K->ne[1] % FATTN_KQ_STRIDE == 0;
 
     // XMX-accelerated path: oneDNN SDPA (native F16 and dequant+non-F16).
@@ -157,7 +163,8 @@ static best_fattn_kernel ggml_sycl_get_best_fattn_kernel(const int device, const
         V->ne[0] == 512 && gqa_ratio == 20 &&
         K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16;
 
-    if (g_ggml_sycl_enable_mkl_fa == 1 && mask && !sinks && gqa_ratio >= 2 &&
+    static const bool mkl_fa_indexed_bias = ggml_sycl_get_env("GGML_SYCL_MKL_FA_INDEXED_BIAS", 0) != 0;
+    if (g_ggml_sycl_enable_mkl_fa == 1 && mask && !sinks && (!ggml_flash_attn_ext_has_indexed_bias(dst) || mkl_fa_indexed_bias) && gqa_ratio >= 2 &&
         (standard_shape || glm_mla_shape) &&
         Q->ne[1] >= 32 && K->ne[1] >= 1024 &&
         max_bias == 0.0f && logit_softcap == 0.0f &&
@@ -434,7 +441,7 @@ static uintptr_t ggml_sycl_fattn_reserve_halves(ggml_sycl_fattn_extra & extra, s
     return block;
 }
 
-ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst) {
+ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst, int device) {
     ggml_sycl_fattn_extra extra;
 
     extra.end = (uintptr_t) dst->data + ggml_nbytes(dst);
@@ -448,6 +455,15 @@ ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst) {
     const ggml_tensor * V = dst->src[2];
     if (!Q || !K || !V) {
         return extra;
+    }
+
+    static const bool shrink_dpas_scratch = ggml_sycl_get_env("GGML_SYCL_FA_SHRINK_SCRATCH", 0) != 0;
+    if (shrink_dpas_scratch && device >= 0) {
+        const best_fattn_kernel fk = ggml_sycl_get_best_fattn_kernel(device, dst);
+        if (fk == BEST_FATTN_KERNEL_DPAS || fk == BEST_FATTN_KERNEL_VEC || fk == BEST_FATTN_KERNEL_MKL) {
+            // DPAS, VEC, and MKL kernels do not use extra.Q/K/V/scale/out scratch.
+            return extra;
+        }
     }
 
     const int64_t d = K->ne[0];
@@ -492,7 +508,7 @@ ggml_sycl_fattn_extra ggml_sycl_fattn_get_extra(const ggml_tensor * dst) {
     return extra;
 }
 
-size_t ggml_sycl_flash_attn_ext_get_alloc_size(const ggml_tensor * dst) {
-    const ggml_sycl_fattn_extra extra = ggml_sycl_fattn_get_extra(dst);
+size_t ggml_sycl_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * dst) {
+    const ggml_sycl_fattn_extra extra = ggml_sycl_fattn_get_extra(dst, device);
     return (size_t) (extra.end - (uintptr_t) dst->data);
 }

@@ -57,7 +57,12 @@ typedef void (*fattn_kernel_t)(
     const int32_t ne33,
     const int32_t nb31,
     const int32_t nb32,
-    const int64_t nb33);
+    const int64_t nb33,
+    const float* bias_table,
+    const int32_t* bias_indices,
+    const int32_t bias_nbins,
+    const int32_t bias_nkv,
+    const int32_t ne01_raw);
 
 typedef float (*vec_dot_KQ_t)(
     const char * __restrict__ K_c, const void * __restrict__ Q_v, const int * __restrict__ Q_q8 , const void * __restrict__ Q_ds);
@@ -784,7 +789,8 @@ static void flash_attn_combine_results(const float * __restrict__ VKQ_parts,
                                        const sycl::float2 * __restrict__ VKQ_meta,
                                        float * __restrict__ dst,
                                        const int parallel_blocks,
-                                       uint8_t * dpct_local) {
+                                       uint8_t * dpct_local,
+                                       const bool return_lse = false) {
     // Dimension 0: threadIdx.x
     // Dimension 1: blockIdx.x
     // Dimension 2: blockIdx.y
@@ -803,7 +809,7 @@ static void flash_attn_combine_results(const float * __restrict__ VKQ_parts,
 
     VKQ_parts += j_dst_unrolled * parallel_blocks*D;
     VKQ_meta  += j_dst_unrolled * parallel_blocks;
-    dst       += j_dst_unrolled *                 D;
+    dst       += j_dst_unrolled * (return_lse ? (D + 2) : D);
 
     const int tid = item_ct1.get_local_id(2);
     __builtin_assume(tid < D);
@@ -829,7 +835,11 @@ static void flash_attn_combine_results(const float * __restrict__ VKQ_parts,
         VKQ_denominator += KQ_max_scale * meta[l].y();
     }
 
-    dst[tid] = VKQ_numerator / VKQ_denominator;
+    dst[tid] = VKQ_denominator > 0.0f ? (VKQ_numerator / VKQ_denominator) : 0.0f;
+    if (return_lse && tid == 0) {
+        dst[D]     = VKQ_denominator > 0.0f ? (kqmax + sycl::log(VKQ_denominator)) : -1.0e30f;
+        dst[D + 1] = 0.0f;
+    }
 }
 
 // Carries the sub-group size (and grf_size_automatic when use_large_grf) as
@@ -897,7 +907,12 @@ static void lauch_kernel(
     const int32_t ne33,
     const int32_t nb31,
     const int32_t nb32,
-    const int64_t nb33) {
+    const int64_t nb33,
+    const float* bias_table,
+    const int32_t* bias_indices,
+    const int32_t bias_nbins,
+    const int32_t bias_nkv,
+    const int32_t ne01_raw) {
     GGML_UNUSED(local_mem_size);
 
     const auto rng = sycl::nd_range<3>(
@@ -910,7 +925,8 @@ static void lauch_kernel(
                      max_bias, m0, m1, n_head_log2, logit_softcap, ne00,
                      ne01, ne02, ne03, nb01, nb02, nb03, ne10, ne11,
                      ne12, ne13, nb11, nb12, nb13, nb21, nb22, nb23,
-                     ne31, ne32, ne33, nb31, nb32, nb33);
+                     ne31, ne32, ne33, nb31, nb32, nb33,
+                     bias_table, bias_indices, bias_nbins, bias_nkv, ne01_raw);
     };
 
     q->submit([&](sycl::handler &cgh) {
@@ -1160,7 +1176,12 @@ void launch_fattn(
         n_head_log2, logit_softcap, Q->ne[0], ne01, Q->ne[2], Q->ne[3], Q->nb[1], Q->nb[2], Q->nb[3], K->ne[0],
         K->ne[1], K->ne[2], K->ne[3], nb11, nb12, nb13, nb21, nb22, nb23, mask ? mask->ne[1] : 0,
         mask ? mask->ne[2] : 0, mask ? mask->ne[3] : 0, mask ? mask->nb[1] : 0, mask ? mask->nb[2] : 0,
-        mask ? mask->nb[3] : 0);
+        mask ? mask->nb[3] : 0,
+        ggml_flash_attn_ext_has_indexed_bias(dst) ? (const float *)   dst->src[6]->data : nullptr,
+        ggml_flash_attn_ext_has_indexed_bias(dst) ? (const int32_t *) dst->src[7]->data : nullptr,
+        ggml_flash_attn_ext_has_indexed_bias(dst) ? (int32_t) dst->src[6]->ne[0] : 0,
+        ggml_flash_attn_ext_has_indexed_bias(dst) ? (int32_t) dst->src[7]->ne[0] : 0,
+        (int32_t) Q->ne[1]);
     SYCL_CHECK(0);
 
     if (stream_k) {

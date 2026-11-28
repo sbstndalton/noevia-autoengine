@@ -228,6 +228,15 @@ extern "C" {
         LLAMA_CONTEXT_TYPE_MTP     = 1,
     };
 
+    // the head on the block of a DFlash draft model
+    enum llama_dflash_variant {
+        LLAMA_DFLASH_VARIANT_NONE     = -1, // not a DFlash draft model
+        LLAMA_DFLASH_VARIANT_DFLASH   = 0,
+        LLAMA_DFLASH_VARIANT_DFLASH2  = 1,
+        LLAMA_DFLASH_VARIANT_DSPARK   = 2,
+        LLAMA_DFLASH_VARIANT_LILICORR = 3,
+    };
+
     // TODO: simplify (https://github.com/ggml-org/llama.cpp/pull/9294#pullrequestreview-2286561979)
     typedef struct llama_token_data {
         llama_token id; // token id
@@ -356,6 +365,9 @@ extern "C" {
         bool no_alloc;        // only load metadata and simulate memory allocations
         bool load_mtp;        // whether to load MTP layers
         bool defer_experts;   // InferSSD port: defer expert mmap residency (routed experts stay plain mmaps, pages dropped)
+
+        // Per-model MTP draft output head vocabulary trim (0 = disabled, fallback to LLAMA_MTP_DRAFT_VOCAB env)
+        int32_t mtp_draft_vocab;
     };
 
     struct llama_sampler_seq_config {
@@ -400,6 +412,11 @@ extern "C" {
 
         size_t moe_cache_size;      // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
         float  moe_cache_cpu_share; // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
+
+        // Per-model scoped overrides (default 0/NULL = off, fallback to env vars)
+        uint32_t     kv_split_hot_cells; // hot VRAM cells for Split-KV (0 = disabled)
+        const char * moe_cache_dev_mib;  // comma-separated per-GPU MoE cache MiB caps (NULL/empty = disabled)
+        const char * moe_cache_seed;     // path to hot-expert TSV seed file (NULL/empty = disabled)
 
         // Abort callback
         // if it returns true, execution of llama_decode() will be aborted

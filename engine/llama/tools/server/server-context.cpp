@@ -1115,6 +1115,9 @@ private:
     // if swa_full is enabled, this is set to 0 to simulate a non-SWA model
     int32_t n_swa;
 
+    // n_swa for checkpoint reuse: 0 with a recurrent state, which holds one position only
+    int32_t n_swa_reuse = 0;
+
     // slots / clients
     std::vector<server_slot> slots;
 
@@ -1449,6 +1452,9 @@ private:
         }
 
         n_swa = params_base.swa_full ? 0 : llama_model_n_swa(model_tgt);
+
+        // the min position of a hybrid memory is the position of its recurrent state, not the start of the SWA window
+        n_swa_reuse = llama_model_is_recurrent(model_tgt) || llama_model_is_hybrid(model_tgt) ? 0 : n_swa;
 
         // Necessary similarity of prompt for slot selection
         slot_prompt_similarity = params_base.slot_prompt_similarity;
@@ -3946,6 +3952,29 @@ private:
             });
         }
 
+        // vLLM-style common verify width across concurrently decoding slots:
+        // prevents llama_ubatch_split_equal from splitting multi-slot decode into 2 ubatches
+        static const bool common_verify_width = [] {
+            const char * e = getenv("LLAMA_COMMON_VERIFY_WIDTH");
+            return e && atoi(e) > 0;
+        }();
+        if (common_verify_width && generating.size() > 1) {
+            size_t min_draft = SIZE_MAX;
+            for (const auto * slot : generating) {
+                min_draft = std::min(min_draft, slot->spec_draft.size());
+            }
+            if (min_draft != SIZE_MAX) {
+                for (auto * slot : generating) {
+                    if (slot->spec_draft.size() > min_draft) {
+                        slot->spec_draft.resize(min_draft);
+                        if (slot->spec_draft_q.size() > min_draft) {
+                            slot->spec_draft_q.resize(min_draft);
+                        }
+                    }
+                }
+            }
+        }
+
         // make checkpoints if needed
         iterate(drafting, [&](server_slot & slot) {
             auto & draft = slot.spec_draft;
@@ -4006,11 +4035,57 @@ private:
         auto & alora_scale       = batch.alora_scale;
         auto & alora_disabled_id = batch.alora_disabled_id;
 
+        // vLLM-style prefill chunk cap + decode/prefill time-slice when another slot is actively decoding
+        // (keeps MoE cache / MMVQ fast path for decoding slots and bounds max token gap during 49K prefills)
+        static const int32_t prefill_chunk_while_decode = [] {
+            const char * e = getenv("LLAMA_PREFILL_CHUNK_WHILE_DECODE");
+            return e ? atoi(e) : 0;
+        }();
+        static const int32_t prefill_decode_timeslice = [] {
+            const char * e = getenv("LLAMA_PREFILL_DECODE_TIMESLICE");
+            return e ? atoi(e) : 0;
+        }();
+        static uint64_t ts_decode_steps = 0;
+        bool allow_prompt_batch = true;
+        if (batch.size() > 0) {
+            if (prefill_decode_timeslice > 1) {
+                if ((ts_decode_steps++ % (uint64_t) prefill_decode_timeslice) != 0) {
+                    allow_prompt_batch = false;
+                }
+            }
+            if (allow_prompt_batch && prefill_chunk_while_decode > 0) {
+                n_batch = std::min<int32_t>(n_batch, (int32_t) batch.size() + prefill_chunk_while_decode);
+            }
+        } else {
+            ts_decode_steps = 0;
+        }
+
         // next, batch any pending prompts without exceeding n_batch
-        if (params_base.cont_batching || batch.size() == 0) {
+        if (allow_prompt_batch && (params_base.cont_batching || batch.size() == 0)) {
             bool add_ok = true; // false means the batch is full, skip remaining slots
 
-            iterate(slots, [&](server_slot & slot) {
+            static const bool prefill_short_first = [] {
+                const char * e = getenv("LLAMA_PREFILL_SHORT_FIRST");
+                return e && atoi(e) > 0;
+            }();
+            std::vector<server_slot *> prompt_order;
+            prompt_order.reserve(slots.size());
+            for (auto & s_ref : slots) {
+                prompt_order.push_back(&s_ref);
+            }
+            if (prefill_short_first && prompt_order.size() > 1) {
+                auto rem_tokens = [](const server_slot * sl) -> size_t {
+                    if (!sl->is_processing() || !sl->task) return SIZE_MAX;
+                    const size_t tot = sl->task->tokens.size();
+                    const size_t done = (size_t) std::max<int32_t>(0, sl->prompt.n_tokens());
+                    return tot > done ? (tot - done) : 0;
+                };
+                std::stable_sort(prompt_order.begin(), prompt_order.end(), [&](const server_slot * a, const server_slot * b) {
+                    return rem_tokens(a) < rem_tokens(b);
+                });
+            }
+
+            iterate(prompt_order, [&](server_slot & slot) {
                 if (!add_ok || batch.size() >= n_batch) {
                     return; // batch is full, skip remaining slots
                 }
@@ -4229,7 +4304,7 @@ private:
                             const llama_pos pos_eval = pos_next - (has_new_tokens ? 0 : 1);
 
                             // a state or a checkpoint is useful when its pos_min is below this threshold
-                            const auto pos_min_thold = std::max(0, n_swa > 0 ? pos_eval - n_swa + 2 : pos_eval);
+                            const auto pos_min_thold = std::max(0, n_swa_reuse > 0 ? pos_eval - n_swa_reuse + 2 : pos_eval);
 
                             if (n_past > 0 && n_past <= slot.prompt.n_tokens()) {
                                 const auto pos_min = llama_memory_seq_pos_min(llama_get_memory(ctx_tgt), slot.id);
