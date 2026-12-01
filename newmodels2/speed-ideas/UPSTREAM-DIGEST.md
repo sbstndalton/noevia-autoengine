@@ -1,70 +1,57 @@
-# Upstream digest (since 2026-11-30, generated 2026-12-01 08:02Z; 42 new, 62 total)
+# Upstream digest (since 2026-12-01, generated 2026-12-01 20:02Z; 32 new, 49 total)
 
 Triage rule (owner): for each NEW item that could help our B50 speed work (SYCL kernels, MTP/speculative, MoE/expert cache, KV, quant reorder, Level Zero/IGC/oneDNN, new engines' tricks), decide quickly: try it (build on N5, 49152-token screen, token parity), adopt if it helps, record the verdict in UPSTREAM-LOG.md.
 
 ## NEW
+- 2026-12-01 [llama.cpp release] b12903 https://github.com/ggml-org/llama.cpp/releases/tag/b12903
+- 2026-12-01 [llama.cpp release] b12902 https://github.com/ggml-org/llama.cpp/releases/tag/b12902
+- 2026-12-01 [llama.cpp release] b12900 https://github.com/ggml-org/llama.cpp/releases/tag/b12900
+- 2026-12-01 [engine rizagp/inferzero] before-after: ARC_INK_CTRL_TILE re-measured on today's defaults (pp512 +22 %, pp4096 +18 %) https://github.com/rizagp/inferzero/commit/5b9d3c8cf5b6d95b842c46ad6c21aa43f256c4d2
+- 2026-12-01 [engine rizagp/inferzero] before-after / CHANGELOG: the merge's spacing and the controller row's memory line https://github.com/rizagp/inferzero/commit/ba039ba1150f16f374cca111e6eb5c6eb12c13f1
+- 2026-12-01 [engine rizagp/inferzero] Release notes 2026.12.01.03 https://github.com/rizagp/inferzero/commit/47905bbfb1c6e9bc4180221a5782cd0d71d884fb
+- 2026-12-01 [engine rizagp/inferzero] Plan item 7: the eight -r branches done (seven merged, chunk-igpu not), Inkling pp512 67 -> ~126, pp4096 45 -> ~107 on the laptop https://github.com/rizagp/inferzero/commit/b7c27e1a885de942833cfda70876402b5e15f45d
+- 2026-12-01 [engine rizagp/inferzero] Plan item 7: the NVFP4 conversion's design note, approved; its steps and the two questions for the user https://github.com/rizagp/inferzero/commit/4c39b466e8ea8410f2bd5b6f155a0123d977dddc
+- 2026-12-01 [engine rizagp/inferzero] Plan item 7: bartowski's Inkling Q4_K_M runs and passes on the laptop https://github.com/rizagp/inferzero/commit/97239a9925832acfdf2cd140c351ffb763ee8370
+- 2026-12-01 [engine rizagp/inferzero] Merge remote-tracking branch 'origin/main' into fix/ink-ctrl-gemm-r https://github.com/rizagp/inferzero/commit/29d835304b110049f44e1046ba7216b937a6b575
+- 2026-12-01 [engine rizagp/inferzero] Merge fix/ink-ctrl-gemm-r (item 7): Inkling 2's loop controller update as a tiled product, on by default on integrated GPUs (ARC_INK_CTRL_TILE; =1 discrete); bit-identical (the same sums in the same order). Laptop: pp512 +17 %, pp4096 +9 % (measured before attn-pp's default); controller 19.7 -> 6.3 % of the prompt's GPU time; no spill (reviewed: explicit 16 x 16 local size, K <= 64 guarded) https://github.com/rizagp/inferzero/commit/bc70b95b6cd4284ffa97f14f0377062465ebbcc8
+- 2026-12-01 [engine rizagp/inferzero] Merge fix/ink-attn-split-r (item 7, opt-in): Inkling 2's prompt attention as PS (ARC_INK_ATTN_PS) or QB (ARC_INK_ATTN_QB); PS fails 98 % at 2,048 tokens (97.9 %), QB at 480 (97.6 %), both slower than the default (reviewed) https://github.com/rizagp/inferzero/commit/a248a29e2ad9423a37d810ca57b0042ba65d14d4
+- 2026-12-01 [engine rizagp/inferzero] Merge fix/ink-attn-pp-r (item 7): Inkling 2's prompt attention a sub-group per row and query head, on by default on integrated GPUs (ARC_INK_ATTN_PP; =1 discrete). Laptop: pp512 +26 %, pp4096 +82 %; KL against f32 at 480 tokens mean 0.00370 -> 0.00447, 98.1 %; at 2,048 tokens 0.00564 -> 0.00672, max 0.262 -> 0.626 (pos 1139), 98.2 -> 98.4 %; no spill (reviewed) https://github.com/rizagp/inferzero/commit/24bb4d4b1cb7517c2e1e9c983a8f355858bb9046
+- 2026-12-01 [engine rizagp/inferzero] Merge fix/ctrl-row: ctrl-gemm's before-after row re-measured on 2026.12.01.03's defaults (pp512 +22 %, pp4096 +18 %) https://github.com/rizagp/inferzero/commit/c9efc90378e6fa591205d04b40fd3f9da70d26cd
+- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/ink-attn-pp-r' into fix/ink-attn-split-r https://github.com/rizagp/inferzero/commit/8a122e3c54d7ca5897a23c38105fdf851d41d905
+- 2026-12-01 [engine rizagp/inferzero] ARC_INK_CTRL_TILE on by default on integrated GPUs (bit for bit; =0 off, =1 discrete too); before-after row and CHANGELOG https://github.com/rizagp/inferzero/commit/2a2fb8e7369bac5f13b743515bf974b2a12ba418
+- 2026-12-01 [engine rizagp/inferzero] ARC_INK_ATTN_PS / QB: the comments say what was measured; before-after row and CHANGELOG entry (both opt-in) https://github.com/rizagp/inferzero/commit/18cd59d0911f16e2e4f3652fdd2770dc2e914a4f
+- 2026-12-01 [engine rizagp/inferzero] ARC_INK_ATTN_PP: the length check in its before-after row (2,048 tokens, one chunk, against f32: within the rule) https://github.com/rizagp/inferzero/commit/474207a398336ed316af2a6eadd0b780647c1ce3
+- 2026-12-01 [engine release rizagp/inferzero] 2026.12.01.03 2026.12.01.03 https://github.com/rizagp/inferzero/releases/tag/2026.12.01.03 | ## Inkling 2 Mini prompts about 2.4x faster on Core Ultra iGPUs  Measured on a Core Ultra 5 125H with unsloth's Inkling 2 Mini UD-IQ4_XS, against 2026.12.01.01:  | | before | now | |---|---|---| | 512-token prompt | 67 tok/s | ~126 tok/s | | 4,096-token prompt | 45 tok/s | ~107 tok/s | | generation 
+- 2026-12-01 [engine release rizagp/inferzero] 2026.12.01.02 2026.12.01.02 https://github.com/rizagp/inferzero/releases/tag/2026.12.01.02 | ## The contributor kit works on Linux servers and containers; --ctx auto's memory line is right  Fixes from the first kit files on #117. No model's output changes.  - **The server's memory line shows what the loaded model really takes** (`memory (--ctx auto): ...`). On a Pro B60 it said "left -0.53 
+- 2026-12-01 [engine jesdga95/basalt] community: Flash-Next NVFP4-DQ6_K on an RTX 5080 with an RTX 5070 peer (#1118) https://github.com/jesdga95/basalt/commit/c823b874b8bd12809d6db87b1f9d080505e539ed
+- 2026-12-01 [engine jesdga95/basalt] community: Flash-Next NVFP4 on an RTX 5080 with an RTX 5070 peer, at c823b874 (#1120) https://github.com/jesdga95/basalt/commit/79ac7d86a62dfa9cf5f94b4fa3d773388db9dd5e
+- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1060 from florian862-art/pr/hy4flash-split-microbatch-pipeline https://github.com/jesdga95/basalt/commit/492e1e38fa6ea36ea9a742a574a08b3b36989d69
+- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1058 from killthrash/pr/ernie55-decode-spilled-deadlock https://github.com/jesdga95/basalt/commit/5d9b6a2a4452141c360b763691d2a5a369f470c0
+- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1057 from florian862-art/pr/ernie55-split-microbatch-pipeline https://github.com/jesdga95/basalt/commit/a6864f4639f800576c4bea46fdbc14db64a1a205
+- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1055 from florian862-art/pr/split-microbatch-pipeline https://github.com/jesdga95/basalt/commit/d51a512ef18fc813be21cc861800908c6d83c194
+- 2026-12-01 [engine ikawrakow/ik_llama.cpp] refactor: move cache lookup and placement for llama-moe-cache (#3062) https://github.com/ikawrakow/ik_llama.cpp/commit/ebdd176eda24194c95de1bde525b6bf1445ba2ae
+- 2026-12-01 [engine ikawrakow/ik_llama.cpp] mtmd: add Inkling 2 Mini vision support (#3028) https://github.com/ikawrakow/ik_llama.cpp/commit/02bc41b191f2dddbfa8697b507304408956fb6c5
+- 2026-12-01 [engine ikawrakow/ik_llama.cpp] inkling2: use per-visit views of the expert weights in the loop (#3063) https://github.com/ikawrakow/ik_llama.cpp/commit/82a4fb94f717c30477234bdb036bbde8a45dad27
+- 2026-12-01 [engine ikawrakow/ik_llama.cpp] Update AUTHORS https://github.com/ikawrakow/ik_llama.cpp/commit/aa4fb11b2090523c74e4caaed714b7eead6385d1
+- 2026-12-01 [engine ikawrakow/ik_llama.cpp] Fix compiler warnings in newly added IQ3_XXS_R4 MMQ templates https://github.com/ikawrakow/ik_llama.cpp/commit/34ee028bce57af3d91b3c4d27cadcc77b1a40559
+- 2026-12-01 [engine ikawrakow/ik_llama.cpp] CUDA: kernels for IQ3_S_R4, IQ2_S_R4 and IQ3_XXS_R4 (-rtr) (#3057) https://github.com/ikawrakow/ik_llama.cpp/commit/2fef2b90b68a1959e1d93ad08ec9d0646acf0144
+
+## ALREADY SEEN
 - 2026-12-01 [stack intel/llvm] nightly-2026-11-30 DPC++ daily 2026-11-30 https://github.com/intel/llvm/releases/tag/nightly-2026-11-30 | Daily build 2026-11-30
 - 2026-12-01 [llama.cpp/src] qwen4exp : simplify the PLE conv graph (#33380) https://github.com/ggml-org/llama.cpp/commit/7dca4a8daa01d1c040332dddd2cd236eab494e86
 - 2026-12-01 [llama.cpp/src] llama : budget graph nodes for KV cache rotation (#33382) https://github.com/ggml-org/llama.cpp/commit/713fee7fb05ceb2d5850dece2233019254da2055
 - 2026-12-01 [llama.cpp/src] kv-cache : reuse SWA cells shared by several sequences once masked for all of them (#32309) https://github.com/ggml-org/llama.cpp/commit/ce94c097bc2e6d8023728ce9f85de8247264d8b7
 - 2026-12-01 [llama.cpp/ggml/src/ggml-sycl] sycl: Add GDN Replay support (#32944) https://github.com/ggml-org/llama.cpp/commit/e89795bf78b5642f851d208c18e80de01eabbc3a
-- 2026-12-01 [llama.cpp release] b12892 https://github.com/ggml-org/llama.cpp/releases/tag/b12892
-- 2026-12-01 [llama.cpp release] b12887 https://github.com/ggml-org/llama.cpp/releases/tag/b12887
-- 2026-12-01 [engine rizagp/inferzero] gemm_check: no resident W8 copy of the model, so discrete cards have room for the cases; the kit counts skips by reason (#117) https://github.com/rizagp/inferzero/commit/a69a2c5c30ee6af3cec6ee4e8fd27e3dc724dfec
-- 2026-12-01 [engine rizagp/inferzero] The kit's step F always says how the server ended; the file says whether the kit finished (#117) https://github.com/rizagp/inferzero/commit/4450ce7785dcbcb695cf84d1c175ca2ef5bb369d
-- 2026-12-01 [engine rizagp/inferzero] The kit's GPU kind from the device its runs use (PCI id); the launchers by ID first (#117) https://github.com/rizagp/inferzero/commit/29a017a3e9b62770f7c14110baeacd04f0acae56
-- 2026-12-01 [engine rizagp/inferzero] The kit's "integrated" test reads the platform runz chose, not the platforms list (review) https://github.com/rizagp/inferzero/commit/bfcaa07c196f2d4386df7d5573209195031dba63
-- 2026-12-01 [engine rizagp/inferzero] The kit and golden hash with .NET's SHA-256, not Get-FileHash (#117, GitHub issue #3) https://github.com/rizagp/inferzero/commit/0f8c6f5ff94a44b22c50fb726e9f2136a12854a8
-- 2026-12-01 [engine rizagp/inferzero] Shared GEMM: three checkpoints where the layer must pay off (design 2a, plan item 4) https://github.com/rizagp/inferzero/commit/89f1a70c3be0364a1f3a48ce1f55fbd006786355
-- 2026-12-01 [engine rizagp/inferzero] Merge the kit stack (fix/kit-root, fix/kit-kind, fix/kit-step-f; #117): the kit runs from any folder, the GPU kind from the card the runs use (PCI id), step F always says how the server ended and the file whether the kit finished; SHA-256 by .NET. Reviewed; checked in WSL and on Windows from another folder, with a Ctrl+C run; logits hashes equal golden's https://github.com/rizagp/inferzero/commit/4264aa9fe99fbd1a4bc0c99caf65881d6084e301
-- 2026-12-01 [engine rizagp/inferzero] Merge main (guard-inhibit) into fix/kit-root; the review's fold-ins https://github.com/rizagp/inferzero/commit/dbb5177c7a729dda9e3f56866b01ce7807dd6db9
-- 2026-12-01 [engine rizagp/inferzero] Merge fix/gemm-check-room: gemm_check takes no resident W8 copy of the model, so discrete cards have room for its cases; the kit counts skips by reason (#117; reviewed; the laptop's 4B table identical before and after, 1,397 lines; the discrete count is for contributors' next kit files) https://github.com/rizagp/inferzero/commit/a3158fe7c16e76c2d37d81c90a7600cad15e93fc
-- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/kit-step-f' into fix/gemm-check-room https://github.com/rizagp/inferzero/commit/b37d7630d3eaa09e762789dfbbcbce39031f3411
-- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/kit-step-f' into fix/gemm-check-room https://github.com/rizagp/inferzero/commit/70c4f4effdc7e005ed5b4b5dd5ee33238a74cb76
-- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/kit-root' into fix/kit-kind https://github.com/rizagp/inferzero/commit/80889c387e216d5fcce31679c81925680582d0cc
-- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/kit-root' into fix/kit-kind https://github.com/rizagp/inferzero/commit/640c41709c4a5e6dc0e45a0ad3f02465836e2997
-- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/kit-kind' into fix/kit-step-f https://github.com/rizagp/inferzero/commit/fcca2d36c877b7a6304984aff95df706db6495b7
-- 2026-12-01 [engine rizagp/inferzero] Merge branch 'fix/kit-kind' into fix/kit-step-f https://github.com/rizagp/inferzero/commit/997a0458529499f646adf07dfcbdc4053a44d2b3
-- 2026-12-01 [engine release rizagp/inferzero] 2026.12.01.01 2026.12.01.01 https://github.com/rizagp/inferzero/releases/tag/2026.12.01.01 | ## Linux recovers from a driver reset; Arc 140T prompts faster; the contributor kit proves the numbers  - **On Linux, a discrete card the driver recovered no longer asks for a restart** (#114). After a GPU hang or a lost device, the `xe` driver usually resets the card and it works again. The next st
 - 2026-12-01 [engine jesdga95/basalt] community: refresh the Inkling-2-Mini row for main at e967a2a5c (#1085) https://github.com/jesdga95/basalt/commit/b42a5cc5981dc716f99c990faf5d5f3e7911f718
 - 2026-12-01 [engine jesdga95/basalt] Merge pull request #1088 from giveen/fix-311 https://github.com/jesdga95/basalt/commit/c4556f219e94d424a76711e65e528cc457949f45
 - 2026-12-01 [engine jesdga95/basalt] Merge pull request #1087 from giveen/fix-945 https://github.com/jesdga95/basalt/commit/17a039051ffa20bf9dfb2169e9b9251756a9a697
 - 2026-12-01 [engine jesdga95/basalt] Merge pull request #1086 from giveen/fix-1034 https://github.com/jesdga95/basalt/commit/6cb27b63d28571b42098f7724ee0a7ef0ade3672
-- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1084 from giveen/ink-1021 https://github.com/jesdga95/basalt/commit/e967a2a5ce36364e30b1c5c2582bab69c15c0840
-- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1083 from giveen/ink-928 https://github.com/jesdga95/basalt/commit/2d11815abfb444ebeed3866e52ac6b9aebfeff8c
-- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1081 from giveen/ink-930 https://github.com/jesdga95/basalt/commit/6990737c4c0a2397b0f64ea6b227e50ee12b5bbe
 - 2026-12-01 [engine jesdga95/basalt] Merge pull request #1035 from giveen/fix/converter-staging https://github.com/jesdga95/basalt/commit/d3e77ef22ce228e28ffac436f56b4e010eb4cd4c
 - 2026-12-01 [engine jesdga95/basalt] Merge pull request #1033 from giveen/fix/slot-drain-generation https://github.com/jesdga95/basalt/commit/155f8931ded886899a66a5ca97ad47b673915563
-- 2026-12-01 [engine jesdga95/basalt] Merge pull request #1032 from giveen/fix/batch-silence-watchdog https://github.com/jesdga95/basalt/commit/7814cd2c153a1036c156c4a07d89a5b7017dc29f
-- 2026-12-01 [engine jesdga95/basalt] Merge branch 'pr-928' into ink-928 https://github.com/jesdga95/basalt/commit/5d4971e2420b52bf949f340dad894df9ca89be9e
 - 2026-12-01 [engine jesdga95/basalt] Merge #945 (load plan charges the run's own use) onto main https://github.com/jesdga95/basalt/commit/9e56c66679e5bbdfd7091d5f0ae3f572866e82cd
 - 2026-12-01 [engine jesdga95/basalt] Merge #311 (PLE n-gram table as IQ4_NL) onto main https://github.com/jesdga95/basalt/commit/f7a53a78759e7375096db70177f74e4cd758b201
 - 2026-12-01 [engine jesdga95/basalt] Merge #1034 (score rows with mismatched targets) onto main https://github.com/jesdga95/basalt/commit/751d6f210e5c522463a8a220231a27321f9791ca
-- 2026-12-01 [engine jesdga95/basalt] Merge #1021 (Inkling prefill yields to short requests) onto #928 https://github.com/jesdga95/basalt/commit/03aa14bd3254bfb5d0c61435bb6587eb350a6692
 - 2026-12-01 [engine ikawrakow/ik_llama.cpp] ggml: skip preparation for masked MoE matmuls (#3043) https://github.com/ikawrakow/ik_llama.cpp/commit/fdf1a93a27af3e8a4518d6166b7651028658dd1e
 - 2026-12-01 [engine ikawrakow/ik_llama.cpp] MoE cache: use the fused up/gate op on the CPU side of the share split (#3059) https://github.com/ikawrakow/ik_llama.cpp/commit/48a8cb47ed684846413ad3fcfc8c837cb03418a1
 - 2026-12-01 [engine ikawrakow/ik_llama.cpp] CUDA: one warp per row for short IQK MMVQ rows (#3052) https://github.com/ikawrakow/ik_llama.cpp/commit/ee39ad96f0cacb1687c8f07403262dcdd765dba5
-- 2026-11-30 [llama.cpp release] b12870 https://github.com/ggml-org/llama.cpp/releases/tag/b12870
-
-## ALREADY SEEN
-- 2026-11-30 [llama.cpp/src] model: add get_yarn_attn_factor (#33314) https://github.com/ggml-org/llama.cpp/commit/a346a49f8880f3a29f9ba18b0fe9a55ecce58976
-- 2026-11-30 [llama.cpp/src] llama: Fix the Clef-Flash model loading crash on arm cpus (#32962) https://github.com/ggml-org/llama.cpp/commit/49f972e13961cddbe7d0545945267574a4bc1a04
-- 2026-11-30 [llama.cpp/src] ggml : clean up FA bias API (#33178) https://github.com/ggml-org/llama.cpp/commit/aa631e031e8043809cc9e79ad0a1488dcd80c4db
-- 2026-11-30 [llama.cpp/ggml/src/ggml-sycl] sycl: convert f32 to f8_e4m3 without frexpf in device code (#33035) https://github.com/ggml-org/llama.cpp/commit/bf062c60187c94a50aa292ed79fda3e1f0e03ab1
-- 2026-11-30 [llama.cpp/ggml/src/ggml-sycl] sycl : fix batched f16 mul_mat with broadcast batches and strided src1 (#33214) https://github.com/ggml-org/llama.cpp/commit/9bb00f98c4846f1a2841a61b2096c215889129fa
-- 2026-11-30 [llama.cpp/ggml/src/ggml-sycl] ggml : clean up FA bias API (#33178) https://github.com/ggml-org/llama.cpp/commit/aa631e031e8043809cc9e79ad0a1488dcd80c4db
-- 2026-11-30 [llama.cpp/common] common : share the kv arg parser with llama-bench (#32831) https://github.com/ggml-org/llama.cpp/commit/9fcc40d3d4c42d8187e567243f840899985929e0
-- 2026-11-30 [llama.cpp/common] common : fix Qwen3-ASR transcription context placement (#33075) (#33135) https://github.com/ggml-org/llama.cpp/commit/2924a0e26b10f75e3f970443d5fca204cea4cae1
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] server: tolerate whitespace-only checkpoint divergence (#3038) https://github.com/ikawrakow/ik_llama.cpp/commit/cf1d7333b442c35c2c471e0fcd0fac7d9cabedc5
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] reuse target window feature for dflash/dspark (#3046) https://github.com/ikawrakow/ik_llama.cpp/commit/04cadf1200cbac4ad6a3b19f3984ac83ea05d057
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] moe-cache: fix lookup for small batches (#3030) https://github.com/ikawrakow/ik_llama.cpp/commit/81c6162927ee18b1ae51044270ce5a2c94d1c90b
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] moe-cache: add situ support for cpu misses (#3037) https://github.com/ikawrakow/ik_llama.cpp/commit/bd88eafe4ecb6bcafaad29d6e6c2b5f2e98c751a
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] iqk: fix GCC 16 aarch64 build warnings (#3032) https://github.com/ikawrakow/ik_llama.cpp/commit/ec3e2ad689fa30080891f2f546d20cef0240790e
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] iqk: NEON kernels for MXFP4_R8 and Q2_0_R8 (#3049) https://github.com/ikawrakow/ik_llama.cpp/commit/bbdab7fe909dab2b4a508e228a11e649daf058ea
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] fix(gemma4): non-causal vision with compacted SWA cache (#3034) https://github.com/ikawrakow/ik_llama.cpp/commit/87d6c791c1628c43be52121c75db2685a7d4babe
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] common : translate unanchored JSON schema patterns to search rules (#3035) https://github.com/ikawrakow/ik_llama.cpp/commit/a0f285fb92b62591ec0f7d00c4db0e0153478cae
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] Q3_K_R4 Cuda kernel for -RTR (#3023) https://github.com/ikawrakow/ik_llama.cpp/commit/2491afed0e6619ee23bdf6f55816512ab87d82a7
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] MXFP4_R8 CUDA kernel for -RTR repacking. (#3027) https://github.com/ikawrakow/ik_llama.cpp/commit/d79124f516dc570791f5be315f3c45ef7919a68d
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] CUDA concatenations (#3048) https://github.com/ikawrakow/ik_llama.cpp/commit/313297c51492c9357b5cbadab1f9e8522632a290
-- 2026-11-30 [engine ikawrakow/ik_llama.cpp] CUDA FA: stage q8_0/q4_0 KV tiles in 2-8 row MMA batches (#3051) https://github.com/ikawrakow/ik_llama.cpp/commit/63e7c70ee79c2c2e2e08715a5db5f8e519c4a258
 
