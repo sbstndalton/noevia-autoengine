@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "schema": "noevia-autoengine/llama-pin@1",
+  "pinnedAt": "2026-12-03T06:18:06Z",
+  "status": "live-observed",
+  "note": "AE-1 pin of the llama.cpp engine that MS02 serves today. Read-only observation of the running container; nothing was rebuilt or restarted. PR5 (dual-B50 lanes) extends lanes[] with url/modelsIni/residentPreset and re-verifies api[] behaviour.",
+  "engineTag": "autoengine-llama:5f60181-inkling2-g",
+  "imageId": "sha256:68d4c46194705b31e802906ab746ec0694ddcb37c2fa32fe967219d4ee2fdda7",
+  "imageCreated": "2026-11-27T23:15:43Z",
+  "engineCommit": "5f60181e093295a22efef76933f46f8f887f0aa1",
+  "repo": "https://github.com/sbstndalton/noevia-autoengine",
+  "fork": {
+    "tree": "engine/llama",
+    "kind": "combo llama.cpp tree with ported upstream PRs and B50 SYCL changes (MIT)",
+    "upstream": "https://github.com/ggml-org/llama.cpp",
+    "backend": "SYCL",
+    "compiler": "IntelLLVM 2026.1.1",
+    "versionString": "0.9.0-dev (build 0, commit unknown)"
+  },
+  "build": {
+    "executables": {
+      "commit": "5f60181e093295a22efef76933f46f8f887f0aa1",
+      "ref": "master",
+      "subject": "Merge r1-flagsweep-27b: R1-PROFILE (27B + Flash-Next op profiles) and r1prof driver",
+      "image": "autoengine-llama:5f60181-master",
+      "imageId": "sha256:c851866569a380f29e715d398bc413fff59dc7c0c38622b0a4c3ccbd449c18a2",
+      "builtAt": "2026-11-15T00:17Z",
+      "script": "engine/build-live-image.sh",
+      "files": [
+        "/app/llama-server",
+        "/app/llama-bench",
+        "/app/libb50link.so",
+        "/app/libcachectl.so",
+        "/app/libggml.so.0.29.0"
+      ]
+    },
+    "overlay": {
+      "commit": "a31bd4a97ca989f2273e40a46a783aee9071b582",
+      "ref": "inkling2-b50",
+      "subject": "inkling2-g: zero-copy b50link direct-add allreduce (F32/BF16/F16) + subgroup-16 F32 thin-matrix MMV (all default OFF)",
+      "builtAt": "2026-11-27T23:15:40Z",
+      "evidence": "ladder/newmodels2/speed-ideas/RESULT-2gpu-and-stepB.md (clean overlay on 5f60181-master)",
+      "files": [
+        "/app/libggml-base.so.0.29.0",
+        "/app/libggml-cpu.so.0.29.0",
+        "/app/libggml-sycl.so.0.29.0",
+        "/app/libllama.so.0.9.0",
+        "/app/libllama-common.so.0.9.0",
+        "/app/libllama-server-impl.so",
+        "/app/libmtmd.so.0.9.0"
+      ]
+    },
+    "baseImage": {
+      "ref": "llama-sycl:459ab1cd-combo-b50",
+      "inheritedLabels": {
+        "b50.commit": "59945a57a9812d6d987e386ad58f7cfc058f4b62",
+        "b50.source": "wt-combo",
+        "org.opencontainers.image.revision": "c7fc5094179bf8a9c73c18593db714f8da41a402",
+        "org.opencontainers.image.version": "b11804"
+      },
+      "note": "These labels are inherited from the base runtime image. They do not describe the binaries above; engineCommit and build.* do."
+    }
+  },
+  "sha256": {
+    "/app/llama-server": "95cb35fc61d693ea4d2ea9c3095df192243348eead94605163e398cb2c66a640",
+    "/app/libggml-sycl.so.0.29.0": "0b91c5d3015498705359fe54a372cccf3ee65e74ee4e0cc6259f6aa8a48acf5d",
+    "/app/libggml-base.so.0.29.0": "bbdf11df515e3697eea7e3aacf75760bfb6fe24e3f92375b459f23cbc8a07d69",
+    "/app/libggml-cpu.so.0.29.0": "d6ae1e29c842b7dc2cb5b40b3bcff361372ac0aaca630543977d6b804da46e24",
+    "/app/libllama.so.0.9.0": "4e86442df171ba54b5b33182c9f29a3fa78145d01f39d1d0b2abb912856e9f20",
+    "/app/libllama-common.so.0.9.0": "063c72a3c279927afb0b29e37a9aa15c39cd1ddf6b84dd6382c00e0ecbee8218",
+    "/app/libllama-server-impl.so": "694ad0feb859aa4ae0323bd303cdcccce6910460bcfdba2940ec85a8f960c225",
+    "/app/libmtmd.so.0.9.0": "c028b109260f821df95d635665b454e16a8237bb493b57c03c92a8f31c35f8a5",
+    "/app/libb50link.so": "6cd7e906f8efff6fe470712788995c2dc425f6bfebf671e0b6f7ef00f9bc490c",
+    "/app/libcachectl.so": "1f5428e60a8ad7b3960168aeb4c76ed2628bb08629599affdb0768c95e900738"
+  },
+  "api": {
+    "load": "/models/load",
+    "unload": "/models/unload",
+    "list": "/models",
+    "verified": "route strings present in /app/libllama-server-impl.so",
+    "behaviourVerified": false
+  },
+  "vramCapMiB": 15500,
+  "topology": {
+    "mode": "single-container",
+    "container": "noevia-inference-llama-1",
+    "compose": "/srv/noevia-inference/compose.b50.yaml",
+    "composeSha256": "0686c3131b3730cab37d97e6a9159d5d4533bd1f7a97df51d370d7bc1a005cff",
+    "modelsIni": "/config/models.ini",
+    "modelsIniHost": "/srv/noevia-models/config/llamacpp/models.ini",
+    "modelsIniLiveSha256": "090cb9a1510f71849f96cc9170b68c9fbbc1264942cd2547099163602c6a293b",
+    "modelsIniTemplate": "engine/config/models.ini",
+    "modelsMax": 1,
+    "containerEnv": {
+      "SYCL_ENABLE_DEFAULT_CONTEXTS": "0",
+      "GGML_SYCL_B50LINK": "3",
+      "GGML_SYCL_DEV2DEV_MEMCPY": "2",
+      "GGML_SYCL_XCHG_CHUNKS": "4",
+      "GGML_SYCL_DNN_DETERMINISTIC": "1",
+      "GGML_SYCL_ZERO_PADDING_KERNEL": "1",
+      "LLAMA_KV_HOST_LAYERS": "0"
+    },
+    "syclOrder": "assumed PCI bus order inside the container (0000:04:00.0 -> SYCL0, 0000:08:00.0 -> SYCL1); PR5 Gate B confirms with xe fdinfo drm-pdev before a lane goes live"
+  },
+  "lanes": [
+    {
+      "lane": "gpu0",
+      "kind": "gpu",
+      "syclIndex": 0,
+      "render": "/dev/dri/renderD128",
+      "pci": "0000:04:00.0",
+      "label": "GPU0 · PCIe 5 x8",
+      "physicalMiB": 16303
+    },
+    {
+      "lane": "gpu1",
+      "kind": "gpu",
+      "syclIndex": 1,
+      "render": "/dev/dri/renderD129",
+      "pci": "0000:08:00.0",
+      "label": "GPU1 · PCIe 4 x4",
+      "physicalMiB": 16303
+    },
+    {
+      "lane": "cpu",
+      "kind": "cpu"
+    }
+  ],
+  "verification": {
+    "method": "read-only: docker image inspect, docker exec sha256sum / llama-server --version / grep on /app, git log in ~/noevia-work/autoengine",
+    "check": "python3 engine/check-ae1-config.py",
+    "liveCheck": "python3 engine/check-ae1-config.py --verify-image (docker image inspect only; no container start, no GPU)"
+  }
+}
