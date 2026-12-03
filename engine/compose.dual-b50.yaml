@@ -6,8 +6,9 @@
 # The public :18000 stays with the lane router (PR2); lane ports bind to loopback only.
 # Container env: the same 7 vars as live compose.b50.yaml on every lane (Gate A parity; B50LINK/DEV2DEV are inert on one card).
 # Ports and the config dir are env-overridable so --staging runs on 18084-18087 with its own config dir (LLAMA_PIN.json staging{}).
-# mem_limit sum (12 + 12 + 32 + 8 = 64 GiB) stays within the MS02 host budget (pin compose.memLimitBudgetGiB); the box
-# lane only loads under the lease with gpu0 and gpu1 drained (limits are caps, not reservations).
+# mem_limit sum (10 + 10 + 28 + 8 = 56 GiB) stays within the MS02 host budget (pin compose.memLimitBudgetGiB = 56, at
+# least 8 GiB below the 64 GiB host RAM for the host and the other MS02 services); the box lane only loads under the
+# lease with gpu0 and gpu1 drained (limits are caps, not reservations).
 # Check: python3 engine/check-ae2-lanes.py
 services:
   # GPU0 only (PCIe 5 x8). Resident code_rag.
@@ -42,8 +43,8 @@ services:
       GGML_SYCL_ZERO_PADDING_KERNEL: "1"
       LLAMA_KV_HOST_LAYERS: "0"
     tmpfs: ["/tmp:size=256m,mode=1777"]
-    mem_limit: 12g
-    memswap_limit: 12g
+    mem_limit: 10g
+    memswap_limit: 10g
     cpus: 16.0
     healthcheck:
       test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
@@ -84,8 +85,8 @@ services:
       GGML_SYCL_ZERO_PADDING_KERNEL: "1"
       LLAMA_KV_HOST_LAYERS: "0"
     tmpfs: ["/tmp:size=256m,mode=1777"]
-    mem_limit: 12g
-    memswap_limit: 12g
+    mem_limit: 10g
+    memswap_limit: 10g
     cpus: 16.0
     healthcheck:
       test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
@@ -129,8 +130,8 @@ services:
       GGML_SYCL_ZERO_PADDING_KERNEL: "1"
       LLAMA_KV_HOST_LAYERS: "0"
     tmpfs: ["/tmp:size=256m,mode=1777"]
-    mem_limit: 32g
-    memswap_limit: 32g
+    mem_limit: 28g
+    memswap_limit: 28g
     cpus: 16.0
     healthcheck:
       test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]

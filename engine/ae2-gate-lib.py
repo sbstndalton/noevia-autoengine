@@ -13,7 +13,11 @@ Subcommands (all read LLAMA_PIN.json; none of them names a model, presets come f
                     any failure after the stop (error, unhealthy lane, signal) rolls back by itself
   rollback          stop the lanes, snapshot then restore compose.b50.yaml + models.ini from the newest backup, start the
                     single container; refuses (changing nothing) when the backup it needs is missing or wrong
-  recover           after an abnormal promote exit: roll back if the newest backup's state says the stop had begun
+  recover           after an abnormal promote exit: roll back if the run's state says the stop had begun. With --run-id it
+                    reads only that run's backup dir (the shell passes the id it gave promote); without, the newest run dir
+                    (state.json is written before anything else, so an incomplete newer run never falls back to an older one)
+Exit codes of promote: 0 promoted, 3 blackout before the stop, 4 failed after the stop and rolled back, 5 rollback failed
+  (ALERT), 6 refused before the stop (nothing stopped). 1 only ever means an uncaught crash: the shell then runs recover.
 Guards (re-checked before every staging/promote phase, not only at start):
   blackout          the UTC window from the pin. The clock is the system clock; AE_NOW_UTC is honoured only with
                     --allow-test-clock, and staging-run/promote refuse to run at all while a test clock is in use.
@@ -22,7 +26,9 @@ Guards (re-checked before every staging/promote phase, not only at start):
   live idle         (staging) the live container's state and xe fdinfo must be readable and every card under
                     staging.liveVramMaxMiB; unreadable = refuse (fail-closed).
   model-loader      (promote) pin modelLoader.container must be stopped, paused or repointed away from the single
-                    container; unreadable = refuse.
+                    container (its name, compose service name or container id in any targetsEnv value counts as a hit);
+                    unreadable = refuse.
+  phase budget      a phase whose worst case (its own wait timeouts) does not fit before the blackout starts is refused.
 Docker is called only by staging-run, staging-down, promote, rollback and recover, through $AE_DOCKER (default: docker).
 """
 import argparse, concurrent.futures as cf, datetime as dt, hashlib, json, os, re, shutil, signal, subprocess, sys, time
@@ -42,11 +48,45 @@ FDINFO_SH = 'for f in /proc/[0-9]*/fdinfo/*; do cat "$f" 2>/dev/null; echo; done
 RELOAD_MIN_SEC = 30          # a reload timeout at or below this is not a realistic two-resident reload budget
 ROUTING_MIN_AGREEMENT = 0.95  # slot agreement the PR2 routing eval must report
 ROUTING_MAX_EVICTIONS = 1     # evictions per 50 prompts
-PROMOTE_RC = {"ok": 0, "refused": 1, "blackout": 3, "rolled_back": 4, "rollback_failed": 5}
+# 1 is left to Python's own uncaught-exception exit so that it can only mean "crashed" (the shell then runs recover).
+PROMOTE_RC = {"ok": 0, "crashed": 1, "blackout": 3, "rolled_back": 4, "rollback_failed": 5, "refused": 6}
+RUN_ID_RE = re.compile(r"^\d{8}T\d{6}Z(?:-\d{1,10})?$")
+# Worst-case budgets (seconds) built from the waits the code itself uses; a phase that cannot finish before the
+# blackout starts is refused up front (N6) instead of overrunning it by one phase.
+COMPOSE_UP_SEC, HEALTH_WAIT_SEC, LOAD_WAIT_SEC, UNLOAD_WAIT_SEC, STOP_SEC, ROUND_SEC = 300, 300, 900, 120, 120, 120
+LOG_FILE = None  # promote/recover/staging also append every log line here, so the record survives a dead terminal
+
+
+def _stdout_dead():
+    """Point fd 1 at /dev/null after a failed write so later prints and the interpreter's exit flush cannot fail."""
+    try:
+        fd = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(fd, sys.stdout.fileno())
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def set_log_file(path):
+    global LOG_FILE
+    LOG_FILE = path
 
 
 def log(msg):
-    print(f"{dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {msg}", flush=True)
+    """Never raises: an SSH drop leaves stdout on a dead pty (EIO), a closed pipe gives EPIPE. Recovery must go on."""
+    line = f"{dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {msg}"
+    try:
+        print(line, flush=True)
+    except (OSError, ValueError):  # BrokenPipeError is an OSError; ValueError: stdout already closed
+        _stdout_dead()
+    if LOG_FILE:
+        try:
+            with open(LOG_FILE, "a") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
 
 
 def sha256_file(p):
@@ -124,8 +164,8 @@ def in_window(now_min, start, end):
 
 
 class Ctx:
-    def __init__(self, pin_path, root, clock=None, allow_test_clock=False, force=False):
-        self.pin_path, self.root = pin_path, root
+    def __init__(self, pin_path, root, clock=None, allow_test_clock=False, force=False, run_id=None):
+        self.pin_path, self.root, self.run_id = pin_path, root, run_id
         with open(pin_path) as f:
             self.pin = json.load(f)
         self.lanes = {l["lane"]: l for l in self.pin.get("lanes", []) if isinstance(l, dict) and "lane" in l}
@@ -162,10 +202,24 @@ class Ctx:
             return 3600
         return left
 
+    def phase_worst_sec(self, phase):
+        """Worst case of one phase, from the wait timeouts it uses (HTTP request timeouts are not counted)."""
+        rt, n = self.reload_timeout(), len(self.served())
+        drain = 2 * UNLOAD_WAIT_SEC
+        box = drain + LOAD_WAIT_SEC + UNLOAD_WAIT_SEC + rt
+        rollback = COMPOSE_UP_SEC + HEALTH_WAIT_SEC
+        lanes_up = COMPOSE_UP_SEC + HEALTH_WAIT_SEC * n
+        table = {"staging-preflight": 0, "staging-up": lanes_up, "gate-A": ROUND_SEC * n,
+                 "gate-A box": box + UNLOAD_WAIT_SEC, "gate-B": ROUND_SEC, "gate-B box": box, "gate-C": ROUND_SEC,
+                 "gate-C round": ROUND_SEC, "gate-C box cycle": box, "gate-D routing": 60,
+                 "promote-preflight": STOP_SEC + lanes_up + rollback, "promote-stop": STOP_SEC + lanes_up + rollback,
+                 "promote-up": lanes_up + rollback}
+        return table.get(re.sub(r"\s+\d+$", "", phase), 0)
+
     def guard(self, phase, lease=None, live=False, loader=False):
         """Re-checked before every staging/promote phase. Raises Blocked."""
         try:
-            inside, hhmm, _ = self.blackout_state()
+            inside, hhmm, left = self.blackout_state()
         except ClockError as e:
             raise Blocked("clock", f"{phase}: {e}") from None
         win = "-".join(self.pin["staging"]["blackoutUtc"])
@@ -173,6 +227,13 @@ class Ctx:
             if not self.force:
                 raise Blocked("blackout", f"{phase}: UTC {hhmm} is inside the blackout {win}Z")
             log(f"WARN: {phase}: UTC {hhmm} inside blackout {win}Z, continuing on --force-override-blocked")
+        else:
+            worst = self.phase_worst_sec(phase)
+            if worst > left:
+                if not self.force:
+                    raise Blocked("blackout", f"{phase}: worst case {worst} s does not fit in the {left} s left before "
+                                              f"the blackout {win}Z (UTC {hhmm})")
+                log(f"WARN: {phase}: worst case {worst} s > {left} s before the blackout, continuing on --force-override-blocked")
         if lease:
             self.require_lease(lease)
         if loader:
@@ -273,10 +334,17 @@ class Ctx:
         return env
 
     def reload_timeout(self):
-        v = os.environ.get("AE_RELOAD_TIMEOUT_SEC") or self.pin.get("restore", {}).get("reloadTimeoutSec", 120)
+        """Pin restore.reloadTimeoutSec. AE_RELOAD_TIMEOUT_SEC may only lower it: it is capped at the pin value (N4)."""
         try:
-            return int(v)
+            pinned = int(self.pin.get("restore", {}).get("reloadTimeoutSec", 120))
         except (TypeError, ValueError):
+            return 0
+        v = os.environ.get("AE_RELOAD_TIMEOUT_SEC")
+        if not v:
+            return pinned
+        try:
+            return min(int(v), pinned)
+        except ValueError:
             return 0
 
     # ---------------------------------------------------------------- docker
@@ -354,7 +422,18 @@ class Ctx:
         if not st.get("Running") and st.get("Status") in ("exited", "created", "dead"):
             return st.get("Status")
         env = dict(e.split("=", 1) for e in ((doc.get("Config") or {}).get("Env") or []) if "=" in e)
-        hits = [k for k in ml.get("targetsEnv") or [] if target in re.split(r"[,;\s:]+", env.get(k, ""))]
+        # The single container may be named by container name, compose service name (DNS on the compose network) or id.
+        ldoc, lr = self.inspect(target)
+        if ldoc is None and not re.search(r"no such (object|container)", lr.stderr or "", re.I):
+            raise Blocked("loader", f"cannot read the id of {target} (rc {lr.returncode}); refusing (fail-closed)")
+        live_id = str((ldoc or {}).get("Id") or "").lower()
+        names = {target, "/" + target, self.pin["rollback"]["service"]}
+
+        def is_target(tok):
+            return tok in names or (len(tok) >= 12 and bool(live_id) and re.fullmatch(r"[0-9a-f]+", tok.lower()) is not None
+                                    and live_id.startswith(tok.lower()))
+        hits = [k for k in ml.get("targetsEnv") or []
+                if any(is_target(t) for t in re.split(r"[,;\s:=/@]+", env.get(k, "")) if t)]
         if hits:
             raise Blocked("loader", f"{name} is {st.get('Status')} and still drives {target} via {hits}: pause it "
                                     f"(docker pause {name}) or repoint it at the lanes before promoting")
@@ -771,7 +850,11 @@ def staging_run(c, gate_dir):
                     shutil.copy2(os.path.join(live_cfg, v[len("/config/"):]), cfg)  # read-only copy of a live side file
     env = c.staging_env(cfg)
     proj = st["project"]
-    gates, containers, blocked = {}, {}, None
+    set_log_file(os.path.join(gate_dir, f"staging-{stamp}.log"))
+    gates, containers, blocked, interrupted, abnormal = {}, {}, None, None, True
+    # SIGTERM/SIGHUP/SIGINT (an SSH drop, systemd stop, Ctrl-C) raise Interrupted so the finally below always tears the
+    # staging lanes down; before AE-2c a signal ended Python without it and the lanes kept their VRAM next to live (N2).
+    old = _signals(_raise_interrupted)
     try:
         c.staging_guard("staging-up")
         c.dk("compose", "-p", proj, "-f", c.compose_tpl, "up", "-d", env=env)
@@ -786,15 +869,25 @@ def staging_run(c, gate_dir):
         gates["B"] = gate_b(c, containers)
         c.staging_guard("gate-C")
         gates["C"], gates["D"] = gate_c_d(c, env)
+        abnormal = False
     except Blocked as e:
         blocked = e
         gates["error"] = f"blocked ({e.kind}): {e}"
         log(f"ABORT: {e}; tearing staging down")
+    except Interrupted as e:
+        interrupted = e
+        gates["error"] = f"interrupted ({e})"
+        log(f"ABORT: interrupted ({e}); tearing staging down")
     except (RuntimeError, urllib.error.URLError, OSError, subprocess.TimeoutExpired) as e:
+        abnormal = False  # an ordinary gate failure: AE_KEEP_STAGING=1 may keep the lanes up for debugging
         gates.setdefault("error", str(e))
     finally:
-        if os.environ.get("AE_KEEP_STAGING") != "1" or blocked is not None:
-            c.dk("compose", "-p", proj, "-f", c.compose_tpl, "down", env=env, check=False)
+        _ignore_signals(old)  # a second signal must not cut the teardown short
+        try:
+            if os.environ.get("AE_KEEP_STAGING") != "1" or blocked is not None or abnormal:
+                c.dk("compose", "-p", proj, "-f", c.compose_tpl, "down", env=env, check=False)
+        finally:
+            _restore_signals(old)
     req = c.pin["gates"]["required"]
     passed = blocked is None and all((gates.get(g) or {}).get("status") == "pass" for g in req)
     routing = ((gates.get("D") or {}).get("routing") or {})
@@ -831,6 +924,11 @@ def receipt_verify(c, path):
         why.append("pin/compose/INI sha256 differ from the gated files")
     if "D" in c.pin["gates"]["required"] and not re.match(r"^[0-9a-f]{7,40}$", str((r.get("router") or {}).get("commit") or "")):
         why.append("no router commit bound to gate D")
+    if "D" in c.pin["gates"]["required"]:
+        rt = ((r.get("gates") or {}).get("D") or {}).get("reloadTimeoutSec")
+        pinned = c.pin.get("restore", {}).get("reloadTimeoutSec")
+        if not (isinstance(rt, int) and not isinstance(rt, bool) and isinstance(pinned, int) and RELOAD_MIN_SEC < rt <= pinned):
+            why.append(f"gate D reloadTimeoutSec {rt!r} is not within ({RELOAD_MIN_SEC}, pin {pinned}] s")
     if why:
         log("REFUSE: receipt " + path + ": " + "; ".join(why))
         return 1
@@ -880,11 +978,29 @@ def _restore_signals(old):
             pass
 
 
+def _ignore_signals(old):
+    for s in old:
+        try:
+            signal.signal(s, signal.SIG_IGN)
+        except (ValueError, OSError):
+            pass
+
+
 def _raise_interrupted(signum, _frame):
     raise Interrupted(f"signal {signum}")
 
 
+def _runs(rb):
+    """Promote run dirs (any content), oldest first; pre-rollback snapshots are not runs."""
+    root = rb["backupRoot"]
+    if not os.path.isdir(root):
+        return []
+    return sorted(d for d in os.listdir(root) if RUN_ID_RE.match(d) and os.path.isdir(os.path.join(root, d)))
+
+
 def promote(c):
+    """Exit codes: PROMOTE_RC. Every refusal before the stop returns 'refused' (6) or 'blackout' (3), so an exit 1 can
+    only be an uncaught crash, which the shell answers with `recover --run-id` (N1)."""
     rb, comp = c.pin["rollback"], c.pin["compose"]
     if c.unresolved():
         log(f"REFUSE: unresolved resident preset on {c.unresolved()}")
@@ -898,9 +1014,13 @@ def promote(c):
     except Blocked as e:
         log(f"REFUSE: {e}")
         return PROMOTE_RC["blackout"] if e.kind == "blackout" else PROMOTE_RC["refused"]
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = c.run_id or dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bdir = os.path.join(rb["backupRoot"], stamp)
     os.makedirs(bdir)
+    # state.json is the first file of the run (N3): recover bound to this run (or picking the newest run dir) reads
+    # "preparing" and does nothing, instead of falling back to an older run's state.json.
+    _state(bdir, "preparing")
+    set_log_file(os.path.join(bdir, "promote.log"))
     shutil.copy2(rb["compose"], bdir)
     shutil.copy2(rb["modelsIni"], bdir)
     manifest = {"createdAt": stamp, "composeFiles": rb["composeFiles"], "service": rb["service"], "project": comp["project"],
@@ -942,14 +1062,13 @@ def promote(c):
     except BaseException as e:  # noqa: B902 - any failure after the stop must bring the single container back
         if not began:
             log(f"REFUSE: {e}; nothing stopped, live {rb['container']} untouched")
-            _state(bdir, "refused", reason=str(e))
+            try:
+                _state(bdir, "refused", reason=str(e))
+            except OSError:
+                pass
             kind = getattr(e, "kind", None)
             return PROMOTE_RC["blackout"] if kind == "blackout" else PROMOTE_RC["refused"]
-        for s in old:
-            try:
-                signal.signal(s, signal.SIG_IGN)  # let the recovery finish
-            except (ValueError, OSError):
-                pass
+        _ignore_signals(old)  # let the recovery finish
         log(f"PROMOTE FAILED after stopping {rb['container']}: {type(e).__name__}: {e}; rolling back")
         return PROMOTE_RC["rolled_back"] if recover_live(c, bdir, str(e)) else PROMOTE_RC["rollback_failed"]
     finally:
@@ -969,7 +1088,10 @@ def recover_live(c, bdir, reason):
         except Exception as e2:
             log(f"ALERT: last-ditch start failed: {e2}")
             ok = False
-    _state(bdir, "rolled-back" if ok else "rollback-failed", reason=reason)
+    try:
+        _state(bdir, "rolled-back" if ok else "rollback-failed", reason=reason)
+    except OSError as e:  # e.g. ENOSPC: the container state matters more than the record
+        log(f"WARN: could not record the rollback state in {bdir}: {e}")
     if not ok:
         log(f"ALERT: {rb['container']} is not healthy after the auto-rollback; run --rollback --confirm and check by hand")
     return ok
@@ -1032,13 +1154,22 @@ def rollback(c, auto=False):
 
 
 def recover(c):
-    """Abnormal promote exit: roll back when the newest backup's state shows the stop had begun and was not resolved."""
+    """Abnormal promote exit: roll back when the run's state shows the stop had begun and was not resolved.
+    Bound to c.run_id when given (the shell passes the id it gave promote); otherwise the newest run dir, whatever it
+    holds, so an incomplete newer run never falls back to an older run's state.json (N3)."""
     rb = c.pin["rollback"]
-    dirs = _backups(rb)
-    if not dirs:
-        log("recover: no promote backup; nothing to do")
-        return 0
-    bdir = os.path.join(rb["backupRoot"], dirs[-1])
+    if c.run_id:
+        bdir = os.path.join(rb["backupRoot"], c.run_id)
+        if not os.path.isdir(bdir):
+            log(f"recover: run {c.run_id} made no backup dir; nothing was stopped, nothing to do")
+            return 0
+    else:
+        runs = _runs(rb)
+        if not runs:
+            log("recover: no promote run; nothing to do")
+            return 0
+        bdir = os.path.join(rb["backupRoot"], runs[-1])
+    set_log_file(os.path.join(bdir, "promote.log"))
     try:
         with open(os.path.join(bdir, "state.json")) as f:
             phase = json.load(f).get("phase")
@@ -1059,11 +1190,15 @@ def main(argv=None):
     ap.add_argument("--gate-dir", default=os.path.expanduser(os.environ.get("AE_GATE_DIR", "~/noevia-work/agents/gate/ae2-lanes")))
     ap.add_argument("--allow-test-clock", action="store_true", help="tests only: honour AE_NOW_UTC")
     ap.add_argument("--force-override-blocked", action="store_true", help="owner's word only: continue inside the blackout")
+    ap.add_argument("--run-id", help="promote/recover: the run's backup dir name (YYYYMMDDTHHMMSSZ[-N]); the shell sets it")
     ap.add_argument("cmd", choices=["blackout", "plan", "unresolved", "facade-ready", "receipt-verify", "staging-run",
                                     "staging-down", "promote", "rollback", "recover"])
     ap.add_argument("arg", nargs="?")
     a = ap.parse_args(argv)
-    c = Ctx(a.pin, a.root, allow_test_clock=a.allow_test_clock, force=a.force_override_blocked)
+    if a.run_id is not None and not RUN_ID_RE.match(a.run_id):
+        log(f"REFUSE: --run-id {a.run_id!r}: want YYYYMMDDTHHMMSSZ[-N]")
+        return 2
+    c = Ctx(a.pin, a.root, allow_test_clock=a.allow_test_clock, force=a.force_override_blocked, run_id=a.run_id)
     if a.cmd in ("staging-run", "promote") and c.test_clock_in_use():
         log(f"REFUSE: {a.cmd} uses the system clock only; unset AE_NOW_UTC and drop --allow-test-clock (tests only)")
         return 2
