@@ -203,7 +203,7 @@
     "residentPairAfterIdleSec": 600,
     "restoreDeadlineSec": 630,
     "reloadTimeoutSec": 120,
-    "note": "reloadTimeoutSec: Gate D requires both residents reported loaded by /models within this many seconds after a box lease (AE_RELOAD_TIMEOUT_SEC overrides; must be > 30). restoreDeadlineSec stays idle TTL + 30 s."
+    "note": "reloadTimeoutSec: Gate D requires both residents reported loaded by /models within this many seconds after a box lease (AE_RELOAD_TIMEOUT_SEC may only lower it, never past this value; receipt-verify refuses a gate D timeout above it; must be > 30). restoreDeadlineSec stays idle TTL + 30 s."
   },
   "jobs": {
     "image_gen": {
@@ -228,7 +228,7 @@
       "cpu": "AE_CPU_PORT"
     },
     "hostRamGiB": 64,
-    "memLimitBudgetGiB": 64
+    "memLimitBudgetGiB": 56
   },
   "staging": {
     "project": "noevia-ae2-staging",

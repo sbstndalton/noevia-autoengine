@@ -4,7 +4,8 @@
 #   --dry-run   (default) offline validation only: AE-1 + AE-2 checkers, derived lane INIs, the plan. No docker, no GPU,
 #               no network, no live file touched. Refuses --confirm, --receipt and --force-override-blocked.
 #   --staging   gates A-D on the staging project (LLAMA_PIN.json staging{}: ports 18084-18087, baseline :18088), then
-#               teardown and a receipt JSON in $AE_GATE_DIR. Before EVERY phase (preflight, up, each gate, each gate-C
+#               teardown and a receipt JSON in $AE_GATE_DIR. A signal tears the staging lanes down; any non-zero exit
+#               also runs staging-down from here (backup for a hard kill). Before EVERY phase (preflight, up, each gate, each gate-C
 #               round and box cycle, the routing eval) it re-checks the 07:20-09:30Z UTC blackout, the maintenance lease
 #               (pin maintenance.leaseFile, scope staging) and that the live engine is idle with readable xe fdinfo;
 #               anything unreadable refuses (fail-closed). Refuses while a resident preset is unresolved.
@@ -13,7 +14,10 @@
 #               lane INI sha256s (and a router commit for gate D), outside the blackout, with a promote-scope lease,
 #               model-loader paused/stopped/repointed, and only when pin facade.ready is true. Backs up compose.b50.yaml
 #               and models.ini first. Any failure after the single container is stopped (error, unhealthy lane, signal,
-#               blackout, model-loader restarting it) rolls back by itself; an abnormal exit runs the recovery handler.
+#               blackout, model-loader restarting it) rolls back by itself. Every other non-zero exit of the python
+#               promote (a crash is rc 1, death by signal is 128+N) runs `recover` bound to this run's backup dir, which
+#               rolls back only when that run's state.json says the stop had begun. Run it under setsid/systemd-run
+#               with a log file; promote also appends its log to <backup dir>/promote.log.
 #   --rollback --confirm
 #               stops the lane containers and restores the single container: snapshots the current compose.b50.yaml +
 #               models.ini, then restores them from the newest backup when they drifted. Refuses, changing nothing,
@@ -26,9 +30,11 @@
 #
 # Environment: AE_PIN, AE_GATE_DIR (default ~/noevia-work/agents/gate/ae2-lanes), AE_DOCKER (default docker),
 # AE_NOW_UTC (tests, with --allow-test-clock), AE_LIVE_COMPOSE (read-only env parity source), AE_BASELINE_URL,
-# AE_ROUTING_GATE_CMD (PR2 routing eval for gate D; must print a JSON verdict line), AE_RELOAD_TIMEOUT_SEC, AE_KEEP_STAGING=1.
-# Exit: 0 ok, 1 refused/failed, 2 usage, 3 blackout, 4 staging guard refused / promote failed and rolled back,
-#       5 promote failed and the auto-rollback did not bring the single container back healthy (ALERT).
+# AE_ROUTING_GATE_CMD (PR2 routing eval for gate D; must print a JSON verdict line), AE_RELOAD_TIMEOUT_SEC (may only lower
+# the pin's restore.reloadTimeoutSec), AE_KEEP_STAGING=1, AE_GATE_LIB (tests only: the gate library to run).
+# Exit: 0 ok, 1 refused/failed (or promote crashed and the recovery handler brought the single container back),
+#       2 usage, 3 blackout, 4 staging guard refused / promote failed and rolled back,
+#       5 promote failed and neither the auto-rollback nor the recovery handler brought the single container back (ALERT).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,15 +49,16 @@ CONFIRM=0
 RECEIPT=""
 TEST_CLOCK=0
 
-log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+# Never fails: after an SSH drop stdout is a dead pty (EIO) and set -e must not end the script before recovery runs.
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" 2>/dev/null || true; }
 die() { log "REFUSE: $1"; exit "${2:-1}"; }
-usage() { sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -euo pipefail/{/^#/p}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 set_mode() { [[ -z "$MODE" || "$MODE" == "$1" ]] || die "pick one of --dry-run / --staging / --promote / --rollback" 2; MODE="$1"; }
 lib() {
   local flags=()
   [[ "$TEST_CLOCK" == 1 ]] && flags+=(--allow-test-clock)
   [[ "$FORCE" == 1 ]] && flags+=(--force-override-blocked)
-  python3 "$HERE/ae2-gate-lib.py" --pin "$PIN" --root "$ROOT" --gate-dir "$AE_GATE_DIR" "${flags[@]}" "$@"
+  python3 "${AE_GATE_LIB:-$HERE/ae2-gate-lib.py}" --pin "$PIN" --root "$ROOT" --gate-dir "$AE_GATE_DIR" "${flags[@]}" "$@"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -123,7 +130,13 @@ case "$MODE" in
     lib unresolved || die "unresolved resident preset(s); set them in models.ini + LLAMA_PIN.json first"
     no_test_clock
     log "AE-2 staging: project $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["staging"]["project"])' "$PIN"), receipts in $AE_GATE_DIR"
+    # The python side turns SIGTERM/SIGHUP/SIGINT into a staging teardown; the shell waits for it, then makes sure.
+    trap 'log "signal received: waiting for staging-run to tear the staging lanes down"' INT TERM HUP
     rc=0; lib staging-run || rc=$?
+    if [[ "$rc" != 0 ]] && ! [[ "$rc" == 1 && "${AE_KEEP_STAGING:-}" == 1 ]]; then
+      log "staging-run ended with rc $rc: making sure the staging project is down"
+      lib staging-down || log "ALERT: staging-down failed (rc $?); run --rollback --staging"
+    fi
     exit "$rc"
     ;;
   promote)
@@ -135,20 +148,25 @@ case "$MODE" in
     lib facade-ready || die "the :18000 lane router (PR2) is not ready"
     no_test_clock
     # The python side turns SIGTERM/SIGHUP/SIGINT into its own rollback; the shell waits for it, then double-checks.
+    RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"  # the run's backup dir name; recover reads only this run's state
     trap 'log "signal received: waiting for promote to finish its own recovery"' INT TERM HUP
-    rc=0; lib promote || rc=$?
-    trap - INT TERM HUP
+    rc=0; lib --run-id "$RUN_ID" promote || rc=$?
     case "$rc" in
       0) ;;
-      1) die "promote refused before stopping the single container (nothing stopped)" 1 ;;
       3) die "UTC blackout: promote refused before stopping the single container" 3 ;;
+      6) die "promote refused before stopping the single container (nothing stopped)" 1 ;;
       4) log "promote failed; the auto-rollback restored the single container"; exit 4 ;;
       5) log "ALERT: promote failed and the auto-rollback did not bring the single container back healthy; run --rollback --confirm"; exit 5 ;;
-      *) log "promote ended abnormally (rc $rc): running the recovery handler"
-         rrc=0; lib recover || rrc=$?
-         [[ "$rrc" == 0 ]] || log "ALERT: recovery rc $rrc; run --rollback --confirm and check by hand"
-         exit 1 ;;
+      *) # 1 = uncaught crash, 128+N = killed by a signal, anything else unknown: recover is a no-op unless this run's
+         # state.json says the stop had begun (stopping/starting), so it is always safe to run.
+         log "promote ended abnormally (rc $rc): running the recovery handler for run $RUN_ID"
+         rrc=0; lib --run-id "$RUN_ID" recover || rrc=$?
+         if [[ "$rrc" != 0 ]]; then
+           log "ALERT: recovery rc $rrc; run --rollback --confirm and check by hand"; exit 5
+         fi
+         log "recovery handler done for run $RUN_ID"; exit 1 ;;
     esac
+    trap - INT TERM HUP
     ;;
   rollback)
     if [[ "$STAGING" == 1 ]]; then

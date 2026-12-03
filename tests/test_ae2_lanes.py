@@ -12,11 +12,14 @@ import io
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from unittest import mock
@@ -25,6 +28,7 @@ from urllib.parse import urlparse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "engine")
 SCRIPT = os.path.join(ENGINE, "autoengine-gate-and-promote.sh")
+SHIM = os.path.join(ROOT, "tests", "fake", "ae2_lib_shim.py")
 
 
 def _load(name, fname):
@@ -510,9 +514,7 @@ class Script(unittest.TestCase):
         ctx = gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT)
         receipt = os.path.join(self.tmp, "ok.json")
         with open(receipt, "w") as f:
-            json.dump({"schema": PIN["gates"]["receiptSchema"], "pass": True, "engineTag": PIN["engineTag"],
-                       "gates": {g: {"status": "pass"} for g in "ABCD"}, "shas": ctx.shas(),
-                       "router": {"commit": "0123abcd", "build": "test"}}, f)
+            json.dump(good_receipt(ctx), f)
         rc, out = self.run_script("--promote", "--receipt", receipt, "--confirm")
         self.assertEqual(rc, 1, out)
         self.assertIn("matches the current pin", out)
@@ -580,6 +582,7 @@ def fd_block(pci, cid, mib):
 
 
 IDLE_LIVE = fd_block(PCI0, 1, 200) + fd_block(PCI1, 2, 180)
+LIVE_ID = "3f9c2a7b11d4" + "0" * 52
 
 
 class FakeTime:
@@ -700,7 +703,7 @@ class FakeDocker:
             if name == LIVE:
                 if self.live_inspect_rc:
                     return self.live_inspect_rc, "", "permission denied"
-                return 0, json.dumps([{"State": self.live, "Config": {"Env": []}}]), ""
+                return 0, json.dumps([{"Id": LIVE_ID, "State": self.live, "Config": {"Env": []}}]), ""
             if name == LOADER:
                 if self.loader_inspect_rc:
                     return self.loader_inspect_rc, "", "error during connect"
@@ -728,36 +731,56 @@ class FakeDocker:
         return 0, "", ""
 
 
+def harness_pin(tmp, facade_ready=False):
+    """Temp pin: gpu1 resident filled from its INI data, rollback/config/backup/lease paths in tmp. No live path."""
+    p = copy.deepcopy(PIN)
+    L = {l["lane"]: l for l in p["lanes"]}
+    secs = gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT).ini_sections("gpu1")
+    L["gpu1"]["residentPreset"] = next(s[0] for s in secs if s[0] != "*")
+    cfg = os.path.join(tmp, "config")
+    os.makedirs(cfg)
+    for ln in ("gpu0", "gpu1", "box", "cpu"):
+        for _, _, keys in gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT).ini_sections(ln):
+            for v in keys.values():
+                if v.startswith("/config/"):
+                    write(os.path.join(cfg, v[len("/config/"):]), "stub\n")
+    live = os.path.join(tmp, "live")
+    os.makedirs(live)
+    compose_b50, models_ini = os.path.join(live, "compose.b50.yaml"), os.path.join(cfg, "models.ini")
+    write(compose_b50, "services: {llama: {}}\n")
+    write(models_ini, "version = 1\n[*]\n")
+    rb = p["rollback"]
+    rb.update(compose=compose_b50, composeFiles=[compose_b50], modelsIni=models_ini,
+              composeSha256=gl.sha256_file(compose_b50), modelsIniSha256=gl.sha256_file(models_ini),
+              backupRoot=os.path.join(tmp, "backups"))
+    p["compose"].update(configDir=cfg, liveTarget=os.path.join(live, "compose.dual-b50.yaml"))
+    lease = os.path.join(tmp, "lease.json")
+    p["maintenance"]["leaseFile"] = lease
+    p["facade"]["ready"] = facade_ready
+    pin_path = os.path.join(tmp, "pin.json")
+    write(pin_path, json.dumps(p, indent=2))
+    return pin_path, compose_b50, models_ini, lease
+
+
+def lease_doc(scopes=("staging", "promote"), until="2026-12-03T18:00:00Z", **over):
+    lease = {"schema": PIN["maintenance"]["leaseSchema"], "container": LIVE, "scopes": list(scopes), "until": until,
+             "by": "test"}
+    lease.update(over)
+    return lease
+
+
+def good_receipt(ctx):
+    return {"schema": PIN["gates"]["receiptSchema"], "pass": True, "engineTag": PIN["engineTag"],
+            "gates": {**{g: {"status": "pass"} for g in "ABC"}, "D": {"status": "pass", "reloadTimeoutSec": 120}},
+            "shas": ctx.shas(), "router": {"commit": "0123abcd", "build": "test"}}
+
+
 class Harness(unittest.TestCase):
     """Temp pin (gpu1 resident filled from its INI data, rollback/config/backup paths in a temp dir), fake docker + http + time."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="ae2b-")
-        p = copy.deepcopy(PIN)
-        L = {l["lane"]: l for l in p["lanes"]}
-        secs = gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT).ini_sections("gpu1")
-        L["gpu1"]["residentPreset"] = next(s[0] for s in secs if s[0] != "*")
-        cfg = os.path.join(self.tmp, "config")
-        os.makedirs(cfg)
-        for ln in ("gpu0", "gpu1", "box", "cpu"):
-            for _, _, keys in gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT).ini_sections(ln):
-                for v in keys.values():
-                    if v.startswith("/config/"):
-                        write(os.path.join(cfg, v[len("/config/"):]), "stub\n")
-        live = os.path.join(self.tmp, "live")
-        os.makedirs(live)
-        self.compose_b50, self.models_ini = os.path.join(live, "compose.b50.yaml"), os.path.join(cfg, "models.ini")
-        write(self.compose_b50, "services: {llama: {}}\n")
-        write(self.models_ini, "version = 1\n[*]\n")
-        rb = p["rollback"]
-        rb.update(compose=self.compose_b50, composeFiles=[self.compose_b50], modelsIni=self.models_ini,
-                  composeSha256=gl.sha256_file(self.compose_b50), modelsIniSha256=gl.sha256_file(self.models_ini),
-                  backupRoot=os.path.join(self.tmp, "backups"))
-        p["compose"].update(configDir=cfg, liveTarget=os.path.join(live, "compose.dual-b50.yaml"))
-        self.lease = os.path.join(self.tmp, "lease.json")
-        p["maintenance"]["leaseFile"] = self.lease
-        self.pin_path = os.path.join(self.tmp, "pin.json")
-        write(self.pin_path, json.dumps(p, indent=2))
+        self.pin_path, self.compose_b50, self.models_ini, self.lease = harness_pin(self.tmp)
         self.clock = Clock("12:00")
         self.write_lease()
         self.c = gl.Ctx(self.pin_path, ROOT, clock=self.clock)
@@ -784,13 +807,11 @@ class Harness(unittest.TestCase):
         self.redirect.__exit__(None, None, None)
         self.env.stop()
         gl.http, gl.time = self._http, self._time
+        gl.set_log_file(None)
         shutil.rmtree(self.tmp)
 
     def write_lease(self, scopes=("staging", "promote"), until="2026-12-03T18:00:00Z", **over):
-        lease = {"schema": PIN["maintenance"]["leaseSchema"], "container": LIVE, "scopes": list(scopes), "until": until,
-                 "by": "test"}
-        lease.update(over)
-        write(self.lease, json.dumps(lease))
+        write(self.lease, json.dumps(lease_doc(scopes, until, **over)))
 
     def receipt(self):
         files = sorted(f for f in os.listdir(self.gate_dir) if f.startswith("receipt-"))
@@ -959,7 +980,7 @@ class Staging(Harness):
         self.c = gl.Ctx(self.pin_path, ROOT, clock=self.clock)
         self.dk.c = self.c
         self.c.dk = self.dk
-        self.clock.set("23:40")
+        self.clock.set("20:00")
         self.write_lease(until="2026-12-04T06:00:00Z")
 
         def hook(method, b, path, model):
@@ -1099,10 +1120,10 @@ class Promote(Harness):
 
     def test_model_loader_guard_fails_closed(self):
         self.dk.loader.update(Status="running", Running=True, Paused=False)
-        self.assertEqual(self.promote(), 1)
+        self.assertEqual(self.promote(), 6)
         self.assertIn("still drives", self.out.getvalue())
         self.dk.loader_inspect_rc = 1
-        self.assertEqual(self.promote(), 1)
+        self.assertEqual(self.promote(), 6)
         self.assertIn("fail-closed", self.out.getvalue())
         self.assertFalse(any("stop" in a for a in self.dk.calls))
         self.assertFalse(os.path.isdir(os.path.join(self.tmp, "backups")))
@@ -1119,7 +1140,7 @@ class Promote(Harness):
 
     def test_promote_lease_and_blackout_refuse_before_stop(self):
         self.write_lease(scopes=["staging"])
-        self.assertEqual(self.promote(), 1)
+        self.assertEqual(self.promote(), 6)
         self.write_lease()
         self.clock.set("08:00")
         self.assertEqual(self.promote(), 3)
@@ -1180,8 +1201,8 @@ class Promote(Harness):
         self.assertTrue(self.dk.live["Running"])
 
     def test_receipt_binds_router_commit(self):
-        r = {"schema": PIN["gates"]["receiptSchema"], "pass": True, "engineTag": PIN["engineTag"],
-             "gates": {g: {"status": "pass"} for g in "ABCD"}, "shas": self.c.shas()}
+        r = good_receipt(self.c)
+        r.pop("router")
         path = os.path.join(self.tmp, "r.json")
         write(path, json.dumps(r))
         self.assertEqual(gl.receipt_verify(self.c, path), 1)
@@ -1198,13 +1219,20 @@ class HardeningChecks(unittest.TestCase):
         self.assertEqual(compose_fail(COMPOSE), [])
         d = copy.deepcopy(COMPOSE)
         d["services"]["llama-box"]["mem_limit"] = d["services"]["llama-box"]["memswap_limit"] = "40g"
-        self.assertTrue(any_match(compose_fail(d), r"mem_limit sum 72 GiB <= memLimitBudgetGiB 64"))
+        self.assertTrue(any_match(compose_fail(d), r"mem_limit sum 68 GiB <= memLimitBudgetGiB 56"))
         d = copy.deepcopy(COMPOSE)
         d["services"]["llama-cpu"]["memswap_limit"] = "16g"
         self.assertTrue(any_match(compose_fail(d), r"llama-cpu memswap_limit = mem_limit"))
-        p = copy.deepcopy(PIN)
-        p["compose"]["memLimitBudgetGiB"] = 96
-        self.assertTrue(any_match(pin_fail(p), r"memLimitBudgetGiB <= hostRamGiB"))
+        for budget in (96, 64, 57):  # never the whole host: at least 8 GiB stay with the host (N7)
+            p = copy.deepcopy(PIN)
+            p["compose"]["memLimitBudgetGiB"] = budget
+            self.assertTrue(any_match(pin_fail(p), r"memLimitBudgetGiB <= hostRamGiB - 8 GiB"), budget)
+
+    def test_committed_lane_caps_sum_to_56_of_64(self):
+        self.assertEqual(PIN["compose"]["hostRamGiB"], 64)
+        self.assertEqual(PIN["compose"]["memLimitBudgetGiB"], 56)
+        caps = {n: COMPOSE["services"][n]["mem_limit"] for n in ("llama-gpu0", "llama-gpu1", "llama-box", "llama-cpu")}
+        self.assertEqual(sum(int(v.rstrip("g")) for v in caps.values()), 56, caps)
 
     def test_pin_blackout_strict_and_reload_realistic(self):
         for bo in (["07:20", "24:00"], ["7:20", "09:30"], ["09:30", "09:30"]):
@@ -1223,6 +1251,340 @@ class HardeningChecks(unittest.TestCase):
         p = copy.deepcopy(PIN)
         p["modelLoader"]["targetsEnv"] = []
         self.assertTrue(any_match(pin_fail(p), r"modelLoader container"))
+
+
+# ------------------------------------------------------------------ AE-2c: Opus AE-2b delta findings N1-N7 (issue #6)
+
+class DeadStdout:
+    """stdout after an SSH drop: every write fails with EIO, like a hung-up pty."""
+
+    def write(self, _s):
+        raise OSError(5, "Input/output error")
+
+    def flush(self):
+        raise OSError(5, "Input/output error")
+
+
+class AE2cPromote(Harness):
+    def run_dirs(self):
+        root = os.path.join(self.tmp, "backups")
+        return sorted(d for d in os.listdir(root) if gl.RUN_ID_RE.match(d))
+
+    def phase(self, d):
+        return json.loads(read(os.path.join(self.tmp, "backups", d, "state.json")))["phase"]
+
+    # ---------------------------------------------------------------- N1
+    def test_refusals_are_rc6_so_rc1_only_means_crash(self):
+        self.assertEqual(gl.PROMOTE_RC["refused"], 6)
+        self.assertEqual(gl.PROMOTE_RC["crashed"], 1)
+        self.assertNotIn(1, [v for k, v in gl.PROMOTE_RC.items() if k != "crashed"])
+        self.dk.loader.update(Status="running", Running=True, Paused=False)
+        self.assertEqual(gl.promote(self.c), 6)  # pre-preflight refusal
+        self.dk.loader.update(Status="paused", Paused=True)
+        self.dk.rules.append((lambda a: a[:2] == ("inspect", LOADER) and self.run_dirs_exist(), (1, "", "error during connect")))
+        self.assertEqual(gl.promote(self.c), 6)  # refused at promote-stop, after the backup dir exists
+        self.assertEqual(self.phase(self.run_dirs()[-1]), "refused")
+        self.assertTrue(self.dk.live["Running"])
+
+    def run_dirs_exist(self):
+        return os.path.isdir(os.path.join(self.tmp, "backups"))
+
+    def test_eio_on_stdout_during_recovery_still_rolls_back(self):
+        """Opus N1 repro: lanes up fails, then stdout dies (SSH drop, EIO) right at 'PROMOTE FAILED'. Before AE-2c
+        log() raised OSError out of the handler, promote crashed with rc 1 and llama-1 stayed stopped."""
+        self.dk.rules.append((lambda a: "up" in a and "llama-gpu0" in a, (1, "", "port is already allocated")))
+        orig = gl.log
+
+        def dying_log(msg):
+            if "PROMOTE FAILED" in msg:
+                sys.stdout = DeadStdout()
+            orig(msg)
+        gl.log = dying_log
+        saved = sys.stdout
+        try:
+            rc = gl.promote(self.c)
+        finally:
+            gl.log, sys.stdout = orig, saved
+        self.assertEqual(rc, 4)
+        self.assertTrue(self.dk.live["Running"])
+        d = self.run_dirs()[-1]
+        self.assertEqual(self.phase(d), "rolled-back")
+        plog = read(os.path.join(self.tmp, "backups", d, "promote.log"))
+        self.assertIn("PROMOTE FAILED", plog)
+        self.assertIn("ROLLBACK done", plog)
+
+    def test_log_never_raises(self):
+        saved = sys.stdout
+        try:
+            for exc in (OSError(5, "EIO"), BrokenPipeError(32, "EPIPE"), ValueError("I/O operation on closed file")):
+                class Bad:
+                    def write(self, _s, e=exc):
+                        raise e
+
+                    def flush(self, e=exc):
+                        raise e
+                sys.stdout = Bad()
+                gl.log("still fine")
+        finally:
+            sys.stdout = saved
+
+    # ---------------------------------------------------------------- N3
+    def test_recover_is_bound_to_the_active_run(self):
+        self.assertEqual(gl.promote(self.c), 0)
+        old = self.run_dirs()[-1]
+        gl._state(os.path.join(self.tmp, "backups", old), "stopping")  # an older run left a stale state
+        newer = "20991231T235959Z-42"
+        os.makedirs(os.path.join(self.tmp, "backups", newer))  # a newer run died before writing anything else
+        self.dk.calls.clear()
+        self.assertEqual(gl.recover(self.c), 0)  # unbound: newest run dir wins, even without manifest/state
+        self.c.run_id = newer
+        self.assertEqual(gl.recover(self.c), 0)  # bound to the run that crashed
+        self.c.run_id = "20991231T235959Z-43"
+        self.assertEqual(gl.recover(self.c), 0)  # bound run never made a backup dir
+        self.assertEqual(self.dk.calls, [])
+        self.assertEqual(self.phase(old), "stopping")
+        self.c.run_id = old
+        self.dk.live.update(Status="exited", Running=False)
+        self.assertEqual(gl.recover(self.c), 0)  # bound to the run that really stopped llama-1: rolls back
+        self.assertTrue(self.dk.live["Running"])
+
+    def test_state_json_is_written_before_the_manifest(self):
+        seen = []
+        orig = gl._install
+
+        def spy(src, dst):
+            bd = self.run_dirs()[-1]
+            seen.append((self.phase(bd), os.path.exists(os.path.join(self.tmp, "backups", bd, "manifest.json"))))
+            return orig(src, dst)
+        gl._install = spy
+        try:
+            self.c.run_id = "20261203T120000Z-7"
+            self.assertEqual(gl.promote(self.c), 0)
+        finally:
+            gl._install = orig
+        self.assertEqual(seen[0], ("preparing", False))
+        self.assertEqual(self.run_dirs(), ["20261203T120000Z-7"])
+
+    def test_run_id_is_validated(self):
+        for bad in ("../x", "20261203", "20261203T120000Z-x", "a/b"):
+            self.assertEqual(gl.main(["--pin", self.pin_path, "--run-id", bad, "recover"]), 2, bad)
+
+    # ---------------------------------------------------------------- N4
+    def test_reload_timeout_env_only_lowers_the_pin(self):
+        for env, want in (("99999", 120), ("121", 120), ("60", 60), ("", 120), ("x", 0)):
+            with mock.patch.dict(os.environ, {"AE_RELOAD_TIMEOUT_SEC": env}):
+                self.assertEqual(self.c.reload_timeout(), want, env)
+
+    def test_receipt_reload_timeout_bound_to_pin(self):
+        path = os.path.join(self.tmp, "r.json")
+        for rt, ok in ((120, True), (60, True), (121, False), (99999, False), (30, False), (None, False), ("120", False)):
+            r = good_receipt(self.c)
+            r["gates"]["D"]["reloadTimeoutSec"] = rt
+            write(path, json.dumps(r))
+            self.assertEqual(gl.receipt_verify(self.c, path), 0 if ok else 1, rt)
+        self.assertIn("reloadTimeoutSec 121 is not within (30, pin 120]", self.out.getvalue())
+
+    # ---------------------------------------------------------------- N5
+    def test_model_loader_targeting_by_service_or_id_is_a_hit(self):
+        self.dk.loader.update(Status="running", Running=True, Paused=False)
+        for env in (["LLAMA_CONTAINERS=llama"], ["GPU_VRAM=llama:6"], ["LLAMA_CONTAINERS=http://llama:8080"],
+                    [f"LLAMA_CONTAINERS={LIVE_ID[:12]}"], [f"GPU_VRAM={LIVE_ID}:6"], [f"LLAMA_CONTAINERS=/{LIVE}"],
+                    [f"LLAMA_CONTAINERS=lane-router,{LIVE_ID[:16].upper()}"]):
+            self.dk.loader_env = env
+            with self.assertRaises(gl.Blocked, msg=env):
+                self.c.require_loader_quiesced()
+        for env in (["LLAMA_CONTAINERS=lane-router", "GPU_VRAM=lane-router:6"], ["LLAMA_CONTAINERS=llama-gpu0,llama-box"],
+                    [f"LLAMA_CONTAINERS={LIVE_ID[:8]}"], ["OTHER=llama"]):
+            self.dk.loader_env = env
+            self.assertEqual(self.c.require_loader_quiesced(), "repointed", env)
+
+    def test_model_loader_check_fails_closed_when_live_id_unreadable(self):
+        self.dk.loader.update(Status="running", Running=True, Paused=False)
+        self.dk.loader_env = ["LLAMA_CONTAINERS=lane-router"]
+        self.dk.live_inspect_rc = 1
+        with self.assertRaises(gl.Blocked):
+            self.c.require_loader_quiesced()
+        self.dk.rules.append((lambda a: a[:2] == ("inspect", LIVE), (1, "", "Error: No such object: x")))
+        self.assertEqual(self.c.require_loader_quiesced(), "repointed")
+
+    # ---------------------------------------------------------------- N6
+    def test_promote_refused_when_worst_case_does_not_fit(self):
+        self.clock.set("06:50")  # 30 min before the blackout; promote's worst case is longer
+        self.assertGreater(self.c.phase_worst_sec("promote-stop"), 30 * 60)
+        self.assertEqual(gl.promote(self.c), 3)
+        self.assertIn("worst case", self.out.getvalue())
+        self.assertFalse(any("stop" in a for a in self.dk.calls))
+        self.assertTrue(self.dk.live["Running"])
+
+
+class AE2cStaging(Harness):
+    # ---------------------------------------------------------------- N2
+    def test_signal_tears_staging_down(self):
+        bx = PIN["staging"]["lanes"]["box"]
+        for keep in ("0", "1"):
+            shutil.rmtree(self.gate_dir, ignore_errors=True)
+            self.dk.calls.clear()
+            fired = []
+
+            def hook(method, b, path, model):
+                if b == bx and path == "/models/load" and not fired:
+                    fired.append(1)
+                    os.kill(os.getpid(), signal.SIGTERM)
+            self.world.hooks[:] = [hook]
+            with mock.patch.dict(os.environ, {"AE_KEEP_STAGING": keep}):
+                rc = self.staging()
+            self.assertEqual(rc, 1, keep)
+            r = self.receipt()
+            self.assertFalse(r["pass"])
+            self.assertIn("interrupted", r["gates"]["error"])
+            j = self.dk.joined()
+            self.assertTrue(j[-1].startswith("compose -p noevia-ae2-staging") and j[-1].endswith("down"), j[-3:])
+            self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+            self.assertIs(signal.getsignal(signal.SIGHUP), signal.SIG_DFL)
+
+    # ---------------------------------------------------------------- N6
+    def test_staging_refused_when_up_does_not_fit(self):
+        self.clock.set("07:00")  # 20 min left; staging-up alone may take 300 s + 300 s per lane
+        self.assertEqual(self.staging(), 3)
+        self.assertIn("staging-up: worst case", self.out.getvalue())
+        self.assertFalse(any(a[0] == "compose" and "up" in a for a in self.dk.calls))
+
+    def test_box_cycle_refused_when_it_cannot_finish_before_blackout(self):
+        g0 = PIN["staging"]["lanes"]["gpu0"]
+
+        def hook(method, b, path, model):
+            if b == g0 and path == "/v1/chat/completions" and self.clock.now.hour == 12 and \
+                    any("guard gate-C round 11: ok" in x for x in self.out.getvalue().splitlines()):
+                self.clock.set("07:05")  # 15 min left: a round (120 s) fits, a box cycle does not
+        self.world.hooks.append(hook)
+        self.assertEqual(self.staging(), 3)
+        self.assertIn("gate-C box cycle 0: worst case", self.out.getvalue())
+        self.assertTrue(self.dk.joined()[-1].endswith("down"))
+
+    def test_force_skips_the_budget_with_a_warning(self):
+        self.clock.set("07:00")
+        self.c.force = True
+        self.c.guard("staging-up")
+        self.assertIn("continuing on --force-override-blocked", self.out.getvalue())
+
+
+class ShellRecovery(unittest.TestCase):
+    """The real shell + the real gate library (through tests/fake/ae2_lib_shim.py: harness pin, file-backed fake docker,
+    in-process fake HTTP, fixed 12:00 clock). Reproduces Opus N1/N2 at the process level."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ae2c-sh-")
+        self.pin_path, _, _, lease = harness_pin(self.tmp, facade_ready=True)
+        write(lease, json.dumps(lease_doc()))
+        self.state = os.path.join(self.tmp, "docker-state.json")
+        write(self.state, json.dumps({"live": {"Status": "running", "Running": True, "Paused": False, "Restarting": False},
+                                      "calls": [], "procs": []}))
+        self.receipt = os.path.join(self.tmp, "receipt.json")
+        write(self.receipt, json.dumps(good_receipt(gl.Ctx(self.pin_path, ROOT))))
+        self.backups = os.path.join(self.tmp, "backups")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def env(self, mode):
+        env = dict(os.environ, AE_GATE_LIB=SHIM, AE_SHIM_PIN=self.pin_path, AE_SHIM_STATE=self.state, AE_SHIM_MODE=mode,
+                   AE_GATE_DIR=os.path.join(self.tmp, "gate"), AE_LIVE_COMPOSE="/nonexistent", AE_DOCKER="/bin/false")
+        for k in ("AE_NOW_UTC", "AE_ROUTING_GATE_CMD", "AE_KEEP_STAGING", "AE_RELOAD_TIMEOUT_SEC", "AE_PIN"):
+            env.pop(k, None)
+        return env
+
+    def run_sh(self, mode, *args):
+        r = subprocess.run(["bash", SCRIPT, *args], capture_output=True, text=True, env=self.env(mode), timeout=300)
+        return r.returncode, r.stdout + r.stderr
+
+    def docker(self):
+        return json.loads(read(self.state))
+
+    def runs(self):
+        return sorted(d for d in os.listdir(self.backups) if gl.RUN_ID_RE.match(d))
+
+    def phase(self, d):
+        return json.loads(read(os.path.join(self.backups, d, "state.json")))["phase"]
+
+    def test_ssh_drop_eio_during_promote_brings_llama_back(self):
+        """The operator's SSH session drops while promote is starting the lanes: the pty dies (every write is EIO)
+        and the whole foreground process group gets SIGHUP. llama-1 must end up running again."""
+        master, slave = os.openpty()
+        p = subprocess.Popen(["bash", SCRIPT, "--promote", "--receipt", self.receipt, "--confirm"], stdin=slave,
+                             stdout=slave, stderr=slave, env=self.env("sshdrop"), start_new_session=True, close_fds=True)
+        os.close(slave)
+        out, closed, end = b"", False, time.time() + 240
+        while time.time() < end and p.poll() is None:
+            if not closed and os.path.exists(self.state + ".up"):
+                os.close(master)  # hang up the terminal: writes to it now fail with EIO
+                closed = True
+                write(self.state + ".closed", "")
+                continue
+            if closed:
+                time.sleep(0.05)
+                continue
+            r, _, _ = select.select([master], [], [], 0.1)
+            if r:
+                try:
+                    out += os.read(master, 65536)
+                except OSError:
+                    pass
+        rc = p.wait(timeout=60)
+        if not closed:
+            os.close(master)
+        self.assertTrue(closed, out.decode(errors="replace")[-2000:])
+        self.assertEqual(rc, 4, out.decode(errors="replace")[-2000:])
+        st = self.docker()
+        self.assertTrue(st["live"]["Running"], st["calls"])
+        self.assertTrue(st["calls"][-1].endswith("up -d llama"), st["calls"][-3:])
+        d = self.runs()[-1]
+        self.assertEqual(self.phase(d), "rolled-back")
+        plog = read(os.path.join(self.backups, d, "promote.log"))
+        self.assertIn("PROMOTE FAILED", plog)
+        self.assertIn("Interrupted", plog)
+
+    def test_crash_in_recovery_path_runs_recover(self):
+        rc, out = self.run_sh("crash-recovery", "--promote", "--receipt", self.receipt, "--confirm")
+        self.assertEqual(rc, 1, out[-2000:])
+        self.assertIn("promote ended abnormally (rc 1): running the recovery handler", out)
+        st = self.docker()
+        self.assertIn("recover", st["procs"])
+        self.assertTrue(st["live"]["Running"], st["calls"])
+        self.assertEqual(self.phase(self.runs()[-1]), "rolled-back")
+
+    def test_crash_before_manifest_never_uses_an_older_backup(self):
+        old = os.path.join(self.backups, "20261201T000000Z")
+        os.makedirs(old)
+        write(os.path.join(old, "manifest.json"), "{}")
+        write(os.path.join(old, "state.json"), json.dumps({"phase": "stopping"}))  # stale, from an earlier run
+        rc, out = self.run_sh("crash-before-manifest", "--promote", "--receipt", self.receipt, "--confirm")
+        self.assertEqual(rc, 1, out[-2000:])
+        self.assertIn("promote ended abnormally (rc 1): running the recovery handler", out)
+        self.assertIn("recovery handler done", out)
+        st = self.docker()
+        self.assertFalse([c for c in st["calls"] if c.startswith("compose")], st["calls"])
+        self.assertTrue(st["live"]["Running"])
+        self.assertEqual(self.phase("20261201T000000Z"), "stopping")
+        self.assertEqual(self.phase(self.runs()[-1]), "preparing")
+        self.assertIn("nothing to do", out)
+
+    def test_promote_refusal_skips_recover(self):
+        write(json.loads(read(self.pin_path))["maintenance"]["leaseFile"], json.dumps(lease_doc(scopes=["staging"])))
+        rc, out = self.run_sh("", "--promote", "--receipt", self.receipt, "--confirm")
+        self.assertEqual(rc, 1, out[-2000:])
+        self.assertIn("nothing stopped", out)
+        self.assertNotIn("recover", self.docker()["procs"])
+
+    def test_staging_hard_kill_tears_down_from_the_shell(self):
+        rc, out = self.run_sh("staging-kill", "--staging")
+        self.assertEqual(rc, 137, out[-2000:])
+        st = self.docker()
+        downs = [(p, c) for p, c in zip(st["procs"], st["calls"]) if c.endswith(" down")]
+        self.assertEqual(downs and downs[-1][0], "staging-down", downs)
+        self.assertIn("noevia-ae2-staging", downs[-1][1])
+        self.assertNotIn(" -v", downs[-1][1])
+        self.assertTrue(any(c.endswith(" up -d") and "noevia-ae2-staging" in c for c in st["calls"]), st["calls"])
+        self.assertIn("making sure the staging project is down", out)
 
 
 # ------------------------------------------------------------------ zero model names in code

@@ -16,7 +16,7 @@ Checks
            cpu = none); ports bound to 127.0.0.1 with the pin's default port; the identical 7 container env
            vars (pin topology.containerEnv, and the live compose.b50.yaml with --live-compose); healthcheck;
            read-only model, library and config mounts; memswap = mem_limit and the lane mem_limit sum within the pin's
-           host budget (compose.memLimitBudgetGiB <= hostRamGiB).
+           host budget (compose.memLimitBudgetGiB <= hostRamGiB - HOST_RESERVE_GIB, so the host keeps RAM of its own).
   ini      each lane file equals engine/derive-lane-inis.py output (so every key is copied from models.ini);
            placement per lane ([*] inherited): single card = split-mode none + container device index,
            box = multi-card split, cpu = device none / 0 GPU layers / projector on CPU; zero 4-bit KV
@@ -53,6 +53,7 @@ MODES = ("--dry-run", "--staging", "--promote", "--rollback", "--force-override-
 CLOCK_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 MEM_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([kmg])b?$", re.I)
 RELOAD_MIN_SEC = 30
+HOST_RESERVE_GIB = 8  # RAM the lane caps never claim: the host and the other MS02 services
 Q4_RAW = re.compile(r"^\s*(cache-type-[kv](-draft)?|ctk|ctv|ctkd|ctvd)\s*=\s*q4", re.I | re.M)
 
 
@@ -295,8 +296,8 @@ def check_pin(pin, root, rep):
         rep.check(re.match(r"^AE_[A-Z0-9_]+_PORT$", str(pe.get(ln, ""))) is not None, f"compose portEnv.{ln}")
     rep.check(len(set(pe.values())) == len(pe), "compose portEnv names unique")
     host, budget = comp.get("hostRamGiB"), comp.get("memLimitBudgetGiB")
-    rep.check(isinstance(host, int) and isinstance(budget, int) and 0 < budget <= host,
-              f"compose memLimitBudgetGiB <= hostRamGiB (got {budget}, {host})")
+    rep.check(isinstance(host, int) and isinstance(budget, int) and 0 < budget <= host - HOST_RESERVE_GIB,
+              f"compose memLimitBudgetGiB <= hostRamGiB - {HOST_RESERVE_GIB} GiB host reserve (got {budget}, {host})")
 
     st = pin.get("staging") or {}
     rep.check(bool(st.get("project")) and st.get("project") != comp.get("project"), "staging project differs from the live project")
