@@ -1,0 +1,179 @@
+# AE-2 dual-B50 per-card lanes (noevia-autoengine engine/compose.dual-b50.yaml). TEMPLATE: nothing here is live.
+# Installed only by engine/autoengine-gate-and-promote.sh --promote after gates A-D pass on staging; never applied by hand.
+# Replaces the single llama container (compose.b50.yaml, --models-max 1 over both cards) with one long-running
+# llama-server per lane, each in router mode with --models-max 1 on its own card. Swaps are the lane API's
+# /models/load + /models/unload (LLAMA_PIN.json api{}); containers are never stopped to swap.
+# The public :18000 stays with the lane router (PR2); lane ports bind to loopback only.
+# Container env: the same 7 vars as live compose.b50.yaml on every lane (Gate A parity; B50LINK/DEV2DEV are inert on one card).
+# Ports and the config dir are env-overridable so --staging runs on 18084-18087 with its own config dir (LLAMA_PIN.json staging{}).
+# Check: python3 engine/check-ae2-lanes.py
+services:
+  # GPU0 only (PCIe 5 x8). Resident code_rag.
+  llama-gpu0:
+    image: autoengine-llama:5f60181-inkling2-g
+    entrypoint: [/app/llama-server]
+    restart: unless-stopped
+    cgroup_parent: noevia-inference.slice
+    networks: [models]
+    command: [--models-preset, /config/models.gpu0.ini, --models-max, "1", --metrics, --host, 0.0.0.0, --port, "8080"]
+    ports: ["127.0.0.1:${AE_GPU0_PORT:-18100}:8080"]
+    volumes:
+      - /srv/noevia-models/models:/models:ro
+      - ${AE_CONFIG_DIR:-/srv/noevia-models/config/llamacpp}:/config:ro
+      - /srv/noevia-models/library:/library:ro
+      - /srv/noevia-models/cache:/cache
+    devices:
+      - source: /dev/dri/by-path/pci-0000:04:00.0-render
+        target: /dev/dri/renderD128
+        permissions: rwm
+    group_add: ["993"]
+    environment:
+      LLAMA_CACHE: /cache
+      XDG_CACHE_HOME: /tmp/cache
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      SYCL_ENABLE_DEFAULT_CONTEXTS: "0"
+      GGML_SYCL_B50LINK: "3"
+      GGML_SYCL_DEV2DEV_MEMCPY: "2"
+      GGML_SYCL_XCHG_CHUNKS: "4"
+      GGML_SYCL_DNN_DETERMINISTIC: "1"
+      GGML_SYCL_ZERO_PADDING_KERNEL: "1"
+      LLAMA_KV_HOST_LAYERS: "0"
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 16g
+    memswap_limit: 16g
+    cpus: 16.0
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+  # GPU1 only (PCIe 4 x4). Resident fast_worker; image_gen/design_3d jobs displace it.
+  llama-gpu1:
+    image: autoengine-llama:5f60181-inkling2-g
+    entrypoint: [/app/llama-server]
+    restart: unless-stopped
+    cgroup_parent: noevia-inference.slice
+    networks: [models]
+    command: [--models-preset, /config/models.gpu1.ini, --models-max, "1", --metrics, --host, 0.0.0.0, --port, "8080"]
+    ports: ["127.0.0.1:${AE_GPU1_PORT:-18101}:8080"]
+    volumes:
+      - /srv/noevia-models/models:/models:ro
+      - ${AE_CONFIG_DIR:-/srv/noevia-models/config/llamacpp}:/config:ro
+      - /srv/noevia-models/library:/library:ro
+      - /srv/noevia-models/cache:/cache
+    devices:
+      - source: /dev/dri/by-path/pci-0000:08:00.0-render
+        target: /dev/dri/renderD129
+        permissions: rwm
+    group_add: ["993"]
+    environment:
+      LLAMA_CACHE: /cache
+      XDG_CACHE_HOME: /tmp/cache
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      SYCL_ENABLE_DEFAULT_CONTEXTS: "0"
+      GGML_SYCL_B50LINK: "3"
+      GGML_SYCL_DEV2DEV_MEMCPY: "2"
+      GGML_SYCL_XCHG_CHUNKS: "4"
+      GGML_SYCL_DNN_DETERMINISTIC: "1"
+      GGML_SYCL_ZERO_PADDING_KERNEL: "1"
+      LLAMA_KV_HOST_LAYERS: "0"
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 16g
+    memswap_limit: 16g
+    cpus: 16.0
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+  # Both cards, idle at boot (no preset loaded, ~0 VRAM). Loads only under the box lease: gpu0 and gpu1 drained first.
+  llama-box:
+    image: autoengine-llama:5f60181-inkling2-g
+    entrypoint: [/app/llama-server]
+    restart: unless-stopped
+    cgroup_parent: noevia-inference.slice
+    networks: [models]
+    command: [--models-preset, /config/models.box.ini, --models-max, "1", --metrics, --host, 0.0.0.0, --port, "8080"]
+    ports: ["127.0.0.1:${AE_BOX_PORT:-18102}:8080"]
+    volumes:
+      - /srv/noevia-models/models:/models:ro
+      - ${AE_CONFIG_DIR:-/srv/noevia-models/config/llamacpp}:/config:ro
+      - /srv/noevia-models/library:/library:ro
+      - /srv/noevia-models/cache:/cache
+    devices:
+      - source: /dev/dri/by-path/pci-0000:04:00.0-render
+        target: /dev/dri/renderD128
+        permissions: rwm
+      - source: /dev/dri/by-path/pci-0000:08:00.0-render
+        target: /dev/dri/renderD129
+        permissions: rwm
+    group_add: ["993"]
+    environment:
+      LLAMA_CACHE: /cache
+      XDG_CACHE_HOME: /tmp/cache
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      SYCL_ENABLE_DEFAULT_CONTEXTS: "0"
+      GGML_SYCL_B50LINK: "3"
+      GGML_SYCL_DEV2DEV_MEMCPY: "2"
+      GGML_SYCL_XCHG_CHUNKS: "4"
+      GGML_SYCL_DNN_DETERMINISTIC: "1"
+      GGML_SYCL_ZERO_PADDING_KERNEL: "1"
+      LLAMA_KV_HOST_LAYERS: "0"
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 40g
+    memswap_limit: 40g
+    cpus: 16.0
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+  # No GPU device. Resident retrieval (device none, 0 GPU layers, projector on CPU).
+  llama-cpu:
+    image: autoengine-llama:5f60181-inkling2-g
+    entrypoint: [/app/llama-server]
+    restart: unless-stopped
+    cgroup_parent: noevia-inference.slice
+    networks: [models]
+    command: [--models-preset, /config/models.cpu.ini, --models-max, "1", --metrics, --host, 0.0.0.0, --port, "8080"]
+    ports: ["127.0.0.1:${AE_CPU_PORT:-18104}:8080"]
+    volumes:
+      - /srv/noevia-models/models:/models:ro
+      - ${AE_CONFIG_DIR:-/srv/noevia-models/config/llamacpp}:/config:ro
+      - /srv/noevia-models/library:/library:ro
+      - /srv/noevia-models/cache:/cache
+    devices: []
+    environment:
+      LLAMA_CACHE: /cache
+      XDG_CACHE_HOME: /tmp/cache
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      SYCL_ENABLE_DEFAULT_CONTEXTS: "0"
+      GGML_SYCL_B50LINK: "3"
+      GGML_SYCL_DEV2DEV_MEMCPY: "2"
+      GGML_SYCL_XCHG_CHUNKS: "4"
+      GGML_SYCL_DNN_DETERMINISTIC: "1"
+      GGML_SYCL_ZERO_PADDING_KERNEL: "1"
+      LLAMA_KV_HOST_LAYERS: "0"
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    mem_limit: 8g
+    memswap_limit: 8g
+    cpus: 16.0
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:8080/health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+
+networks:
+  models: {}
