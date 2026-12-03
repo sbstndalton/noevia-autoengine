@@ -201,7 +201,9 @@
   ],
   "restore": {
     "residentPairAfterIdleSec": 600,
-    "restoreDeadlineSec": 630
+    "restoreDeadlineSec": 630,
+    "reloadTimeoutSec": 120,
+    "note": "reloadTimeoutSec: Gate D requires both residents reported loaded by /models within this many seconds after a box lease (AE_RELOAD_TIMEOUT_SEC overrides; must be > 30). restoreDeadlineSec stays idle TTL + 30 s."
   },
   "jobs": {
     "image_gen": {
@@ -224,7 +226,9 @@
       "gpu1": "AE_GPU1_PORT",
       "box": "AE_BOX_PORT",
       "cpu": "AE_CPU_PORT"
-    }
+    },
+    "hostRamGiB": 64,
+    "memLimitBudgetGiB": 64
   },
   "staging": {
     "project": "noevia-ae2-staging",
@@ -248,6 +252,19 @@
     "owner": "PR2 Rust lane router (noevia-rs feat/slot-router-lanes)",
     "ready": false,
     "note": "--promote refuses while ready is false: stopping the single container without a lane router would leave :18000 unanswered."
+  },
+  "maintenance": {
+    "leaseFile": "/srv/noevia-inference/ae2-maintenance.json",
+    "leaseSchema": "noevia-autoengine/ae2-maintenance-lease@1",
+    "note": "Operator-written lease {schema, container, scopes: [staging|promote], until: UTC ISO Z, by}. --staging and --promote re-check it before every phase and refuse without an unexpired lease for their scope naming the live single container: it records that live traffic is held off the cards for the window. Never written by the gate script."
+  },
+  "modelLoader": {
+    "container": "noevia-inference-model-loader-1",
+    "targetsEnv": [
+      "LLAMA_CONTAINERS",
+      "GPU_VRAM"
+    ],
+    "note": "Live model-loader has docker.sock and drives the single container (LLAMA_CONTAINERS / GPU_VRAM). --promote refuses unless it is paused, stopped, absent or repointed away from the single container, re-checks before the stop, before the lanes start and after they are healthy, and fails (auto-rollback) if the single container is running again next to the lanes."
   },
   "rollback": {
     "service": "llama",
