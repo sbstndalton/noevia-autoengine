@@ -2,18 +2,30 @@
 """AE-2 gate helpers for engine/autoengine-gate-and-promote.sh (stdlib only).
 
 Subcommands (all read LLAMA_PIN.json; none of them names a model, presets come from the pin and INI annotations):
-  blackout          exit 3 inside the pin's staging.blackoutUtc window (AE_NOW_UTC=HH:MM overrides the clock)
+  blackout          exit 3 inside the pin's staging.blackoutUtc window (strict HH:MM, midnight-crossing windows allowed)
   plan              print what --staging/--promote would use (ports, project, file hashes, unresolved residents)
   unresolved        exit 1 if a served lane has a resident slot without a residentPreset
   facade-ready      exit 1 unless pin facade.ready is true
   receipt-verify F  exit 1 unless receipt F passed every required gate for exactly the current pin/compose/INI hashes
-  staging-run       live-VRAM preflight, staging compose up on the staging ports, gates A-D, teardown, receipt
+  staging-run       guarded preflight, staging compose up on the staging ports, gates A-D, teardown, receipt
   staging-down      docker compose down for the staging project (never -v)
-  promote           back up, install lane files, stop the single container, start the lanes, health-wait (auto-rollback)
-  rollback          stop the lanes, restore compose.b50.yaml + models.ini from the newest backup, start the single container
-Docker is called only by staging-run, staging-down, promote and rollback, through $AE_DOCKER (default: docker).
+  promote           guarded: back up, install lane files, stop the single container, start the lanes, health-wait;
+                    any failure after the stop (error, unhealthy lane, signal) rolls back by itself
+  rollback          stop the lanes, snapshot then restore compose.b50.yaml + models.ini from the newest backup, start the
+                    single container; refuses (changing nothing) when the backup it needs is missing or wrong
+  recover           after an abnormal promote exit: roll back if the newest backup's state says the stop had begun
+Guards (re-checked before every staging/promote phase, not only at start):
+  blackout          the UTC window from the pin. The clock is the system clock; AE_NOW_UTC is honoured only with
+                    --allow-test-clock, and staging-run/promote refuse to run at all while a test clock is in use.
+  maintenance lease pin maintenance.leaseFile must hold an unexpired lease for the phase's scope (staging|promote)
+                    naming the live single container: the operator's statement that live traffic is held off.
+  live idle         (staging) the live container's state and xe fdinfo must be readable and every card under
+                    staging.liveVramMaxMiB; unreadable = refuse (fail-closed).
+  model-loader      (promote) pin modelLoader.container must be stopped, paused or repointed away from the single
+                    container; unreadable = refuse.
+Docker is called only by staging-run, staging-down, promote, rollback and recover, through $AE_DOCKER (default: docker).
 """
-import argparse, concurrent.futures as cf, datetime as dt, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, concurrent.futures as cf, datetime as dt, hashlib, json, os, re, shutil, signal, subprocess, sys, time
 import urllib.error, urllib.request
 from urllib.parse import urlparse
 
@@ -24,6 +36,13 @@ GATE_A_PROMPTS = [
     "Translate to French: The meeting starts at nine tomorrow.",
 ]
 FILLER = "The quick brown fox jumps over the lazy dog while the river keeps flowing past the old mill. "
+CLOCK_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+ISO_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?Z$")
+FDINFO_SH = 'for f in /proc/[0-9]*/fdinfo/*; do cat "$f" 2>/dev/null; echo; done; echo AE_FDINFO_END'
+RELOAD_MIN_SEC = 30          # a reload timeout at or below this is not a realistic two-resident reload budget
+ROUTING_MIN_AGREEMENT = 0.95  # slot agreement the PR2 routing eval must report
+ROUTING_MAX_EVICTIONS = 1     # evictions per 50 prompts
+PROMOTE_RC = {"ok": 0, "refused": 1, "blackout": 3, "rolled_back": 4, "rollback_failed": 5}
 
 
 def log(msg):
@@ -38,14 +57,159 @@ def sha256_file(p):
     return h.hexdigest()
 
 
+class ClockError(ValueError):
+    pass
+
+
+class Blocked(RuntimeError):
+    """A guard refused a phase. kind: blackout | lease | live | loader | clock."""
+
+    def __init__(self, kind, msg):
+        super().__init__(msg)
+        self.kind = kind
+
+    @property
+    def rc(self):
+        return 3 if self.kind == "blackout" else 4
+
+
+class Interrupted(BaseException):
+    pass
+
+
+# -------------------------------------------------------------------- clock
+
+def parse_hhmm(s):
+    """Minutes since 00:00 for a strict 'HH:MM' (00:00-23:59); ClockError otherwise."""
+    m = CLOCK_RE.match(s) if isinstance(s, str) else None
+    if not m:
+        raise ClockError(f"bad UTC clock {s!r}: want HH:MM in 00:00-23:59")
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def parse_iso_z(s):
+    m = ISO_RE.match(s) if isinstance(s, str) else None
+    if not m:
+        raise ClockError(f"bad UTC timestamp {s!r}: want YYYY-MM-DDTHH:MM[:SS]Z")
+    try:
+        y, mo, d, h, mi = (int(m.group(i)) for i in range(1, 6))
+        return dt.datetime(y, mo, d, h, mi, int(m.group(6) or 0), tzinfo=dt.timezone.utc)
+    except ValueError as e:
+        raise ClockError(f"bad UTC timestamp {s!r}: {e}") from None
+
+
+def parse_test_now(s, today=None):
+    """AE_NOW_UTC value: strict HH:MM (today's date) or an ISO ...Z timestamp."""
+    if isinstance(s, str) and CLOCK_RE.match(s):
+        base = today or dt.datetime.now(dt.timezone.utc)
+        mins = parse_hhmm(s)
+        return base.replace(hour=mins // 60, minute=mins % 60, second=0, microsecond=0)
+    return parse_iso_z(s)
+
+
+def parse_window(pair):
+    if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+        raise ClockError(f"blackout window {pair!r}: want [start, end]")
+    start, end = parse_hhmm(pair[0]), parse_hhmm(pair[1])
+    if start == end:
+        raise ClockError(f"blackout window {pair!r} is empty (start == end)")
+    return start, end
+
+
+def in_window(now_min, start, end):
+    """start <= now < end; a window with start > end crosses midnight."""
+    if start < end:
+        return start <= now_min < end
+    return now_min >= start or now_min < end
+
+
 class Ctx:
-    def __init__(self, pin_path, root):
+    def __init__(self, pin_path, root, clock=None, allow_test_clock=False, force=False):
         self.pin_path, self.root = pin_path, root
         with open(pin_path) as f:
             self.pin = json.load(f)
         self.lanes = {l["lane"]: l for l in self.pin.get("lanes", []) if isinstance(l, dict) and "lane" in l}
         self.docker = os.environ.get("AE_DOCKER", "docker")
         self.compose_tpl = os.path.join(root, self.pin["compose"]["template"])
+        self._clock, self.allow_test_clock, self.force = clock, allow_test_clock, force
+
+    # ---------------------------------------------------------------- clock + guards
+    def now(self):
+        if self._clock is not None:
+            return self._clock()
+        v = os.environ.get("AE_NOW_UTC")
+        if v is not None:
+            if not self.allow_test_clock:
+                raise ClockError("AE_NOW_UTC is set but --allow-test-clock was not given (test-only clock); unset it")
+            return parse_test_now(v)
+        return dt.datetime.now(dt.timezone.utc)
+
+    def test_clock_in_use(self):
+        return self._clock is None and (self.allow_test_clock or "AE_NOW_UTC" in os.environ)
+
+    def blackout_state(self):
+        """(inside, 'HH:MM', seconds until the window starts; 0 when inside)."""
+        start, end = parse_window(self.pin["staging"]["blackoutUtc"])
+        now = self.now()
+        mins = now.hour * 60 + now.minute
+        inside = in_window(mins, start, end)
+        left = 0 if inside else ((start - mins) % 1440) * 60 - now.second
+        return inside, f"{now.hour:02d}:{now.minute:02d}", left
+
+    def seconds_to_blackout(self):
+        inside, _, left = self.blackout_state()
+        if inside and self.force:
+            return 3600
+        return left
+
+    def guard(self, phase, lease=None, live=False, loader=False):
+        """Re-checked before every staging/promote phase. Raises Blocked."""
+        try:
+            inside, hhmm, _ = self.blackout_state()
+        except ClockError as e:
+            raise Blocked("clock", f"{phase}: {e}") from None
+        win = "-".join(self.pin["staging"]["blackoutUtc"])
+        if inside:
+            if not self.force:
+                raise Blocked("blackout", f"{phase}: UTC {hhmm} is inside the blackout {win}Z")
+            log(f"WARN: {phase}: UTC {hhmm} inside blackout {win}Z, continuing on --force-override-blocked")
+        if lease:
+            self.require_lease(lease)
+        if loader:
+            self.require_loader_quiesced()
+        if live:
+            self.require_live_idle()
+        log(f"guard {phase}: ok (UTC {hhmm}, blackout {win}Z{', lease ' + lease if lease else ''}"
+            f"{', live idle' if live else ''}{', model-loader quiesced' if loader else ''})")
+
+    def staging_guard(self, phase):
+        self.guard(phase, lease="staging", live=True)
+
+    def require_lease(self, scope):
+        m = self.pin.get("maintenance") or {}
+        path = os.path.expanduser(str(m.get("leaseFile", "")))
+        try:
+            with open(path) as f:
+                lease = json.load(f)
+        except (OSError, ValueError) as e:
+            raise Blocked("lease", f"no readable maintenance lease {path}: {e}") from None
+        why = []
+        if not isinstance(lease, dict):
+            raise Blocked("lease", f"maintenance lease {path} is not a JSON object")
+        if lease.get("schema") != m.get("leaseSchema"):
+            why.append(f"schema {lease.get('schema')!r} != {m.get('leaseSchema')!r}")
+        if lease.get("container") != self.pin["rollback"]["container"]:
+            why.append(f"container {lease.get('container')!r} is not {self.pin['rollback']['container']}")
+        if scope not in (lease.get("scopes") or []):
+            why.append(f"scope {scope} not in {lease.get('scopes')}")
+        try:
+            until = parse_iso_z(lease.get("until"))
+            if until <= self.now():
+                why.append(f"expired at {lease.get('until')}")
+        except ClockError as e:
+            why.append(str(e))
+        if why:
+            raise Blocked("lease", f"maintenance lease {path}: " + "; ".join(why))
 
     # ---------------------------------------------------------------- data
     def served(self):
@@ -84,6 +248,15 @@ class Ctx:
                     cur[2][k.strip()] = v.strip()
         return secs
 
+    def preset_ctx(self, ln, preset):
+        secs = self.ini_sections(ln)
+        star = next((s[2] for s in secs if s[0] == "*"), {})
+        sec = next((s[2] for s in secs if s[0] == preset), {})
+        try:
+            return int(sec.get("ctx-size") or star.get("ctx-size") or 4096)
+        except ValueError:
+            return 4096
+
     def box_preset(self):
         presets = [s for s in self.ini_sections("box") if s[0] != "*"]
         tagged = [s for s in presets if s[1].get("slot")]
@@ -99,33 +272,114 @@ class Ctx:
         env[self.pin["compose"]["configDirEnv"]] = config_dir
         return env
 
+    def reload_timeout(self):
+        v = os.environ.get("AE_RELOAD_TIMEOUT_SEC") or self.pin.get("restore", {}).get("reloadTimeoutSec", 120)
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return 0
+
     # ---------------------------------------------------------------- docker
     def dk(self, *args, env=None, check=True, timeout=900):
         cmd = [self.docker, *args]
-        log("+ " + " ".join(cmd))
+        log("+ " + " ".join(a if len(a) < 120 else a[:60] + "..." for a in cmd))
         r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
         if check and r.returncode != 0:
             raise RuntimeError(f"{' '.join(cmd)} -> rc {r.returncode}: {r.stderr.strip()[:400]}")
         return r
 
+    def inspect(self, name):
+        """(doc or None, CompletedProcess) of `docker inspect name`."""
+        r = self.dk("inspect", name, check=False, timeout=60)
+        if r.returncode != 0:
+            return None, r
+        try:
+            doc = json.loads(r.stdout)
+            doc = doc[0] if isinstance(doc, list) else doc
+            if not isinstance(doc, dict) or not isinstance(doc.get("State"), dict):
+                return None, r
+            return doc, r
+        except (ValueError, IndexError):
+            return None, r
+
     def fdinfo_vram(self, container):
-        """{pci: MiB} resident VRAM of every DRM client inside a container (read-only cat of /proc fdinfo)."""
-        r = self.dk("exec", container, "sh", "-c",
-                    "for f in /proc/[0-9]*/fdinfo/*; do cat \"$f\" 2>/dev/null; echo; done", check=False, timeout=60)
-        return parse_fdinfo(r.stdout)
+        """{pci: MiB} resident VRAM of every DRM client inside a container (read-only cat of /proc fdinfo); lenient."""
+        r = self.dk("exec", container, "sh", "-c", FDINFO_SH, check=False, timeout=60)
+        return parse_fdinfo(r.stdout or "")
+
+    def fdinfo_vram_strict(self, container):
+        r = self.dk("exec", container, "sh", "-c", FDINFO_SH, check=False, timeout=60)
+        if r.returncode != 0 or "AE_FDINFO_END" not in (r.stdout or ""):
+            raise Blocked("live", f"cannot read fdinfo in {container} (rc {r.returncode}: {(r.stderr or '').strip()[:200]}); "
+                                  "refusing (fail-closed)")
+        try:
+            vram = parse_fdinfo(r.stdout, strict=True)
+        except ValueError as e:
+            raise Blocked("live", f"fdinfo in {container}: {e}; refusing (fail-closed)") from None
+        if not vram:
+            raise Blocked("live", f"no DRM client (drm-pdev + drm-resident-vram0) visible in {container}: the router parent "
+                                  "holds its SYCL device clients even when idle, so this means fdinfo was not readable; "
+                                  "refusing (fail-closed)")
+        return vram
+
+    def require_live_idle(self):
+        live, cap = self.pin["rollback"]["container"], self.pin["staging"]["liveVramMaxMiB"]
+        doc, r = self.inspect(live)
+        if doc is None:
+            raise Blocked("live", f"cannot read container state of {live} (rc {r.returncode}); refusing (fail-closed)")
+        st = doc["State"]
+        if not st.get("Running") or st.get("Paused") or st.get("Restarting"):
+            raise Blocked("live", f"{live} is {st.get('Status')}: production state is not a running, idle engine; refusing")
+        vram = self.fdinfo_vram_strict(live)
+        busy = {k: v for k, v in vram.items() if v > cap}
+        if busy:
+            raise Blocked("live", f"live {live} holds {busy} MiB of VRAM (> {cap}); staging lanes share the cards. "
+                                  "Wait until the live engine sleeps, then rerun.")
+        return vram
+
+    def require_loader_quiesced(self):
+        """model-loader must not be able to drive/restart the single container next to the lanes."""
+        ml = self.pin.get("modelLoader") or {}
+        name, target = ml.get("container"), self.pin["rollback"]["container"]
+        if not name:
+            raise Blocked("loader", "pin modelLoader.container missing; refusing (fail-closed)")
+        doc, r = self.inspect(name)
+        if doc is None:
+            if r.returncode != 0 and re.search(r"no such (object|container)", r.stderr or "", re.I):
+                return "absent"
+            raise Blocked("loader", f"cannot read the state of {name} (rc {r.returncode}); refusing (fail-closed)")
+        st = doc["State"]
+        if st.get("Paused"):
+            return "paused"
+        if not st.get("Running") and st.get("Status") in ("exited", "created", "dead"):
+            return st.get("Status")
+        env = dict(e.split("=", 1) for e in ((doc.get("Config") or {}).get("Env") or []) if "=" in e)
+        hits = [k for k in ml.get("targetsEnv") or [] if target in re.split(r"[,;\s:]+", env.get(k, ""))]
+        if hits:
+            raise Blocked("loader", f"{name} is {st.get('Status')} and still drives {target} via {hits}: pause it "
+                                    f"(docker pause {name}) or repoint it at the lanes before promoting")
+        return "repointed"
 
 
-def parse_fdinfo(text):
+def parse_fdinfo(text, strict=False):
     seen, out = set(), {}
     for block in re.split(r"\n\s*\n", text):
         kv = dict(re.findall(r"^([a-z0-9-]+):\s*(.+?)\s*$", block, re.M))
         pdev, cid = kv.get("drm-pdev"), kv.get("drm-client-id")
         mem = kv.get("drm-resident-vram0")
-        if not pdev or mem is None or (pdev, cid) in seen:
+        if not pdev:
+            continue
+        if mem is None:
+            if strict:
+                raise ValueError(f"DRM client on {pdev} has no drm-resident-vram0")
+            continue
+        if (pdev, cid) in seen:
             continue
         seen.add((pdev, cid))
         m = re.match(r"^(\d+)\s*(KiB|MiB|GiB|B)?$", mem)
         if not m:
+            if strict:
+                raise ValueError(f"unreadable drm-resident-vram0 {mem!r} on {pdev}")
             continue
         n = int(m.group(1)) / {"B": 1 << 20, "KiB": 1 << 10, "MiB": 1, "GiB": 1 / 1024, None: 1 << 20}[m.group(2)]
         out[pdev] = out.get(pdev, 0) + n
@@ -142,16 +396,21 @@ def http(method, url, body=None, timeout=600):
     return json.loads(raw) if raw.strip() else {}
 
 
-def loaded(url):
+def model_states(url):
+    """{preset: status} from the lane's /models."""
     d = http("GET", url.rstrip("/") + "/models", timeout=30)
     items = d.get("data", d.get("models", [])) if isinstance(d, dict) else d
-    out = []
+    out = {}
     for it in items or []:
         st = it.get("status")
         st = st.get("value") if isinstance(st, dict) else st
-        if st in ("loaded", "loading"):
-            out.append(it.get("id") or it.get("name") or it.get("model"))
+        out[it.get("id") or it.get("name") or it.get("model")] = st
     return out
+
+
+def loaded(url):
+    """Presets that hold (or are taking) the card: loaded or loading."""
+    return [m for m, st in model_states(url).items() if st in ("loaded", "loading")]
 
 
 def wait_health(url, timeout):
@@ -182,22 +441,68 @@ def api(c, url, which, preset):
     return http("POST", url.rstrip("/") + c.pin["api"][which], {"model": preset})
 
 
+def unload_quiet(c, url, preset):
+    try:
+        api(c, url, "unload", preset)
+    except urllib.error.HTTPError:
+        pass  # not loaded; wait_loaded(False) confirms
+
+
 def wait_loaded(url, preset, want, timeout=600):
-    end = time.time() + timeout
-    while time.time() < end:
+    """want=True: /models reports status 'loaded' (a 'loading' preset is not done). want=False: neither loaded nor loading."""
+    end = time.time() + max(0, timeout)
+    while True:
         try:
-            if (preset in loaded(url)) == want:
+            st = model_states(url).get(preset)
+            if (st == "loaded") if want else (st not in ("loaded", "loading")):
                 return True
         except (urllib.error.URLError, OSError, ValueError):
             pass
+        if time.time() >= end:
+            return False
         time.sleep(1)
-    return False
+
+
+def long_prompt(ctx):
+    words = max(256, int(ctx * 0.7))
+    return (FILLER * (words // 18 + 1))[: words * 5] + "\nSummarise in one word."
+
+
+def drain_gpu_lanes(c):
+    g0, g1 = c.staging_url("gpu0"), c.staging_url("gpu1")
+    p0, p1 = c.lanes["gpu0"]["residentPreset"], c.lanes["gpu1"]["residentPreset"]
+    unload_quiet(c, g0, p0)
+    unload_quiet(c, g1, p1)
+    return wait_loaded(g0, p0, False, 120) and wait_loaded(g1, p1, False, 120)
+
+
+def restore_residents(c, timeout):
+    """Load both residents; (both reported 'loaded' within timeout, seconds taken)."""
+    g0, g1 = c.staging_url("gpu0"), c.staging_url("gpu1")
+    p0, p1 = c.lanes["gpu0"]["residentPreset"], c.lanes["gpu1"]["residentPreset"]
+    t0 = time.time()
+    api(c, g0, "load", p0)
+    api(c, g1, "load", p1)
+    back = wait_loaded(g0, p0, True, timeout) and wait_loaded(g1, p1, True, t0 + timeout - time.time())
+    return back, round(time.time() - t0, 1)
+
+
+def sample_peaks(c, containers, futs, peaks):
+    """fdinfo peaks per card for the given containers until every future is done (at least one sample)."""
+    futs = list(futs)
+    while True:
+        for cid in containers:
+            for pci, mib in c.fdinfo_vram(cid).items():
+                peaks[pci] = max(peaks.get(pci, 0), mib)
+        if all(f.done() for f in futs):
+            return peaks
+        time.sleep(1)
 
 
 # -------------------------------------------------------------------- gates
 
 def gate_a(c):
-    """Temp-0 greedy parity per lane versus the single-container staging baseline on the same preset."""
+    """Temp-0 greedy parity per lane versus the single-container staging baseline on the same preset (box lane included)."""
     base = os.environ.get("AE_BASELINE_URL", c.pin["staging"]["baselineUrl"])
     res = {"baseline": base, "lanes": {}}
     if not wait_health(base, 10):
@@ -226,47 +531,179 @@ def gate_a(c):
             mism.append(f"error {e}")
         res["lanes"][ln] = {"preset": preset, "mismatches": mism}
         ok = ok and not mism
+    if "box" in c.served():
+        res["lanes"]["box"] = gate_a_box(c, base)
+        ok = ok and not res["lanes"]["box"]["mismatches"]
     return {"status": "pass" if ok else "fail", **res}
 
 
+def gate_a_box(c, base):
+    """Box parity: gpu lanes drained; baseline answers first and unloads; then the staging box lane; never both loaded."""
+    pbox, bx = c.box_preset(), c.staging_url("box")
+    if not pbox:
+        return {"preset": None, "mismatches": ["box lane has no preset"]}
+    c.staging_guard("gate-A box")
+    mism = []
+    try:
+        if not drain_gpu_lanes(c):
+            mism.append("gpu lanes did not drain")
+        else:
+            ref = [chat(base, pbox, p) for p in GATE_A_PROMPTS]
+            unload_quiet(c, base, pbox)
+            if not wait_loaded(base, pbox, False, 120):
+                mism.append("baseline did not unload the box preset")
+            else:
+                api(c, bx, "load", pbox)
+                if not wait_loaded(bx, pbox, True, 900):
+                    mism.append("box preset not loaded on the box lane")
+                else:
+                    got = [chat(bx, pbox, p) for p in GATE_A_PROMPTS]
+                    mism += [p[:40] for p, a, b in zip(GATE_A_PROMPTS, got, ref) if a != b]
+                unload_quiet(c, bx, pbox)
+                if not wait_loaded(bx, pbox, False, 120):
+                    mism.append("box lane did not unload")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        mism.append(f"error {e}")
+    try:
+        back, _ = restore_residents(c, c.reload_timeout())
+        if not back:
+            mism.append("residents not restored after the box parity check")
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        mism.append(f"restore error {e}")
+    return {"preset": pbox, "mismatches": mism}
+
+
 def gate_b(c, containers):
-    """Both single-card lanes loaded at once under a full-context prompt; fdinfo peak per card < cap."""
+    """Both single-card lanes loaded at once under a full-context prompt, then the box lease alone: fdinfo peak per card < cap."""
     cap = c.pin["vramCapMiB"]
     jobs, peaks = {}, {}
     for ln in ("gpu0", "gpu1"):
-        l = c.lanes[ln]
-        ctx = next((int(s[2].get("ctx-size", "4096")) for s in c.ini_sections(ln) if s[0] == l["residentPreset"]), 4096)
-        words = max(256, int(ctx * 0.7))
-        jobs[ln] = (c.staging_url(ln), l["residentPreset"], (FILLER * (words // 18 + 1))[: words * 5] + "\nSummarise in one word.")
+        p = c.lanes[ln]["residentPreset"]
+        jobs[ln] = (c.staging_url(ln), p, long_prompt(c.preset_ctx(ln, p)))
     with cf.ThreadPoolExecutor(4) as ex:
         futs = {ln: ex.submit(chat, u, p, t, 8) for ln, (u, p, t) in jobs.items()}
-        while not all(f.done() for f in futs.values()):
-            for ln in ("gpu0", "gpu1"):
-                for pci, mib in c.fdinfo_vram(containers[ln]).items():
-                    peaks[pci] = max(peaks.get(pci, 0), mib)
-            time.sleep(1)
+        sample_peaks(c, [containers["gpu0"], containers["gpu1"]], futs.values(), peaks)
         errs = {ln: str(f.exception()) for ln, f in futs.items() if f.exception()}
     want = {c.lanes[ln]["pci"] for ln in ("gpu0", "gpu1")}
-    ok = not errs and want <= set(peaks) and all(0 < peaks[p] < cap for p in want)
-    return {"status": "pass" if ok else "fail", "peakMiB": peaks, "capMiB": cap, "errors": errs}
+    pair_ok = not errs and want <= set(peaks) and all(0 < peaks[p] < cap for p in want)
+    box = gate_b_box(c, containers, cap) if "box" in c.served() else {"status": "pass", "reason": "no box lane"}
+    ok = pair_ok and box["status"] == "pass"
+    return {"status": "pass" if ok else "fail", "peakMiB": peaks, "capMiB": cap, "errors": errs, "box": box}
+
+
+def gate_b_box(c, containers, cap):
+    """Per-card VRAM split of the box preset under the lease (gpu lanes drained), measured with fdinfo on each card."""
+    pbox, bx = c.box_preset(), c.staging_url("box")
+    out = {"status": "fail", "preset": pbox, "peakMiB": {}, "capMiB": cap}
+    if not pbox:
+        out["reason"] = "box lane has no preset"
+        return out
+    c.staging_guard("gate-B box")
+    try:
+        if not drain_gpu_lanes(c):
+            out["reason"] = "gpu lanes did not drain"
+        else:
+            api(c, bx, "load", pbox)
+            if not wait_loaded(bx, pbox, True, 900):
+                out["reason"] = "box preset not loaded"
+            else:
+                peaks = {}
+                with cf.ThreadPoolExecutor(1) as ex:
+                    fut = ex.submit(chat, bx, pbox, long_prompt(c.preset_ctx("box", pbox)), 8)
+                    sample_peaks(c, [containers["box"]], [fut], peaks)
+                    err = fut.exception()
+                want = set(c.lanes["box"]["pci"])
+                out["peakMiB"] = peaks
+                ok = not err and want <= set(peaks) and all(0 < peaks[p] < cap for p in want)
+                out["status"] = "pass" if ok else "fail"
+                if err:
+                    out["reason"] = f"box prompt: {err}"
+                elif not ok:
+                    out["reason"] = f"per-card peaks {peaks} must cover {sorted(want)}, each 0 < MiB < {cap}"
+            unload_quiet(c, bx, pbox)
+            if not wait_loaded(bx, pbox, False, 120):
+                out["status"], out["reason"] = "fail", "box lane did not unload"
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        out["status"], out["reason"] = "fail", f"error {e}"
+    try:
+        back, _ = restore_residents(c, c.reload_timeout())
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        back = False
+        out["restoreError"] = str(e)
+    if not back:
+        out["status"], out["reason"] = "fail", out.get("reason") or "residents not restored after the box measurement"
+    return out
+
+
+def parse_routing_verdict(stdout):
+    for line in reversed((stdout or "").strip().splitlines()):
+        if line.strip():
+            try:
+                v = json.loads(line)
+            except ValueError:
+                return None
+            return v if isinstance(v, dict) else None
+    return None
+
+
+def routing_gate(c):
+    """PR2 routing eval: AE_ROUTING_GATE_CMD must exit 0 AND print a JSON verdict as its last stdout line:
+    {"verdict": "pass", "slotAgreement": >= 0.95, "evictionsPer50": <= 1, "routerCommit": "<git sha>", "routerBuild": "..."}"""
+    cmd = os.environ.get("AE_ROUTING_GATE_CMD")
+    if not cmd:
+        return {"status": "fail", "reason": "AE_ROUTING_GATE_CMD not set (slot agreement >= 95 % and <= 1 eviction / 50 prompts "
+                                            "need the PR2 slot router)"}
+    c.staging_guard("gate-D routing")
+    timeout = min(3600, c.seconds_to_blackout() - 60)
+    if timeout < 60:
+        raise Blocked("blackout", f"gate-D routing: only {timeout + 60} s left before the blackout")
+    try:
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"status": "fail", "cmd": cmd, "reason": f"timed out after {timeout} s"}
+    v = parse_routing_verdict(r.stdout)
+    why = []
+    if r.returncode != 0:
+        why.append(f"rc {r.returncode}")
+    if v is None:
+        why.append("no JSON verdict object on the last stdout line")
+    else:
+        if v.get("verdict") != "pass":
+            why.append(f"verdict {v.get('verdict')!r}")
+        sa, ev = v.get("slotAgreement"), v.get("evictionsPer50")
+        if not isinstance(sa, (int, float)) or isinstance(sa, bool) or sa < ROUTING_MIN_AGREEMENT:
+            why.append(f"slotAgreement {sa!r} < {ROUTING_MIN_AGREEMENT}")
+        if not isinstance(ev, (int, float)) or isinstance(ev, bool) or ev > ROUTING_MAX_EVICTIONS:
+            why.append(f"evictionsPer50 {ev!r} > {ROUTING_MAX_EVICTIONS}")
+        if not re.match(r"^[0-9a-f]{7,40}$", str(v.get("routerCommit", ""))):
+            why.append("routerCommit is not a git sha")
+        if not str(v.get("routerBuild") or "").strip():
+            why.append("routerBuild missing")
+    return {"status": "pass" if not why else "fail", "cmd": cmd, "rc": r.returncode, "verdict": v, "reasons": why,
+            "routerCommit": (v or {}).get("routerCommit"), "routerBuild": (v or {}).get("routerBuild"),
+            "tail": r.stdout[-2000:]}
 
 
 def gate_c_d(c, project_env):
     """C: 12 interleaved concurrent decode rounds on gpu0 + gpu1, 2 box-lease cycles, clean logs.
-    D (lane level): box invariant never violated, residents restored within the deadline; routing via AE_ROUTING_GATE_CMD."""
+    D (lane level): box invariant never violated, residents reported 'loaded' by /models within the reload timeout;
+    routing via a structured AE_ROUTING_GATE_CMD verdict. Guards run before every round and cycle."""
     events, errs = [], []
     g0, g1, bx = (c.staging_url(x) for x in ("gpu0", "gpu1", "box"))
     p0, p1 = c.lanes["gpu0"]["residentPreset"], c.lanes["gpu1"]["residentPreset"]
     pbox = c.box_preset()
+    reload_s = c.reload_timeout()
     for i in range(12):
+        c.staging_guard(f"gate-C round {i}")
         with cf.ThreadPoolExecutor(2) as ex:
             fs = [ex.submit(chat, g0, p0, f"Round {i}: count from 1 to 20.", 128),
                   ex.submit(chat, g1, p1, f"Round {i}: name five colours.", 128)]
             for f in fs:
                 if f.exception() or not f.result().split("␞")[-1].strip():
                     errs.append(f"round {i}: {f.exception() or 'empty reply'}")
-    restore_s = []
+    restores = []
     for cyc in range(2):
+        c.staging_guard(f"gate-C box cycle {cyc}")
         try:
             api(c, g0, "unload", p0)
             api(c, g1, "unload", p1)
@@ -276,7 +713,8 @@ def gate_c_d(c, project_env):
                 errs.append(f"box cycle {cyc}: gpu lanes did not drain")
                 continue
             api(c, bx, "load", pbox)
-            wait_loaded(bx, pbox, True, 900)
+            if not wait_loaded(bx, pbox, True, 900):
+                errs.append(f"box cycle {cyc}: box preset not loaded within 900 s")
             busy = loaded(g0) + loaded(g1)
             events.append({"cycle": cyc, "event": "box_loaded", "gpuLanesLoaded": busy})
             if busy:
@@ -284,32 +722,28 @@ def gate_c_d(c, project_env):
             if not chat(bx, pbox, "Say OK.", 16).split("␞")[-1].strip():
                 errs.append(f"box cycle {cyc}: empty box reply")
             api(c, bx, "unload", pbox)
-            wait_loaded(bx, pbox, False, 120)
-            t0 = time.time()
-            api(c, g0, "load", p0)
-            api(c, g1, "load", p1)
-            back = wait_loaded(g0, p0, True, 600) and wait_loaded(g1, p1, True, 600)
-            restore_s.append(round(time.time() - t0, 1))
-            events.append({"cycle": cyc, "event": "restored", "ok": back, "seconds": restore_s[-1]})
+            if not wait_loaded(bx, pbox, False, 120):
+                errs.append(f"box cycle {cyc}: box lane did not unload")
+            back, secs = restore_residents(c, reload_s)
+            restores.append({"ok": back, "seconds": secs})
+            events.append({"cycle": cyc, "event": "restored", "ok": back, "seconds": secs})
         except (urllib.error.URLError, OSError, ValueError) as e:
             errs.append(f"box cycle {cyc}: {e}")
     logs = c.dk("compose", "-p", c.pin["staging"]["project"], "-f", c.compose_tpl, "logs", "--no-color",
-                env=project_env, check=False, timeout=300).stdout
+                env=project_env, check=False, timeout=300).stdout or ""
     bad = [ln for ln in logs.splitlines() if LOG_ERR.search(ln)][:20]
     gate_c = {"status": "pass" if not errs and not bad else "fail", "rounds": 12, "boxCycles": 2, "errors": errs, "logErrors": bad}
-    rs = c.pin["restore"]
-    budget = rs["restoreDeadlineSec"] - rs["residentPairAfterIdleSec"]
     inv_ok = all(not e.get("gpuLanesLoaded") for e in events if e["event"] == "box_loaded") and \
         any(e["event"] == "box_loaded" for e in events)
-    restore_ok = len(restore_s) == 2 and max(restore_s) <= budget
-    routing = {"status": "fail", "reason": "AE_ROUTING_GATE_CMD not set (slot agreement >= 95 % and <= 1 eviction / 50 prompts "
-                                         "need the PR2 slot router)"}
-    cmd = os.environ.get("AE_ROUTING_GATE_CMD")
-    if cmd:
-        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=3600)
-        routing = {"status": "pass" if r.returncode == 0 else "fail", "cmd": cmd, "tail": r.stdout[-2000:]}
+    why = []
+    if reload_s <= RELOAD_MIN_SEC:
+        why.append(f"reload timeout {reload_s} s is not realistic (must be > {RELOAD_MIN_SEC} s)")
+    restore_ok = len(restores) == 2 and all(r["ok"] is True for r in restores) and \
+        max(r["seconds"] for r in restores) <= reload_s and not why
+    routing = routing_gate(c)
     gate_d = {"status": "pass" if inv_ok and restore_ok and routing["status"] == "pass" else "fail",
-              "boxInvariant": inv_ok, "restoreSeconds": restore_s, "restoreBudgetSec": budget, "routing": routing, "events": events}
+              "boxInvariant": inv_ok, "restores": restores, "restoreSeconds": [r["seconds"] for r in restores],
+              "reloadTimeoutSec": reload_s, "reasons": why, "routing": routing, "events": events}
     return gate_c, gate_d
 
 
@@ -318,15 +752,13 @@ def gate_c_d(c, project_env):
 def staging_run(c, gate_dir):
     st = c.pin["staging"]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    try:
+        c.staging_guard("staging-preflight")
+    except Blocked as e:
+        log(f"REFUSE: {e}")
+        return e.rc
     os.makedirs(gate_dir, exist_ok=True)
     c.dk("image", "inspect", c.pin["engineTag"], "--format", "{{.Id}}")
-    live = c.pin["rollback"]["container"]
-    vram = c.fdinfo_vram(live)
-    busy = {k: v for k, v in vram.items() if v > st["liveVramMaxMiB"]}
-    if busy:
-        log(f"REFUSE: live {live} holds {busy} MiB of VRAM (> {st['liveVramMaxMiB']}); staging lanes share the cards. "
-            "Wait until the live engine sleeps, then rerun.")
-        return 4
     cfg = os.path.join(gate_dir, f"staging-config-{stamp}")
     os.makedirs(cfg)
     live_cfg = c.pin["compose"]["configDir"]
@@ -339,30 +771,42 @@ def staging_run(c, gate_dir):
                     shutil.copy2(os.path.join(live_cfg, v[len("/config/"):]), cfg)  # read-only copy of a live side file
     env = c.staging_env(cfg)
     proj = st["project"]
-    gates, containers = {}, {}
+    gates, containers, blocked = {}, {}, None
     try:
+        c.staging_guard("staging-up")
         c.dk("compose", "-p", proj, "-f", c.compose_tpl, "up", "-d", env=env)
         for ln in c.served():
             svc = c.lanes[ln]["service"]
             containers[ln] = c.dk("compose", "-p", proj, "-f", c.compose_tpl, "ps", "-q", svc, env=env).stdout.strip()
             if not wait_health(c.staging_url(ln), 300):
                 raise RuntimeError(f"staging lane {ln} not healthy within 300 s")
+        c.staging_guard("gate-A")
         gates["A"] = gate_a(c)
+        c.staging_guard("gate-B")
         gates["B"] = gate_b(c, containers)
+        c.staging_guard("gate-C")
         gates["C"], gates["D"] = gate_c_d(c, env)
+    except Blocked as e:
+        blocked = e
+        gates["error"] = f"blocked ({e.kind}): {e}"
+        log(f"ABORT: {e}; tearing staging down")
     except (RuntimeError, urllib.error.URLError, OSError, subprocess.TimeoutExpired) as e:
         gates.setdefault("error", str(e))
     finally:
-        if os.environ.get("AE_KEEP_STAGING") != "1":
+        if os.environ.get("AE_KEEP_STAGING") != "1" or blocked is not None:
             c.dk("compose", "-p", proj, "-f", c.compose_tpl, "down", env=env, check=False)
     req = c.pin["gates"]["required"]
-    passed = all((gates.get(g) or {}).get("status") == "pass" for g in req)
+    passed = blocked is None and all((gates.get(g) or {}).get("status") == "pass" for g in req)
+    routing = ((gates.get("D") or {}).get("routing") or {})
     receipt = {"schema": c.pin["gates"]["receiptSchema"], "createdAt": stamp, "engineTag": c.pin["engineTag"],
-               "shas": c.shas(), "stagingProject": proj, "gates": gates, "pass": passed}
+               "shas": c.shas(), "stagingProject": proj, "gates": gates, "pass": passed,
+               "router": {"commit": routing.get("routerCommit"), "build": routing.get("routerBuild")}}
     path = os.path.join(gate_dir, f"receipt-{stamp}.json")
     with open(path, "w") as f:
         json.dump(receipt, f, indent=2)
     log(f"receipt {path}: {'PASS' if passed else 'FAIL'} " + json.dumps({g: (gates.get(g) or {}).get('status') for g in req}))
+    if blocked is not None:
+        return blocked.rc
     return 0 if passed else 1
 
 
@@ -385,6 +829,8 @@ def receipt_verify(c, path):
         why.append("engineTag differs")
     if r.get("shas") != c.shas():
         why.append("pin/compose/INI sha256 differ from the gated files")
+    if "D" in c.pin["gates"]["required"] and not re.match(r"^[0-9a-f]{7,40}$", str((r.get("router") or {}).get("commit") or "")):
+        why.append("no router commit bound to gate D")
     if why:
         log("REFUSE: receipt " + path + ": " + "; ".join(why))
         return 1
@@ -402,15 +848,56 @@ def _install(src, dst):
     os.replace(tmp, dst)
 
 
+def _state(bdir, phase, **extra):
+    tmp = os.path.join(bdir, "state.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump({"phase": phase, "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **extra}, f)
+    os.replace(tmp, os.path.join(bdir, "state.json"))
+
+
+def _backups(rb):
+    root = rb["backupRoot"]
+    if not os.path.isdir(root):
+        return []
+    return sorted(d for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "manifest.json")))
+
+
+def _signals(handler):
+    old = {}
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        try:
+            old[s] = signal.signal(s, handler)
+        except (ValueError, OSError):  # not the main thread (tests)
+            pass
+    return old
+
+
+def _restore_signals(old):
+    for s, h in old.items():
+        try:
+            signal.signal(s, h)
+        except (ValueError, OSError):
+            pass
+
+
+def _raise_interrupted(signum, _frame):
+    raise Interrupted(f"signal {signum}")
+
+
 def promote(c):
     rb, comp = c.pin["rollback"], c.pin["compose"]
     if c.unresolved():
         log(f"REFUSE: unresolved resident preset on {c.unresolved()}")
-        return 1
+        return PROMOTE_RC["refused"]
     for p, want in ((rb["compose"], rb["composeSha256"]), (rb["modelsIni"], rb["modelsIniSha256"])):
-        if sha256_file(p) != want:
+        if not os.path.exists(p) or sha256_file(p) != want:
             log(f"REFUSE: {p} drifted from the pin ({want[:12]}); re-pin before promoting")
-            return 1
+            return PROMOTE_RC["refused"]
+    try:
+        c.guard("promote-preflight", lease="promote", loader=True)
+    except Blocked as e:
+        log(f"REFUSE: {e}")
+        return PROMOTE_RC["blackout"] if e.kind == "blackout" else PROMOTE_RC["refused"]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bdir = os.path.join(rb["backupRoot"], stamp)
     os.makedirs(bdir)
@@ -426,37 +913,116 @@ def promote(c):
     manifest["installed"].append(comp["liveTarget"])
     with open(os.path.join(bdir, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=2)
+    _state(bdir, "installed")
     files = sum((["-f", x] for x in rb["composeFiles"]), [])
-    c.dk("compose", "-p", comp["project"], *files, "stop", rb["service"])
     svcs = [c.lanes[ln]["service"] for ln in c.served()]
-    c.dk("compose", "-p", comp["project"], "-f", comp["liveTarget"], "up", "-d", *svcs)
-    bad = [ln for ln in c.served() if not wait_health(c.lanes[ln]["url"], 300)]
-    if bad:
-        log(f"lanes {bad} not healthy within 300 s: rolling back")
-        rollback(c)
-        return 1
-    log(f"PROMOTED: lanes {c.served()} healthy; backup {bdir}")
-    return 0
+    old = _signals(_raise_interrupted)
+    began = False
+    try:
+        c.guard("promote-stop", lease="promote", loader=True)
+        began = True
+        _state(bdir, "stopping")
+        c.dk("compose", "-p", comp["project"], *files, "stop", rb["service"])
+        _state(bdir, "starting")
+        c.guard("promote-up", lease="promote", loader=True)
+        c.dk("compose", "-p", comp["project"], "-f", comp["liveTarget"], "up", "-d", *svcs)
+        bad = [ln for ln in c.served() if not wait_health(c.lanes[ln]["url"], 300)]
+        if bad:
+            raise RuntimeError(f"lanes {bad} not healthy within 300 s")
+        c.require_loader_quiesced()
+        doc, r = c.inspect(rb["container"])
+        if doc is None:
+            raise RuntimeError(f"cannot read the state of {rb['container']} after the lanes came up (rc {r.returncode})")
+        if doc["State"].get("Running"):
+            raise RuntimeError(f"{rb['container']} is running again next to the lanes (model-loader or restart policy)")
+        _state(bdir, "promoted")
+        log(f"PROMOTED: lanes {c.served()} healthy; backup {bdir}. Keep {c.pin['modelLoader']['container']} paused or "
+            "repointed at the lanes; resuming it unchanged would restart the single container.")
+        return PROMOTE_RC["ok"]
+    except BaseException as e:  # noqa: B902 - any failure after the stop must bring the single container back
+        if not began:
+            log(f"REFUSE: {e}; nothing stopped, live {rb['container']} untouched")
+            _state(bdir, "refused", reason=str(e))
+            kind = getattr(e, "kind", None)
+            return PROMOTE_RC["blackout"] if kind == "blackout" else PROMOTE_RC["refused"]
+        for s in old:
+            try:
+                signal.signal(s, signal.SIG_IGN)  # let the recovery finish
+            except (ValueError, OSError):
+                pass
+        log(f"PROMOTE FAILED after stopping {rb['container']}: {type(e).__name__}: {e}; rolling back")
+        return PROMOTE_RC["rolled_back"] if recover_live(c, bdir, str(e)) else PROMOTE_RC["rollback_failed"]
+    finally:
+        _restore_signals(old)
 
 
-def rollback(c):
+def recover_live(c, bdir, reason):
+    rb = c.pin["rollback"]
+    try:
+        ok = rollback(c, auto=True) == 0
+    except Exception as e:  # last ditch: the single container must not stay down
+        log(f"ALERT: auto-rollback raised {e}; last-ditch compose up of {rb['service']}")
+        files = sum((["-f", x] for x in rb["composeFiles"]), [])
+        try:
+            c.dk("compose", "-p", c.pin["compose"]["project"], *files, "up", "-d", rb["service"], check=False)
+            ok = wait_health("http://" + c.pin["facade"]["public"], 300)
+        except Exception as e2:
+            log(f"ALERT: last-ditch start failed: {e2}")
+            ok = False
+    _state(bdir, "rolled-back" if ok else "rollback-failed", reason=reason)
+    if not ok:
+        log(f"ALERT: {rb['container']} is not healthy after the auto-rollback; run --rollback --confirm and check by hand")
+    return ok
+
+
+def rollback(c, auto=False):
+    """Stop the lanes, restore compose.b50.yaml + models.ini (snapshotting the current files first), start the single container.
+    Manual: refuses, changing nothing, when no promote backup exists or a needed backup file is missing or wrong.
+    auto (promote recovery): restores what it safely can and always starts the single container."""
     rb, comp = c.pin["rollback"], c.pin["compose"]
-    root = rb["backupRoot"]
-    dirs = sorted(d for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "manifest.json"))) if os.path.isdir(root) else []
+    pinned = ((rb["compose"], rb["composeSha256"]), (rb["modelsIni"], rb["modelsIniSha256"]))
+    drift = [(p, w) for p, w in pinned if not os.path.exists(p) or sha256_file(p) != w]
+    dirs, restores, why = _backups(rb), [], None
+    if not dirs:
+        why = f"no promote backup (*/manifest.json) under {rb['backupRoot']}"
+    else:
+        bdir = os.path.join(rb["backupRoot"], dirs[-1])
+        for p, want in drift:
+            src = os.path.join(bdir, os.path.basename(p))
+            if not os.path.isfile(src):
+                why = f"backup {src} is missing"
+                break
+            if sha256_file(src) != want:
+                why = f"backup {src} does not match the pinned sha256 {want[:12]}"
+                break
+            restores.append((p, src))
+    if why:
+        if not auto:
+            log(f"REFUSE: rollback: {why}; nothing changed (restore by hand)")
+            return 1
+        log(f"ALERT: auto-rollback: {why}; starting the single container with the files as they are")
+        restores = []
     if os.path.exists(comp["liveTarget"]):
         svcs = [c.lanes[ln]["service"] for ln in c.served()]
         c.dk("compose", "-p", comp["project"], "-f", comp["liveTarget"], "rm", "-s", "-f", *svcs, check=False)
-    if dirs:
-        bdir = os.path.join(root, dirs[-1])
-        for p, want in ((rb["compose"], rb["composeSha256"]), (rb["modelsIni"], rb["modelsIniSha256"])):
-            if not os.path.exists(p) or sha256_file(p) != want:
-                src = os.path.join(bdir, os.path.basename(p))
-                if sha256_file(src) != want:
-                    log(f"REFUSE: backup {src} does not match the pinned sha256; restore by hand")
-                    return 1
-                shutil.copy2(src, p + ".ae2-tmp")
-                os.replace(p + ".ae2-tmp", p)
-                log(f"restored {p} from {bdir}")
+    if restores:
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        snap = os.path.join(rb["backupRoot"], f"pre-rollback-{stamp}")
+        os.makedirs(snap, exist_ok=True)
+        saved = {}
+        for p, _ in restores:
+            if os.path.exists(p):
+                shutil.copy2(p, snap)
+                saved[p] = sha256_file(p)
+            else:
+                saved[p] = None
+        with open(os.path.join(snap, "snapshot.json"), "w") as f:
+            json.dump({"createdAt": stamp, "reason": "files as found before rollback", "files": saved}, f, indent=2)
+        log(f"saved the current files to {snap} before restoring")
+        for p, src in restores:
+            shutil.copy2(src, p + ".ae2-tmp")
+            os.replace(p + ".ae2-tmp", p)
+            log(f"restored {p} from {os.path.dirname(src)}")
     files = sum((["-f", x] for x in rb["composeFiles"]), [])
     c.dk("compose", "-p", comp["project"], *files, "up", "-d", rb["service"])
     url = "http://" + c.pin["facade"]["public"]
@@ -465,34 +1031,58 @@ def rollback(c):
     return 0 if ok else 1
 
 
+def recover(c):
+    """Abnormal promote exit: roll back when the newest backup's state shows the stop had begun and was not resolved."""
+    rb = c.pin["rollback"]
+    dirs = _backups(rb)
+    if not dirs:
+        log("recover: no promote backup; nothing to do")
+        return 0
+    bdir = os.path.join(rb["backupRoot"], dirs[-1])
+    try:
+        with open(os.path.join(bdir, "state.json")) as f:
+            phase = json.load(f).get("phase")
+    except (OSError, ValueError):
+        phase = None
+    if phase in ("stopping", "starting"):
+        log(f"recover: {bdir} stopped in phase {phase}; rolling back")
+        return 0 if recover_live(c, bdir, f"recover after phase {phase}") else 5
+    log(f"recover: {bdir} phase {phase}; nothing to do")
+    return 0
+
+
 def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--pin", default=os.path.join(here, "LLAMA_PIN.json"))
     ap.add_argument("--root", default=os.path.dirname(here))
     ap.add_argument("--gate-dir", default=os.path.expanduser(os.environ.get("AE_GATE_DIR", "~/noevia-work/agents/gate/ae2-lanes")))
+    ap.add_argument("--allow-test-clock", action="store_true", help="tests only: honour AE_NOW_UTC")
+    ap.add_argument("--force-override-blocked", action="store_true", help="owner's word only: continue inside the blackout")
     ap.add_argument("cmd", choices=["blackout", "plan", "unresolved", "facade-ready", "receipt-verify", "staging-run",
-                                    "staging-down", "promote", "rollback"])
+                                    "staging-down", "promote", "rollback", "recover"])
     ap.add_argument("arg", nargs="?")
     a = ap.parse_args(argv)
-    c = Ctx(a.pin, a.root)
+    c = Ctx(a.pin, a.root, allow_test_clock=a.allow_test_clock, force=a.force_override_blocked)
+    if a.cmd in ("staging-run", "promote") and c.test_clock_in_use():
+        log(f"REFUSE: {a.cmd} uses the system clock only; unset AE_NOW_UTC and drop --allow-test-clock (tests only)")
+        return 2
     if a.cmd == "blackout":
-        start, end = (int(x[:2]) * 60 + int(x[3:]) for x in c.pin["staging"]["blackoutUtc"])
-        now_s = os.environ.get("AE_NOW_UTC") or dt.datetime.now(dt.timezone.utc).strftime("%H:%M")
-        m = re.match(r"^(?:.*T)?(\d\d):(\d\d)", now_s)
-        if not m:
-            log(f"bad AE_NOW_UTC {now_s!r}")
+        try:
+            inside, hhmm, _ = c.blackout_state()
+        except ClockError as e:
+            log(f"blackout check: {e}")
             return 2
-        now = int(m.group(1)) * 60 + int(m.group(2))
-        inside = start <= now < end
-        log(f"UTC {m.group(1)}:{m.group(2)} {'INSIDE' if inside else 'outside'} blackout {'-'.join(c.pin['staging']['blackoutUtc'])}Z")
+        log(f"UTC {hhmm} {'INSIDE' if inside else 'outside'} blackout {'-'.join(c.pin['staging']['blackoutUtc'])}Z")
         return 3 if inside else 0
     if a.cmd == "plan":
         st = c.pin["staging"]
         print(json.dumps({"stagingProject": st["project"], "stagingLanes": st["lanes"], "baseline": st["baselineUrl"],
                           "liveLanes": {ln: c.lanes[ln].get("url") for ln in c.lanes}, "liveProject": c.pin["compose"]["project"],
                           "facadeReady": c.pin["facade"]["ready"], "unresolvedResidents": c.unresolved(),
-                          "boxPreset": c.box_preset(), "shas": c.shas()}, indent=2))
+                          "boxPreset": c.box_preset(), "reloadTimeoutSec": c.reload_timeout(),
+                          "maintenanceLease": c.pin["maintenance"]["leaseFile"], "modelLoader": c.pin["modelLoader"]["container"],
+                          "shas": c.shas()}, indent=2))
         return 0
     if a.cmd == "unresolved":
         u = c.unresolved()
@@ -514,7 +1104,13 @@ def main(argv=None):
     if a.cmd == "promote":
         return promote(c)
     if a.cmd == "rollback":
-        return rollback(c)
+        try:
+            return rollback(c)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            log(f"ROLLBACK FAILED: {e}")
+            return 1
+    if a.cmd == "recover":
+        return recover(c)
     return 2
 
 

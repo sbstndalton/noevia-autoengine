@@ -1,18 +1,26 @@
 """AE-2 dual-B50 lane tests (stdlib unittest; run: python3 -m unittest tests/test_ae2_lanes.py).
 
-Offline only: no docker (a fake binary records any call), no GPU, no network, no live file.
+Offline only: no docker (a fake binary or a fake Ctx.dk records every call), no GPU, no network (gl.http is replaced by
+an in-process fake of the lane routers), no live file (every rollback/config/backup path is a temp dir).
 """
+import collections
 import contextlib
 import copy
+import datetime as dt
 import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
 import unittest
+import urllib.error
+from unittest import mock
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "engine")
@@ -441,10 +449,11 @@ class Script(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def run_script(self, *args, now="12:00"):
+    def run_script(self, *args, now="12:00", test_clock=True):
         env = dict(os.environ, AE_DOCKER=self.fake, AE_NOW_UTC=now, AE_GATE_DIR=os.path.join(self.tmp, "gate"))
         env.pop("AE_ROUTING_GATE_CMD", None)
-        r = subprocess.run(["bash", SCRIPT, *args], capture_output=True, text=True, env=env, timeout=120)
+        argv = [*args, "--allow-test-clock"] if test_clock else list(args)
+        r = subprocess.run(["bash", SCRIPT, *argv], capture_output=True, text=True, env=env, timeout=120)
         return r.returncode, r.stdout + r.stderr
 
     def docker_calls(self):
@@ -502,7 +511,8 @@ class Script(unittest.TestCase):
         receipt = os.path.join(self.tmp, "ok.json")
         with open(receipt, "w") as f:
             json.dump({"schema": PIN["gates"]["receiptSchema"], "pass": True, "engineTag": PIN["engineTag"],
-                       "gates": {g: {"status": "pass"} for g in "ABCD"}, "shas": ctx.shas()}, f)
+                       "gates": {g: {"status": "pass"} for g in "ABCD"}, "shas": ctx.shas(),
+                       "router": {"commit": "0123abcd", "build": "test"}}, f)
         rc, out = self.run_script("--promote", "--receipt", receipt, "--confirm")
         self.assertEqual(rc, 1, out)
         self.assertIn("matches the current pin", out)
@@ -537,11 +547,682 @@ class Script(unittest.TestCase):
         self.assertNotIn("--volumes", calls)
         self.assertNotIn(PIN["compose"]["project"], calls)
 
+    def test_test_clock_needs_explicit_flag(self):
+        for args in (("--staging",), ("--promote", "--receipt", "/nonexistent", "--confirm")):
+            rc, out = self.run_script(*args, test_clock=False)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--allow-test-clock", out)
+        self.assertEqual(self.docker_calls(), "")
+
+    def test_dry_run_refuses_live_flags(self):
+        for extra in (("--confirm",), ("--receipt", "x.json"), ("--force-override-blocked",)):
+            rc, out = self.run_script("--dry-run", *extra)
+            self.assertEqual(rc, 2, (extra, out))
+        self.assertEqual(self.run_script("--staging", "--confirm")[0], 2)
+        self.assertEqual(self.docker_calls(), "")
+
     def test_usage_errors(self):
         self.assertEqual(self.run_script("--bogus")[0], 2)
         self.assertEqual(self.run_script("--promote", "--staging")[0], 2)
         self.assertEqual(self.run_script("--dry-run", "--promote")[0], 2)
         self.assertEqual(self.docker_calls(), "")
+
+
+# ------------------------------------------------------------------ AE-2b hardening: fakes (no docker, no network, no GPU)
+
+LIVE = PIN["rollback"]["container"]
+LOADER = PIN["modelLoader"]["container"]
+PCI0, PCI1 = PIN["lanes"][0]["pci"], PIN["lanes"][1]["pci"]
+
+
+def fd_block(pci, cid, mib):
+    return f"pos:\t0\ndrm-driver:\txe\ndrm-pdev:\t{pci}\ndrm-client-id:\t{cid}\ndrm-resident-vram0:\t{mib * 1024} KiB\n\n"
+
+
+IDLE_LIVE = fd_block(PCI0, 1, 200) + fd_block(PCI1, 2, 180)
+
+
+class FakeTime:
+    """Virtual clock for the lib's time.time()/time.sleep() so health/load waits finish instantly."""
+
+    def __init__(self):
+        self.t = 1_000_000.0
+        self.lock = threading.Lock()
+
+    def time(self):
+        return self.t
+
+    def sleep(self, s):
+        with self.lock:
+            self.t += s
+
+
+class Clock:
+    def __init__(self, hhmm="12:00"):
+        self.set(hhmm)
+
+    def set(self, hhmm):
+        h, m = (int(x) for x in hhmm.split(":"))
+        self.now = dt.datetime(2026, 12, 3, h, m, tzinfo=dt.timezone.utc)
+
+    def __call__(self):
+        return self.now
+
+
+class World:
+    """Fake llama-server router lanes, the :18088 baseline and the :18000 facade, behind gl.http."""
+
+    def __init__(self):
+        self.models = collections.defaultdict(dict)
+        self.down, self.calls, self.hooks = set(), [], []
+        self.load_status = "loaded"
+        self.lock = threading.Lock()
+
+    def http(self, method, url, body=None, timeout=600):
+        u = urlparse(url)
+        base, path = f"{u.scheme}://{u.netloc}", u.path
+        model = (body or {}).get("model")
+        with self.lock:
+            self.calls.append((method, base, path, model))
+        for h in list(self.hooks):
+            h(method, base, path, model)
+        if base in self.down:
+            raise urllib.error.URLError("connection refused")
+        if path == "/health":
+            return {"status": "ok"}
+        m = self.models[base]
+        if path == "/models":
+            return {"data": [{"id": k, "status": {"value": v}} for k, v in m.items()]}
+        if path == "/models/load":
+            m.clear()
+            m[model] = self.load_status
+            return {"success": True}
+        if path == "/models/unload":
+            if model not in m:
+                raise urllib.error.HTTPError(url, 400, "model not loaded", {}, None)
+            del m[model]
+            return {"success": True}
+        if path in ("/v1/chat/completions", "/v1/embeddings"):
+            if model not in m:
+                m.clear()
+                m[model] = "loaded"
+            if path == "/v1/embeddings":
+                return {"data": [{"embedding": [0.6, 0.8, 0.0]}]}
+            return {"choices": [{"message": {"content": "reply " + body["messages"][0]["content"][:24]}}]}
+        raise urllib.error.URLError(f"404 {path}")
+
+
+class FakeDocker:
+    """Replaces Ctx.dk: records every call and answers like docker for the containers the lib touches."""
+
+    def __init__(self, world, ctx):
+        self.world, self.c = world, ctx
+        self.calls, self.rules = [], []
+        self.live = {"Status": "running", "Running": True, "Paused": False, "Restarting": False}
+        self.live_fdinfo, self.live_exec_rc, self.live_inspect_rc = IDLE_LIVE, 0, 0
+        self.loader = {"Status": "paused", "Running": True, "Paused": True, "Restarting": False}
+        self.loader_env = [f"LLAMA_CONTAINERS={LIVE}", f"GPU_VRAM={LIVE}:6"]
+        self.loader_inspect_rc = 0
+        self.restart_live_with_lanes = False
+        self.lock = threading.Lock()
+
+    def __call__(self, *args, env=None, check=True, timeout=900):
+        with self.lock:
+            self.calls.append(args)
+        rc, out, err = self.respond(args)
+        if check and rc != 0:
+            raise RuntimeError(f"docker {' '.join(args)} -> rc {rc}: {err}")
+        return subprocess.CompletedProcess(["docker", *args], rc, out, err)
+
+    def joined(self):
+        return [" ".join(a) for a in self.calls]
+
+    def lane_fdinfo(self, lane):
+        st = self.c.staging_url(lane)
+        busy = bool(self.world.models.get(st))
+        if lane == "gpu0":
+            return fd_block(PCI0, 11, 12000 if busy else 150)
+        if lane == "gpu1":
+            return fd_block(PCI1, 12, 6000 if busy else 150)
+        if lane == "box":
+            return fd_block(PCI0, 13, 9000 if busy else 90) + fd_block(PCI1, 14, 8500 if busy else 90)
+        return ""
+
+    def respond(self, args):
+        for pred, res in self.rules:
+            if pred(args):
+                return res
+        a0 = args[0]
+        if a0 == "image":
+            return 0, "sha256:fake\n", ""
+        if a0 == "inspect":
+            name = args[1]
+            if name == LIVE:
+                if self.live_inspect_rc:
+                    return self.live_inspect_rc, "", "permission denied"
+                return 0, json.dumps([{"State": self.live, "Config": {"Env": []}}]), ""
+            if name == LOADER:
+                if self.loader_inspect_rc:
+                    return self.loader_inspect_rc, "", "error during connect"
+                return 0, json.dumps([{"State": self.loader, "Config": {"Env": self.loader_env}}]), ""
+            return 1, "", f"Error: No such object: {name}"
+        if a0 == "exec":
+            cid = args[1]
+            if cid == LIVE:
+                if self.live_exec_rc:  # partial output, no end marker: must still refuse on the rc
+                    return self.live_exec_rc, self.live_fdinfo, "OCI runtime exec failed"
+                return 0, self.live_fdinfo + "AE_FDINFO_END\n", ""
+            return 0, self.lane_fdinfo(cid.replace("cid-", "")) + "AE_FDINFO_END\n", ""
+        if a0 == "compose":
+            if "ps" in args:
+                svc = args[-1]
+                lane = next(ln for ln, l in self.c.lanes.items() if l.get("service") == svc)
+                return 0, f"cid-{lane}\n", ""
+            if "stop" in args and PIN["rollback"]["service"] in args:
+                self.live.update(Status="exited", Running=False)
+            elif "up" in args and PIN["rollback"]["service"] in args:
+                self.live.update(Status="running", Running=True)
+            elif "up" in args and self.restart_live_with_lanes:
+                self.live.update(Status="running", Running=True)
+            return 0, "", ""
+        return 0, "", ""
+
+
+class Harness(unittest.TestCase):
+    """Temp pin (gpu1 resident filled from its INI data, rollback/config/backup paths in a temp dir), fake docker + http + time."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ae2b-")
+        p = copy.deepcopy(PIN)
+        L = {l["lane"]: l for l in p["lanes"]}
+        secs = gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT).ini_sections("gpu1")
+        L["gpu1"]["residentPreset"] = next(s[0] for s in secs if s[0] != "*")
+        cfg = os.path.join(self.tmp, "config")
+        os.makedirs(cfg)
+        for ln in ("gpu0", "gpu1", "box", "cpu"):
+            for _, _, keys in gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT).ini_sections(ln):
+                for v in keys.values():
+                    if v.startswith("/config/"):
+                        write(os.path.join(cfg, v[len("/config/"):]), "stub\n")
+        live = os.path.join(self.tmp, "live")
+        os.makedirs(live)
+        self.compose_b50, self.models_ini = os.path.join(live, "compose.b50.yaml"), os.path.join(cfg, "models.ini")
+        write(self.compose_b50, "services: {llama: {}}\n")
+        write(self.models_ini, "version = 1\n[*]\n")
+        rb = p["rollback"]
+        rb.update(compose=self.compose_b50, composeFiles=[self.compose_b50], modelsIni=self.models_ini,
+                  composeSha256=gl.sha256_file(self.compose_b50), modelsIniSha256=gl.sha256_file(self.models_ini),
+                  backupRoot=os.path.join(self.tmp, "backups"))
+        p["compose"].update(configDir=cfg, liveTarget=os.path.join(live, "compose.dual-b50.yaml"))
+        self.lease = os.path.join(self.tmp, "lease.json")
+        p["maintenance"]["leaseFile"] = self.lease
+        self.pin_path = os.path.join(self.tmp, "pin.json")
+        write(self.pin_path, json.dumps(p, indent=2))
+        self.clock = Clock("12:00")
+        self.write_lease()
+        self.c = gl.Ctx(self.pin_path, ROOT, clock=self.clock)
+        self.world = World()
+        self.dk = FakeDocker(self.world, self.c)
+        self.c.dk = self.dk
+        self._http, self._time = gl.http, gl.time
+        gl.http, gl.time = self.world.http, FakeTime()
+        self.gate_dir = os.path.join(self.tmp, "gate")
+        verdict = os.path.join(self.tmp, "verdict.sh")
+        write(verdict, "#!/bin/sh\necho routing eval done\necho '" + json.dumps(
+            {"verdict": "pass", "slotAgreement": 0.97, "evictionsPer50": 1, "routerCommit": "0123abcd4567",
+             "routerBuild": "slot-router 0.1.0"}) + "'\n")
+        os.chmod(verdict, 0o755)
+        self.env = mock.patch.dict(os.environ, {"AE_ROUTING_GATE_CMD": verdict}, clear=False)
+        self.env.start()
+        for k in ("AE_NOW_UTC", "AE_RELOAD_TIMEOUT_SEC", "AE_KEEP_STAGING", "AE_BASELINE_URL"):
+            os.environ.pop(k, None)
+        self.out = io.StringIO()
+        self.redirect = contextlib.redirect_stdout(self.out)
+        self.redirect.__enter__()
+
+    def tearDown(self):
+        self.redirect.__exit__(None, None, None)
+        self.env.stop()
+        gl.http, gl.time = self._http, self._time
+        shutil.rmtree(self.tmp)
+
+    def write_lease(self, scopes=("staging", "promote"), until="2026-12-03T18:00:00Z", **over):
+        lease = {"schema": PIN["maintenance"]["leaseSchema"], "container": LIVE, "scopes": list(scopes), "until": until,
+                 "by": "test"}
+        lease.update(over)
+        write(self.lease, json.dumps(lease))
+
+    def receipt(self):
+        files = sorted(f for f in os.listdir(self.gate_dir) if f.startswith("receipt-"))
+        self.assertEqual(len(files), 1, files)
+        return json.loads(read(os.path.join(self.gate_dir, files[0])))
+
+    def staging(self):
+        return gl.staging_run(self.c, self.gate_dir)
+
+
+# ------------------------------------------------------------------ clock + blackout (R4, R5)
+
+class Blackout(unittest.TestCase):
+    def test_strict_hhmm(self):
+        self.assertEqual(gl.parse_hhmm("00:00"), 0)
+        self.assertEqual(gl.parse_hhmm("23:59"), 1439)
+        for bad in ("24:00", "7:20", "99:99", "12:60", "", "12:00Z", " 12:00", "12-00", None, 1200):
+            with self.assertRaises(gl.ClockError, msg=repr(bad)):
+                gl.parse_hhmm(bad)
+
+    def test_window_and_midnight_wrap(self):
+        s, e = gl.parse_window(["07:20", "09:30"])
+        self.assertEqual([gl.in_window(gl.parse_hhmm(t), s, e) for t in ("07:19", "07:20", "09:29", "09:30")],
+                         [False, True, True, False])
+        s, e = gl.parse_window(["22:00", "02:00"])
+        self.assertEqual([gl.in_window(gl.parse_hhmm(t), s, e) for t in ("21:59", "22:00", "23:59", "00:00", "01:59", "02:00")],
+                         [False, True, True, True, True, False])
+        for bad in (["08:00", "08:00"], ["08:00"], ["08:00", "25:00"], "08:00-09:00"):
+            with self.assertRaises(gl.ClockError, msg=repr(bad)):
+                gl.parse_window(bad)
+
+    def test_test_clock_needs_flag(self):
+        c = gl.Ctx(os.path.join(ENGINE, "LLAMA_PIN.json"), ROOT)
+        with mock.patch.dict(os.environ, {"AE_NOW_UTC": "08:00"}):
+            with self.assertRaises(gl.ClockError):
+                c.blackout_state()
+            self.assertTrue(c.test_clock_in_use())
+            c.allow_test_clock = True
+            self.assertEqual(c.blackout_state()[:2], (True, "08:00"))
+
+    def run_lib(self, *argv, env=None):
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env or {}, clear=False), contextlib.redirect_stdout(out):
+            if not env or "AE_NOW_UTC" not in env:
+                os.environ.pop("AE_NOW_UTC", None)
+            rc = gl.main(list(argv))
+        return rc, out.getvalue()
+
+    def test_blackout_subcommand(self):
+        self.assertEqual(self.run_lib("--allow-test-clock", "blackout", env={"AE_NOW_UTC": "08:00"})[0], 3)
+        self.assertEqual(self.run_lib("--allow-test-clock", "blackout", env={"AE_NOW_UTC": "2026-12-03T09:30:00Z"})[0], 0)
+        for bad in ("24:00", "7:20", "99:99", "12:60", "2026-13-01T08:00Z", "garbage"):
+            rc, out = self.run_lib("--allow-test-clock", "blackout", env={"AE_NOW_UTC": bad})
+            self.assertEqual(rc, 2, (bad, out))
+        rc, out = self.run_lib("blackout", env={"AE_NOW_UTC": "12:00"})
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--allow-test-clock", out)
+
+    def test_staging_and_promote_refuse_a_test_clock(self):
+        fake_dir = tempfile.mkdtemp(prefix="ae2b-dk-")
+        try:
+            calls = os.path.join(fake_dir, "calls")
+            fake = os.path.join(fake_dir, "docker")
+            write(fake, f'#!/bin/sh\necho "$@" >> "{calls}"\nexit 0\n')
+            os.chmod(fake, 0o755)
+            for argv, env in ((("staging-run",), {"AE_NOW_UTC": "12:00"}), (("--allow-test-clock", "staging-run"), {}),
+                              (("promote",), {"AE_NOW_UTC": "12:00"}), (("--allow-test-clock", "promote"), {})):
+                rc, out = self.run_lib("--gate-dir", fake_dir, *argv, env=dict(env, AE_DOCKER=fake))
+                self.assertEqual(rc, 2, (argv, out))
+                self.assertIn("system clock only", out)
+            self.assertFalse(os.path.exists(calls))
+        finally:
+            shutil.rmtree(fake_dir)
+
+
+# ------------------------------------------------------------------ staging (R3, R4, R6, R7, R10)
+
+class Staging(Harness):
+    def test_happy_path_all_gates_pass(self):
+        rc = self.staging()
+        r = self.receipt()
+        self.assertEqual(rc, 0, json.dumps(r["gates"], indent=1)[:3000])
+        self.assertTrue(r["pass"])
+        self.assertEqual(r["router"], {"commit": "0123abcd4567", "build": "slot-router 0.1.0"})
+        self.assertEqual(r["gates"]["A"]["lanes"]["box"]["mismatches"], [])
+        self.assertEqual(r["gates"]["A"]["lanes"]["box"]["preset"], self.c.box_preset())
+        box = r["gates"]["B"]["box"]
+        self.assertEqual(box["status"], "pass")
+        self.assertEqual(set(box["peakMiB"]), {PCI0, PCI1})
+        self.assertEqual(r["gates"]["D"]["reloadTimeoutSec"], 120)
+        self.assertTrue(all(x["ok"] for x in r["gates"]["D"]["restores"]))
+        j = self.dk.joined()
+        self.assertTrue(any(x.startswith("compose -p noevia-ae2-staging") and x.endswith("down") for x in j))
+        self.assertFalse(any("-v" in a or "--volumes" in a for a in self.dk.calls))
+        phases = re.findall(r"guard (.+?): ok \(UTC 12:00, blackout 07:20-09:30Z, lease staging, live idle\)", self.out.getvalue())
+        want = ["staging-preflight", "staging-up", "gate-A", "gate-A box", "gate-B", "gate-B box", "gate-C",
+                *[f"gate-C round {i}" for i in range(12)], "gate-C box cycle 0", "gate-C box cycle 1", "gate-D routing"]
+        self.assertEqual(phases, want)
+
+    def test_gate_a_box_parity_never_loads_box_next_to_baseline(self):
+        base, bx = PIN["staging"]["baselineUrl"], PIN["staging"]["lanes"]["box"]
+        pbox = self.c.box_preset()
+        bad = []
+
+        def hook(method, b, path, model):
+            if b == bx and path == "/models/load" and self.world.models.get(base, {}).get(pbox):
+                bad.append("box loaded while the baseline holds it")
+        self.world.hooks.append(hook)
+        self.staging()
+        self.assertEqual(bad, [])
+
+    def test_unreadable_live_fdinfo_refuses_before_any_vram(self):
+        for setup in (lambda d: setattr(d, "live_exec_rc", 1),
+                      lambda d: setattr(d, "live_fdinfo", ""),
+                      lambda d: setattr(d, "live_fdinfo", f"drm-pdev:\t{PCI0}\ndrm-client-id:\t1\n\n"),
+                      lambda d: setattr(d, "live_inspect_rc", 1),
+                      lambda d: d.live.update(Status="exited", Running=False)):
+            self.dk.calls.clear()
+            self.dk.live_exec_rc, self.dk.live_fdinfo, self.dk.live_inspect_rc = 0, IDLE_LIVE, 0
+            self.dk.live.update(Status="running", Running=True)
+            setup(self.dk)
+            self.assertEqual(self.staging(), 4, self.out.getvalue()[-600:])
+            self.assertFalse(any(a[0] in ("image", "compose") for a in self.dk.calls), self.dk.joined())
+        self.assertIn("fail-closed", self.out.getvalue())
+
+    def test_busy_live_refuses(self):
+        self.dk.live_fdinfo = fd_block(PCI0, 1, 13000) + fd_block(PCI1, 2, 100)
+        self.assertEqual(self.staging(), 4)
+        self.assertIn("holds", self.out.getvalue())
+
+    def test_lease_required(self):
+        for lease in (None, {"until": "2026-12-03T11:00:00Z"}, {"scopes": ["promote"]}, {"container": "other"},
+                      {"until": "soon"}, {"schema": "x"}):
+            self.dk.calls.clear()
+            if lease is None:
+                os.remove(self.lease)
+            else:
+                self.write_lease(**lease)
+            self.assertEqual(self.staging(), 4, lease)
+            self.assertFalse(any(a[0] == "compose" for a in self.dk.calls))
+        self.assertIn("maintenance lease", self.out.getvalue())
+
+    def test_blackout_at_start_refuses(self):
+        self.clock.set("07:20")
+        self.assertEqual(self.staging(), 3)
+        self.assertEqual(self.dk.calls, [])
+
+    def test_mid_run_blackout_tears_down(self):
+        bx = PIN["staging"]["lanes"]["box"]
+
+        def hook(method, b, path, model):
+            if b == bx and path == "/models/load":
+                self.clock.set("07:25")
+        self.world.hooks.append(hook)
+        rc = self.staging()
+        r = self.receipt()
+        self.assertEqual(rc, 3)
+        self.assertFalse(r["pass"])
+        self.assertIn("blackout", r["gates"]["error"])
+        self.assertTrue(self.dk.joined()[-1].endswith("down"), self.dk.joined()[-3:])
+
+    def test_mid_run_blackout_crossing_midnight_window(self):
+        p = json.loads(read(self.pin_path))
+        p["staging"]["blackoutUtc"] = ["23:50", "00:30"]
+        write(self.pin_path, json.dumps(p))
+        self.c = gl.Ctx(self.pin_path, ROOT, clock=self.clock)
+        self.dk.c = self.c
+        self.c.dk = self.dk
+        self.clock.set("23:40")
+        self.write_lease(until="2026-12-04T06:00:00Z")
+
+        def hook(method, b, path, model):
+            if path == "/models/unload":
+                self.clock.set("00:05")
+        self.world.hooks.append(hook)
+        self.assertEqual(self.staging(), 3)
+        self.assertIn("inside the blackout 23:50-00:30Z", self.out.getvalue())
+
+    def test_live_wakes_mid_run_aborts(self):
+        g1 = PIN["staging"]["lanes"]["gpu1"]
+
+        def hook(method, b, path, model):
+            if b == g1 and path == "/v1/chat/completions":
+                self.dk.live_fdinfo = fd_block(PCI0, 1, 9000) + fd_block(PCI1, 2, 100)
+        self.world.hooks.append(hook)
+        self.assertEqual(self.staging(), 4)
+        self.assertFalse(self.receipt()["pass"])
+        self.assertTrue(self.dk.joined()[-1].endswith("down"))
+
+    def test_routing_needs_structured_verdict(self):
+        cases = {"exit 0 no json": "echo all good", "verdict fail": "echo '{\"verdict\": \"fail\"}'",
+                 "low agreement": "echo '" + json.dumps({"verdict": "pass", "slotAgreement": 0.9, "evictionsPer50": 0,
+                                                       "routerCommit": "abcdef1", "routerBuild": "b"}) + "'",
+                 "no commit": "echo '" + json.dumps({"verdict": "pass", "slotAgreement": 0.99, "evictionsPer50": 0,
+                                                   "routerBuild": "b"}) + "'",
+                 "rc 1": "echo '" + json.dumps({"verdict": "pass", "slotAgreement": 0.99, "evictionsPer50": 0,
+                                               "routerCommit": "abcdef1", "routerBuild": "b"}) + "'; exit 1"}
+        for name, cmd in cases.items():
+            shutil.rmtree(self.gate_dir, ignore_errors=True)
+            os.environ["AE_ROUTING_GATE_CMD"] = cmd
+            self.assertEqual(self.staging(), 1, name)
+            d = self.receipt()["gates"]["D"]
+            self.assertEqual(d["routing"]["status"], "fail", name)
+            self.assertTrue(d["routing"]["reasons"], name)
+        os.environ.pop("AE_ROUTING_GATE_CMD")
+        shutil.rmtree(self.gate_dir, ignore_errors=True)
+        self.assertEqual(self.staging(), 1)
+        self.assertIn("not set", self.receipt()["gates"]["D"]["routing"]["reason"])
+
+    def test_reload_must_complete_within_realistic_timeout(self):
+        self.world.load_status = "loading"  # /models never reports loaded after a load call
+        self.assertEqual(self.staging(), 1)
+        d = self.receipt()["gates"]["D"]
+        self.assertEqual(d["status"], "fail")
+        self.assertTrue(d["restores"] and not any(x["ok"] for x in d["restores"]))
+        self.world.load_status = "loaded"
+        shutil.rmtree(self.gate_dir)
+        os.environ["AE_RELOAD_TIMEOUT_SEC"] = "30"
+        self.assertEqual(self.staging(), 1)
+        d = self.receipt()["gates"]["D"]
+        self.assertEqual(d["status"], "fail")
+        self.assertTrue(any("not realistic" in w for w in d["reasons"]))
+
+    def test_box_split_must_cover_both_cards(self):
+        orig = self.dk.lane_fdinfo
+        self.dk.lane_fdinfo = lambda lane: (fd_block(PCI0, 13, 15000) if lane == "box" and self.world.models.get(
+            PIN["staging"]["lanes"]["box"]) else orig(lane))
+        self.assertEqual(self.staging(), 1)
+        box = self.receipt()["gates"]["B"]["box"]
+        self.assertEqual(box["status"], "fail")
+        self.assertIn("per-card peaks", box["reason"])
+
+
+# ------------------------------------------------------------------ promote (R1, R2) + rollback (R8) + recover
+
+class Promote(Harness):
+    def promote(self):
+        return gl.promote(self.c)
+
+    def svc_calls(self):
+        return [x for x in self.dk.joined() if x.startswith("compose")]
+
+    def state(self):
+        root = os.path.join(self.tmp, "backups")
+        d = sorted(x for x in os.listdir(root) if os.path.isfile(os.path.join(root, x, "manifest.json")))[-1]
+        return json.loads(read(os.path.join(root, d, "state.json")))["phase"]
+
+    def test_happy_path(self):
+        self.assertEqual(self.promote(), 0, self.out.getvalue()[-800:])
+        self.assertEqual(self.state(), "promoted")
+        j = self.svc_calls()
+        self.assertTrue(j[0].endswith("stop llama"), j)
+        self.assertIn("up -d llama-gpu0 llama-gpu1 llama-box llama-cpu", j[1])
+        self.assertFalse(self.dk.live["Running"])
+
+    def assert_rolled_back(self, rc):
+        self.assertEqual(rc, 4, self.out.getvalue()[-1500:])
+        self.assertEqual(self.state(), "rolled-back")
+        j = self.svc_calls()
+        self.assertTrue(any(" rm -s -f llama-gpu0 llama-gpu1 llama-box llama-cpu" in x for x in j), j)
+        self.assertTrue(j[-1].endswith("up -d llama"), j)
+        self.assertTrue(self.dk.live["Running"])
+
+    def test_up_failure_rolls_back(self):
+        self.dk.rules.append((lambda a: "up" in a and "llama-gpu0" in a, (1, "", "port is already allocated")))
+        self.assert_rolled_back(self.promote())
+        self.assertIn("port is already allocated", self.out.getvalue())
+
+    def test_unhealthy_lane_rolls_back(self):
+        self.world.down.add(PIN["lanes"][1]["url"])
+        self.assert_rolled_back(self.promote())
+        self.assertIn("not healthy", self.out.getvalue())
+
+    def test_signal_during_up_rolls_back(self):
+        fired = []
+
+        def sig(a):
+            if "up" in a and "llama-gpu0" in a and not fired:
+                fired.append(1)
+                os.kill(os.getpid(), signal.SIGTERM)
+            return False
+        self.dk.rules.append((sig, None))
+        self.assert_rolled_back(self.promote())
+        self.assertIn("Interrupted", self.out.getvalue())
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_blackout_between_stop_and_up_rolls_back(self):
+        def at_stop(a):
+            if "stop" in a:
+                self.clock.set("07:21")
+            return False
+        self.dk.rules.append((at_stop, None))
+        self.assert_rolled_back(self.promote())
+
+    def test_model_loader_restarting_single_container_rolls_back(self):
+        self.dk.restart_live_with_lanes = True
+        self.assert_rolled_back(self.promote())
+        self.assertIn("running again next to the lanes", self.out.getvalue())
+
+    def test_rollback_failure_reports_alert(self):
+        self.dk.rules.append((lambda a: "up" in a and "llama-gpu0" in a, (1, "", "boom")))
+        self.world.down.add("http://" + PIN["facade"]["public"])
+        self.assertEqual(self.promote(), 5)
+        self.assertEqual(self.state(), "rollback-failed")
+        self.assertIn("ALERT", self.out.getvalue())
+
+    def test_model_loader_guard_fails_closed(self):
+        self.dk.loader.update(Status="running", Running=True, Paused=False)
+        self.assertEqual(self.promote(), 1)
+        self.assertIn("still drives", self.out.getvalue())
+        self.dk.loader_inspect_rc = 1
+        self.assertEqual(self.promote(), 1)
+        self.assertIn("fail-closed", self.out.getvalue())
+        self.assertFalse(any("stop" in a for a in self.dk.calls))
+        self.assertFalse(os.path.isdir(os.path.join(self.tmp, "backups")))
+
+    def test_model_loader_repointed_or_stopped_passes(self):
+        self.dk.loader.update(Status="running", Running=True, Paused=False)
+        self.dk.loader_env = ["LLAMA_CONTAINERS=lane-router", "GPU_VRAM=lane-router:6"]
+        self.assertEqual(self.c.require_loader_quiesced(), "repointed")
+        self.dk.loader.update(Status="exited", Running=False)
+        self.assertEqual(self.c.require_loader_quiesced(), "exited")
+        self.dk.loader_inspect_rc = 1
+        self.dk.rules.append((lambda a: a[:2] == ("inspect", LOADER), (1, "", "Error: No such object: x")))
+        self.assertEqual(self.c.require_loader_quiesced(), "absent")
+
+    def test_promote_lease_and_blackout_refuse_before_stop(self):
+        self.write_lease(scopes=["staging"])
+        self.assertEqual(self.promote(), 1)
+        self.write_lease()
+        self.clock.set("08:00")
+        self.assertEqual(self.promote(), 3)
+        self.assertEqual(self.dk.calls and [a for a in self.dk.calls if a[0] == "compose"], [])
+
+    # ---------------------------------------------------------------- rollback (R8)
+    def backup(self):
+        self.assertEqual(self.promote(), 0)
+        self.dk.calls.clear()
+
+    def test_rollback_snapshots_then_restores(self):
+        self.backup()
+        good = read(self.models_ini)
+        write(self.models_ini, good + "[edited-after-promote]\n")
+        drifted = read(self.models_ini)
+        self.assertEqual(gl.rollback(self.c), 0, self.out.getvalue()[-800:])
+        self.assertEqual(read(self.models_ini), good)
+        root = os.path.join(self.tmp, "backups")
+        snaps = [d for d in os.listdir(root) if d.startswith("pre-rollback-")]
+        self.assertEqual(len(snaps), 1)
+        self.assertEqual(read(os.path.join(root, snaps[0], "models.ini")), drifted)
+        meta = json.loads(read(os.path.join(root, snaps[0], "snapshot.json")))
+        self.assertEqual(meta["files"][self.models_ini], gl.sha256_file(os.path.join(root, snaps[0], "models.ini")))
+        self.assertTrue(self.svc_calls()[-1].endswith("up -d llama"))
+
+    def test_rollback_refuses_without_backup(self):
+        write(self.models_ini, "drifted\n")
+        self.assertEqual(gl.rollback(self.c), 1)
+        self.assertEqual(self.dk.calls, [])
+        self.assertEqual(read(self.models_ini), "drifted\n")
+        self.assertIn("no promote backup", self.out.getvalue())
+
+    def test_rollback_refuses_when_backup_file_missing_or_wrong(self):
+        self.backup()
+        root = os.path.join(self.tmp, "backups")
+        bdir = os.path.join(root, sorted(os.listdir(root))[-1])
+        write(self.models_ini, "drifted\n")
+        os.remove(os.path.join(bdir, "models.ini"))
+        self.assertEqual(gl.rollback(self.c), 1)
+        self.assertIn("is missing", self.out.getvalue())
+        write(os.path.join(bdir, "models.ini"), "tampered\n")
+        self.assertEqual(gl.rollback(self.c), 1)
+        self.assertIn("does not match the pinned sha256", self.out.getvalue())
+        self.assertEqual(self.dk.calls, [])
+        self.assertEqual(read(self.models_ini), "drifted\n")
+
+    def test_recover_after_abnormal_exit(self):
+        self.backup()
+        root = os.path.join(self.tmp, "backups")
+        bdir = os.path.join(root, sorted(x for x in os.listdir(root) if not x.startswith("pre-"))[-1])
+        gl._state(bdir, "promoted")
+        self.assertEqual(gl.recover(self.c), 0)
+        self.assertEqual(self.dk.calls, [])
+        gl._state(bdir, "starting")
+        self.dk.live.update(Status="exited", Running=False)
+        self.assertEqual(gl.recover(self.c), 0)
+        self.assertEqual(self.state(), "rolled-back")
+        self.assertTrue(self.dk.live["Running"])
+
+    def test_receipt_binds_router_commit(self):
+        r = {"schema": PIN["gates"]["receiptSchema"], "pass": True, "engineTag": PIN["engineTag"],
+             "gates": {g: {"status": "pass"} for g in "ABCD"}, "shas": self.c.shas()}
+        path = os.path.join(self.tmp, "r.json")
+        write(path, json.dumps(r))
+        self.assertEqual(gl.receipt_verify(self.c, path), 1)
+        self.assertIn("no router commit", self.out.getvalue())
+        r["router"] = {"commit": "0123abcd", "build": "x"}
+        write(path, json.dumps(r))
+        self.assertEqual(gl.receipt_verify(self.c, path), 0)
+
+
+# ------------------------------------------------------------------ checker: memory budget, clock, reload (R5, R6, R10)
+
+class HardeningChecks(unittest.TestCase):
+    def test_mem_limit_sum_within_host_budget(self):
+        self.assertEqual(compose_fail(COMPOSE), [])
+        d = copy.deepcopy(COMPOSE)
+        d["services"]["llama-box"]["mem_limit"] = d["services"]["llama-box"]["memswap_limit"] = "40g"
+        self.assertTrue(any_match(compose_fail(d), r"mem_limit sum 72 GiB <= memLimitBudgetGiB 64"))
+        d = copy.deepcopy(COMPOSE)
+        d["services"]["llama-cpu"]["memswap_limit"] = "16g"
+        self.assertTrue(any_match(compose_fail(d), r"llama-cpu memswap_limit = mem_limit"))
+        p = copy.deepcopy(PIN)
+        p["compose"]["memLimitBudgetGiB"] = 96
+        self.assertTrue(any_match(pin_fail(p), r"memLimitBudgetGiB <= hostRamGiB"))
+
+    def test_pin_blackout_strict_and_reload_realistic(self):
+        for bo in (["07:20", "24:00"], ["7:20", "09:30"], ["09:30", "09:30"]):
+            p = copy.deepcopy(PIN)
+            p["staging"]["blackoutUtc"] = bo
+            self.assertTrue(any_match(pin_fail(p), r"strict HH:MM"), bo)
+        for rt in (30, 0, "120", 601):
+            p = copy.deepcopy(PIN)
+            p["restore"]["reloadTimeoutSec"] = rt
+            self.assertTrue(any_match(pin_fail(p), r"reloadTimeoutSec"), rt)
+
+    def test_guards_configured_in_pin(self):
+        p = copy.deepcopy(PIN)
+        p.pop("maintenance")
+        self.assertTrue(any_match(pin_fail(p), r"maintenance leaseFile"))
+        p = copy.deepcopy(PIN)
+        p["modelLoader"]["targetsEnv"] = []
+        self.assertTrue(any_match(pin_fail(p), r"modelLoader container"))
 
 
 # ------------------------------------------------------------------ zero model names in code

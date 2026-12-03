@@ -9,12 +9,14 @@ Checks
   pin      AE-1 pin checks; gpu0/gpu1/box/npu/cpu lanes with loopback urls on unique ports; box needs both gpu
            lanes drained; npu falls back to cpu; resident slots allowed on their lane and bound once; jobs
            displace their lane's resident; restore deadline = idle TTL + 30 s; staging ports never collide with
-           live lane ports or :18000; rollback names the single-container compose + models.ini.
+           live lane ports or :18000; strict HH:MM blackout; realistic reload timeout (> 30 s); maintenance lease
+           and model-loader guard configured; rollback names the single-container compose + models.ini.
   compose  exactly one service per served lane; pinned image; --models-preset = the lane's file and
            --models-max 1; render-node isolation (gpu0 = renderD128 only, gpu1 = renderD129 only, box = both,
            cpu = none); ports bound to 127.0.0.1 with the pin's default port; the identical 7 container env
            vars (pin topology.containerEnv, and the live compose.b50.yaml with --live-compose); healthcheck;
-           read-only model, library and config mounts.
+           read-only model, library and config mounts; memswap = mem_limit and the lane mem_limit sum within the pin's
+           host budget (compose.memLimitBudgetGiB <= hostRamGiB).
   ini      each lane file equals engine/derive-lane-inis.py output (so every key is copied from models.ini);
            placement per lane ([*] inherited): single card = split-mode none + container device index,
            box = multi-card split, cpu = device none / 0 GPU layers / projector on CPU; zero 4-bit KV
@@ -46,7 +48,11 @@ BLACKOUT = ["07:20", "09:30"]
 BASE_ENV = {"LLAMA_CACHE", "XDG_CACHE_HOME", "LLAMA_ARG_HOST", "LLAMA_ARG_PORT"}
 SLOT_LANE = {"box": "both"}  # pin lane id -> ae1.SLOTS placement name
 LANE_ANN = {"gpu0": "gpu0", "gpu1": "gpu1", "box": "both", "cpu": "cpu"}
-MODES = ("--dry-run", "--staging", "--promote", "--rollback", "--force-override-blocked", "--confirm", "--receipt")
+MODES = ("--dry-run", "--staging", "--promote", "--rollback", "--force-override-blocked", "--confirm", "--receipt",
+         "--allow-test-clock")
+CLOCK_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+MEM_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*([kmg])b?$", re.I)
+RELOAD_MIN_SEC = 30
 Q4_RAW = re.compile(r"^\s*(cache-type-[kv](-draft)?|ctk|ctv|ctkd|ctvd)\s*=\s*q4", re.I | re.M)
 
 
@@ -278,6 +284,9 @@ def check_pin(pin, root, rep):
     rs = pin.get("restore") or {}
     idle, dl = rs.get("residentPairAfterIdleSec"), rs.get("restoreDeadlineSec")
     rep.check(isinstance(idle, int) and idle > 0 and dl == idle + 30, f"restore deadline = idle TTL + 30 s (got {idle}, {dl})")
+    rt = rs.get("reloadTimeoutSec")
+    rep.check(isinstance(rt, int) and not isinstance(rt, bool) and RELOAD_MIN_SEC < rt <= (idle if isinstance(idle, int) else 0),
+              f"restore reloadTimeoutSec is a realistic reload budget ({RELOAD_MIN_SEC} s < x <= idle TTL; got {rt})")
 
     comp = pin.get("compose") or {}
     rep.check(bool(comp.get("template")) and os.path.isfile(os.path.join(root, comp.get("template", ""))), "compose template exists")
@@ -285,6 +294,9 @@ def check_pin(pin, root, rep):
     for ln in ("gpu0", "gpu1", "box", "cpu"):
         rep.check(re.match(r"^AE_[A-Z0-9_]+_PORT$", str(pe.get(ln, ""))) is not None, f"compose portEnv.{ln}")
     rep.check(len(set(pe.values())) == len(pe), "compose portEnv names unique")
+    host, budget = comp.get("hostRamGiB"), comp.get("memLimitBudgetGiB")
+    rep.check(isinstance(host, int) and isinstance(budget, int) and 0 < budget <= host,
+              f"compose memLimitBudgetGiB <= hostRamGiB (got {budget}, {host})")
 
     st = pin.get("staging") or {}
     rep.check(bool(st.get("project")) and st.get("project") != comp.get("project"), "staging project differs from the live project")
@@ -302,10 +314,18 @@ def check_pin(pin, root, rep):
         rep.check(ln in (st.get("lanes") or {}), f"staging has a port for {ln}")
     bo = st.get("blackoutUtc")
     rep.check(bo == BLACKOUT, f"staging blackoutUtc = {BLACKOUT} (got {bo})")
+    ok_clock = isinstance(bo, list) and len(bo) == 2 and all(isinstance(x, str) and CLOCK_RE.match(x) for x in bo)
+    rep.check(ok_clock and bo[0] != bo[1], f"staging blackoutUtc is two distinct strict HH:MM (00:00-23:59) values (got {bo})")
     rep.check(isinstance(st.get("liveVramMaxMiB"), int), "staging liveVramMaxMiB is an int")
 
     fa = pin.get("facade") or {}
     rep.check(isinstance(fa.get("ready"), bool), "facade ready is a bool")
+    mt = pin.get("maintenance") or {}
+    rep.check(str(mt.get("leaseFile", "")).startswith("/") and bool(mt.get("leaseSchema")),
+              "maintenance leaseFile (absolute) + leaseSchema for the staging/promote guard")
+    ml = pin.get("modelLoader") or {}
+    rep.check(bool(ml.get("container")) and isinstance(ml.get("targetsEnv"), list) and bool(ml.get("targetsEnv")),
+              "modelLoader container + targetsEnv for the promote quiesce guard")
     rb = pin.get("rollback") or {}
     topo = pin.get("topology") or {}
     rep.check(rb.get("compose") in (rb.get("composeFiles") or []), "rollback composeFiles include the single-container compose")
@@ -393,6 +413,16 @@ def check_compose(doc, pin, rep, live_env=None):
         want_cfg = f"${{{comp.get('configDirEnv')}:-{comp.get('configDir')}}}"
         rep.check(targets.get("/config", ("", ""))[0] == want_cfg, f"compose {name} /config = {want_cfg}")
         rep.check(bool(s.get("mem_limit")), f"compose {name} has a mem_limit")
+        rep.check(str(s.get("memswap_limit")) == str(s.get("mem_limit")), f"compose {name} memswap_limit = mem_limit (no swap)")
+    total = 0.0
+    for name in want:
+        lim = (svcs.get(name) or {}).get("mem_limit", "") if isinstance(svcs.get(name), dict) else ""
+        m = MEM_RE.match(str(lim))
+        if rep.check(m is not None, f"compose {name} mem_limit parses (got {lim})"):
+            total += float(m.group(1)) / {"k": 1 << 20, "m": 1 << 10, "g": 1}[m.group(2).lower()]
+    budget = comp.get("memLimitBudgetGiB")
+    rep.check(isinstance(budget, int) and total <= budget,
+              f"compose lane mem_limit sum {total:g} GiB <= memLimitBudgetGiB {budget} (MS02 host RAM {comp.get('hostRamGiB')} GiB)")
 
 
 def live_compose_env(path):
