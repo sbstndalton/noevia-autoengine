@@ -2,10 +2,10 @@
 
 ## Always
 - **Mandatory MS02 verification gate:** Pass (1) greedy `temp=0` token-for-token parity check against baseline, (2) real workload benchmark (prefill/decode t/s + VRAM/RSS), and (3) dual-B50 soak test before any engine merge or promotion.
-- **Worktree & build hygiene:** Keep source worktrees in `~/noevia-work/wt/` (delete immediately after merge) and route heavy Rust/C++ builds through `~/bin/pcrun` (DaPC, max 3 concurrent slots via unified `dapc-worker{,-2,-3}.lock`) or approved N5/MS02 image build scripts with single-job locks.
+- **Worktree & build hygiene:** Keep source worktrees in `~/noevia-work/wt/` (delete immediately after merge) and route heavy Rust/C++ builds through `~/bin/pcrun` (DaPC, max 2 concurrent slots via `dapc-worker.lock` / `dapc-worker-2.lock`; never use `dapc-worker-3.lock`) or approved N5/MS02 image build scripts with single-job locks.
 - **Root-cause + delete:** Fix root causes in `engine/`, `ae/`, or `rust/`, add a regression check, and remove dead flags, shims, or superseded tuning paths touched by the change.
 - **Single-owner state:** Maintain one writer per runtime config and state file (`/srv/noevia-models/config/llamacpp/models.ini`, `rules.json`, `agents/STATUS-B50.md`, `agents/inbox.md`); back up `models.ini` before any edit and apply scoped `env.*` only to child processes, never PID 1.
-- **Model & role routing:** Use `gemini-4-hydrogen` (`medium`) for routine audits, bench log parsing, and mechanical tasks; coordinate before launching `gemini-4-neon` (max **1 active globally** across all threads) for engine optimization and self-improvement loops.
+- **Model & role routing:** Enforce max **1 active `gemini-4-neon`** and max **1 active `claude-opus-5-5`** globally (never `gemini-4-carbon`). Automatically downgrade routine work to lower-tier or non-hot-quota models (`claude-sonnet-5-5` / `claude-haiku-5-5` / `gemini-4-hydrogen`) whenever a provider runs low.
 - **Pinning & topology:** Pin `llama.cpp` via `engine/LLAMA_PIN.json` so `main`, `autoengine-live`, and live images never drift; avoid `--split-mode tensor` across asymmetric PCIe 5.0 x16 (GPU0) + 4.0 x4 (GPU1) links.
 - **Resource & production safety:** Keep MS02 container RSS under memory caps (`< 36 GiB` / system RAM `< 70%`), preserve `noevia-inference-*` companion health (`embed`, `rerank`, `laya`, `kev`, `s1-router`), and mark all benchmark evidence with `HOST=ms02`.
 
