@@ -25,7 +25,7 @@
 // whether 2D block loads exist. Xe2 and Xe-HPC: 16 wide, 32 rows, 2D loads. Xe-HPG (Arc A, ARL-H):
 // 8 wide, no 2D block messages, and 256 registers of 32 bytes, half of Xe2's file, so 16 rows: its
 // 32-row accumulators alone would take half the registers.
-static constexpr int GGML_SYCL_GROUPED_GEMM_KSPLIT = 4;   // FG_KSPLIT of the joint_matrix kernel
+static constexpr int GGML_SYCL_GROUPED_GEMM_KSPLIT = FG_KSPLIT;
 static constexpr int GGML_SYCL_GROUPED_GEMM_BN     = GGML_SYCL_FG_BN;
 static constexpr int GROUPED_GEMM_MR               = 32;  // rows of one thread on Xe2: one 2D load covers them
 static constexpr int GROUPED_GEMM_RC               = 8;   // rows of one dpas
@@ -41,9 +41,12 @@ using grouped_gemm_xe2   = grouped_gemm_arch<16, GROUPED_GEMM_MR, true>;
 using grouped_gemm_xehpg = grouped_gemm_arch<8, 16, false>;
 
 // An AOT build compiles each kernel only for the targets of its dpas width: GGML_SYCL_XMX_AOT_SG for
-// spir64_gen, FG_AOT_SG (fused-gemm.hpp) for intel_gpu_* targets
+// spir64_gen, FG_AOT_SG (fused-gemm.hpp) for intel_gpu_* targets. A build without XMX (GGML_SYCL_SUPPORT_XMX
+// off) compiles none of them
 template <typename A> static constexpr bool grouped_gemm_built() {
-#if defined(GGML_SYCL_XMX_AOT_SG)
+#if !defined(GGML_SYCL_SUPPORT_XMX)
+    return false;
+#elif defined(GGML_SYCL_XMX_AOT_SG)
     return A::NW == GGML_SYCL_XMX_AOT_SG;
 #elif defined(FG_AOT_SG)
     return A::NW == FG_AOT_SG;
@@ -1046,12 +1049,15 @@ static bool grouped_gemm_esimd_weights_ok(const char * w, const size_t expert_st
 
 // 0 off, 1 on (default), 2 on with the joint_matrix kernel's K-split order reproduced (bit-identical output)
 static int ggml_sycl_grouped_gemm_esimd_mode() {
-    static const int mode = ggml_sycl_get_env("GGML_SYCL_MMID_ESIMD", 1);
-    return mode;
+    return g_ggml_sycl_mmid_esimd;
 }
 
 bool ggml_sycl_grouped_gemm_esimd_enabled() {
-    return ggml_sycl_grouped_gemm_esimd_mode() != 0;
+#if defined(GGML_SYCL_SUPPORT_XMX)
+    return g_ggml_sycl_enable_esimd && ggml_sycl_grouped_gemm_esimd_mode() != 0;
+#else
+    return false;
+#endif
 }
 
 template <typename block_q_t, typename T, bool AOS, typename A>

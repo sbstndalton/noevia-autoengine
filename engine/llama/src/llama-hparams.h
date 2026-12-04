@@ -146,6 +146,7 @@ struct llama_hparams {
     float f_norm_eps;
     float f_norm_rms_eps;
     float f_norm_group_eps;
+    float f_norm_rms_eps_latent = 0.0f; // RMS norm of the MLA q/kv latents (Raon-1 mini)
 
     // post norms use their own epsilon
     float f_post_norm_eps = 0.0f;
@@ -221,6 +222,12 @@ struct llama_hparams {
     uint32_t n_embd_head_kda = 0;
     bool     kda_safe_gate = false;
 
+    // for ZAYA1 CCA layers: q + k channels in the conv state
+    uint32_t n_cca_qk = 0;
+
+    // for ZAYA1: width of the router MLP
+    uint32_t n_router_hidden = 0;
+
     // kimi-k3
     uint32_t n_expert_latent      = 0;      // routed_expert_hidden_size (0 = experts run at n_embd)
     uint32_t attn_res_block_size  = 0;      // 0 = no cross-layer attention residuals
@@ -246,7 +253,7 @@ struct llama_hparams {
     std::array<float, 3> final_logit_sigmoid_capping = {}; // scale, shift, temperature
     uint32_t n_mudd_ff   = 0;
     uint32_t n_mudd_taps = 0;
-    std::array<int32_t, LLAMA_MAX_LAYERS> mudd_tap_idx;
+    std::array<int32_t, LLAMA_MAX_LAYERS> mudd_tap_idx; // [n_layer][n_mudd_taps], -1 = no mixing
 
     // inkling2
     uint32_t n_relative        = 0;
@@ -256,7 +263,7 @@ struct llama_hparams {
     uint32_t n_log_scale_floor = 0;
     float    f_log_scale_alpha = 0.0f;
     float    f_qk_clip         = 0.0f;
-    float    f_relative_clip   = 0.0f; // [n_layer][n_mudd_taps], -1 = no mixing
+    float    f_relative_clip   = 0.0f;
 
     bool ssm_dt_b_c_rms = false;
 
@@ -292,6 +299,9 @@ struct llama_hparams {
 
     // output embedding dimension (0 = use n_embd)
     uint32_t n_embd_out_impl = 0;
+
+    // output vocabulary size (0 = use the tokenizer vocabulary size)
+    uint32_t n_vocab_out_impl = 0;
 
     uint32_t dflash_block_size       = 0;
     uint32_t dflash_conv_kernel_size = 0;

@@ -2156,6 +2156,7 @@ mtmd_image_preproc_out mtmd_image_preprocessor_inkling2v::preprocess(const mtmd_
     const bool too_large = hparams.image_max_pixels > 0 &&
         int64_t(MTMD_ALIGN(size.width, align)) * MTMD_ALIGN(size.height, align) > hparams.image_max_pixels;
     if (too_large) {
+        // the reference does not resize; this only bounds the number of image tokens
         img_tool::calc_size_opt opts;
         opts.align_size = align;
         opts.max_pixels = hparams.image_max_pixels;
@@ -2174,6 +2175,7 @@ mtmd_image_preproc_out mtmd_image_preprocessor_inkling2v::preprocess(const mtmd_
             std::copy_n(src.begin() + size_t(y) * size.width * 3, size_t(size.width) * 3, pixels.begin() + size_t(y) * width * 3);
         }
         padded.cpy_buf(pixels);
+        // Match the reference's fused rescale and normalization, including negative padding.
         float mean[3], std[3];
         for (int c = 0; c < 3; ++c) {
             mean[c] = hparams.image_mean[c] * 255.0f;
