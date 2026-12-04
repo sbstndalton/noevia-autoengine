@@ -1275,6 +1275,7 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
         params.fit_params_target.data(),
         params.fit_params_min_ctx,
         has_draft || spec_mtp ? &extra : nullptr,
+        params.moe_cache_auto,
         params.verbosity >= LOG_LEVEL_DEBUG ? GGML_LOG_LEVEL_DEBUG : GGML_LOG_LEVEL_ERROR);
     cparams.ssd_options = ssd_options;
 }
@@ -1285,6 +1286,15 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
     auto cparams = common_context_params_to_llama(params);
 
     common_fit_apply(params, mparams, cparams);
+
+    if (params.fit_params && params.moe_cache_auto) {
+        // Unsloth #251: the fit writes its expert placement into params, keep the cache size it chose with it, so that a reload
+        // from params (e.g. the server waking from sleep) gets the same cache
+        params.moe_cache_size = cparams.moe_cache_size;
+        params.moe_cache_auto = false;
+    } else if (params.moe_cache_auto) {
+        LOG_WRN("%s: --moe-cache-mib auto needs --fit on, not using a MoE cache\n", __func__);
+    }
 
     llama_model * model = common_model_load(params.model.get_paths(), mparams);
     if (model == NULL) {
@@ -1425,7 +1435,12 @@ common_sampler * common_init_result::sampler(llama_seq_id seq_id) {
 
 void common_init_result::reset_samplers() {
     for (int i = 0; i < (int) pimpl->samplers.size(); ++i) {
-        llama_sampler_reset(common_sampler_get(pimpl->samplers[i].get()));
+        if (common_sampler_greedy_argmax_enabled()) {
+            // the history too: the greedy argmax of common_sampler_sample reads its penalties window from it
+            common_sampler_reset(pimpl->samplers[i].get());
+        } else {
+            llama_sampler_reset(common_sampler_get(pimpl->samplers[i].get()));
+        }
     }
 }
 
@@ -1435,6 +1450,10 @@ std::vector<llama_adapter_lora_ptr> & common_init_result::lora() {
 
 // only for warmup and probe decodes, fill zeros as dummy input
 static void common_batch_set_zero_state(common_batch & batch, const llama_model * model, std::vector<float> & zeros) {
+    // the fused Inkling2 DSpark draft takes a 3*n_embd state that only drafting fills: its probe and warmup decodes run without one
+    if (llama_model_dflash_variant(model) == LLAMA_DFLASH_VARIANT_DSPARK_INKLING2) {
+        return;
+    }
     zeros.assign(llama_model_n_embd_out(model), 0.0f);
     for (int32_t i = 0; i < batch.size(); ++i) {
         batch.set_embd_state(i, { zeros.data(), 1, zeros.size() });

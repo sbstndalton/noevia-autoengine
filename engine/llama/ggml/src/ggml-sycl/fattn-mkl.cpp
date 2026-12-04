@@ -534,7 +534,7 @@ void ggml_sycl_flash_attn_ext_mkl(ggml_backend_sycl_context & ctx, ggml_tensor *
     float      * KQ_sum_ptr      = KQ_sum.ptr;
     sycl::half * K_chunk_f16_ptr = K_chunk_f16.ptr;
 
-    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(KQV);
+    const bool has_ib = ggml_flash_attn_ext_bias_is_indexed(KQV);
     const float *   bias_table   = has_ib ? (const float *)   KQV->src[6]->data : nullptr;
     const int32_t * bias_indices = has_ib ? (const int32_t *) KQV->src[7]->data : nullptr;
     const int       bias_nbins   = has_ib ? (int) KQV->src[6]->ne[0] : 0;

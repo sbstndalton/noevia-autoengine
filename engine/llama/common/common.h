@@ -368,6 +368,7 @@ struct common_params_speculative_draft {
 
     common_cpu_params cpuparams;
     common_cpu_params cpuparams_batch;
+    bool threads_set = false; // -td / -tbd given: keep them, see common_speculative_size_block_threads
 
     std::vector<ggml_backend_dev_t> devices; // devices to use for offloading
 
@@ -628,6 +629,7 @@ struct common_params {
 
     size_t      moe_cache_size      = 0;    // GPU cache size in bytes for the MoE experts kept in the CPU, split among the GPUs like the layers
     float       moe_cache_cpu_share = 0.0f; // share of the MoE cache misses computed on the CPU instead of uploaded
+    bool        moe_cache_auto      = false; // Unsloth #251: --moe-cache-mib auto, let --fit choose the MoE cache size
     std::string moe_cache_dev_mib;          // per-GPU MiB cap CSV for MoE expert cache (empty = disabled)
     std::string moe_cache_seed;             // path to hot-expert TSV seed file (empty = disabled)
     uint32_t    kv_split_hot_cells  = 0;    // hot VRAM cells for Split-KV (0 = disabled)
@@ -678,6 +680,7 @@ struct common_params {
     bool    ctx_checkpoint_tail = false; // autoengine: near-end checkpoint before the chat-template tail, not at end-4
     int32_t cache_ram_mib       = 8192;  // -1 = no limit, 0 - disable, 1 = 1 MiB, etc.
     bool    cache_ram_explicit  = false; // set by --cache-ram, decision models disable the cache otherwise
+    bool    cache_ram_auto      = false; // --cache-ram auto: size the cache from the host RAM available after the model loads
 
     // llama-connect params
     bool        server_connect      = false;

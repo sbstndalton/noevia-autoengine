@@ -479,7 +479,13 @@ static void fattn_dpas_kernel(const fa_dpas_params p, const int nkvh, const int 
                                         const int c = c0 + r / G;
                                         if (r < R) {
                                             const bool  ok = jv && c < p.ne01;
-                                            const float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                            float mv = (ok && mrow) ? static_cast<float>(mrow[((int64_t) c * p.nb31) / (int64_t) sizeof(sycl::half) + j]) : 0.0f;
+                                            if (ok && p.bias_table) {
+                                                const int     h   = kvh * G + r % G;
+                                                const int64_t qf  = (int64_t) seq * p.ne01 + c;
+                                                const int32_t bin = p.bias_indices[qf * p.bias_nkv + j];
+                                                mv += p.bias_table[(qf * p.ne02 + h) * p.bias_nbins + bin];
+                                            }
                                             const float s0 = sSf[r * S_STRIDE + kg * 16 + lane];
                                             sSf[r * S_STRIDE + kg * 16 + lane] = ok ? (s0 + s[tt][m]) + mv : -INFINITY;
                                         }
@@ -778,7 +784,7 @@ static void fattn_dpas_case(ggml_backend_sycl_context & ctx, ggml_tensor * dst,
     p.V    = (const char *) V->data;
     p.mask = mask ? (const char *) mask->data : nullptr;
     p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
-    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    const bool has_ib = ggml_flash_attn_ext_bias_is_indexed(dst);
     p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
     p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
     p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
@@ -1391,7 +1397,7 @@ static void fattn_dpas_f16_case(ggml_backend_sycl_context & ctx, ggml_tensor * d
     p.V     = (const char *) V->data;
     p.mask  = mask ? (const char *) mask->data : nullptr;
     p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
-    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    const bool has_ib = ggml_flash_attn_ext_bias_is_indexed(dst);
     p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
     p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
     p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
@@ -2118,7 +2124,7 @@ static void fattn_dpas_f16_deep128_case(ggml_backend_sycl_context & ctx, ggml_te
     p.V     = (const char *) V->data;
     p.mask  = mask ? (const char *) mask->data : nullptr;
     p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
-    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    const bool has_ib = ggml_flash_attn_ext_bias_is_indexed(dst);
     p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
     p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
     p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;
@@ -2213,7 +2219,7 @@ static void fattn_dpas_f16_wave32_case(ggml_backend_sycl_context & ctx, ggml_ten
     p.V     = (const char *) V->data;
     p.mask  = mask ? (const char *) mask->data : nullptr;
     p.sinks = dst->src[4] ? (const float *) dst->src[4]->data : nullptr;
-    const bool has_ib = ggml_flash_attn_ext_has_indexed_bias(dst);
+    const bool has_ib = ggml_flash_attn_ext_bias_is_indexed(dst);
     p.bias_table   = has_ib ? (const float *)   dst->src[6]->data : nullptr;
     p.bias_indices = has_ib ? (const int32_t *) dst->src[7]->data : nullptr;
     p.bias_nbins   = has_ib ? (int) dst->src[6]->ne[0] : 0;

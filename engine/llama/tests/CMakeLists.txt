@@ -190,6 +190,7 @@ if (NOT WIN32 OR NOT BUILD_SHARED_LIBS)
     llama_build_and_test(test-grammar-integration.cpp  LABEL behavior)
     llama_build_and_test(test-llama-grammar.cpp  LABEL behavior  LINK llama)
     llama_build_and_test(test-batch-alloc.cpp  LABEL behavior  LINK llama)
+    llama_build_and_test(test-mmap-populate-budget.cpp LINK llama)
     llama_build_and_test(test-kv-cache.cpp LABEL behavior)
     target_include_directories(test-kv-cache PRIVATE ${PROJECT_SOURCE_DIR}/src)
     llama_build_and_test(test-chat.cpp  LABEL behavior  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
@@ -282,6 +283,16 @@ set_tests_properties(
 llama_build_and_test(test-speculative-rejection-sampling.cpp ARGS
     -m "${SPEC_TARGET_DIR}/llama-dense.gguf")
 set_tests_properties(test-speculative-rejection-sampling PROPERTIES FIXTURES_REQUIRED speculative-model)
+
+# the greedy argmax of common_sampler_sample selects what the sampler chain selects, also with its kill switches set
+llama_build_and_test(test-sampling-greedy-argmax.cpp ARGS "${SPEC_TARGET_DIR}/llama-dense.gguf")
+set_tests_properties(test-sampling-greedy-argmax PROPERTIES FIXTURES_REQUIRED speculative-model ENVIRONMENT "UNSLOTH_GREEDY_ARGMAX=1")
+foreach(GA_ENV "LLAMA_SAMPLE_GREEDY_FAST=0" "LLAMA_SAMPLE_GREEDY_PENALTY=0")
+    string(REGEX REPLACE "^LLAMA_SAMPLE_([A-Z_]+)=([0-9])$" "\\1_\\2" GA_SUFFIX "${GA_ENV}")
+    string(TOLOWER "${GA_SUFFIX}" GA_SUFFIX)
+    llama_test(test-sampling-greedy-argmax NAME test-sampling-greedy-argmax-${GA_SUFFIX} ARGS "${SPEC_TARGET_DIR}/llama-dense.gguf")
+    set_tests_properties(test-sampling-greedy-argmax-${GA_SUFFIX} PROPERTIES FIXTURES_REQUIRED speculative-model ENVIRONMENT "UNSLOTH_GREEDY_ARGMAX=1;${GA_ENV}")
+endforeach()
 
 # Test context state handling across all architectures, using the generated dummy models
 llama_test(

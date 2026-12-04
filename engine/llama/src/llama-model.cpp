@@ -443,6 +443,11 @@ llama_model * llama_model_create(llama_model_loader & ml, const llama_model_para
         throw std::runtime_error("unknown model architecture: '" + ml.get_arch_name() + "'");
     }
 
+    // the earlier looped Inkling 2 layout is stored as inkling2 with one block per visit, load it as inkling2_loop
+    if (arch == LLM_ARCH_INKLING2 && gguf_find_key(ml.metadata, ml.llm_kv(LLM_KV_NUM_LOOPS).c_str()) >= 0) {
+        arch = LLM_ARCH_INKLING2_LOOP;
+    }
+
     return llama_model_create(arch, params);
 }
 
@@ -2081,6 +2086,23 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         }
     }
 
+    // weights whose file has no weight scale, by name (a tied embedding can be two tensors of one name, they share
+    // the scale), with the buffer type of the matmul weight
+    std::map<std::string, std::pair<ggml_backend_buffer_type_t, std::vector<ggml_tensor *>>> default_scale_weights;
+    for (auto & [ctx_key, ctx_ptr] : ml.ctx_map) {
+        for (auto * cur = ggml_get_first_tensor(ctx_ptr.get()); cur != NULL; cur = ggml_get_next_tensor(ctx_ptr.get(), cur)) {
+            if (!ml.default_scale_weights.count(ggml_get_name(cur))) {
+                continue;
+            }
+            auto & [buft, ws] = default_scale_weights[ggml_get_name(cur)];
+            if (buft == nullptr) {
+                const auto it = ml.matmul_weight_bufts.find(ggml_get_name(cur));
+                buft = it != ml.matmul_weight_bufts.end() ? it->second : ctx_key.buft;
+            }
+            ws.push_back(cur);
+        }
+    }
+
     load_prec_policy(ml);
 
     ml.init_mappings(!defer_expert_mmap, use_mlock ? &pimpl->mlock_mmaps : nullptr);
@@ -2239,6 +2261,8 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         ctx_bufs.emplace_back(ctx, std::move(buf_ptrs));
     }
 
+    load_tensors_default_scales(default_scale_weights, ml.no_alloc);
+
     if (llama_supports_gpu_offload()) {
         const int n_gpu = std::min(n_gpu_layers, n_layer_all);
 
@@ -2275,6 +2299,11 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         const auto &  nextn  = layers[hparams.n_layer()].nextn;
         ggml_tensor * head   = nextn.shared_head_head ? nextn.shared_head_head : output;
         const int64_t n_keep = n_keep_req;
+        if (head == nullptr) {
+            // a shared qwen4exp MTP head (unsloth #240) borrows the target's output at context creation, after this
+            // point: the draft then scores the full vocabulary (same tokens, no trim speed-up)
+            LLAMA_LOG_WARN("%s: LLAMA_MTP_DRAFT_VOCAB ignored: this MTP head has no output of its own (shared head)\n", __func__);
+        }
         // a head with a .scale / .input_scale companion (w_scales) is not trimmed: the cut rows would lose it
         auto has_scale = [&](const ggml_tensor * w) {
             return w != nullptr && (w_scales.get(w) != nullptr || w_scales.get_input(w) != nullptr);
@@ -2629,6 +2658,74 @@ void llama_model_base::load_hparams_hadamard(llama_model_loader & ml) {
         hdmd.weight_blocks.emplace("token_embd.weight", it->second);
     } else if (hdmd.inverse_blocks.count("token_embd.weight") && !ml.get_weight("output.weight")) {
         throw std::runtime_error("a tied Hadamard output requires version 2 and tied_output=true");
+    }
+}
+
+// a file converted before the weight scale was required has no ".scale" for these weights: each gets a scalar F32 scale
+// of 1.0 in w_scales, so the matmul computes what it computed for such files before, and a re-saved model carries it
+void llama_model_base::load_tensors_default_scales(
+        const std::map<std::string, std::pair<ggml_backend_buffer_type_t, std::vector<ggml_tensor *>>> & weights, bool no_alloc) {
+    // the scale goes where the weight is, as a scale from the file does (CPU extra buffer types only hold their weights)
+    std::map<ggml_backend_buffer_type_t, std::vector<std::pair<std::string, const std::vector<ggml_tensor *> *>>> by_buft;
+    for (const auto & [name, entry] : weights) {
+        ggml_backend_buffer_type_t buft = entry.first;
+        ggml_backend_dev_t dev = ggml_backend_buft_get_device(buft);
+        if (dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU && !ggml_backend_buft_is_host(buft)) {
+            buft = ggml_backend_dev_buffer_type(dev);
+        }
+        by_buft[buft].emplace_back(name, &entry.second);
+    }
+
+    const float one = 1.0f;
+    for (const auto & [buft, named] : by_buft) {
+        ggml_init_params params = {
+            /*.mem_size   =*/ ggml_tensor_overhead()*named.size(),
+            /*.mem_buffer =*/ NULL,
+            /*.no_alloc   =*/ true,
+        };
+        ggml_context_ptr ctx { ggml_init(params) };
+        if (!ctx) {
+            throw std::runtime_error("failed to create the default weight scale context");
+        }
+
+        std::vector<ggml_tensor *> scales;
+        scales.reserve(named.size());
+        for (const auto & [name, ws] : named) {
+            std::string scale_name = name;
+            if (scale_name.size() > 7 && scale_name.compare(scale_name.size() - 7, 7, ".weight") == 0) {
+                scale_name.resize(scale_name.size() - 7);
+            }
+            ggml_tensor * s = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 1);
+            ggml_set_name(s, (scale_name + ".scale").c_str());
+            scales.push_back(s);
+        }
+
+        ggml_backend_buffer_ptr buffer;
+        if (no_alloc) {
+            buffer.reset(ggml_backend_buft_alloc_buffer(buft, /*size =*/ 0)); // dummy buffer, as for the weights
+            for (ggml_tensor * s : scales) {
+                s->buffer = buffer.get();
+            }
+        } else {
+            buffer.reset(ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), buft));
+        }
+        if (!buffer) {
+            throw std::runtime_error(format("unable to allocate %s buffer for the default weight scales", ggml_backend_buft_name(buft)));
+        }
+        ggml_backend_buffer_set_usage(buffer.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+
+        for (size_t i = 0; i < named.size(); ++i) {
+            if (!no_alloc) {
+                ggml_backend_tensor_set(scales[i], &one, 0, sizeof(one));
+            }
+            for (ggml_tensor * w : *named[i].second) {
+                w_scales.scale.emplace(w, scales[i]);
+            }
+        }
+
+        std::vector<ggml_backend_buffer_ptr> buffers;
+        buffers.emplace_back(std::move(buffer));
+        pimpl->ctxs_bufs.emplace_back(std::move(ctx), std::move(buffers));
     }
 }
 
@@ -4043,6 +4140,10 @@ llama_dflash_variant llama_model_dflash_variant(const llama_model * model) {
     const auto * dflash = dynamic_cast<const llama_model_dflash *>(model);
     if (dflash == nullptr) {
         return LLAMA_DFLASH_VARIANT_NONE;
+    }
+
+    if (model->hparams.dspark_context_rank) {
+        return LLAMA_DFLASH_VARIANT_DSPARK_INKLING2;
     }
 
     switch (dflash->variant) {

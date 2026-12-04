@@ -1736,11 +1736,20 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_CTX_CHECKPOINT_TAIL").set_examples({LLAMA_EXAMPLE_SERVER}));
     add_opt(common_arg(
-        {"-cram", "--cache-ram"}, "N",
-        string_format("set the maximum cache size in MiB (default: %d, 0 for decision models, -1 - no limit, 0 - disable)"
+        {"-cram", "--cache-ram"}, "N|auto",
+        string_format("set the maximum cache size in MiB (default: %d, 0 for decision models, -1 - no limit, 0 - disable; "
+            "auto sizes it from host RAM available after the model loads: min(8192, (available - max(2 GiB, total/8)) / 4), "
+            "0 below 256 MiB, 8192 if host RAM is unknown)"
             "[(more info)](https://github.com/ggml-org/llama.cpp/pull/16391)", params.cache_ram_mib),
-        [](common_params & params, int value) {
-            params.cache_ram_mib = value;
+        [](common_params & params, const std::string & value) {
+            if (value == "auto") {
+                // auto only sizes the cache, decision models keep it disabled
+                params.cache_ram_auto     = true;
+                params.cache_ram_explicit = false;
+                return;
+            }
+            params.cache_ram_mib      = std::stoi(value);
+            params.cache_ram_auto     = false;
             params.cache_ram_explicit = true;
         }
     ).set_env("LLAMA_ARG_CACHE_RAM").set_examples({LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
@@ -2801,13 +2810,21 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_N_CPU_MOE"));
     add_opt(common_arg(
-        {"--moe-cache-mib"}, "N",
+        {"--moe-cache-mib"}, "N|auto",
+        "with 'auto', the size is chosen from the free VRAM after the fit (the context is reduced to --fit-ctx first if needed)\n"
         "GPU cache size in MiB for the MoE experts kept in the CPU. with multiple GPUs, it is split among them like the layers (--tensor-split) (default: 0, disabled)",
-        [](common_params & params, int value) {
-            if (value < 0) {
-                throw std::invalid_argument("invalid value");
+        [](common_params & params, const std::string & value) {
+            const bool is_auto = value == "auto" || value == "-1";
+            long long  n       = 0;
+            if (!is_auto) {
+                size_t pos = 0;
+                n = std::stoll(value, &pos);
+                if (pos != value.size() || n < 0 || n > (long long) (SIZE_MAX >> 20)) {
+                    throw std::invalid_argument("invalid value");
+                }
             }
-            params.moe_cache_size = (size_t) value*1024*1024;
+            params.moe_cache_auto = is_auto;
+            params.moe_cache_size = (size_t) n*1024*1024;
         }
     ).set_env("LLAMA_ARG_MOE_CACHE_MIB"));
     add_opt(common_arg(
@@ -4140,6 +4157,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         "number of threads to use during generation (default: same as --threads)",
         [](common_params & params, int value) {
             params.speculative.draft.cpuparams.n_threads = value;
+            params.speculative.draft.threads_set = true;
             if (params.speculative.draft.cpuparams.n_threads <= 0) {
                 params.speculative.draft.cpuparams.n_threads = std::thread::hardware_concurrency();
             }
@@ -4150,6 +4168,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         "number of threads to use during batch and prompt processing (default: same as --threads-draft)",
         [](common_params & params, int value) {
             params.speculative.draft.cpuparams_batch.n_threads = value;
+            params.speculative.draft.threads_set = true;
             if (params.speculative.draft.cpuparams_batch.n_threads <= 0) {
                 params.speculative.draft.cpuparams_batch.n_threads = std::thread::hardware_concurrency();
             }

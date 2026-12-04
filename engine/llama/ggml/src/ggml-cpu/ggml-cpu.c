@@ -1572,6 +1572,10 @@ struct mmid_row_mapping {
     int32_t i2;
 };
 
+// unsloth #470: UNSLOTH_MMID_MULTI=1 turns on the multi-row AVX2 dots for Q5_0/MXFP4/Q4_K/Q5_K/Q6_K/IQ1_S/IQ4_XS experts
+// with 2+ rows in a chunk (default off; read once in ggml_cpu_init())
+static bool ggml_cpu_unsloth_mmid_multi = false;
+
 // GGML_CPU_MMID_MULTIROW (default 0): an expert with 2..7 rows in a chunk decodes each weight row once for all its rows
 // (vec_dot_mr below); results are bitwise equal to the single-row path
 typedef void (*ggml_vec_dot_mr_t)(int n, float * GGML_RESTRICT s, const void * GGML_RESTRICT vx, const void * const * vy, int nr);
@@ -1645,7 +1649,8 @@ static void ggml_compute_forward_mul_mat_id_one_chunk(
     const struct mmid_row_mapping * matrix_rows,
     const size_t row_size,
     const bool src1_cont,
-    const void * wdata) {
+    const void * wdata,
+    const bool use_ref) {
 
     GGML_TENSOR_BINARY_OP_LOCALS
 
@@ -1713,6 +1718,40 @@ static void ggml_compute_forward_mul_mat_id_one_chunk(
         }
         return;
     }
+
+    GGML_UNUSED(use_ref);
+
+#if defined(__AVX2__)
+    // unsloth #470: decode each weight row once for up to 8 rows of this expert, bit-identical to the loop below;
+    // use_ref takes the loop
+    const ggml_vec_dot_multi_t vdm = ggml_cpu_unsloth_mmid_multi && !use_ref && nr1 >= 2 ? ggml_cpu_vec_dot_multi(type) : NULL;
+    if (vdm != NULL) {
+        for (int64_t iir1 = ir1_start; iir1 < ir1_end; iir1 += 8) {
+            const int nc = (int) MIN(8, ir1_end - iir1);
+            const void * cols[8];
+            float      * dsts[8];
+            for (int c = 0; c < nc; ++c) {
+                const struct mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, iir1 + c);
+                const int     id  = row_mapping.i1;
+                const int64_t i11 = id % ne11;
+                const int64_t i12 = row_mapping.i2;
+                cols[c] = (const char *) wdata +
+                    (src1_cont || src1->type != vec_dot_type
+                    ? (i11      + i12*ne11)*row_size
+                    : (i11*nb11 + i12*nb12));
+                dsts[c] = (float *) ((char *) dst->data + ((int64_t) id*nb1 + i12*nb2));
+            }
+            for (int64_t ir0 = ir0_start; ir0 < ir0_end; ++ir0) {
+                float r[8];
+                vdm((int) ne00, r, src0_cur + ir0*nb01, cols, nc);
+                for (int c = 0; c < nc; ++c) {
+                    dsts[c][ir0] = r[c];
+                }
+            }
+        }
+        return;
+    }
+#endif
 
     float tmp[16];
 
@@ -2057,7 +2096,7 @@ static void ggml_compute_forward_mul_mat_id(
                 ggml_compute_forward_mul_mat_id_one_chunk(
                     dst, src0, src1, ids, cur_a,
                     ir0_start, ir0_end, 0, matrix_row_counts[cur_a],
-                    src0_cur, matrix_rows, row_size, src1_cont, wdata
+                    src0_cur, matrix_rows, row_size, src1_cont, wdata, params->use_ref
                 );
             }
             return;
@@ -2127,7 +2166,7 @@ static void ggml_compute_forward_mul_mat_id(
             ggml_compute_forward_mul_mat_id_one_chunk(
                 dst, src0, src1, ids, cur_a,
                 ir0_start, ir0_end, ir1_start, ir1_end,
-                src0_cur, matrix_rows, row_size, src1_cont, wdata
+                src0_cur, matrix_rows, row_size, src1_cont, wdata, params->use_ref
             );
 
             if (nth >= nchunk0 * nchunk1) {
@@ -2670,6 +2709,11 @@ static int ggml_get_n_tasks(struct ggml_tensor * node, int n_threads) {
         case GGML_OP_CPY:
         case GGML_OP_DUP:
         case GGML_OP_CONT:
+            {
+                // unsloth #459: as for GET_ROWS, waking threads costs more than a small copy (e.g. per draft step).
+                // Copies are element-wise, so the result does not depend on the thread count.
+                n_tasks = ggml_nelements(node) >= 4096 ? n_threads : 1;
+            } break;
         case GGML_OP_ADD:
         case GGML_OP_ADD_ID:
         case GGML_OP_ACC:
@@ -3268,7 +3312,8 @@ struct ggml_cplan ggml_graph_plan(
                             // conversion between F32 and I32
                             (node->src[0]->type == GGML_TYPE_F32 && node->src[1] && node->src[1]->type == GGML_TYPE_I32) ||
                             (node->src[0]->type == GGML_TYPE_I32 && node->src[1] && node->src[1]->type == GGML_TYPE_F32)) {
-                            cur = ggml_type_size(GGML_TYPE_F32) * node->ne[0] * n_tasks;
+                            // unsloth #459: all graph threads run the copy, even when a small copy plans one task
+                            cur = ggml_type_size(GGML_TYPE_F32) * node->ne[0] * n_threads;
                         }
                     } break;
                 case GGML_OP_ADD:
@@ -3651,9 +3696,9 @@ static bool ggml_compute_forward_mmid_glu_fused(
         const int64_t ir0_end   = MIN(ir0_start + chunk0, nr0);
         const int64_t cne1 = matrix_row_counts[cur_a];
         ggml_compute_forward_mul_mat_id_one_chunk(da, src0a, src1, ids, cur_a, ir0_start, ir0_end, 0, cne1,
-            (const char *) src0a->data + (size_t) cur_a * nb02, matrix_rows, row_size, src1_cont, wdata);
+            (const char *) src0a->data + (size_t) cur_a * nb02, matrix_rows, row_size, src1_cont, wdata, params->use_ref);
         ggml_compute_forward_mul_mat_id_one_chunk(db, src0b, src1, ids, cur_a, ir0_start, ir0_end, 0, cne1,
-            (const char *) src0b->data + (size_t) cur_a * src0b->nb[2], matrix_rows, row_size, src1_cont, wdata);
+            (const char *) src0b->data + (size_t) cur_a * src0b->nb[2], matrix_rows, row_size, src1_cont, wdata, params->use_ref);
         for (int64_t r = 0; r < cne1; ++r) {
             const struct mmid_row_mapping m = MMID_MATRIX_ROW(cur_a, r);
             const size_t og = m.i1*dg->nb[1]   + m.i2*dg->nb[2];
@@ -4643,6 +4688,11 @@ void ggml_cpu_init(void) {
         {
             const char * env = getenv("GGML_CPU_DISABLE_FUSION");
             ggml_cpu_disable_fusion = (env != NULL && atoi(env) == 1);
+        }
+        {
+            // unsloth #470 port, default off
+            const char * env = getenv("UNSLOTH_MMID_MULTI");
+            ggml_cpu_unsloth_mmid_multi = env != NULL && atoi(env) != 0;
         }
 
         is_first_call = false;

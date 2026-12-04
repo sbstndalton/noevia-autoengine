@@ -55,6 +55,12 @@ void common_perf_print(const struct llama_context * ctx, const struct common_sam
 // get the underlying llama_sampler_chain
 struct llama_sampler * common_sampler_get(const struct common_sampler * gsmpl);
 
+// the number of tokens common_sampler_sample took as the argmax of the logits row instead of running the chain (greedy chains)
+uint64_t common_sampler_n_argmax(const struct common_sampler * gsmpl);
+
+// whether the greedy argmax of unsloth #469 is on (UNSLOTH_GREEDY_ARGMAX=1, default off)
+bool common_sampler_greedy_argmax_enabled();
+
 // extended sampling implementation:
 //
 // - set logits

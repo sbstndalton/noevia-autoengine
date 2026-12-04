@@ -19,6 +19,9 @@
 #include <unordered_set>
 #ifdef __linux__
 #include <dlfcn.h>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 #endif
 
 // AE switches (INTEGRATION-PLAN.md S0.3 / S0.4, rust/cachectl): off unless set to something other than "" or "0"
@@ -1347,6 +1350,7 @@ struct ggml_tensor * llama_model_loader::create_tensor(
 
         const ggml_tensor * scale_meta = nullptr;
         ggml_tensor user_scale_meta = {};
+        ggml_tensor default_scale_meta = {};
         if (is_matmul_weight && (op == GGML_OP_MUL_MAT || op == GGML_OP_MUL_MAT_ID)) {
             const std::string scale_name = LLM_TN_IMPL(tn.arch, tn.tensor, "scale", tn.bid, tn.xid).str();
             scale_meta = get_tensor_meta(scale_name.c_str());
@@ -1359,8 +1363,17 @@ struct ggml_tensor * llama_model_loader::create_tensor(
                 }
             }
             if (!scale_meta && ggml_needs_scale(t_meta->type)) {
-                throw std::runtime_error(format("tensor '%s' of type %s requires a weight scale, but '%s' is missing; re-convert the model",
-                    tn.str().c_str(), ggml_type_name(t_meta->type), scale_name.c_str()));
+                if (files.empty()) {
+                    throw std::runtime_error(format("tensor '%s' of type %s requires a weight scale, but '%s' is missing; re-convert the model",
+                        tn.str().c_str(), ggml_type_name(t_meta->type), scale_name.c_str()));
+                }
+                // a file converted before the scale was required: the weight gets a scalar scale of 1.0 (see load_tensors)
+                default_scale_meta.type = GGML_TYPE_F32;
+                for (int i = 0; i < GGML_MAX_DIMS; ++i) {
+                    default_scale_meta.ne[i] = 1;
+                }
+                scale_meta = &default_scale_meta;
+                default_scale_weights.insert(tn.str());
             }
             if (scale_meta && op == GGML_OP_MUL_MAT && !ggml_is_scalar(scale_meta) &&
                     !(ggml_is_vector(scale_meta) && scale_meta->ne[0] == t_meta->ne[1])) {
@@ -1597,10 +1610,21 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
             }
             scale_name += ".scale";
             if (!created.count(scale_name)) {
+                // no scale in the file at all: converted before the scale was required, load_tensors gives it 1.0
+                if (!files.empty() && get_weight(scale_name.c_str()) == nullptr) {
+                    default_scale_weights.insert(ggml_get_name(t));
+                    continue;
+                }
                 throw std::runtime_error(format("tensor '%s' of type %s requires a weight scale, but '%s' is missing or not used by this architecture; re-convert the model",
                     ggml_get_name(t), ggml_type_name(t->type), scale_name.c_str()));
             }
         }
+    }
+
+    if (!default_scale_weights.empty()) {
+        LLAMA_LOG_WARN("%s: %zu tensors of a type that needs a weight scale have no '.scale' tensor (e.g. '%s'), as in files "
+            "converted before the scale was required; using a scale of 1.0, re-convert the model to include the scales\n",
+            __func__, default_scale_weights.size(), default_scale_weights.begin()->c_str());
     }
 
     if (n_created > n_tensors) {
@@ -1620,7 +1644,87 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
     }
 }
 
+#ifdef __linux__
+// Unsloth #266: bytes that can be populated without pushing the system into reclaim: MemAvailable minus
+// max(2 GiB, MemTotal/16), 0 if unknown, and no more than the cgroup's memory limits leave
+static size_t llama_populate_budget() {
+    size_t avail = 0;
+    size_t total = 0;
+    if (FILE * f = fopen("/proc/meminfo", "r")) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            unsigned long long kb = 0;
+            if (sscanf(line, "MemTotal: %llu kB", &kb) == 1) {
+                total = kb*kiB;
+            } else if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
+                avail = kb*kiB;
+            }
+        }
+        fclose(f);
+    }
+    const size_t headroom = std::max(2*GiB, total/16);
+    return llama_mmap::cgroup_budget(avail > headroom ? avail - headroom : 0);
+}
+#endif
+
 void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps) {
+    // Unsloth #266 (UNSLOTH_MMAP_POPULATE=1, default OFF on this fork): a file with lazy ranges is mapped without
+    // MAP_POPULATE, so populate the tensors that are read from the mapping instead: not the lazy ones, nor the ones
+    // that were never created. All or nothing per file, within the available RAM (and cgroup limit), else the pages
+    // fault in on demand as without MAP_POPULATE. LLAMA_MMAP_POPULATE=0 also forces it off. Files without lazy ranges
+    // keep MAP_POPULATE either way, as before.
+#ifdef __linux__
+    const bool populate_enabled = ae_env_on("UNSLOTH_MMAP_POPULATE") && !(getenv("LLAMA_MMAP_POPULATE") &&
+            strcmp(getenv("LLAMA_MMAP_POPULATE"), "0") == 0);
+    size_t populate_left = 0;
+    // sampled before any file is mapped: the files without lazy ranges are populated in full by MAP_POPULATE, so each
+    // is reserved exactly once here
+    if (populate_enabled && prefetch && use_mmap && !no_alloc && lazy.any()) {
+        populate_left = llama_populate_budget();
+        for (uint32_t i = 0; i < files.size(); i++) {
+            if (lazy.for_file(i).empty()) {
+                populate_left -= std::min(populate_left, files[i]->size());
+            }
+        }
+    }
+    const char * func = __func__;
+
+    auto populate = [&](uint32_t idx, llama_mmap & mapping) {
+        if (!populate_enabled) {
+            return;
+        }
+        llama_mmap::ranges rs;
+        for (const auto & [key, ctx] : ctx_map) {
+            if (key.lazy) {
+                continue;
+            }
+            for (ggml_tensor * t = ggml_get_first_tensor(ctx.get()); t; t = ggml_get_next_tensor(ctx.get(), t)) {
+                const auto * w = get_weight(ggml_get_name(t));
+                if (w && w->idx == idx && !lazy.has(t)) {
+                    rs.emplace_back(w->offs, w->offs + ggml_nbytes(t));
+                }
+            }
+        }
+        rs = llama_mmap::page_runs(std::move(rs), mapping.size(), sysconf(_SC_PAGESIZE));
+        size_t need = 0;
+        for (const auto & r : rs) {
+            need += r.second - r.first;
+        }
+        if (need > populate_left) {
+            LLAMA_LOG_INFO("%s: file %u: not populating %.2f MiB of tensor data, over the RAM budget of %.2f MiB\n",
+                    func, idx, need/1024.0/1024.0, populate_left/1024.0/1024.0);
+            return;
+        }
+        const int64_t t_start_us = ggml_time_us();
+        const size_t done = mapping.populate(rs);
+        // a failed run may have populated part of itself, and the next file would likely fail the same way
+        populate_left = done < need ? 0 : populate_left - done;
+        LLAMA_LOG_INFO("%s: file %u: populated %.2f MiB of %.2f MiB tensor data in %zu runs (%.2f MiB file), %.0f ms\n",
+                func, idx, done/1024.0/1024.0, need/1024.0/1024.0, rs.size(), mapping.size()/1024.0/1024.0,
+                (ggml_time_us() - t_start_us)/1000.0);
+    };
+#endif
+
     // note: read_lazy also requires mmap; this condition make sure it's usable even when --load-mode is not set to mmap
     const bool ae_timing = ae_env_on("AE_LOAD_TIMING");
     const auto ae_t0 = std::chrono::steady_clock::now();
@@ -1646,6 +1750,11 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
 
             std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
                     lazy.for_file(idx));
+#ifdef __linux__
+            if (prefetch_size > 0 && !is_numa && !no_alloc && !lazy.for_file(idx).empty()) {
+                populate(idx, *mapping);
+            }
+#endif
             mmaps_used.emplace_back(mapping->size(), 0);
             if (mlock_mmaps) {
                 std::unique_ptr<llama_mlock> mlock_mmap(new llama_mlock());

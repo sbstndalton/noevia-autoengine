@@ -1160,6 +1160,9 @@ private:
 
     std::unique_ptr<server_prompt_cache> prompt_cache;
 
+    // --cache-ram auto: the --cache-idle-slots setting asked for, the limit can change on each reload
+    bool cache_idle_slots_requested = false;
+
     server_metrics metrics;
 
     // queued prompt stats - llama_decode() is async, so the timing is only valid after a sync
@@ -1648,6 +1651,43 @@ private:
             SRV_INF("%s", "decision model: prompt cache disabled by default, use `--cache-ram N` to enable it\n");
             params_base.cache_ram_mib    = 0;
             params_base.cache_idle_slots = false;
+        }
+
+        // --cache-ram auto: size the prompt cache from the host RAM left after the model and the context are loaded
+        if (params_base.cache_ram_auto && decision.type == COMMON_DECISION_TYPE_NONE) {
+            if (!is_resume) {
+                cache_idle_slots_requested = params_base.cache_idle_slots;
+            } else {
+                // free the states of the old cache before RAM is sampled, the new limit must not count the cache it replaces
+                prompt_cache.reset();
+            }
+            // mmap-ed weights sit in the page cache, which counts as available but has to stay resident, so they are not free room for the cache (weights read into host buffers already are not available)
+            auto mmap_host_weights = [&](llama_context * ctx, const llama_model * model) {
+                int64_t bytes = 0;
+                if (ctx != nullptr && model != nullptr && server_model_uses_mmap(model, params_base.load_mode)) {
+                    for (const auto & row : common_memory_breakdown_rows(ctx)) {
+                        if (row.kind == common_memory_breakdown_row::HOST) {
+                            bytes += (int64_t) row.model;
+                        }
+                    }
+                }
+                return bytes;
+            };
+            int64_t host_weights = mmap_host_weights(ctx_tgt, model_tgt);
+            // a separate draft model maps its own file; an MTP draft context runs on the target model, whose weights are counted already
+            if (model_dft != nullptr && model_dft != model_tgt) {
+                host_weights += mmap_host_weights(ctx_dft, model_dft);
+            }
+            const server_host_memory mem = server_get_host_memory(host_weights);
+            params_base.cache_ram_mib = server_cache_ram_auto_mib(mem.avail, mem.total);
+            SRV_INF("--cache-ram auto: prompt cache size limit %d MiB (host RAM: %" PRId64 " MiB available, %" PRId64 " MiB total, %" PRId64 " MiB of mmap-ed weights, taken off the available figure on Linux only)\n",
+                    params_base.cache_ram_mib,
+                    mem.avail < 0 ? (int64_t) -1 : mem.avail / (1024 * 1024),
+                    mem.total < 0 ? (int64_t) -1 : mem.total / (1024 * 1024),
+                    host_weights / (1024 * 1024));
+            if (is_resume) {
+                server_cache_ram_auto_reload(prompt_cache, params_base.cache_idle_slots, cache_idle_slots_requested, params_base.cache_ram_mib);
+            }
         }
 
         if (params_base.cache_ram_mib != 0) {
@@ -4787,11 +4827,24 @@ private:
         // note: the sync is done here too, so that the wait is also covered by the yield
         // b50-link: the status after the sync fails this batch (-3, "Compute error.") before any token is sampled
         // from a pass that ran on invalid data
+        // the speculative context processes the batch in the same yield; its outputs are read at the end of
+        // post_decode(), so the draft decode overlaps with the sampling of the target outputs
         int ret = 0;
+        bool spec_ok = true;
         queue_tasks.yield_to_queue([&]() {
+            // a draft decode left in flight may still read the target outputs this decode overwrites
+            common_speculative_sync(spec.get());
+
             ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
             if (ret == 0 && has_output) {
                 ret = llama_synchronize_status(ctx_tgt);
+            }
+
+            // TODO: avoid restoring the draft context and re-evaluating the drafted tokens when not needed [TAG_SPEC_AVOID_DRAFT_REEVAL]
+            //       for now, always re-evaluate for simplicity
+            //       ref: https://github.com/ggml-org/llama.cpp/pull/22728#issuecomment-4400925384
+            if (ret == 0 && spec) {
+                spec_ok = common_speculative_process_async(spec.get(), batch.view);
             }
         });
 
@@ -4848,21 +4901,11 @@ private:
             metrics_post_decode(off, batch.view.size(), has_output);
         }
 
-        // TODO: avoid restoring the draft context and re-evaluating the drafted tokens when not needed [TAG_SPEC_AVOID_DRAFT_REEVAL]
-        //       for now, always re-evaluate for simplicity
-        //       ref: https://github.com/ggml-org/llama.cpp/pull/22728#issuecomment-4400925384
-        if (spec) {
-            bool ok = true;
-            queue_tasks.yield_to_queue([&]() {
-                ok = common_speculative_process(spec.get(), batch.view);
-            });
+        if (!spec_ok) {
+            SRV_ERR("%s", "failed to process speculative batch\n");
 
-            if (!ok) {
-                SRV_ERR("%s", "failed to process speculative batch\n");
-
-                // TODO: handle error
-                throw std::runtime_error("failed to process speculative batch");
-            }
+            // TODO: handle error
+            throw std::runtime_error("failed to process speculative batch");
         }
 
         // handle `n_cmpl > 1` tasks - when the main prompt is processed, activate all child tasks too
@@ -5036,9 +5079,16 @@ private:
             // batch indices of the draft tokens, used to get the token probabilities below
             auto spec_i_batch = std::move(slot.spec_i_batch);
 
+            // the recurrent snapshots are only guaranteed for batches of up to n_rs_seq + 1 tokens, so a longer draft uses its checkpoint
+            const bool use_ckpt_tgt =
+                ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_FULL ||
+                (ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_RS && n_draft > llama_n_rs_seq(ctx_tgt));
+
             // verify and try to accept the draft
             {
-                common_sampler_ptr smpl_save(common_sampler_clone(slot.smpl.get()));
+                // only a checkpoint restore needs the sampler as it was before the draft
+                // the copy holds the candidates of the last sampling, a full vocab of token data
+                common_sampler_ptr smpl_save(use_ckpt_tgt ? common_sampler_clone(slot.smpl.get()) : nullptr);
 
                 GGML_ASSERT(spec_i_batch.size() == n_draft + 1);
                 GGML_ASSERT(slot.spec_draft_q.empty() || (slot.spec_draft_q.size() == slot.spec_draft.size()));
@@ -5074,11 +5124,6 @@ private:
                     llama_ssd_verify_commit(slot.ctx_tgt,
                         restore ? 0 : slot.spec_is_replay ? INT32_MAX : (int32_t) accepted.size());
                 }
-
-                // the recurrent snapshots are only guaranteed for batches of up to n_rs_seq + 1 tokens, so a longer draft uses its checkpoint
-                const bool use_ckpt_tgt =
-                    ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_FULL ||
-                    (ctx_tgt_seq_rm_type == COMMON_CONTEXT_SEQ_RM_TYPE_RS && n_draft > llama_n_rs_seq(ctx_tgt));
 
                 // check for partial draft acceptance
                 if (n_rollback > 0) {
@@ -5177,6 +5222,9 @@ private:
 
             SLT_DBG(slot, "accepted %d/%d draft tokens, new n_tokens = %d\n", (int) n_accepted, (int) n_draft, slot.prompt.n_tokens());
         });
+
+        // the draft decode of this batch ran during the sampling above, collect its outputs
+        common_speculative_sync(spec.get());
     }
 
     // context size of a single slot, capped by --kv-unified-per-slot and by the training context of the model

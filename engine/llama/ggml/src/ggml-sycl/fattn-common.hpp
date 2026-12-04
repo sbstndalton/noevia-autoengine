@@ -1177,10 +1177,10 @@ void launch_fattn(
         K->ne[1], K->ne[2], K->ne[3], nb11, nb12, nb13, nb21, nb22, nb23, mask ? mask->ne[1] : 0,
         mask ? mask->ne[2] : 0, mask ? mask->ne[3] : 0, mask ? mask->nb[1] : 0, mask ? mask->nb[2] : 0,
         mask ? mask->nb[3] : 0,
-        ggml_flash_attn_ext_has_indexed_bias(dst) ? (const float *)   dst->src[6]->data : nullptr,
-        ggml_flash_attn_ext_has_indexed_bias(dst) ? (const int32_t *) dst->src[7]->data : nullptr,
-        ggml_flash_attn_ext_has_indexed_bias(dst) ? (int32_t) dst->src[6]->ne[0] : 0,
-        ggml_flash_attn_ext_has_indexed_bias(dst) ? (int32_t) dst->src[7]->ne[0] : 0,
+        ggml_flash_attn_ext_bias_is_indexed(dst) ? (const float *)   dst->src[6]->data : nullptr,
+        ggml_flash_attn_ext_bias_is_indexed(dst) ? (const int32_t *) dst->src[7]->data : nullptr,
+        ggml_flash_attn_ext_bias_is_indexed(dst) ? (int32_t) dst->src[6]->ne[0] : 0,
+        ggml_flash_attn_ext_bias_is_indexed(dst) ? (int32_t) dst->src[7]->ne[0] : 0,
         (int32_t) Q->ne[1]);
     SYCL_CHECK(0);
 

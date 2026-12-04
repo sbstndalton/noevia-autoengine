@@ -1660,6 +1660,11 @@ struct llama_model_dflash : public llama_model_base {
     void load_tensors_dflash2();
     void load_tensors_dflash2_conv();
     void load_tensors_dspark(int64_t n_vocab_draft);
+    void load_tensors_inkling2_head();
+
+    struct graph_inkling2_head : public llm_graph_context {
+        graph_inkling2_head(const llm_graph_params & params);
+    };
     void load_tensors_lilicorr();
     void load_tensors_layers_base();
     void load_tensors_layers_dsv4();
@@ -1690,6 +1695,8 @@ struct llama_model_dflash : public llama_model_base {
         void          store_inject_kv(ggml_tensor * Kcur, ggml_tensor * Vcur, int il);
         ggml_tensor * build_inp_tokens();
         ggml_tensor * build_layers(ggml_tensor * inp_tokens);
+        ggml_tensor * build_inkling2_embd(ggml_tensor * inp_tokens);
+        ggml_tensor * mix_target_features(ggml_tensor * features, int row, ggml_tensor * norm);
         ggml_tensor * build_logits(ggml_tensor * cur);
         ggml_tensor * build_rope(ggml_tensor * cur, ggml_tensor * pos, int il);
     };
@@ -1704,6 +1711,7 @@ struct llama_model_dflash : public llama_model_base {
 
     struct graph_dspark : public graph_base {
         graph_dspark(const llm_graph_params & params);
+        void build_inkling2_block(ggml_tensor * tokens, ggml_tensor * hidden);
     };
 
     struct graph_lilicorr : public graph_base {
@@ -2710,6 +2718,7 @@ struct llama_model_inkling2 : public llama_model_base {
         void build_output(ggml_tensor * cur, const std::vector<ggml_tensor *> & blocks);
 
         llm_graph_input_mem_hybrid_iswa_rel * inp  = nullptr;
+        llm_graph_input_attn_kv_iswa        * attn = nullptr;
         llm_graph_input_rs                  * recr = nullptr;
 
         ggml_tensor * inp_out_ids = nullptr;
@@ -2734,6 +2743,7 @@ struct llama_model_inkling2_loop : public llama_model_inkling2 {
 
     int n_layer_phys() const override { return n_phys; }
     int layer_phys(int il) const;
+    void load_legacy_hparams();
 
     int      n_phys     = 0;
     uint32_t core_start = 0;
@@ -2741,12 +2751,18 @@ struct llama_model_inkling2_loop : public llama_model_inkling2 {
     uint32_t n_passes   = 0;
     uint32_t gate_rank  = 0;
     bool     varying    = false; // trained for a varying number of passes
+    bool     legacy     = false; // earlier inkling2 looped layout, one block per visit
 
     // indexed by physical layer - core_start
     std::vector<loop_layer> loop_layers;
 
+    // legacy layout: the message queries of all core layers, {n_embd, 2*(core_end - core_start)} each
+    ggml_tensor * legacy_res_query    = nullptr;
+    ggml_tensor * legacy_kv_res_query = nullptr;
+
     struct graph : public llama_model_inkling2::graph {
         graph(const llm_graph_params & params);
+        ggml_tensor * legacy_query(int i) const;
     };
 
     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
