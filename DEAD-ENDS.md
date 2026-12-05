@@ -46,4 +46,4 @@ deleted. Their last commit is kept as the tag `archive/<branch>`, so `git checko
 - `engine/llama/vendor/` (cpp-httplib, nlohmann, miniaudio, hash) is not in this repo, but `engine/llama/CMakeLists.txt`
   calls `add_subdirectory(vendor)`. A fresh clone of master cannot configure.
   - The 2026-12-05 compile check borrowed `vendor/` from the llama-cpp-upstream worktree (v1.1.1).
-  - Fix: commit `engine/llama/vendor/` from upstream v1.1.1 (follow-up).
+  - Fixed in the next commit: `engine/llama/vendor/` from upstream 2ea87a5b7 (the ae-sync-v1.1.1 base), and `.gitignore` re-includes it (its root `vendor/` rule had hidden it).

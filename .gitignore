@@ -1,4 +1,5 @@
 vendor/
+!engine/llama/vendor/
 __pycache__/
 state/tmp/
 state/membw
