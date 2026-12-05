@@ -237,6 +237,7 @@ llama_context::llama_context(
     // +1: id n_layer() taps the output of the last layer ("input" of the head)
     cparams.embeddings_layer_inp.resize(hparams.n_layer() + 1, false);
     cparams.embeddings_layer_inp_dev = false;
+    cparams.embeddings_layer_inp_tap = 0;
     cparams.embeddings_nextn_dev     = false;
     cparams.ctx_state_src            = nullptr;
     embd_layer_inp.resize(hparams.n_layer() + 1);
@@ -2080,6 +2081,15 @@ void llama_context::set_embeddings_layer_inp(uint32_t lid, bool enable) {
     if (cparams.embeddings_layer_inp_dev) {
         layer_inp_dev_alloc();
     }
+}
+
+void llama_context::set_embeddings_layer_inp_tap(int32_t tap) {
+    LLAMA_LOG_DEBUG("%s: tap = %d\n", __func__, tap);
+
+    if (cparams.embeddings_layer_inp_tap != tap) {
+        sched_need_reserve = true;
+    }
+    cparams.embeddings_layer_inp_tap = tap;
 }
 
 void llama_context::set_embeddings_layer_inp_dev(bool value) {
@@ -5753,6 +5763,10 @@ bool llama_set_ctx_state_src(llama_context * ctx, llama_context * ctx_src) {
 
 void llama_set_embeddings_layer_inp_dev(llama_context * ctx, bool value) {
     ctx->set_embeddings_layer_inp_dev(value);
+}
+
+void llama_set_embeddings_layer_inp_tap(llama_context * ctx, int32_t tap) {
+    ctx->set_embeddings_layer_inp_tap(tap);
 }
 
 bool llama_supports_embd_row(const llama_context * ctx) {

@@ -718,6 +718,10 @@ extern "C" {
     // (the packed lattice also holds the top_k x top_k pairwise transition scores); 0 if the model has no selector head
     LLAMA_API int32_t llama_model_dflash_selector_top_k(const struct llama_model * model);
 
+    // DFlash feature tap the draft was converted for (<arch>.feature_tap): 0 = the mean of the hyper-connection
+    // streams at the target layer input (default), 1 = the HC-mixed attention input of that layer
+    LLAMA_API int32_t llama_model_dflash_feature_tap(const struct llama_model * model);
+
     // returns pointer to the target-model layer indices
     LLAMA_API const int32_t * llama_model_target_layer_ids  (const struct llama_model * model);
     // returns the number of extracted layers from target model
@@ -1226,6 +1230,10 @@ extern "C" {
     // Write the enabled layer inputs to a device buffer [n_layer_inp*n_embd, n_batch] instead of host memory.
     // Row r holds the token at batch index r, layers in ascending layer id order.
     LLAMA_API void llama_set_embeddings_layer_inp_dev(struct llama_context * ctx, bool value);
+
+    // Which feature a hyper-connection model (qwen4exp) writes for an enabled layer input: 0 = the mean of the
+    // streams (default), 1 = the layer's HC-mixed attention input. Models without hyper-connections ignore it.
+    LLAMA_API void llama_set_embeddings_layer_inp_tap(struct llama_context * ctx, int32_t tap);
 
     // Whether decode accepts entries added with llama_batch_ext_add_embd_row()
     // (needs a DFlash/DSpark decoder context whose ctx_other has a layer input device buffer).

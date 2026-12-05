@@ -132,6 +132,8 @@ class ModelBase:
                  disable_mistral_community_chat_template: bool = False,
                  sentence_transformers_dense_modules: bool = False,
                  target_model_dir: Path | None = None,
+                 dflash_feat_tap: int | None = None,
+                 dflash_draft_vocab: int = 0,
                  fuse_gate_up_exps: bool = False,
                  fp8_as_q8: bool = False,
                  fuse_qkv: bool = False,
@@ -160,6 +162,8 @@ class ModelBase:
         self.remote_hf_model_id = remote_hf_model_id
         self.sentence_transformers_dense_modules = sentence_transformers_dense_modules
         self.target_model_dir = target_model_dir
+        self.dflash_feat_tap = dflash_feat_tap
+        self.dflash_draft_vocab = dflash_draft_vocab
         self.fuse_gate_up_exps = fuse_gate_up_exps
         self._gate_exp_buffer: dict[int, Tensor] = {}
         self._up_exp_buffer: dict[int, Tensor] = {}

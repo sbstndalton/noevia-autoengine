@@ -171,6 +171,22 @@ def parse_args() -> argparse.Namespace:
         help="Fuse separate Q, K, V weight tensors into a single QKV tensor.",
     )
     parser.add_argument(
+        "--dflash-draft-vocab", type=int, default=0,
+        help=(
+            "DFlash/DFlash2 drafts that share the target's LM head: ship their own head of the first N target rows "
+            "(lowest token ids) plus an identity d2t map, so the draft scores N tokens instead of the full vocabulary. "
+            "Needs --target-model-dir with the target safetensors. 0 = off (default)."
+        ),
+    )
+    parser.add_argument(
+        "--dflash-feat-tap", type=int, choices=[0, 1], default=None,
+        help=(
+            "DFlash/DFlash2 drafts on hyper-connection targets (qwen4exp): 0 = the drafter reads the mean of the "
+            "HC streams at the input of target layer t+1 (default, SGLang capture); 1 = the HC-mixed attention input "
+            "of layer t+1. Written as <arch>.feature_tap only when given."
+        ),
+    )
+    parser.add_argument(
         "--target-model-dir", type=str, default=None,
         help=(
             "path to the target model directory; required when converting a standalone draft model "
@@ -321,6 +337,8 @@ def main() -> None:
                                      remote_hf_model_id=hf_repo_id, disable_mistral_community_chat_template=disable_mistral_community_chat_template,
                                      sentence_transformers_dense_modules=args.sentence_transformers_dense_modules,
                                      target_model_dir=Path(args.target_model_dir) if args.target_model_dir else None,
+                                     dflash_feat_tap=args.dflash_feat_tap,
+                                     dflash_draft_vocab=args.dflash_draft_vocab,
                                      fuse_gate_up_exps=args.fuse_gate_up_exps,
                                      fp8_as_q8=args.fp8_as_q8,
                                      fuse_qkv=args.fuse_qkv,

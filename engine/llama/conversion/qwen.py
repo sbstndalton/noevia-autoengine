@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import types
 
 from pathlib import Path
 from typing import Any, Callable, Iterable, TYPE_CHECKING
@@ -927,7 +928,15 @@ class DFlashModel(Qwen3Model):
         if target_cls is not type(self):
             if target_arch == "NemotronHForCausalLM":
                 setattr(self, "is_moe", "num_experts_per_tok" in target_hparams)
-            target_cls.set_vocab(self)  # ty: ignore[missing-attribute]
+            # the target's own pre-tokenizer choice too (e.g. qwen4exp: "qwen4", not the "qwen35" hash match)
+            own_pre = "get_vocab_base_pre" in vars(target_cls)
+            if own_pre:
+                self.get_vocab_base_pre = types.MethodType(vars(target_cls)["get_vocab_base_pre"], self)  # ty: ignore[invalid-assignment]
+            try:
+                target_cls.set_vocab(self)  # ty: ignore[missing-attribute]
+            finally:
+                if own_pre:
+                    del self.get_vocab_base_pre
         else:
             super().set_vocab()
 
@@ -991,6 +1000,11 @@ class DFlashModel(Qwen3Model):
             extract_layer_ids = target_layer_ids if self._target_is_inkling2 else [i + 1 for i in target_layer_ids]
             self.gguf_writer.add_target_layers(extract_layer_ids)
 
+        # xen-adopt: which feature of target layer t+1 the drafter reads (0 = HC stream mean, 1 = HC-mixed attention input)
+        feat_tap = self.dflash_feat_tap if self.dflash_feat_tap is not None else dflash_config.get("feature_tap")
+        if feat_tap is not None:
+            self.gguf_writer.add_feature_tap(int(feat_tap))
+
         use_sliding_window = self.hparams.get("use_sliding_window", False) or dflash_config.get("use_swa", False)
         sliding_window = dflash_config.get("swa_window_size") or self.hparams.get("sliding_window")
         layer_types = self.hparams.get("layer_types")
@@ -1011,6 +1025,22 @@ class DFlashModel(Qwen3Model):
         if self._target_uses_mrope():
             head_dim = self.hparams.get("head_dim") or self.hparams["hidden_size"] // self.hparams["num_attention_heads"]
             self.gguf_writer.add_rope_dimension_sections([head_dim // 2, 0, 0, 0])
+
+    def _draft_vocab_trim(self) -> int:
+        n = int(getattr(self, "dflash_draft_vocab", 0) or 0)
+        if n <= 0 or type(self) is not DFlashModel:
+            return 0
+        if any(name.endswith("lm_head.weight") for name in self.model_tensors):
+            raise ValueError("--dflash-draft-vocab: this draft already ships its own LM head")
+        if n >= self.hparams["vocab_size"]:
+            raise ValueError(f"--dflash-draft-vocab {n} must be below vocab_size {self.hparams['vocab_size']}")
+        return n
+
+    def prepare_tensors(self):
+        super().prepare_tensors()
+        if (n := self._draft_vocab_trim()) > 0:
+            logger.info(f"{'d2t,':<30} --> I64, shape = {{{n}}} (identity: draft row i = target token i)")
+            self.gguf_writer.add_tensor("d2t", np.arange(n, dtype=np.int64), raw_dtype=gguf.GGMLQuantizationType.I64)
 
     def generate_extra_tensors(self) -> Iterable[tuple[str, Tensor]]:
         yield from super().generate_extra_tensors()
@@ -1035,6 +1065,12 @@ class DFlashModel(Qwen3Model):
         if self._target_is_inkling2:
             # the draft borrows the raw target embeddings, Inkling norms them before its first layer
             yield "model.embed_norm.weight", target_tensor("model.llm.embed_norm.weight")
+
+        # xen-adopt: trimmed draft vocabulary (--dflash-draft-vocab N): the first N rows of the target's LM head as the
+        # draft's own head; prepare_tensors() adds the identity d2t map that scatters them back to the full vocabulary
+        if self._draft_vocab_trim() > 0:
+            head = LazyTorchTensor.to_eager(target_tensor("lm_head.weight"))
+            yield "lm_head.weight", head[: self._draft_vocab_trim()].contiguous()
 
         mask_path = self.dir_model / "mask_embedding.pt"
         if not mask_path.is_file():

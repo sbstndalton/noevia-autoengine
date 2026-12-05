@@ -1129,6 +1129,18 @@ protected:
             llama_set_embeddings_layer_inp(ctx_tgt, (uint32_t) target_layer_ids[k], true);
         }
 
+        // xen-adopt: feature tap of hyper-connection targets; the draft GGUF's <arch>.feature_tap, LLAMA_DFLASH_FEAT_TAP overrides
+        {
+            int32_t tap = llama_model_dflash_feature_tap(model_dft);
+            if (const char * env = getenv("LLAMA_DFLASH_FEAT_TAP")) {
+                tap = atoi(env);
+            }
+            if (tap != 0) {
+                llama_set_embeddings_layer_inp_tap(ctx_tgt, tap);
+                LOG_INF("%s: DFlash feature tap %d (HC-mixed attention input of the target layer)\n", __func__, tap);
+            }
+        }
+
         // the device buffer keeps layers in ascending id order, the fc input expects target_layer_ids order
         {
             const char * env = getenv("LLAMA_DFLASH_DEV");

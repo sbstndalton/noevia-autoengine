@@ -505,7 +505,10 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
     ggml_build_forward_expand(gf, res_hc);
 
     for (int il = 0; il < n_layer; ++il) {
-        if ((size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il]) {
+        // xen-adopt tap 1 (LLAMA_DFLASH_FEAT_TAP / <arch>.feature_tap): the drafter feature is this layer's HC-mixed
+        // attention input (captured below, after the mixer); tap 0 (default) keeps the stream mean taken here
+        const bool want_inp = (size_t) il < cparams.embeddings_layer_inp.size() && cparams.embeddings_layer_inp[il];
+        if (want_inp && cparams.embeddings_layer_inp_tap != 1) {
             res->t_layer_inp[il] = hc_stream_mean(ctx0, res_hc);
             cb(res->t_layer_inp[il], "layer_inp", il);
             ggml_build_forward_expand(gf, res->t_layer_inp[il]);
@@ -523,6 +526,12 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
                 model.layers[il].hc_attn_down_inject,
                 il);
         ggml_tensor * cur = attn_mix.cur;
+
+        if (want_inp && cparams.embeddings_layer_inp_tap == 1) {
+            res->t_layer_inp[il] = ggml_is_contiguous(cur) ? cur : ggml_cont(ctx0, cur);
+            cb(res->t_layer_inp[il], "layer_inp", il);
+            ggml_build_forward_expand(gf, res->t_layer_inp[il]);
+        }
 
         ggml_build_forward_expand(gf, cur);
 
