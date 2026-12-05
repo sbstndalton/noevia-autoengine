@@ -92,6 +92,50 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
   Inkling 2 with GGML_SCHED debug / no CPU FA split; compare logits vs the pre-merge image.
 - Status: compile-checked only.
 
+## SYCL weight scales on MUL_MAT / MUL_MAT_ID (merge fix: Inkling 2 NVFP4 experts ran on the CPU)
+- Source: regression of the v1.1.1 merge (ac7aa904c), not an Unsloth pin. Upstream #28898 (a38695013) turned the
+  `.scale` of NVFP4 / F8_E4M3 weights into a source of the matmul (src[2] of MUL_MAT, src[3] of MUL_MAT_ID) and made
+  the SYCL supports_op refuse every op that has one. Inkling-2-Mini-UD-Q4_K_M has per-expert scales on its 40 NVFP4
+  `ffn_gate_up_exps` / `ffn_down_exps`, so the loader's buffer test put them on the CPU ("cannot be used with
+  preferred buffer type SYCL0, using CPU instead"): 44 of 48 MoE visits ran on the CPU, graph splits 43 -> 129,
+  decode 25.3 -> 15.0 tok/s, 4K-prompt prefill 200 -> 63 tok/s. Before the merge our graph applied the same scales
+  as REPEAT + GET_ROWS + MUL on the GPU.
+- Behaviour: SYCL runs scaled MUL_MAT / MUL_MAT_ID: the product as before, then `dst *= scale` in one small kernel
+  (per tensor, per output row, per expert or per row and expert, any strides; MUL_MAT_ID takes the expert from ids
+  and leaves skipped slots, id < 0, untouched), like the CUDA epilogue. One multiply per element, as the old MUL, so
+  the products are the same. Activation scales (src 1) and scales in a split (row-parallel) buffer still refuse.
+  Fusions that consume a matmul decline a scaled one (ggml_sycl_can_fuse, fused MMID+GLU, Inkling 2 depth mix and
+  loop controller), so no fused kernel drops a scale.
+- Files: ggml/src/ggml-sycl/ggml-sycl.cpp (ggml_sycl_weight_scale_supported, ggml_sycl_mul_mat_weight_scale,
+  compute_forward, supports_op, MMID+GLU fusion), common.hpp (ggml_sycl_has_weight_scale), fusion.cpp, inkling2.cpp.
+- Switch: none (restores the pre-merge placement). F8_E4M3 matmuls, which upstream's refusal also sent to the CPU,
+  now run on SYCL too (test-backend-ops below covers them).
+- GPU verify (MS02, B50): test-backend-ops -b SYCL0 MUL_MAT_ID 1386/1386 and MUL_MAT 2691/2691 pass; 163 NVFP4 /
+  F8_E4M3 cases with scales (per tensor, per expert, per row and expert, strided views, skipped ids) run on SYCL
+  instead of "not supported" (us2: 194 not supported, 0 run). Inkling-2-Mini preset: splits 43 / 43 as production,
+  no "using CPU instead" for the experts.
+
+## Inkling 2 short-conv fusion with in-place recurrent states (merge fix: GGML_SYCL_INKLING2_FUSE bit 8 stopped)
+- Source: regression of the v1.1.1 merge (ac7aa904c), not an Unsloth pin. Upstream now reads recurrent states in
+  place from the cache (llm_graph_context::build_rs: "move the gathered states into their cells, the readers then
+  read them from the cache"), so in `convolve()` the `past` view and the state cell of the CPY store are the same
+  memory. try_fuse_short_conv refused any overlap of the state cell with past, so the fused short conv (CONCAT +
+  state store + SSM_CONV + taps + ADD + SCALE in one kernel) never ran; upstream's conv-window fusion (#31355, which
+  runs first in the graph loop) took the CONCAT instead and left the rest unfused (Inkling-2-Mini decode: ~12k extra
+  CONCAT/CPY/SSM_CONV/ADD/SCALE launches per 64 tokens, profile 2479 -> 2829 ms).
+- Behaviour: the fusion accepts a state cell that aliases past exactly (same pointer and strides, one slot): each
+  work item reads its past before it stores, so a single run per row stores in the kernel as before; with several
+  runs per row (Ts > 8, not in place) the kernel skips the store and a second small kernel writes the new state (the
+  last K-1 inputs, all from cur) after it on the same in-order queue. Any partial overlap still declines. With
+  GGML_SYCL_INKLING2_FUSE set, the Inkling 2 matchers see a CONCAT before the conv-window fusion; without it the
+  graph loop is unchanged.
+- Files: ggml/src/ggml-sycl/inkling2.cpp (try_fuse_short_conv, launch_short_conv_store_state,
+  sycl_short_conv_args::store_state), ggml-sycl.cpp (graph loop order).
+- Switch: GGML_SYCL_INKLING2_FUSE (default 0, unchanged); GGML_SYCL_FUSE_CONV_WINDOW unchanged.
+- GPU verify (MS02, B50): test-backend-ops -o SHORT_CONV -b SYCL0 82/82 with GGML_SYCL_INKLING2_FUSE=63 and 0; the
+  12 in_place=1 cases fuse with =8 (us2 lib: no fusion) incl. Ts=33 S=2 (separate state store). Inkling-2-Mini:
+  CONCAT+fused7/8/40 counts as production.
+
 ## Unsloth #240 - qwen4exp: MTP heads that share the target's token_embd/output
 - Source: unslothai/llama.cpp PR #240, pinned 7aec5148ad4b1a4e526490c75c5ae0331e4c5769 (base a38695013). Upstream v1.1.1
   has Qwen4Exp MTP (ggml-org#29761) but not this.

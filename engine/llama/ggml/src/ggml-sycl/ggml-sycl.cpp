@@ -6474,6 +6474,9 @@ static bool ggml_sycl_mul_mat_id_glu_fused(
     if (!pair_ok) {
         return false;
     }
+    if (ggml_sycl_has_weight_scale(gate) || ggml_sycl_has_weight_scale(up)) {
+        return false;
+    }
 
     const ggml_tensor * wg  = gate->src[0];
     const ggml_tensor * wu  = up->src[0];
@@ -7036,6 +7039,90 @@ catch (sycl::exception const &exc) {
   std::exit(1);
 }
 
+// Weight scale of a MUL_MAT / MUL_MAT_ID (src[2] / src[3], upstream #28898): the shapes ggml_mul_mat_ext and
+// ggml_mul_mat_id_ext accept, F32, any strides. Activation scales (src 1) are not supported.
+static bool ggml_sycl_weight_scale_supported(const ggml_tensor * op) {
+    const ggml_tensor * s = ggml_get_src_scale(op, 0);
+    if (s == nullptr) {
+        return true;
+    }
+    if (s->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32) {
+        return false;
+    }
+    // a split (row-parallel) buffer has no single device pointer for the epilogue to read
+    if (s->buffer && ggml_backend_buffer_is_sycl_split(s->buffer)) {
+        return false;
+    }
+    const ggml_tensor * w = op->src[0];
+    if (ggml_is_scalar(s)) {
+        return true;
+    }
+    if (op->op == GGML_OP_MUL_MAT) {
+        return ggml_is_vector(s) && s->ne[0] == w->ne[1];  // one value per output row
+    }
+    return (ggml_is_vector(s) && s->ne[0] == w->ne[2]) ||  // per expert
+           (s->ne[0] == w->ne[1] && s->ne[1] == w->ne[2] && s->ne[2] == 1 && s->ne[3] == 1);  // per row and expert
+}
+
+// dst *= weight scale, after the product (the CUDA backend's epilogue, ggml_cuda_op_mul_mat_scale). Before the v1.1.1
+// merge the graph applied these scales as a separate REPEAT + GET_ROWS + MUL; one multiply per element either way,
+// so the products are the same. MUL_MAT_ID picks the expert from ids and leaves skipped slots (id < 0) untouched.
+static void ggml_sycl_mul_mat_weight_scale(ggml_backend_sycl_context & ctx, ggml_tensor * dst) {
+    const ggml_tensor * s = ggml_get_src_scale(dst, 0);
+    GGML_ASSERT(s != nullptr && ggml_sycl_weight_scale_supported(dst));
+    GGML_ASSERT(ggml_is_contiguous(dst));
+
+    const int64_t n = ggml_nelements(dst);
+    if (n == 0) {
+        return;
+    }
+    float *       d   = (float *) dst->data;
+    const char *  sd  = (const char *) s->data;
+    const int64_t ne0 = dst->ne[0];
+    const int64_t ne1 = dst->ne[1];
+
+    constexpr int64_t block = 256;
+    const sycl::nd_range<1> range(sycl::range<1>(((n + block - 1) / block) * block), sycl::range<1>(block));
+    dpct::queue_ptr stream = ctx.stream();
+
+    if (dst->op == GGML_OP_MUL_MAT) {
+        const int64_t sne0 = s->ne[0];  // 1 (per tensor) or ne0 (per output row)
+        const size_t  snb0 = s->nb[0];
+        stream->parallel_for(range, [=](sycl::nd_item<1> it) {
+            const int64_t i = it.get_global_id(0);
+            if (i >= n) {
+                return;
+            }
+            d[i] *= *(const float *) (sd + (i % ne0 % sne0) * snb0);
+        });
+        return;
+    }
+
+    const ggml_tensor * w   = dst->src[0];
+    const ggml_tensor * ids = dst->src[2];
+    const bool per_tensor   = ggml_is_scalar(s);
+    const bool per_expert   = !per_tensor && ggml_is_vector(s) && s->ne[0] == w->ne[2];
+    const size_t row_stride = per_tensor || per_expert ? 0 : s->nb[0];
+    const size_t exp_stride = per_tensor ? 0 : (per_expert ? s->nb[0] : s->nb[1]);
+    const int32_t * idd     = (const int32_t *) ids->data;
+    const int64_t ids_s0    = ids->nb[0] / sizeof(int32_t);
+    const int64_t ids_s1    = ids->nb[1] / sizeof(int32_t);
+    stream->parallel_for(range, [=](sycl::nd_item<1> it) {
+        const int64_t i = it.get_global_id(0);
+        if (i >= n) {
+            return;
+        }
+        const int64_t i0 = i % ne0;
+        const int64_t i1 = (i / ne0) % ne1;
+        const int64_t i2 = i / (ne0 * ne1);
+        const int32_t e  = idd[i1 * ids_s0 + i2 * ids_s1];
+        if (e < 0) {
+            return;
+        }
+        d[i] *= *(const float *) (sd + i0 * row_stride + e * exp_stride);
+    });
+}
+
 static bool ggml_sycl_compute_forward(ggml_backend_sycl_context & ctx, struct ggml_tensor * dst) try {
     GGML_SYCL_DEBUG("[SYCL] ggml_sycl_compute_forward: dst=%s, op=%s\n", dst->name, ggml_op_name(dst->op));
     if (!g_sycl_loaded) return false;
@@ -7258,12 +7345,18 @@ static bool ggml_sycl_compute_forward(ggml_backend_sycl_context & ctx, struct gg
             }
             /* ggml_sycl_mul_mat_id is dependent on ggml_sycl_mul_mat */
             ggml_sycl_mul_mat(ctx, dst->src[0], dst->src[1], dst);
+            if (ggml_get_src_scale(dst, 0)) {
+                ggml_sycl_mul_mat_weight_scale(ctx, dst);
+            }
             break;
         case GGML_OP_MUL_MAT_ID:
             if (dst->src[0]->ne[3] != dst->src[1]->ne[3]) {
                 return false;
             }
             ggml_sycl_mul_mat_id(ctx, dst);
+            if (ggml_get_src_scale(dst, 0)) {
+                ggml_sycl_mul_mat_weight_scale(ctx, dst);
+            }
             break;
         case GGML_OP_OUT_PROD:
             ggml_sycl_op_out_prod(ctx, dst);
@@ -7733,6 +7826,16 @@ static void ggml_backend_sycl_graph_compute_impl(ggml_backend_sycl_context * syc
         }
 
         ggml_sycl_op_prof_scope prof_scope(sycl_ctx->stream(), node, i, sycl_ctx->device); // GGML_SYCL_OP_PROFILE=1 only
+        // The Inkling 2 fusions (GGML_SYCL_INKLING2_FUSE, opt-in) see a CONCAT first: the short-conv one covers the
+        // whole conv chain that upstream's conv-window fusion (#31355) only partly fuses. Without the switch this is
+        // a no-op and the window fusion below runs as before.
+        if (conv_window.concat == nullptr && node->op == GGML_OP_CONCAT) {
+            if (int ink2_skip = ggml_sycl_try_fuse_inkling2(*sycl_ctx, cgraph, i)) {
+                sycl_ctx->q8_1_cache_reset();
+                i += ink2_skip;
+                continue;
+            }
+        }
         // Run the window and cache updates at the convolution.
         if (conv_window.concat == nullptr && node->op == GGML_OP_CONCAT &&
             ggml_sycl_match_conv_window(cgraph, i, conv_window)) {
@@ -8421,7 +8524,9 @@ static ggml_backend_buffer_t ggml_backend_sycl_device_buffer_from_host_ptr(ggml_
 }
 
 static bool do_ggml_backend_sycl_device_supports_op(ggml_backend_dev_t dev, const ggml_tensor * op) {
-    if (ggml_get_src_scale(op, 0)) {
+    // weight scales run as an epilogue after the product (ggml_sycl_mul_mat_weight_scale); activation scales do not.
+    // Refusing every weight scale sent scaled NVFP4 experts (Inkling 2) to the CPU after the v1.1.1 merge.
+    if (ggml_get_src_scale(op, 1) || !ggml_sycl_weight_scale_supported(op)) {
         return false;
     }
 

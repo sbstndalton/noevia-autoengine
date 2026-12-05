@@ -101,6 +101,13 @@ bool ggml_sycl_can_fuse(const ggml_cgraph * cgraph, int node_idx, std::initializ
         return false;
     }
 
+    // a scaled matmul gets its weight scale after the product in ggml_sycl_compute_forward; no fused kernel applies it
+    for (int k = 0; k < (int) ops.size() && node_idx + k < cgraph->n_nodes; ++k) {
+        if (ggml_sycl_has_weight_scale(cgraph->nodes[node_idx + k])) {
+            return false;
+        }
+    }
+
     // gate and up are siblings, not a chain, so ggml_can_fuse cannot express this: use the
     // subgraph form with the GLU as the only materialised output.
     if (ops.size() == 3 && ops.begin()[0] == GGML_OP_MUL_MAT && ops.begin()[1] == GGML_OP_MUL_MAT &&

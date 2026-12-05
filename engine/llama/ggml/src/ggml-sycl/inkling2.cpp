@@ -362,6 +362,9 @@ struct sycl_short_conv_args {
     int           S;
     float         scale;
     float         bias;
+    // false: state aliases past (in-place recurrent cache) and past is read by more than one run, so the new state
+    // is stored by launch_short_conv_store_state after the main kernel instead of in it
+    bool          store_state;
 };
 
 template <bool has_dyn, bool has_res>
@@ -438,7 +441,7 @@ static void launch_short_conv_f32(dpct::queue_ptr stream, const sycl_short_conv_
                         x[m] = x[m + 1];
                     }
 
-                    if (ts >= a.Ts - a.kw) {
+                    if (a.store_state && ts >= a.Ts - a.kw) {
                         float * st = a.state + (int64_t) (a.Ts - 1 - ts) * a.state_slot_s +
                                      (int64_t) c * a.state_ch_s + (int64_t) s * a.state_seq_s;
 #pragma unroll
@@ -453,8 +456,32 @@ static void launch_short_conv_f32(dpct::queue_ptr stream, const sycl_short_conv_
         });
 }
 
+// The new state (one slot, kw == 1) is the last K-1 inputs; with Ts >= K-1 all of them come from cur, so this kernel
+// never reads past and can run after the main kernel has read it (same in-order queue).
+static void launch_short_conv_store_state(dpct::queue_ptr stream, const sycl_short_conv_args a) {
+    const int     K1 = a.K - 1;
+    const int64_t n  = (int64_t) a.S * a.C * K1;
+    if (n == 0) {
+        return;
+    }
+    constexpr int64_t block = 256;
+    stream->parallel_for(
+        sycl::nd_range<1>(sycl::range<1>((size_t) (((n + block - 1) / block) * block)), sycl::range<1>(block)),
+        [=](sycl::nd_item<1> item) {
+            const int64_t i = (int64_t) item.get_global_id(0);
+            if (i >= n) {
+                return;
+            }
+            const int64_t m = i % K1;
+            const int64_t c = (i / K1) % a.C;
+            const int64_t s = i / ((int64_t) K1 * a.C);
+            a.state[c * a.state_ch_s + s * a.state_seq_s + m] = a.cur[(s * a.Ts + a.Ts - K1 + m) * a.C + c];
+        });
+}
+
 static void ggml_sycl_op_short_conv(ggml_backend_sycl_context & ctx, const sycl_short_conv_args & a) {
     GGML_ASSERT(a.K >= 2 && a.K <= GGML_SYCL_SHORT_CONV_MAX_K);
+    GGML_ASSERT(a.store_state || (a.kw == 1 && a.Ts >= a.K - 1));
     dpct::queue_ptr stream = ctx.stream();
     if (a.dyn) {
         if (a.res) {
@@ -468,6 +495,9 @@ static void ggml_sycl_op_short_conv(ggml_backend_sycl_context & ctx, const sycl_
         } else {
             launch_short_conv_f32<false, false>(stream, a);
         }
+    }
+    if (!a.store_state) {
+        launch_short_conv_store_state(stream, a);
     }
 }
 
@@ -740,6 +770,9 @@ static int try_fuse_depth_mix(ggml_backend_sycl_context & ctx, ggml_cgraph * cgr
     }
 
     const ggml_tensor * rep = has_rep ? cgraph->nodes[j + 1] : nullptr;
+    if (ggml_sycl_has_weight_scale(cgraph->nodes[i + n - 5]) || ggml_sycl_has_weight_scale(cgraph->nodes[i + n - 1])) {
+        return 0;
+    }
     const ggml_tensor * mm1 = cgraph->nodes[i + n - 5];
     const ggml_tensor * sm  = cgraph->nodes[i + n - 4];
     const ggml_tensor * tr  = cgraph->nodes[i + n - 3];
@@ -800,6 +833,9 @@ static int try_fuse_loop_ctrl(ggml_backend_sycl_context & ctx, ggml_cgraph * cgr
     }
 
     ggml_tensor **      nd = cgraph->nodes + i;
+    if (ggml_sycl_has_weight_scale(nd[3]) || ggml_sycl_has_weight_scale(nd[4]) || ggml_sycl_has_weight_scale(nd[8])) {
+        return 0;
+    }
     const ggml_tensor * cc = nd[0];
     if (ggml_get_op_params_i32(cc, 0) != 1 || cc->src[0]->op != GGML_OP_RESHAPE || cc->src[1]->op != GGML_OP_RESHAPE) {
         return 0;
@@ -1078,8 +1114,18 @@ static int try_fuse_short_conv(ggml_backend_sycl_context & ctx, ggml_cgraph * cg
         ggml_sycl_inkling2_tensors_overlap(cell, dst) || (resid && ggml_sycl_inkling2_tensors_overlap(resid, cell))) {
         return 0;
     }
+    // Upstream v1.1.1 reads recurrent states in place from the cache (llm_graph_context::build_rs), so the new state
+    // is stored over the very past it was read from. Allowed only when both describe the same elements (one slot):
+    // each work item then reads its past before it stores; with several runs per row the store moves to a second
+    // kernel (store_state = false). Any other overlap still declines.
+    const bool state_in_place = kw == 1 && cell->data == past->data &&
+                                ch_s == (int64_t) (past->nb[1] / sizeof(float)) &&
+                                (S == 1 || seq_s == (int64_t) (past->nb[2] / sizeof(float)));
     for (const ggml_tensor * t : { cell, (const ggml_tensor *) dst }) {
         for (const ggml_tensor * src : { past, w, dyn }) {
+            if (t == cell && src == past && state_in_place) {
+                continue;
+            }
             if (src && ggml_sycl_inkling2_tensors_overlap(t, src)) {
                 return 0;
             }
@@ -1112,6 +1158,10 @@ static int try_fuse_short_conv(ggml_backend_sycl_context & ctx, ggml_cgraph * cg
     args.S            = (int) S;
     args.scale        = ggml_get_op_params_f32(sc, 0);
     args.bias         = ggml_get_op_params_f32(sc, 1);
+    args.store_state  = !(state_in_place && args.run < args.Ts);
+    if (!args.store_state && Ts < K - 1) {
+        return 0;  // the separate store reads the state from cur only (unreachable: run < Ts needs Ts > 8)
+    }
 
     ggml_sycl_op_short_conv(ctx, args);
     return n - 1;

@@ -1410,4 +1410,11 @@ static __dpct_inline__ float ggml_sycl_ue4m3_to_fp32(uint8_t x) {
     return sycl::bit_cast<float>(((exp + 119u) << 23) | (man << 20));
 }
 
+// A MUL_MAT / MUL_MAT_ID with a weight scale (ggml_mul_mat_ext / ggml_mul_mat_id_ext, upstream #28898, e.g. the
+// .scale of NVFP4 / F8_E4M3 weights). ggml_sycl_compute_forward applies the scale to the product after the matmul
+// (ggml_sycl_mul_mat_weight_scale); fused kernels do not, so they must decline such a node.
+static inline bool ggml_sycl_has_weight_scale(const ggml_tensor * t) {
+    return t != nullptr && (t->op == GGML_OP_MUL_MAT || t->op == GGML_OP_MUL_MAT_ID) && ggml_get_src_scale(t, 0) != nullptr;
+}
+
 #endif // GGML_SYCL_COMMON_HPP
