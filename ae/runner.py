@@ -280,6 +280,8 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         log(f"healthy after {res['load_s']} s")
         _assert_own_server(c, cfg)
         slow = (predicted_tg is not None and predicted_tg < 5.0)
+        if os.environ.get("AE_COLD_PROBE") == "1":       # ae-cold v1: first requests before any warm-up (default off)
+            res["cold_probe"] = bench.measure_cold(f"http://127.0.0.1:{PORT}", log=log)
         c1rec.window_start()
         res.update(bench.measure_openai(f"http://127.0.0.1:{PORT}", log=log, tiered=tiered, slow=slow))
         res["wall_s"] = round(time.time() - t0, 1)
@@ -322,7 +324,10 @@ def run_server_candidate(cfg: dict, images: dict, cdir: str, tiered: bool, want_
         except subprocess.TimeoutExpired:
             p.kill()
     with open(slog, errors="replace") as f:
-        res["log"] = parse_server_log(f.read())
+        text = f.read()
+    res["log"] = parse_server_log(text)
+    if "cold_probe" in res:
+        res["cold"] = c1.cold_summary(c1.cold_from_log(text), t_healthy_s=res.get("load_s"))
     if res["log"]["errors"] and "error" not in res:
         res["error"] = "server log: " + res["log"]["errors"][0]
     res["vram_gib"] = list((res.get("vram_fdinfo_gib") or {}).values()) or vram_gib(res["log"])

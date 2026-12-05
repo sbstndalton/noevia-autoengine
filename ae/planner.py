@@ -76,7 +76,7 @@ def tier_budget_args(rules: Rules, gguf: str, image_ref: str, cfg: dict, geom: s
 # ------------------------------------------------------------------ config
 
 def config_id(cfg: dict) -> str:
-    c = {k: v for k, v in cfg.items() if k not in ("label", "why", "predicted")}
+    c = {k: v for k, v in cfg.items() if k not in ("label", "why", "predicted", "start")}
     return hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -673,7 +673,7 @@ def inferssd_option(rules: Rules) -> dict:
 
 # ------------------------------------------------------------------ measured-best override
 
-MEASURED_BEST_VOLATILE = ("label", "why", "predicted", "role", "step")
+MEASURED_BEST_VOLATILE = ("label", "why", "predicted", "role", "step", "start")
 
 
 def image_available(rules: Rules, img: str, available_images: list[str] | None) -> bool:
@@ -794,6 +794,23 @@ def _diff(a: dict, b: dict) -> list[str]:
     return [k for k in LEVERS if a.get(k) != b.get(k)]
 
 
+def start_block(cfg: dict) -> dict | None:
+    """The launch's start sequence (council r2 item 4): `cachectl preload` of what the load reads (all but the CPU
+    experts and the PLE table, then the draft GGUF), started with the container. Derived from the config, so it is not
+    part of config_id. llama.cpp configs only; the SSD tier streams its experts and gets none."""
+    if cfg.get("engine") != "llamacpp" or is_ssd_tier(cfg):
+        return None
+    sp = cfg.get("spec") or {}
+    return {"preload": {"gguf": cfg["gguf"], "n_cpu_moe": int(cfg.get("n_cpu_moe") or 0),
+                        "draft": sp.get("model") or None, "threads": 8}}
+
+
+def set_start(cfg: dict) -> None:
+    st = start_block(cfg)
+    if st is not None:
+        cfg["start"] = st
+
+
 def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | None = None,
          reference: dict | None = None, available_images: list[str] | None = None, budget: int = 3) -> dict:
     ctx = ctx or rules.fact("ctx_default", 32768)
@@ -868,6 +885,8 @@ def plan(m: ModelProfile, hw: Hardware, gguf_rel: str, rules: Rules, ctx: int | 
             abl = copy.deepcopy(abl)
             abl["role"] = "ablation:" + _diff(abl, anchor)[0]
             chosen.append(abl)
+    for v in chosen[:budget] + variants:
+        set_start(v)
     return {"model": m.name, "fingerprint": m.fingerprint, "gguf": gguf_rel, "ctx": ctx,
             "hardware": hw.fingerprint(), "candidates": chosen[:budget],
             "variants": variants, "strata": strata_option(m, hw, ctx, rules), "inferssd": inferssd_option(rules)}

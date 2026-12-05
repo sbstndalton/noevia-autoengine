@@ -274,6 +274,20 @@ class OpenAIClient(Client):
                 "steps": steps}
 
 
+def measure_cold(base_url: str, log=print, n: int = 5) -> dict:
+    """ae-cold v1 probe (council r1 item 3): right after /health, n identical short requests (a ~58-token prompt,
+    32 greedy tokens, cache_prompt off), before any warm-up. Wall-clock TTFT/decode per request; the headline
+    numbers come from server.log (c1.cold_from_log), these are the client-side cross-check."""
+    c = OpenAIClient(base_url)
+    out = []
+    prompt = synth_text(40, 900)
+    for i in range(n):
+        r = c.chat_stream(prompt, 32, ignore_eos=True)
+        out.append({"ttft_s": r.get("ttft_s"), "tg": r.get("tg"), "prompt_tokens": r.get("prompt_tokens")})
+        log(f"cold {i + 1}: ttft {r.get('ttft_s') or 0:.3f} s, {r.get('tg') or 0:.2f} t/s wall ({r.get('prompt_tokens')} prompt tokens)")
+    return {"requests": out, "t_start": time.time()}
+
+
 def measure_openai(base_url: str, log=print, tiered: bool = False, quick: bool = False, slow: bool = False) -> dict:
     """Same protocol as measure(), through /v1/chat/completions streaming (wall clock). Server-side timings
     are kept beside the wall-clock numbers when the engine reports them."""

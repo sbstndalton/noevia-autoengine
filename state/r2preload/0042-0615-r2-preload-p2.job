@@ -1,0 +1,42 @@
+#!/bin/bash
+# evalq: timeout=4200 est=50 idle=1800 lock=yes containers=ae-run,ae-ppl,ae-strata
+# r2-preload (council r2 item 4) pass 2, branch r2-preload in ../autoengine-r2-preload (master 2f9d68e merged), image
+# autoengine-llama:4383d99-r2pre (master engine + AE_LOAD_TIMING=1 log line), both steps = master's measured_best config
+# (AE_LOAD_HYGIENE=1, so no MAP_POPULATE: pass 1 showed populate serialises read and upload) + AE_LOAD_TIMING=1 + -lv 4.
+# Cold load ABAB, the model files (and the draft) dropped (cachectl drop, residency recorded) before every run:
+#  27B (r2pre-27b):        A = today (nothing ahead of the load);  B = cachectl preload started with the container.
+#  Flash-Next (r2pre-flashnext): A = today (r1-coldstart CPU-expert prewarm started with the container);
+#                          B = preload (GPU bytes, then the draft; --no-repack: this build does not repack IQ4_NL), then
+#                          the same prewarm, started with the container.
+# Gate: loading -> initializing B/A <= 0.5 in both pairs of both models; 27B G1 4x512 greedy identical over all 4 runs;
+# Flash-Next quality inside the floor; NOISY runs void for speed (the gate here is load time).
+cd /home/sebastian/noevia-work/autoengine-r2-preload || exit 1
+C=/home/sebastian/noevia-work/agents/r2-preload-files/cachectl
+M=/srv/noevia-models/candidates/hf-downloads
+G27=$M/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf
+GF=$M/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
+GD=$M/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf
+R=state/hotx/flashnext-0300-hot.tsv
+D=state/r2preload; mkdir -p $D
+export AE_CACHECTL=$C AE_COLD_PROBE=1 AE_ABAB_G1=1
+DROP27="$C drop --gguf $G27 --n-cpu-moe 0; $C residency --gguf $G27 --n-cpu-moe 0"
+DROPF="$C drop --gguf $GF --n-cpu-moe 42; $C drop --gguf $GD --n-cpu-moe 0; $C residency --gguf $GF --n-cpu-moe 42; $C residency --gguf $GD --n-cpu-moe 0"
+PRE="$C preload --gguf $G27 --n-cpu-moe 0 --threads 8"
+PREF="$C preload --gguf $GF --n-cpu-moe 42 --draft $GD --threads 8 --no-repack"
+WARM="$C prewarm --gguf $GF --rank $R --n-cpu-moe 42 --threads 8"
+A27="$DROP27"
+B27="$DROP27; o=$D/p2bg27-\$(date +%H%M%S).json; echo preload-out \$o; setsid nohup timeout 900 $PRE > \$o 2>&1 < /dev/null &"
+AF="$DROPF; o=$D/p2bgfa-\$(date +%H%M%S).json; echo preload-out \$o; setsid nohup timeout 900 ionice -c3 $WARM > \$o 2>&1 < /dev/null &"
+BF="$DROPF; o=$D/p2bgfb-\$(date +%H%M%S).json; echo preload-out \$o; setsid nohup timeout 900 bash -c '$PREF; ionice -c3 $WARM' > \$o 2>&1 < /dev/null &"
+S=/home/sebastian/noevia-work/agents/r2-preload-files/summary.py
+echo "$(date -u +%H:%M:%S) 27B ABAB (hygiene on)"
+python3 -m ae.cli iter-abab r2pre-27b r2pre-27b --step abab-r2pre-p2-27b --metric tg_4k --pre-a "$A27" --pre-b "$B27" || exit 3
+timeout 1800 python3 -m ae.cli iter-abab r2pre-27b r2pre-27b --step abab-r2pre-p2-27b --metric tg_4k --run; rc1=$?
+python3 $S abab-r2pre-p2-27b
+echo "$(date -u +%H:%M:%S) Flash-Next ABAB (hygiene on)"
+python3 -m ae.cli iter-abab r2pre-flashnext r2pre-flashnext --step abab-r2pre-p2-fn --metric tg_4k --pre-a "$AF" --pre-b "$BF" || exit 3
+timeout 2200 python3 -m ae.cli iter-abab r2pre-flashnext r2pre-flashnext --step abab-r2pre-p2-fn --metric tg_4k --run; rc2=$?
+python3 $S abab-r2pre-p2-27b abab-r2pre-p2-fn
+git checkout -- rules.json 2>/dev/null   # iter-abab only bumps updated_at
+[ $rc1 -ne 0 ] && exit $rc1
+exit $rc2

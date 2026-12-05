@@ -1,0 +1,90 @@
+{
+ "step": "abab-r2pre-27b-hyg-restart",
+ "a": "r2pre-27b-hyg",
+ "b": "r2pre-27b-hyg",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "dense",
+   "model": "Qwen3.8-27B-UD-Q4_K_XL-048b85",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    23.959551817003113,
+    23.304271628847545
+   ],
+   "b": [
+    23.68164943419707,
+    23.964046880461403
+   ],
+   "pair_diffs": [
+    -0.0116,
+    0.0283
+   ],
+   "mean_diff": 0.0084,
+   "pairs_agree": false,
+   "secondary_mean_diff": {
+    "tg": -0.0001,
+    "pp": -0.0052
+   },
+   "regressions": [],
+   "load_max": [
+    2.15,
+    2.91,
+    4.38,
+    3.81
+   ],
+   "noise_cores": [
+    0.59,
+    0.96,
+    1.05,
+    0.51
+   ],
+   "verdict": "neutral",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 23.80440684457461,
+     "tg_4k": 23.959551817003113,
+     "pp": 400.70268620213767,
+     "smoke": 9,
+     "load": 1.76123046875,
+     "c1": "majflt 0 | MemAvail 42.11->33.83 GB | load 1.76->1.7 | resident 0.0419 | noise 0.59 cores | load max 2.15"
+    },
+    {
+     "tag": "B1",
+     "tg": 23.808216739840756,
+     "tg_4k": 23.68164943419707,
+     "pp": 398.5391744937183,
+     "smoke": 9,
+     "load": 1.71826171875,
+     "c1": "majflt 0 | MemAvail 42.29->34.13 GB | load 1.72->2.91 | resident 0.0452 | noise 0.96 cores | load max 2.91"
+    },
+    {
+     "tag": "A2",
+     "tg": 23.700972826861946,
+     "tg_4k": 23.304271628847545,
+     "pp": 399.0664366980417,
+     "smoke": 9,
+     "load": 2.77685546875,
+     "c1": "majflt 0 | MemAvail 42.4->34.37 GB | load 2.78->3.41 | resident 0.0463 | noise 1.05 cores | load max 4.38"
+    },
+    {
+     "tag": "B2",
+     "tg": 23.694028446324975,
+     "tg_4k": 23.964046880461403,
+     "pp": 397.0771816102689,
+     "smoke": 9,
+     "load": 3.60205078125,
+     "c1": "majflt 0 | MemAvail 42.39->34.61 GB | load 3.6->1.74 | resident 0.046 | noise 0.51 cores | load max 3.81"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0",
+  "B": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0"
+ },
+ "at": "2026-11-14T22:18Z"
+}

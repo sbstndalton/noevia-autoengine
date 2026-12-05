@@ -1,0 +1,12 @@
+{
+ "step": "abab-r2pre-27b-hyg-restart",
+ "a": "r2pre-27b-hyg",
+ "b": "r2pre-27b-hyg",
+ "metric": "tg_4k",
+ "slots": [
+  "dense"
+ ],
+ "created": 1794693687.7410247,
+ "pre_a": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0",
+ "pre_b": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-27b-v31/Qwen3.8-27B-UD-Q4_K_XL.gguf --n-cpu-moe 0"
+}

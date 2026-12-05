@@ -1,0 +1,91 @@
+{
+ "step": "abab-r2pre-p2-fn",
+ "a": "r2pre-flashnext",
+ "b": "r2pre-flashnext",
+ "metric": "tg_4k",
+ "models": [
+  {
+   "slot": "big MoE (SSD tier, draft head)",
+   "model": "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-061599",
+   "metric": "tg_4k",
+   "gate": 0.03,
+   "a": [
+    18.345866023949984,
+    19.29608333870071
+   ],
+   "b": [
+    18.346736658183936,
+    19.27800397484252
+   ],
+   "pair_diffs": [
+    0.0,
+    -0.0009
+   ],
+   "mean_diff": -0.0004,
+   "pairs_agree": false,
+   "secondary_mean_diff": {
+    "tg": 0.0018,
+    "pp": 0.013
+   },
+   "regressions": [],
+   "load_max": [
+    15.71,
+    16.15,
+    17.3,
+    15.74
+   ],
+   "noise_cores": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "verdict": "cache-unstable",
+   "reason": "major faults in a measured window; rerun under C1",
+   "runs": [
+    {
+     "tag": "A1",
+     "tg": 18.221620877713942,
+     "tg_4k": 18.345866023949984,
+     "pp": 241.8155814173578,
+     "smoke": 8,
+     "load": 6.875,
+     "c1": "majflt 54934 | MemAvail 41.88->35.47 GB | load 6.87->15.71 | resident 0.9517 | noise 0.0 cores | load max 15.71 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B1",
+     "tg": 18.568475306848,
+     "tg_4k": 18.346736658183936,
+     "pp": 242.78530321750483,
+     "smoke": 8,
+     "load": 13.0732421875,
+     "c1": "majflt 82874 | MemAvail 41.34->35.55 GB | load 13.07->15.61 | resident 0.9405 | noise 0.0 cores | load max 16.15 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "A2",
+     "tg": 18.393028081217253,
+     "tg_4k": 19.29608333870071,
+     "pp": 248.50287051730334,
+     "smoke": 8,
+     "load": 10.88818359375,
+     "c1": "majflt 37961 | MemAvail 43.14->35.34 GB | load 10.89->17.3 | resident 0.9559 | noise 0.0 cores | load max 17.3 | CACHE-UNSTABLE"
+    },
+    {
+     "tag": "B2",
+     "tg": 18.110882034765996,
+     "tg_4k": 19.27800397484252,
+     "pp": 253.9523486856791,
+     "smoke": 8,
+     "load": 14.2109375,
+     "c1": "majflt 49517 | MemAvail 42.52->35.42 GB | load 14.21->15.74 | resident 0.9517 | noise 0.0 cores | load max 15.74 | CACHE-UNSTABLE"
+    }
+   ],
+   "learned": 0
+  }
+ ],
+ "pre": {
+  "A": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-cpu-moe 42; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --n-cpu-moe 0; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-cpu-moe 42; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --n-cpu-moe 0; o=state/r2preload/p2bgfa-$(date +%H%M%S).json; echo preload-out $o; setsid nohup timeout 900 ionice -c3 /home/sebastian/noevia-work/agents/r2-preload-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42 --threads 8 > $o 2>&1 < /dev/null &",
+  "B": "/home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-cpu-moe 42; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl drop --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --n-cpu-moe 0; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-cpu-moe 42; /home/sebastian/noevia-work/agents/r2-preload-files/cachectl residency --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --n-cpu-moe 0; o=state/r2preload/p2bgfb-$(date +%H%M%S).json; echo preload-out $o; setsid nohup timeout 900 bash -c '/home/sebastian/noevia-work/agents/r2-preload-files/cachectl preload --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --n-cpu-moe 42 --draft /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --threads 8 --no-repack; ionice -c3 /home/sebastian/noevia-work/agents/r2-preload-files/cachectl prewarm --gguf /srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf --rank state/hotx/flashnext-0300-hot.tsv --n-cpu-moe 42 --threads 8' > $o 2>&1 < /dev/null &"
+ },
+ "at": "2026-11-14T23:28Z"
+}

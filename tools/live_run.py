@@ -23,6 +23,7 @@ import datetime as dt
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -94,6 +95,10 @@ class Host:
         except OSError as e:
             return 127, f"{type(e).__name__}: {e}"
 
+    def spawn(self, argv: list[str], timeout: float = 60) -> "_Job":
+        """Start a command in the background; `.wait()` gives (rc, output) like run() (timeout counts from here)."""
+        return _Job(argv, timeout)
+
     def now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone.utc)
 
@@ -142,6 +147,31 @@ class Host:
             return e.code, ""
         except (urllib.error.URLError, OSError, ValueError) as e:
             return 0, f"{type(e).__name__}: {e}"
+
+
+class _Job:
+    def __init__(self, argv: list[str], timeout: float):
+        self.argv, self.t_end, self.err = argv, time.time() + timeout, None
+        try:
+            self.p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        except OSError as e:
+            self.p, self.err = None, f"{type(e).__name__}: {e}"
+
+    def wait(self) -> tuple[int, str]:
+        if self.p is None:
+            return 127, self.err or ""
+        try:
+            out, _ = self.p.communicate(timeout=max(1.0, self.t_end - time.time()))
+            return self.p.returncode, out or ""
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.communicate()
+            return 124, f"timeout: {' '.join(self.argv)[:80]}"
+
+    def kill(self) -> None:
+        if self.p is not None and self.p.poll() is None:
+            self.p.kill()
+            self.p.communicate()
 
 
 class no_signals:
@@ -269,6 +299,24 @@ def prewarm_for(argv: list[str], m: dict) -> list[str]:
     for k, v in vals.items():
         if k in a:
             a[a.index(k) + 1] = v
+    return a
+
+
+def preload_for(cachectl: str, m: dict) -> list[str]:
+    """council r2 item 4: `cachectl preload` of what this model's load reads (all but the CPU experts and the PLE table,
+    then the --model-draft GGUF), started with the container. Needs a cachectl with `preload` (AE_CACHECTL)."""
+    fl = m.get("flags") or []
+    a = [cachectl, "preload", "--gguf", f"{MODELS_DIR}/{m['gguf']}", "--n-cpu-moe", "0", "--threads", "8"]
+    for opt in ("--n-cpu-moe", "-ncmoe"):
+        if opt in fl:
+            a[a.index("--n-cpu-moe") + 1] = fl[fl.index(opt) + 1]
+    for opt in ("--model-draft", "-md"):
+        if opt in fl:
+            d = fl[fl.index(opt) + 1]
+            a += ["--draft", MODELS_DIR + d[2:] if d.startswith("/m/") else d]
+    # job 0615: with --n-cpu-moe the CPU experts stay CPU_Mapped (no CPU_REPACK context; the loader never reads them),
+    # so reading the repackable ones ahead only delays the GPU bytes. Drop this when a build repacks them again.
+    a.append("--no-repack")
     return a
 
 
@@ -883,18 +931,44 @@ class Runner:
         res: dict = {"model": model, "image": frozen["image"], "started": self.h.now().isoformat()}
         try:
             res["cache_label"] = self.cache_label(m["gguf"])
+            job = None
+            import live_launch
+            # council r2 item 4 (AE_PRELOAD=1): the bytes the load reads are read ahead with the container start,
+            # and the CPU-expert prewarm follows them (the load waits on the first, only the first request on the second)
+            preload = preload_for(live_launch.CACHECTL, m) if os.environ.get("AE_PRELOAD") == "1" else None
             if model == "flashnext":
-                import live_launch
+                # council r1 item 3: the CPU-expert prewarm runs while the container loads (both read the same disk;
+                # ~45 GB together instead of 36 s prewarm + 18.5 s load one after the other); joined before any request
                 pre, resid = (prewarm_for(x, m) for x in live_launch.warmup_cmds())
-                rc, out = self.h.run(pre, 900)
-                self.log(f"cachectl prewarm rc {rc}: {out.strip()[-200:]}")
+                if preload:
+                    pre = ["bash", "-c", f"{shlex.join(preload)}; {shlex.join(pre)}"]
+                job = self.h.spawn(pre, 900)
+                self.log("cachectl " + ("preload then prewarm" if preload else "prewarm") + " started next to the container start")
+            elif preload:
+                job = self.h.spawn(preload, 900)
+                self.log("cachectl preload started next to the container start")
+            try:
+                healthy = self.launch_healthy(model, frozen, res)
+            except BaseException:
+                if job is not None:
+                    job.kill()          # an abort never leaves the prewarm reading behind it
+                raise
+            if job is not None and model != "flashnext":
+                rc, out = job.wait()
+                self.log(f"cachectl preload rc {rc}: {out.strip()[-200:]}")
+                res["warmup"] = {"preload_rc": rc, "preload_out": out[-1000:], "overlapped": True}
+                job = None
+            if job is not None:
+                rc, out = job.wait()
+                self.log(f"cachectl {'preload+' if preload else ''}prewarm rc {rc}: {out.strip()[-300:]}")
                 rc2, out2 = self.h.run(resid, 120)
                 self.log(f"cachectl residency rc {rc2}: {out2.strip()[-300:]}")
-                res["warmup"] = {"prewarm_rc": rc, "prewarm_out": out[-1000:], "residency": out2[-1500:]}
+                res["warmup"] = {"prewarm_rc": rc, "prewarm_out": out[-1000:], "residency": out2[-1500:],
+                                 "overlapped": True, "preload": bool(preload)}
                 if rc == 0:
-                    res["cache_label"] = "warm cache (cachectl prewarm run first)"
+                    res["cache_label"] = "warm cache (cachectl prewarm next to the load)"
                 self.check_abort()
-            if not self.launch_healthy(model, frozen, res):
+            if not healthy:
                 return self._finish_model(model, res, False)
             ctx = res["ctx_used"]
             c = self.make_client(BASE)

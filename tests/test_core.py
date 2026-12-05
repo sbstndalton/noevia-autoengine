@@ -237,6 +237,24 @@ class TestPlacement(unittest.TestCase):
         self.assertAlmostEqual(par.decode_tps / one.decode_tps, 2.0, places=2)
 
 
+class TestStartBlock(unittest.TestCase):
+    """council r2 item 4: every llama.cpp candidate carries start.preload (gguf, n_cpu_moe, draft); not in config_id."""
+
+    def test_preload_block_and_config_id(self):
+        import ae.planner as P
+        c = {"engine": "llamacpp", "gguf": "x/m.gguf", "n_cpu_moe": 42,
+             "spec": {"type": "draft-mtp", "model": "x/mtp.gguf", "n_max": 2}}
+        st = P.start_block(c)
+        self.assertEqual(st, {"preload": {"gguf": "x/m.gguf", "n_cpu_moe": 42, "draft": "x/mtp.gguf", "threads": 8}})
+        self.assertIsNone(P.start_block({**c, "spec": None})["preload"]["draft"])
+        self.assertIsNone(P.start_block({**c, "engine": "strata"}))
+        self.assertIsNone(P.start_block({**c, "tiered_by": P.SSD_SINK}))
+        d = dict(c)
+        P.set_start(d)
+        self.assertEqual(config_id(d), config_id(c))
+        self.assertIn("start", P.MEASURED_BEST_VOLATILE)
+
+
 class TestSsdTier(unittest.TestCase):
     """ssd-tier layout (ITERATIONS 025d) on a synthetic QA MoE in a throw-away models root."""
 

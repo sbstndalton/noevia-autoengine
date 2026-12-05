@@ -30,7 +30,9 @@ LIVE_PORT = 18300
 # Flash-Next live cap (b50-opus-s0, evidence job 0042-0503-b50-opus-s0-cap-abab): 50g with --memory-swap=50g; 40g cannot
 # hold 36.6 GB CPU experts + 3.8 GB dense. Cold-start ABAB 16.7-18.5 t/s @4K. The warm-up + 50g pair is not yet measured together.
 FLASHNEXT_CAP_GB = 50
-CACHECTL = os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
+# AE_CACHECTL: a newer build (council r1 item 3: --threads); the b50-opus-s0 binary ignores --threads (one reader)
+CACHECTL = os.environ.get("AE_CACHECTL") or os.path.expanduser("~/noevia-work/agents/b50-opus-s0-files/cachectl")
+PREWARM_THREADS = os.environ.get("AE_PREWARM_THREADS", "8")      # 1 = the old rank-order single reader
 FLASHNEXT_GGUF = ("/srv/noevia-models/candidates/hf-downloads/qwen3.8-flash-next-iq3xxs/IQ3_XXS/"
                   "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
 FLASHNEXT_RANK = os.path.join(ROOT, "state", "hotx", "flashnext-0300-hot.tsv")   # vendored in master (13:10Z clean-up)
@@ -40,7 +42,8 @@ DEFAULT_MEMORY_GB = {"flashnext": FLASHNEXT_CAP_GB}
 
 def warmup_cmds() -> tuple[list[str], list[str]]:
     """(prewarm, residency): run on the HOST before each Flash-Next measurement; record the residency output."""
-    pre = [CACHECTL, "prewarm", "--gguf", FLASHNEXT_GGUF, "--rank", FLASHNEXT_RANK, "--n-cpu-moe", FLASHNEXT_NCPUMOE]
+    pre = [CACHECTL, "prewarm", "--gguf", FLASHNEXT_GGUF, "--rank", FLASHNEXT_RANK, "--n-cpu-moe", FLASHNEXT_NCPUMOE,
+           "--threads", PREWARM_THREADS]
     res = [CACHECTL, "residency", "--gguf", FLASHNEXT_GGUF, "--n-cpu-moe", FLASHNEXT_NCPUMOE]
     return pre, res
 FORBIDDEN_PORTS = {18000, 18295, 11435, 18040, 18080}

@@ -1,0 +1,215 @@
+{
+ "protocol": "C1",
+ "scope_host_ram": false,
+ "previous_job": {
+  "job": "0042-0611-r1p27-fnprof",
+  "ended": "2026-11-14T21:43:22Z",
+  "model": null,
+  "current": "0042-0612-r2-preload-27b"
+ },
+ "before_load": {
+  "t": 1794693164.7,
+  "MemFree_gb": 35.48,
+  "MemAvailable_gb": 41.97,
+  "Cached_gb": 5.01,
+  "SwapFree_gb": 60.8,
+  "loadavg": [
+   8.03,
+   8.15,
+   7.18
+  ],
+  "majflt": null,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 46776320,
+    "fraction": 0.0026,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 37609472,
+     "fraction": 0.0023
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 8192,
+     "fraction": 0.0
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 1708032,
+     "fraction": 0.0049
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794693164.9,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 16933249024,
+     "resident": 38382592,
+     "frac": 0.0023
+    },
+    "cpu_lookup": {
+     "bytes": 715161600,
+     "resident": 8192,
+     "frac": 0.0
+    }
+   },
+   "total": {
+    "bytes": 17648410624,
+    "resident": 38390784,
+    "frac": 0.0022
+   },
+   "mem_available": 45089669120,
+   "cached": 5385261056,
+   "mlocked": 10006528
+  }
+ },
+ "window_start": {
+  "t": 1794693196.2,
+  "MemFree_gb": 23.55,
+  "MemAvailable_gb": 42.28,
+  "Cached_gb": 17.57,
+  "SwapFree_gb": 60.56,
+  "loadavg": [
+   6.32,
+   7.73,
+   7.07
+  ],
+  "majflt": 5620,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17658359808,
+    "fraction": 0.9999,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 714117120,
+     "fraction": 0.9985
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794693196.6,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 16933249024,
+     "resident": 16933249024,
+     "frac": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715161600,
+     "resident": 714117120,
+     "frac": 0.9985
+    }
+   },
+   "total": {
+    "bytes": 17648410624,
+    "resident": 17647366144,
+    "frac": 0.9999
+   },
+   "mem_available": 45386080256,
+   "cached": 18870079488,
+   "mlocked": 10006528
+  },
+  "cachectl_faults": {
+   "at": 1794693196.7,
+   "source": "/sys/fs/cgroup/system.slice/docker-1fc808fabbfb0eda6dd2ec6409f94fd30bb87adea7c57a02803fb203e84c7434.scope",
+   "majflt": 5620
+  }
+ },
+ "window_end": {
+  "t": 1794693421.7,
+  "MemFree_gb": 12.06,
+  "MemAvailable_gb": 34.17,
+  "Cached_gb": 20.62,
+  "SwapFree_gb": 60.6,
+  "loadavg": [
+   2.54,
+   5.01,
+   6.11
+  ],
+  "majflt": 8044,
+  "residency": {
+   "file": {
+    "bytes": 17659407264,
+    "resident_bytes": 17658535936,
+    "fraction": 1.0,
+    "via": "fincore"
+   },
+   "classes": {
+    "dense": {
+     "bytes": 16585723904,
+     "resident_bytes": 16585723904,
+     "fraction": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715165696,
+     "resident_bytes": 714293248,
+     "fraction": 0.9988
+    },
+    "mtp": {
+     "bytes": 351068160,
+     "resident_bytes": 351068160,
+     "fraction": 1.0
+    }
+   }
+  },
+  "cachectl_residency": {
+   "at": 1794693422.1,
+   "n_cpu_moe": 42,
+   "classes": {
+    "dense": {
+     "bytes": 16933249024,
+     "resident": 16933249024,
+     "frac": 1.0
+    },
+    "cpu_lookup": {
+     "bytes": 715161600,
+     "resident": 714293248,
+     "frac": 0.9988
+    }
+   },
+   "total": {
+    "bytes": 17648410624,
+    "resident": 17647542272,
+    "frac": 1.0
+   },
+   "mem_available": 36678557696,
+   "cached": 22139064320,
+   "mlocked": 10006528
+  },
+  "cachectl_faults": {
+   "at": 1794693422.1,
+   "source": "/sys/fs/cgroup/system.slice/docker-1fc808fabbfb0eda6dd2ec6409f94fd30bb87adea7c57a02803fb203e84c7434.scope",
+   "majflt": 8044
+  }
+ },
+ "load_max_window": 6.32,
+ "noise_cores": 0.51,
+ "noise_cpus": "0-15",
+ "own_cpu_measured": true,
+ "noisy": false,
+ "majflt_window": 2424,
+ "majflt_total": 8044,
+ "mem_available_min_gb": 34.17,
+ "cache_unstable": false
+}
