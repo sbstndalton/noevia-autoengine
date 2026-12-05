@@ -1,0 +1,1 @@
+add_subdirectory(layer-cos)   # NOT added to examples/CMakeLists.txt yet: add this line on the N5 build branch, see RESULT-weights.md
