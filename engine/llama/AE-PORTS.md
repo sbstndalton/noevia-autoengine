@@ -481,3 +481,22 @@ Status: compile-checked only (llama-server, SYCL bmg_g21); never run on GPU.
 ## Unsloth #386 / #431 - skipped
 - #386 (banded flash attention for the relative bias) and #431: their kernels are CUDA/Metal only. #385 and #405 did
   not need any backend-generic graph part of #386, so nothing was taken.
+
+## Trimmed MTP head under tensor split (AE wiring, b50-dense)
+- 017a: `LLAMA_MTP_DRAFT_VOCAB` + `-sm tensor` aborted at load (`GGML_ASSERT(size % chunk_size_full == 0)`,
+  ggml-backend-meta.cpp): the output head is split by rows (AXIS_1) and the meta buffer only reads it whole, but the
+  trim fill read a row prefix.
+- Fix (src/llama-model.cpp, fill only): under LLAMA_SPLIT_MODE_TENSOR read the whole head once to host and take the
+  prefix from it. The trim and its mask are not in the split table, so they are MIRRORED (a full copy per device; the
+  draft head needs no cross-device gather).
+- GPU verify: load log `MTP draft head trimmed to K of N tokens` with `-sm tensor`; draft acceptance unchanged vs untrimmed
+  within the trim's vocabulary loss.
+
+## Device-side allreduce interlock switch (AE wiring, b50-dense)
+- ggml_sycl_comm_exchange_fast (shared SYCL context only) host-waits on both D2H copies per allreduce (~2 per layer), so the
+  host cannot run ahead of the GPUs. The upstream code kept the device-side form (ext_oneapi_submit_barrier on the peer's
+  D2H event) under `#else` because of the L0 event leak (level-zero#556).
+- Switch: env `GGML_SYCL_COMM_DEVICE_WAIT=1` selects the device-side form; default 0 = unchanged. Needs the shared context
+  (SYCL_ENABLE_DEFAULT_CONTEXTS=1, the fast exchange); DRIVER-RESEARCH: the fast path aborts on the v2 UR adapter, so test
+  with SYCL_UR_USE_LEVEL_ZERO_V2=0. Watch host RSS / L0 event growth on long runs.
+- GPU verify: log line `GGML_SYCL_COMM_DEVICE_WAIT: 1`; same G2/smoke.
